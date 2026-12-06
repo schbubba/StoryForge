@@ -297,9 +297,17 @@ divider is not treated as markdown emphasis.
 `doctor` reads the configured service before any engine time is spent. It reports health,
 contract version, every model with its state and `max_output_tokens`, and — when given
 `--brief` — the derived budget and whether each model's output cap can hold it. It is
-read-only, never streams, and exits `5` when health is not healthy, no models are
-available, or every known cap is below the budget. An unknown cap is reported as such
-and does not fail the check, because it cannot be verified.
+read-only by default and exits `5` when health is not healthy, no models are available,
+or every known cap is below the budget. An unknown cap is reported as such and does not
+fail the check, because it cannot be verified.
+
+`doctor --smoke` is the opt-in live check. It sends one generation request using
+`briefs/smoke.json` (or the `--brief` path when supplied), capped at 16 output tokens,
+and requires a non-empty streamed delta plus non-zero token usage on the completed
+frame. It reports the time from request start to the first stream frame (`load`), to the
+first text delta (`first-token`) and to the completed frame (`total`). A missing delta,
+missing usage, stream error or transport failure is a doctor problem and exits `5`;
+the smoke check is skipped unless `--smoke` is passed.
 
 `compare` reads every `record.json` under the drafts directory and prints a table ordered
 by creation time: words against target, lint verdict (`fail 2e/1w` counts errors and

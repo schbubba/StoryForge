@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
@@ -11,29 +12,63 @@ namespace StoryForge.App;
 /// brief fits any of them.
 /// </summary>
 /// <remarks>
-/// Read-only. The command writes a report to the standard output and never
-/// generates text, so it is safe to run before spending engine time.
+/// Read-only unless <c>--smoke</c> is passed, in which case it sends one tiny
+/// generation request to prove the service can produce a streamed delta with
+/// token usage. The default smoke check uses <c>briefs/smoke.json</c>.
 /// </remarks>
 public sealed class DoctorCommand
 {
+    /// <summary>Output cap for the opt-in smoke generation, small enough to stay cheap.</summary>
+    public const int SmokeMaxTokens = 16;
+
+    private static string DefaultSmokeBriefPath =>
+        Path.Combine(AppContext.BaseDirectory, "briefs", "smoke.json");
+
     private readonly IInferenceServiceClient _client;
     private readonly DraftingOptions _options;
+    private readonly EpisodePromptBuilder _promptBuilder;
 
     public DoctorCommand(IInferenceServiceClient client, DraftingOptions options)
+        : this(client, options, new EpisodePromptBuilder())
+    {
+    }
+
+    public DoctorCommand(
+        IInferenceServiceClient client,
+        DraftingOptions options,
+        EpisodePromptBuilder promptBuilder)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(promptBuilder);
 
         _client = client;
         _options = options;
+        _promptBuilder = promptBuilder;
     }
 
     /// <returns>
-    /// 0 when the service is healthy, has models and the budget fits; 5 when a
-    /// check failed; 4 when the service could not be reached.
+    /// 0 when the service is healthy, has models, the budget fits and the smoke
+    /// check passes; 5 when a check failed; 4 when the service could not be reached.
+    /// </returns>
+    public Task<int> ExecuteAsync(
+        string? briefPath,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(briefPath, smoke: false, output, error, cancellationToken);
+
+    /// <param name="smoke">
+    /// Send one tiny generation request after the read-only checks. Without an
+    /// explicit <paramref name="briefPath"/> it uses <c>briefs/smoke.json</c>.
+    /// </param>
+    /// <returns>
+    /// 0 when the service is healthy, has models, the budget fits and the smoke
+    /// check passes; 5 when a check failed; 4 when the service could not be reached.
     /// </returns>
     public async Task<int> ExecuteAsync(
         string? briefPath,
+        bool smoke,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken = default)
@@ -64,10 +99,12 @@ public sealed class DoctorCommand
         await output.WriteLineAsync(
                 $"contract: {health.ContractVersion}").ConfigureAwait(false);
 
+        var effectiveBriefPath = briefPath ?? (smoke ? DefaultSmokeBriefPath : null);
         EpisodeBrief? brief = null;
-        if (briefPath is not null)
+        if (effectiveBriefPath is not null)
         {
-            brief = await BriefFile.ReadAsync(briefPath, cancellationToken).ConfigureAwait(false);
+            brief = await BriefFile.ReadAsync(effectiveBriefPath, cancellationToken)
+                .ConfigureAwait(false);
             await output.WriteLineAsync($"brief: {brief.Title}").ConfigureAwait(false);
         }
 
@@ -118,6 +155,16 @@ public sealed class DoctorCommand
             }
         }
 
+        if (smoke && brief is not null)
+        {
+            var failure = await RunSmokeAsync(brief, output, cancellationToken)
+                .ConfigureAwait(false);
+            if (failure is not null)
+            {
+                problems.Add(failure);
+            }
+        }
+
         if (problems.Count == 0)
         {
             await output.WriteLineAsync("doctor: ok").ConfigureAwait(false);
@@ -131,6 +178,146 @@ public sealed class DoctorCommand
 
         return 5;
     }
+
+    private async Task<string?> RunSmokeAsync(
+        EpisodeBrief brief,
+        TextWriter output,
+        CancellationToken cancellationToken)
+    {
+        var request = new InferenceRequest
+        {
+            Messages = _promptBuilder.Build(brief),
+            Parameters = new GenerationParameters { MaxTokens = SmokeMaxTokens },
+        };
+
+        var clock = Stopwatch.StartNew();
+        TimeSpan? load = null;
+        TimeSpan? firstToken = null;
+        TimeSpan? total = null;
+        var sawDelta = false;
+        TokenUsage? usage = null;
+        FinishReason? finishReason = null;
+        string? providerId = null;
+        string? modelId = null;
+
+        try
+        {
+            await foreach (var streamEvent in _client
+                .StreamAsync(request, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                load ??= clock.Elapsed;
+                providerId ??= streamEvent.ProviderId;
+                modelId ??= streamEvent.ModelId;
+
+                if (streamEvent.Kind == StreamEventKind.Delta)
+                {
+                    if (!string.IsNullOrWhiteSpace(streamEvent.Delta))
+                    {
+                        sawDelta = true;
+                        firstToken ??= clock.Elapsed;
+                    }
+
+                    continue;
+                }
+
+                if (streamEvent.Kind == StreamEventKind.Error)
+                {
+                    return await FailSmokeAsync(
+                            output,
+                            $"smoke generation failed: {streamEvent.Error?.Message ?? "the stream reported an error"}",
+                            load,
+                            firstToken,
+                            total)
+                        .ConfigureAwait(false);
+                }
+
+                if (streamEvent.Kind == StreamEventKind.Done)
+                {
+                    total = clock.Elapsed;
+                    usage = streamEvent.Usage;
+                    finishReason = streamEvent.FinishReason;
+                    break;
+                }
+            }
+        }
+        catch (Exception exception) when (
+            exception is InferenceServiceException or HttpRequestException or TimeoutException)
+        {
+            return await FailSmokeAsync(
+                    output,
+                    $"smoke generation failed: {exception.Message}",
+                    load,
+                    firstToken,
+                    total)
+                .ConfigureAwait(false);
+        }
+
+        if (total is null)
+        {
+            return await FailSmokeAsync(
+                    output,
+                    "smoke generation failed: the stream ended without a completed frame",
+                    load,
+                    firstToken,
+                    total)
+                .ConfigureAwait(false);
+        }
+
+        if (!sawDelta)
+        {
+            return await FailSmokeAsync(
+                    output,
+                    "smoke generation failed: no text delta was streamed",
+                    load,
+                    firstToken,
+                    total)
+                .ConfigureAwait(false);
+        }
+
+        if (usage is null || usage.TotalTokens <= 0)
+        {
+            return await FailSmokeAsync(
+                    output,
+                    "smoke generation failed: the completed frame reported no token usage",
+                    load,
+                    firstToken,
+                    total)
+                .ConfigureAwait(false);
+        }
+
+        await output.WriteLineAsync(
+                $"smoke: ok provider={providerId ?? "unknown"} model={modelId ?? "unknown"} "
+                + $"finish={finishReason?.ToString() ?? "Unknown"} "
+                + $"tokens={usage.TotalTokens.ToString(CultureInfo.InvariantCulture)}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"smoke: load={FormatElapsed(load)} first-token={FormatElapsed(firstToken)} "
+                + $"total={FormatElapsed(total)}")
+            .ConfigureAwait(false);
+
+        return null;
+    }
+
+    private static async Task<string> FailSmokeAsync(
+        TextWriter output,
+        string reason,
+        TimeSpan? load,
+        TimeSpan? firstToken,
+        TimeSpan? total)
+    {
+        await output.WriteLineAsync(
+                $"smoke: failed load={FormatElapsed(load)} first-token={FormatElapsed(firstToken)} "
+                + $"total={FormatElapsed(total)}")
+            .ConfigureAwait(false);
+
+        return reason;
+    }
+
+    private static string FormatElapsed(TimeSpan? elapsed) =>
+        elapsed is null
+            ? "n/a"
+            : elapsed.Value.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + "s";
 
     private async Task WriteBudgetAsync(
         TextWriter output,

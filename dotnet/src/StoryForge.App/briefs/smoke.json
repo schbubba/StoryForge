@@ -1,0 +1,13 @@
+{
+  "title": "The Late Return",
+  "premise": "A night-shift librarian finds a book returned forty years late.",
+  "tone": "Quiet, wry.",
+  "targetWords": 60,
+  "cast": [
+    { "name": "Ivy", "role": "Librarian" },
+    { "name": "The Returner", "role": "Visitor" }
+  ],
+  "constraints": [
+    "No supernatural explanation."
+  ]
+}

@@ -26,11 +26,12 @@ public sealed record CommandArguments(
     string? RecordId,
     int? Score,
     string? Notes,
+    bool Smoke,
     string? Error)
 {
     /// <summary>
     /// Parses <c>draft --brief &lt;path&gt; [--drafts &lt;dir&gt;]</c>,
-    /// <c>doctor [--brief &lt;path&gt;]</c>, <c>compare [--drafts &lt;dir&gt;]</c>,
+    /// <c>doctor [--brief &lt;path&gt;] [--smoke]</c>, <c>compare [--drafts &lt;dir&gt;]</c>,
     /// <c>rate --id &lt;id&gt; --score &lt;1-5&gt; [--notes &lt;text&gt;] [--drafts &lt;dir&gt;]</c>
     /// and <c>--help</c>. Anything else is a usage error.
     /// </summary>
@@ -45,7 +46,7 @@ public sealed record CommandArguments(
 
         if (args[0] is "--help" or "-h")
         {
-            return new CommandArguments(CommandKind.Help, null, null, null, null, null, null);
+            return new CommandArguments(CommandKind.Help, null, null, null, null, null, false, null);
         }
 
         var kind = args[0] switch
@@ -67,6 +68,7 @@ public sealed record CommandArguments(
         string? recordId = null;
         string? notes = null;
         int? score = null;
+        var smoke = false;
 
         for (var index = 1; index < args.Count; index++)
         {
@@ -74,6 +76,12 @@ public sealed record CommandArguments(
             if (!IsAllowed(kind.Value, argument))
             {
                 return Help($"Unknown argument '{argument}' for '{args[0]}'.");
+            }
+
+            if (argument == "--smoke")
+            {
+                smoke = true;
+                continue;
             }
 
             if (index + 1 >= args.Count || string.IsNullOrWhiteSpace(args[index + 1]))
@@ -124,18 +132,18 @@ public sealed record CommandArguments(
         }
 
         return new CommandArguments(
-            kind.Value, briefPath, draftsPath, recordId, score, notes, null);
+            kind.Value, briefPath, draftsPath, recordId, score, notes, smoke, null);
     }
 
     private static bool IsAllowed(CommandKind kind, string argument) => kind switch
     {
         CommandKind.Draft => argument is "--brief" or "--drafts",
-        CommandKind.Doctor => argument is "--brief",
+        CommandKind.Doctor => argument is "--brief" or "--smoke",
         CommandKind.Compare => argument is "--drafts",
         CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
         _ => false,
     };
 
     private static CommandArguments Help(string error) =>
-        new(CommandKind.Help, null, null, null, null, null, error);
+        new(CommandKind.Help, null, null, null, null, null, false, error);
 }
