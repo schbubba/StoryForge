@@ -68,7 +68,8 @@ public sealed record CommandArguments(
     string? AfterId = null,
     string? ArtifactId = null,
     int? ArtifactVersion = null,
-    bool Trace = false)
+    bool Trace = false,
+    bool Inputs = false)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -125,6 +126,7 @@ public sealed record CommandArguments(
         int? artifactVersion = null;
         var smoke = false;
         var trace = false;
+        var inputs = false;
 
         for (var index = 1; index < args.Count; index++)
         {
@@ -143,6 +145,12 @@ public sealed record CommandArguments(
             if (argument == "--trace")
             {
                 trace = true;
+                continue;
+            }
+
+            if (argument == "--inputs")
+            {
+                inputs = true;
                 continue;
             }
 
@@ -231,9 +239,27 @@ public sealed record CommandArguments(
                 return Help("Option '--project' is required.");
             }
 
+            if (trace && inputs)
+            {
+                return Help("Options '--trace' and '--inputs' cannot be used together.");
+            }
+
             if (artifactId is null)
             {
-                return Help("Option '--artifact' is required.");
+                if (artifactVersion is not null)
+                {
+                    return Help("Option '--version' requires '--artifact'.");
+                }
+
+                if (trace)
+                {
+                    return Help("Option '--trace' requires '--artifact'.");
+                }
+
+                if (inputs)
+                {
+                    return Help("Option '--inputs' requires '--artifact'.");
+                }
             }
         }
 
@@ -252,7 +278,8 @@ public sealed record CommandArguments(
             providerId, modelId, projectId, episodeId, null, projectsPath, false, null,
             ArtifactId: artifactId,
             ArtifactVersion: artifactVersion,
-            Trace: trace);
+            Trace: trace,
+            Inputs: inputs);
     }
 
     private static CommandArguments ParseProject(IReadOnlyList<string> args)
@@ -518,7 +545,7 @@ public sealed record CommandArguments(
         CommandKind.Compare => argument is "--drafts",
         CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
         CommandKind.Graph => argument is "--project" or "--projects" or "--artifact"
-            or "--version" or "--trace",
+            or "--version" or "--trace" or "--inputs",
         _ => false,
     };
 

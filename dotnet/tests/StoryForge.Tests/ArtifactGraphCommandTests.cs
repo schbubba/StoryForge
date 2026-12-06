@@ -43,6 +43,159 @@ public sealed class ArtifactGraphCommandTests
     }
 
     [Fact]
+    public async Task Lists_every_family_when_no_artifact_is_selected()
+    {
+        var (command, root, _) = await CreateCommandAsync();
+        try
+        {
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                "demo", artifactId: null, version: null, trace: false, output);
+
+            Assert.Equal(0, code);
+            Assert.Equal(
+                new[]
+                {
+                    "project: demo",
+                    "families: 4",
+                    "family: episode-1:brief\thead=episode-1:brief@1\tversions=1\ttype=brief\tepisode=episode-1",
+                    "family: episode-1:episodeDraft\thead=episode-1:episodeDraft@2\tversions=2\ttype=episodeDraft\tepisode=episode-1",
+                    "family: episode-1:outline\thead=episode-1:outline@1\tversions=1\ttype=outline\tepisode=episode-1",
+                    "family: episode-1:scene\thead=episode-1:scene@1\tversions=1\ttype=scene\tepisode=episode-1",
+                },
+                OutputLines(output));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(null, true)]
+    public async Task Rejects_detail_flags_without_an_artifact(int? version, bool inputs)
+    {
+        var (command, root, _) = await CreateCommandAsync();
+        try
+        {
+            var output = new StringWriter();
+
+            var exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => command.ExecuteAsync(
+                    "demo", artifactId: null, version: version, trace: false,
+                    output: output, inputs: inputs));
+
+            Assert.Contains(
+                "require an artifact id",
+                exception.Message,
+                StringComparison.Ordinal);
+            Assert.Equal(string.Empty, output.ToString());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Lists_an_empty_family_inventory_without_creating_a_graph()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-graph-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root },
+                TimeProvider.System);
+            await store.CreateAsync("demo", "Demo");
+            var command = new ArtifactGraphCommand(store);
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                "demo", artifactId: null, version: null, trace: false, output);
+
+            Assert.Equal(0, code);
+            Assert.Equal(
+                new[] { "project: demo", "families: 0" },
+                OutputLines(output));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Prints_direct_inputs_for_a_selected_version()
+    {
+        var (command, root, _) = await CreateCommandAsync();
+        try
+        {
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                "demo", "episode-1:episodeDraft", version: 1, trace: false, output, inputs: true);
+
+            Assert.Equal(0, code);
+            var lines = OutputLines(output);
+            Assert.Equal("project: demo", lines[0]);
+            Assert.Equal("artifact: episode-1:episodeDraft", lines[1]);
+            Assert.Equal(
+                NodeLine(
+                    "episode-1:episodeDraft@1", "episodeDraft", "record-4", 'd',
+                    SampleData.Now.AddMinutes(3)),
+                lines[2]);
+            Assert.Equal("inputs: 2", lines[3]);
+            Assert.Contains(
+                "edge: child=episode-1:episodeDraft@1\tparent=episode-1:brief@1\trole=primary",
+                lines);
+            Assert.Contains(
+                "edge: child=episode-1:episodeDraft@1\tparent=episode-1:scene@1\trole=primary",
+                lines);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Prints_direct_inputs_for_the_head_when_no_version_is_selected()
+    {
+        var (command, root, _) = await CreateCommandAsync();
+        try
+        {
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                "demo", "episode-1:episodeDraft", version: null, trace: false, output,
+                inputs: true);
+
+            Assert.Equal(0, code);
+            var lines = OutputLines(output);
+            Assert.Equal("project: demo", lines[0]);
+            Assert.Equal("artifact: episode-1:episodeDraft", lines[1]);
+            Assert.Equal(
+                NodeLine(
+                    "episode-1:episodeDraft@2", "episodeDraft", "record-5", 'e',
+                    SampleData.Now.AddMinutes(4)),
+                lines[2]);
+            Assert.Equal("inputs: 2", lines[3]);
+            Assert.Contains(
+                "edge: child=episode-1:episodeDraft@2\tparent=episode-1:brief@1\trole=primary",
+                lines);
+            Assert.Contains(
+                "edge: child=episode-1:episodeDraft@2\tparent=episode-1:episodeDraft@1\trole=primary",
+                lines);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Prints_one_selected_version()
     {
         var (command, root, _) = await CreateCommandAsync();
@@ -233,6 +386,14 @@ public sealed class ArtifactGraphCommandTests
             }
 
             var output = new StringWriter();
+            var inventoryException = await Assert.ThrowsAsync<InvalidDataException>(
+                () => command.ExecuteAsync("demo", null, null, trace: false, output));
+            Assert.Contains(
+                "open the project",
+                inventoryException.Message,
+                StringComparison.Ordinal);
+            Assert.Equal(string.Empty, output.ToString());
+
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
                 () => command.ExecuteAsync(
                     "demo", "episode-1:episodeDraft", version: null, trace: false, output));
