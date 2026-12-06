@@ -2,6 +2,7 @@ using System.Text.Json;
 using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 using StoryForge.Tests.TestDoubles;
@@ -44,6 +45,8 @@ public sealed class DraftCommandTests
             var draftStore = new DraftStore(
                 new DraftStoreOptions { Directory = workspace.DraftsDirectory },
                 clock);
+            var repository = new ArtifactGraphRepository(
+                new ProjectDatabase(workspace.Project.Directory));
             var command = new DraftCommand(drafting, new DraftLinter(), draftStore);
             var output = new StringWriter();
             var error = new StringWriter();
@@ -53,6 +56,7 @@ public sealed class DraftCommandTests
                 new InferenceTarget(),
                 draftStore,
                 workspace.DraftScope(),
+                new DraftArtifactRecorder(repository),
                 output,
                 error);
 
@@ -67,6 +71,16 @@ public sealed class DraftCommandTests
             Assert.Equal(
                 DraftRecord.EpisodeDraftArtifactType,
                 record.GetProperty("artifactType").GetString());
+            Assert.Equal(
+                "episode-1:episodeDraft",
+                record.GetProperty("artifactId").GetString());
+            Assert.Equal(1, record.GetProperty("artifactVersion").GetInt32());
+
+            var graph = await repository.LoadAsync();
+            Assert.Equal(
+                new[] { "episode-1:brief@1", "episode-1:episodeDraft@1" },
+                graph.Trace(new ArtifactRef("episode-1:episodeDraft", 1))
+                    .Select(node => node.Ref.ToString()));
             Assert.Contains("record=", error.ToString(), StringComparison.Ordinal);
             Assert.Contains(
                 workspace.DraftsDirectory,
@@ -79,6 +93,80 @@ public sealed class DraftCommandTests
             {
                 Directory.Delete(root, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public async Task Saves_the_record_before_graph_work_fails()
+    {
+        var (workspace, projectRoot) = await CreateWorkspaceAsync();
+        try
+        {
+            var draftStore = new DraftStore(
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+                new FixedTimeProvider(SampleData.Now));
+            var command = new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+                }),
+                new DraftLinter(),
+                draftStore);
+            var missing = new ArtifactGraphRepository(new ProjectDatabase(
+                Path.Combine(projectRoot, "missing")));
+            var error = new StringWriter();
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => command.ExecuteAsync(
+                BriefFile.Parse(BriefJson),
+                new InferenceTarget(),
+                draftStore,
+                workspace.DraftScope(),
+                new DraftArtifactRecorder(missing),
+                new StringWriter(),
+                error));
+
+            var directory = Assert.Single(
+                Directory.GetDirectories(workspace.DraftsDirectory));
+            using (var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json"))))
+            {
+                Assert.False(document.RootElement.TryGetProperty("artifactId", out _));
+                Assert.False(document.RootElement.TryGetProperty("artifactVersion", out _));
+            }
+
+            Assert.Contains($"record={directory}", error.ToString(), StringComparison.Ordinal);
+
+            var repository = new ArtifactGraphRepository(
+                new ProjectDatabase(workspace.Project.Directory));
+            var retry = new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+                }),
+                new DraftLinter(),
+                draftStore);
+
+            Assert.Equal(0, await retry.ExecuteAsync(
+                BriefFile.Parse(BriefJson),
+                new InferenceTarget(),
+                draftStore,
+                workspace.DraftScope(),
+                new DraftArtifactRecorder(repository),
+                new StringWriter(),
+                new StringWriter()));
+
+            var graph = await repository.LoadAsync();
+            Assert.Single(graph.Versions("episode-1:episodeDraft"));
+
+            var summaries = await draftStore.ReadSummariesAsync();
+            Assert.Equal(2, summaries.Count);
+            Assert.Null(summaries[0].ArtifactId);
+            Assert.Equal("episode-1:episodeDraft", summaries[1].ArtifactId);
+            Assert.Equal(1, summaries[1].ArtifactVersion);
+        }
+        finally
+        {
+            DeleteRoot(projectRoot);
         }
     }
 

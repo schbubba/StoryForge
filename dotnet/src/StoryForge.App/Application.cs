@@ -213,6 +213,11 @@ public static class Application
                         host.Services.GetRequiredService<TimeProvider>());
                 var draftScope = workspace?.DraftScope() ?? DraftRecordScope.Flat;
 
+                DraftArtifactRecorder? DraftArtifacts() => workspace is null
+                    ? null
+                    : new DraftArtifactRecorder(new ArtifactGraphRepository(
+                        new ProjectDatabase(workspace.Project.Directory)));
+
                 return parsed.Kind switch
                 {
                     CommandKind.Draft => await host.Services
@@ -222,6 +227,7 @@ public static class Application
                             target,
                             draftStore,
                             draftScope,
+                            DraftArtifacts(),
                             output,
                             error,
                             cancellation.Token)

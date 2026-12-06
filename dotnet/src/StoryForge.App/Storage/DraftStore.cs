@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
@@ -70,8 +71,8 @@ public sealed class DraftStore
             cancellationToken);
 
     /// <summary>
-    /// Writes a draft record with its validated artifact scope, which carries the
-    /// project/episode identity and optional parent artifact version.
+    /// Writes a draft record with its validated scope. Identity is attached
+    /// separately, after the artifact graph has accepted the node.
     /// </summary>
     public async Task<StoredDraft> SaveAsync(
         EpisodeBrief brief,
@@ -123,6 +124,75 @@ public sealed class DraftStore
     }
 
     /// <summary>
+    /// Attaches a draft's own graph identity to a record after its graph node and
+    /// edges have been committed. The record is replaced atomically, so a failed
+    /// graph write leaves the record readable and without identity.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The scope is flat, does not match the record, or the artifact belongs to
+    /// another draft family.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The record already has an artifact identity.
+    /// </exception>
+    /// <exception cref="InvalidDataException">The record cannot be read.</exception>
+    public async Task<StoredDraft> AttachArtifactAsync(
+        StoredDraft stored,
+        DraftRecordScope scope,
+        ArtifactRef artifact,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(artifact);
+
+        if (scope.ProjectId is null)
+        {
+            throw new ArgumentException(
+                "An artifact identity requires a project scope.", nameof(scope));
+        }
+
+        var family = DraftArtifactFamily.For(scope.EpisodeId, scope.ArtifactType);
+        if (!string.Equals(artifact.ArtifactId, family, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                $"Artifact '{artifact}' does not belong to draft family '{family}'.",
+                nameof(artifact));
+        }
+
+        if (!string.Equals(stored.Record.ProjectId, scope.ProjectId, StringComparison.Ordinal)
+            || !string.Equals(stored.Record.EpisodeId, scope.EpisodeId, StringComparison.Ordinal)
+            || !string.Equals(stored.Record.ArtifactType, scope.ArtifactType, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "The draft record does not match the supplied scope.", nameof(scope));
+        }
+
+        if (stored.Record.ArtifactId is not null || stored.Record.ArtifactVersion is not null)
+        {
+            throw new InvalidOperationException(
+                $"Draft record '{stored.Record.Id}' already has an artifact identity.");
+        }
+
+        var recordPath = RecordPath(stored.Record.Id);
+        var record = await ReadRecordObjectAsync(recordPath, cancellationToken)
+            .ConfigureAwait(false);
+        record["artifactId"] = artifact.ArtifactId;
+        record["artifactVersion"] = artifact.Version;
+        await WriteRecordObjectAsync(recordPath, record, cancellationToken)
+            .ConfigureAwait(false);
+
+        return stored with
+        {
+            Record = stored.Record with
+            {
+                ArtifactId = artifact.ArtifactId,
+                ArtifactVersion = artifact.Version,
+            },
+        };
+    }
+
+    /// <summary>
     /// Writes a human rating into an existing record, leaving every other field
     /// untouched. The file is replaced atomically so a rating cannot truncate a
     /// record.
@@ -142,20 +212,8 @@ public sealed class DraftStore
                 $"No draft record '{recordId}' under '{_root}'.", recordPath);
         }
 
-        JsonObject record;
-        try
-        {
-            record = JsonNode.Parse(
-                    await File.ReadAllTextAsync(recordPath, cancellationToken).ConfigureAwait(false))
-                as JsonObject
-                ?? throw new InvalidDataException(
-                    $"Draft record '{recordPath}' is not a JSON object.");
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException(
-                $"Cannot read draft record '{recordPath}': {exception.Message}", exception);
-        }
+        var record = await ReadRecordObjectAsync(recordPath, cancellationToken)
+            .ConfigureAwait(false);
 
         var rating = new DraftRating(score, notes, _clock.GetUtcNow());
         var ratingNode = new JsonObject
@@ -169,14 +227,42 @@ public sealed class DraftStore
         }
 
         record["rating"] = ratingNode;
+        await WriteRecordObjectAsync(recordPath, record, cancellationToken)
+            .ConfigureAwait(false);
 
+        return new StoredRating(recordPath, rating);
+    }
+
+    private static async Task<JsonObject> ReadRecordObjectAsync(
+        string recordPath,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return JsonNode.Parse(
+                    await File.ReadAllTextAsync(recordPath, cancellationToken)
+                        .ConfigureAwait(false))
+                as JsonObject
+                ?? throw new InvalidDataException(
+                    $"Draft record '{recordPath}' is not a JSON object.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException(
+                $"Cannot read draft record '{recordPath}': {exception.Message}", exception);
+        }
+    }
+
+    private static async Task WriteRecordObjectAsync(
+        string recordPath,
+        JsonObject record,
+        CancellationToken cancellationToken)
+    {
         var temporary = recordPath + ".tmp";
         await File.WriteAllTextAsync(
                 temporary, record.ToJsonString(RecordEditOptions), cancellationToken)
             .ConfigureAwait(false);
         File.Move(temporary, recordPath, overwrite: true);
-
-        return new StoredRating(recordPath, rating);
     }
 
     private string RecordPath(string recordId)
@@ -344,6 +430,8 @@ public sealed class DraftStore
             ProjectId = OptionalString(record, "projectId"),
             EpisodeId = OptionalString(record, "episodeId"),
             ArtifactType = OptionalString(record, "artifactType"),
+            ArtifactId = OptionalString(record, "artifactId"),
+            ArtifactVersion = OptionalInt(record, "artifactVersion"),
             ParentArtifactId = OptionalString(record, "parentArtifactId"),
             ParentArtifactVersion = OptionalInt(record, "parentArtifactVersion"),
             ProviderId = OptionalString(draft, "providerId"),
@@ -427,6 +515,8 @@ public sealed class DraftStore
         record.ProjectId,
         record.EpisodeId,
         record.ArtifactType,
+        record.ArtifactId,
+        record.ArtifactVersion,
         record.ParentArtifactId,
         record.ParentArtifactVersion,
         new StoredRequestDocument(
@@ -527,6 +617,8 @@ internal sealed record StoredRecordDocument(
     string? ProjectId,
     string? EpisodeId,
     string ArtifactType,
+    string? ArtifactId,
+    int? ArtifactVersion,
     string? ParentArtifactId,
     int? ParentArtifactVersion,
     StoredRequestDocument? Request,

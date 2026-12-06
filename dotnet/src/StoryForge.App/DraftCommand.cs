@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
@@ -70,7 +71,24 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken = default) =>
         ExecuteCoreAsync(
-            brief, target, store, scope,
+            brief, target, store, scope, artifacts: null,
+            output, error, cancellationToken);
+
+    /// <summary>
+    /// Streams a draft into a project scope and records its brief and draft
+    /// versions in the project artifact graph.
+    /// </summary>
+    public Task<int> ExecuteAsync(
+        EpisodeBrief brief,
+        InferenceTarget target,
+        DraftStore store,
+        DraftRecordScope scope,
+        DraftArtifactRecorder? artifacts,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteCoreAsync(
+            brief, target, store, scope, artifacts,
             output, error, cancellationToken);
 
     private async Task<int> ExecuteCoreAsync(
@@ -78,6 +96,7 @@ public sealed class DraftCommand
         InferenceTarget target,
         DraftStore store,
         DraftRecordScope scope,
+        DraftArtifactRecorder? artifacts,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
@@ -133,7 +152,28 @@ public sealed class DraftCommand
                 cancellationToken)
             .ConfigureAwait(false);
 
+        // The record is durable before any graph work. A graph failure therefore
+        // leaves readable content without a false identity or a reused version.
         await error.WriteLineAsync($"record={stored.Directory}").ConfigureAwait(false);
+
+        if (artifacts is not null)
+        {
+            var artifactPlan = await artifacts
+                .PlanAsync(scope, brief, outcome.Draft.Text, cancellationToken)
+                .ConfigureAwait(false);
+
+            await artifacts
+                .RecordAsync(
+                    artifactPlan,
+                    stored.Record.Id,
+                    stored.Record.CreatedAt,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await store
+                .AttachArtifactAsync(stored, scope, artifactPlan.Ref, cancellationToken)
+                .ConfigureAwait(false);
+        }
         await error.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
                 $"lint: {(outcome.Lint.Passed ? "passed" : "failed")} words={outcome.Lint.WordCount} "
