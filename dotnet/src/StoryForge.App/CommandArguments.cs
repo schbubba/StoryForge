@@ -19,6 +19,8 @@ public enum CommandKind
 
     Rate,
 
+    Graph,
+
     ProjectCreate,
 
     ProjectOpen,
@@ -63,11 +65,14 @@ public sealed record CommandArguments(
     string? SeriesId = null,
     string? SeasonId = null,
     string? BeforeId = null,
-    string? AfterId = null)
+    string? AfterId = null,
+    string? ArtifactId = null,
+    int? ArtifactVersion = null,
+    bool Trace = false)
 {
     /// <summary>
-    /// Parses the drafting commands, the project commands and <c>--help</c>.
-    /// Anything else is a usage error.
+    /// Parses the drafting commands, the artifact graph query, the project
+    /// commands and <c>--help</c>. Anything else is a usage error.
     /// </summary>
     public static CommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -97,6 +102,7 @@ public sealed record CommandArguments(
             "validate" => CommandKind.Validate,
             "compare" => CommandKind.Compare,
             "rate" => CommandKind.Rate,
+            "graph" => CommandKind.Graph,
             _ => (CommandKind?)null,
         };
 
@@ -115,7 +121,10 @@ public sealed record CommandArguments(
         string? projectId = null;
         string? episodeId = null;
         string? projectsPath = null;
+        string? artifactId = null;
+        int? artifactVersion = null;
         var smoke = false;
+        var trace = false;
 
         for (var index = 1; index < args.Count; index++)
         {
@@ -128,6 +137,12 @@ public sealed record CommandArguments(
             if (argument == "--smoke")
             {
                 smoke = true;
+                continue;
+            }
+
+            if (argument == "--trace")
+            {
+                trace = true;
                 continue;
             }
 
@@ -163,6 +178,16 @@ public sealed record CommandArguments(
                 case "--id":
                     recordId = value;
                     break;
+                case "--artifact":
+                    artifactId = value;
+                    break;
+                case "--version" when int.TryParse(
+                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedVersion)
+                    && parsedVersion >= 1:
+                    artifactVersion = parsedVersion;
+                    break;
+                case "--version":
+                    return Help("Option '--version' must be a positive integer.");
                 case "--notes":
                     notes = value;
                     break;
@@ -199,6 +224,19 @@ public sealed record CommandArguments(
             return Help("Option '--projects' requires '--project'.");
         }
 
+        if (kind.Value == CommandKind.Graph)
+        {
+            if (projectId is null)
+            {
+                return Help("Option '--project' is required.");
+            }
+
+            if (artifactId is null)
+            {
+                return Help("Option '--artifact' is required.");
+            }
+        }
+
         if (kind.Value == CommandKind.Rate && recordId is null)
         {
             return Help("Option '--id' is required.");
@@ -211,7 +249,10 @@ public sealed record CommandArguments(
 
         return new CommandArguments(
             kind.Value, briefPath, draftsPath, recordId, score, notes, smoke,
-            providerId, modelId, projectId, episodeId, null, projectsPath, false, null);
+            providerId, modelId, projectId, episodeId, null, projectsPath, false, null,
+            ArtifactId: artifactId,
+            ArtifactVersion: artifactVersion,
+            Trace: trace);
     }
 
     private static CommandArguments ParseProject(IReadOnlyList<string> args)
@@ -476,6 +517,8 @@ public sealed record CommandArguments(
             or "--projects",
         CommandKind.Compare => argument is "--drafts",
         CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
+        CommandKind.Graph => argument is "--project" or "--projects" or "--artifact"
+            or "--version" or "--trace",
         _ => false,
     };
 

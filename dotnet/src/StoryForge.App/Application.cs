@@ -17,7 +17,8 @@ namespace StoryForge.App;
 /// Console composition root. Host services are built here; the commands
 /// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>,
 /// <see cref="ValidateCommand"/>, <see cref="CompareCommand"/>,
-/// <see cref="ProjectCommand"/> and <see cref="ProjectHierarchyCommand"/>.
+/// <see cref="ArtifactGraphCommand"/>, <see cref="ProjectCommand"/> and
+/// <see cref="ProjectHierarchyCommand"/>.
 /// </summary>
 public static class Application
 {
@@ -33,6 +34,8 @@ public static class Application
         + "      [--projects <dir>]]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
+        + "  StoryForge.App graph --project <slug> --artifact <artifact-id>\n"
+        + "      [--version <n>] [--trace] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
         + "  StoryForge.App project open --id <slug> [--projects <dir>]\n"
         + "  StoryForge.App project list [--projects <dir>]\n"
@@ -77,6 +80,11 @@ public static class Application
         + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
         + "the calibration data a model judge will later be measured against, and prints\n"
         + "the record's scope and artifact lineage.\n"
+        + "\n"
+        + "graph reads a project's persisted artifact graph without scanning draft\n"
+        + "records. It opens the project read-only and lists every stored version and\n"
+        + "the head; --version prints one node, and --trace walks that version (or the\n"
+        + "head when no version is given) back through the stored parent edges.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
         + "at projects/<id>/project.db. The database is schema version 4: project\n"
@@ -166,6 +174,7 @@ public static class Application
             builder.Services.AddSingleton<ValidateCommand>();
             builder.Services.AddSingleton<CompareCommand>();
             builder.Services.AddSingleton<RateCommand>();
+            builder.Services.AddSingleton<ArtifactGraphCommand>();
             builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
             builder.Services.AddSingleton<SqliteProjectStore>();
             builder.Services.AddSingleton<ProjectWorkspaceResolver>();
@@ -264,6 +273,17 @@ public static class Application
                             parsed.RecordId!,
                             parsed.Score!.Value,
                             parsed.Notes,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.Graph => await host.Services
+                        .GetRequiredService<ArtifactGraphCommand>()
+                        .ExecuteAsync(
+                            parsed.ProjectId!,
+                            parsed.ArtifactId!,
+                            parsed.ArtifactVersion,
+                            parsed.Trace,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
