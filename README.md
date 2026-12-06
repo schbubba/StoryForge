@@ -99,6 +99,80 @@ reported but not required, matching the Colibri provider's behaviour. Use `--bas
 uses the first discovered model. The base URL defaults to
 `INFERENCE_COLIBRI_BASE_URL`, then `http://127.0.0.1:8000`.
 
+### Local engine setup (Colibri and AirLLM)
+
+`scripts/engines.py` is an operator script, kept outside `src/`, for installing,
+starting, stopping and checking the two locally validated engines. It pins the
+versions that were tested on this machine; `install` never downloads model
+weights unless `--download-models` is passed, and that flag still requires an
+interactive `download` confirmation (or `--yes`).
+
+| Engine | Pin | Model |
+|---|---|---|
+| Colibri | `v2.3.0` Windows x86_64, SHA-256 `541ea0a8f268ef6eabfb73a579123a9180ffdabe3b8a47c8c449c4d1883fec7b` | `inkling2-mini-iq2` (9.1 GB), API id `inkling-2-mini-colibri` |
+| AirLLM | `4.0.1`, torch `2.5.1+cu121`, transformers `4.49.0`, accelerate `1.2.1` | `qwen25-15b-instruct` -> `Qwen/Qwen2.5-1.5B-Instruct` |
+
+Install the engine runtime only:
+
+```bash
+.venv/Scripts/python scripts/engines.py install colibri
+.venv/Scripts/python scripts/engines.py install airllm
+```
+
+Fetch weights explicitly after reviewing the source and size:
+
+```bash
+.venv/Scripts/python scripts/engines.py install colibri --download-models
+.venv/Scripts/python scripts/engines.py install airllm --download-models
+# Non-interactive: --download-models --yes
+```
+
+The Colibri install puts the pinned release in `--colibri-home`
+(default `C:/tools/colibri`) and verifies its SHA-256. `--download-models` runs
+`coli setup --model inkling2-mini-iq2 --backend vulkan --no-start` into
+`--colibri-models` (default `C:/colibri-models`). The AirLLM install creates
+`.venv` if needed, installs the pinned dependency set in the order that repairs
+AirLLM's unpinned requirements, and verifies `torch.cuda.is_available()`.
+
+```bash
+# Start and check the Colibri engine on 127.0.0.1:8000.
+.venv/Scripts/python scripts/engines.py start colibri
+.venv/Scripts/python scripts/engines.py status colibri
+
+# AirLLM is in-process: this starts the Python service on 127.0.0.1:8098.
+# Starting it does not load weights; the first inference request does.
+.venv/Scripts/python scripts/engines.py start airllm
+.venv/Scripts/python scripts/engines.py status airllm
+
+# Check both, then stop only the processes this script started.
+.venv/Scripts/python scripts/engines.py status
+.venv/Scripts/python scripts/engines.py stop all
+```
+
+`start` waits for the engine's health endpoint, and `status` checks `/health` or
+`/v1/health` plus `/v1/models`. `status` exits 0 only when every selected engine
+is healthy; `--json` prints the same information for tooling. PIDs and logs live
+in `.engine-state/`, which is gitignored. `stop` uses the recorded PID and its
+process tree, so it does not kill an engine started outside the script.
+
+Known traps encoded by the script:
+
+- Colibri `start` always sets `COLI_VULKAN=1` and
+  `COLI_VK_SHADERS=<colibri-home>/shaders`. Without the first, `coli serve` logs
+  that Vulkan stays unused and falls back to CPU. The shipped CUDA DLL requires
+  compute 8.0+; the validated RTX 2080 SUPER is compute 7.5, so Vulkan is the
+  supported backend.
+- Colibri `/health` can report `gpus: 0` and `vram_total_gb: 0.0` while Vulkan is
+  active. `status` treats that as a warning and looks for the Vulkan line in the
+  log rather than declaring the engine unhealthy.
+- AirLLM's own requirements pull a CPU torch wheel and transformers 5.x, which
+  fails on import. The install order ends by repinning torch
+  `2.5.1+cu121`, transformers `4.49.0` and accelerate `1.2.1`; `status` reports
+  any drift.
+- Only Qwen2.5-1.5B is validated here. 0.5B fails with
+  `tensor a (32) must match tensor b (28)`, and 3B decodes at about 0.07
+  tokens/s. AirLLM is integration-only on this machine.
+
 ## Configuration
 
 All configuration comes from environment variables (a `.env` file in the working
@@ -550,10 +624,12 @@ No contract, service or API change is required.
 
 ## Known limitations
 
-- **AirLLM has not been run against a live model.** The adapter follows the documented
-  API and is covered by a fake runtime; loading, tokenisation and GPU behaviour still
-  need validation on real hardware. Token counts for AirLLM come from its tokenizer and
-  are labelled `usage_source: tokenizer`.
+- **AirLLM live coverage is one small model on one machine.** The adapter was validated
+  with `Qwen/Qwen2.5-1.5B-Instruct` via AirLLM 4.0.1, but it streams layers from disk at
+  about 0.15 tokens/s here, so it is integration-only. The 0.5B model fails with a
+  tensor-shape error, 3B decodes at about 0.07 tokens/s, and 7B was not downloaded.
+  Token counts for AirLLM come from its tokenizer and are labelled
+  `usage_source: tokenizer`.
 - **AirLLM cancellation is cooperative.** A timed-out generation runs in a daemon worker
   thread that cannot be force-killed. The provider runs the engine on that single-owner
   worker, so a timed-out `generate` keeps the model busy and the next request queues behind
