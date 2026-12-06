@@ -44,14 +44,42 @@ public sealed class DraftCommand
     /// fails only on typed brief constraints, makes one repair attempt with those
     /// findings and records both attempts, including a repair that failed.
     /// </summary>
-    public async Task<int> ExecuteAsync(
+    public Task<int> ExecuteAsync(
         string briefPath,
         InferenceTarget target,
         TextWriter output,
         TextWriter error,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ExecuteCoreAsync(
+            briefPath, target, _store, projectId: null, episodeId: null,
+            output, error, cancellationToken);
+
+    /// <summary>Streams a draft into a selected project or episode scope.</summary>
+    public Task<int> ExecuteAsync(
+        string briefPath,
+        InferenceTarget target,
+        DraftStore store,
+        string? projectId,
+        string? episodeId,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteCoreAsync(
+            briefPath, target, store, projectId, episodeId,
+            output, error, cancellationToken);
+
+    private async Task<int> ExecuteCoreAsync(
+        string briefPath,
+        InferenceTarget target,
+        DraftStore store,
+        string? projectId,
+        string? episodeId,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(store);
         ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
@@ -90,13 +118,15 @@ public sealed class DraftCommand
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
-        var stored = await _store
+        var stored = await store
             .SaveAsync(
                 brief,
                 outcome.Draft,
                 outcome.Lint,
                 outcome.PromptVersion,
                 outcome.Attempts,
+                projectId,
+                episodeId,
                 cancellationToken)
             .ConfigureAwait(false);
 

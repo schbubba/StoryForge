@@ -190,8 +190,17 @@ STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
 # --drafts <dir> writes records somewhere other than ./drafts
 # --provider <id> and --model <id> pin the service selection for one run
 
+# Project-scoped draft: resolves the project hierarchy and writes under
+# projects/demo/drafts/. --episode is optional.
+dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json \
+  --project demo --episode episode-1
+
 # Validate a brief offline: every bad field by path, plus assembled prompt size.
 dotnet run --project src/StoryForge.App -- validate --brief src/StoryForge.App/briefs/example.json
+
+# Validate project and episode selection without writing or calling the service.
+dotnet run --project src/StoryForge.App -- validate --brief src/StoryForge.App/briefs/example.json \
+  --project demo --episode episode-1
 
 # Check the service, its models and whether the brief's budget fits any model.
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
@@ -219,12 +228,14 @@ dotnet run --project src/StoryForge.App -- project import --id demo --drafts dra
 ### Projects
 
 `project` manages the per-project SQLite database. It is the future home for the
-story bible and artifact lineage; this first slice stores only project identity
-and the schema version.
+story bible and artifact lineage; schema v2 stores project identity and the
+optional series/season/episode hierarchy. Project-scoped draft records live under
+the project directory.
 
 ```text
 projects/demo/
     project.db
+    drafts/
 ```
 
 `project.db` uses `PRAGMA user_version = 2`; there is no migration-history table yet.
@@ -244,6 +255,11 @@ table, or a schema newer than this build. `project show` is an alias for `projec
 open`. `project list` scans immediate project directories, ignores directories
 without a `project.db`, and reports any unreadable project database as an error rather
 than silently hiding it.
+
+`draft --project <slug>` writes records under `projects/<id>/drafts/` and records
+the project and optional episode ids. `validate --project <slug>` checks the same
+project and episode selection read-only. `--project` and `--drafts` are mutually
+exclusive; `--episode` requires `--project`.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import
@@ -316,8 +332,9 @@ drafts/20261206T093000Z-req9/
     record.json   # brief, provenance, lint, prompt version and attempts
 ```
 
-`record.json` carries `schemaVersion` (currently 5), the directory id, the creation
-time in UTC, `promptVersion` (the kept draft's template), the full brief
+`record.json` carries `schemaVersion` (currently 6), the directory id, the creation
+time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
+`episodeId` scope fields for project-scoped runs, the full brief
 (including cast and constraints), a `request` object (`maxTokens`, optional
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
@@ -337,7 +354,8 @@ Same-second runs get a numeric suffix rather than overwriting each other.
 stays tied to the exact prompt even after the template changes. Records written
 before schema 2 have no `request` object; records before schema 3 have no `timing`
 or `engine` object; records before schema 4 have no `attempts` array; records
-before schema 5 only list completed attempts. All remain readable by `compare`.
+before schema 5 only list completed attempts; records before schema 6 have no
+project scope fields. All remain readable by `compare`.
 
 Timing starts when the request is sent. `durationMs` ends at the completed frame;
 `firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the

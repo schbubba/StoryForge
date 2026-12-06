@@ -53,12 +53,32 @@ public sealed class DraftStore
     }
 
     /// <summary>Writes the draft and its record, returning where they landed.</summary>
-    public async Task<StoredDraft> SaveAsync(
+    public Task<StoredDraft> SaveAsync(
         EpisodeBrief brief,
         EpisodeDraft draft,
         LintReport lint,
         string promptVersion,
         IReadOnlyList<DraftAttempt>? attempts = null,
+        CancellationToken cancellationToken = default) =>
+        SaveAsync(
+            brief,
+            draft,
+            lint,
+            promptVersion,
+            attempts,
+            projectId: null,
+            episodeId: null,
+            cancellationToken: cancellationToken);
+
+    /// <summary>Writes a draft record with its optional project and episode scope.</summary>
+    public async Task<StoredDraft> SaveAsync(
+        EpisodeBrief brief,
+        EpisodeDraft draft,
+        LintReport lint,
+        string promptVersion,
+        IReadOnlyList<DraftAttempt>? attempts,
+        string? projectId,
+        string? episodeId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
@@ -80,6 +100,8 @@ public sealed class DraftStore
             Id = Path.GetFileName(directory),
             CreatedAt = now,
             PromptVersion = promptVersion,
+            ProjectId = projectId,
+            EpisodeId = episodeId,
             Brief = brief,
             Draft = draft,
             Lint = lint,
@@ -291,6 +313,8 @@ public sealed class DraftStore
             Id = RequiredString(record, "id"),
             CreatedAt = record.GetProperty("createdAt").GetDateTimeOffset(),
             Title = RequiredString(record.GetProperty("brief"), "title"),
+            ProjectId = OptionalString(record, "projectId"),
+            EpisodeId = OptionalString(record, "episodeId"),
             ProviderId = OptionalString(draft, "providerId"),
             ModelId = OptionalString(draft, "modelId"),
             WordCount = lint.GetProperty("wordCount").GetInt32(),
@@ -362,6 +386,8 @@ public sealed class DraftStore
         record.Id,
         record.CreatedAt,
         record.PromptVersion,
+        record.ProjectId,
+        record.EpisodeId,
         new StoredRequestDocument(
             record.Draft.RequestedMaxTokens,
             record.Draft.RequestedProviderId,
@@ -457,6 +483,8 @@ internal sealed record StoredRecordDocument(
     string Id,
     DateTimeOffset CreatedAt,
     string PromptVersion,
+    string? ProjectId,
+    string? EpisodeId,
     StoredRequestDocument? Request,
     StoredBriefDocument Brief,
     StoredDraftDocument Draft,

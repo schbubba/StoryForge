@@ -36,6 +36,8 @@ public sealed class DraftStoreTests
             var record = document.RootElement;
 
             Assert.Equal(DraftRecord.CurrentSchemaVersion, record.GetProperty("schemaVersion").GetInt32());
+            Assert.False(record.TryGetProperty("projectId", out _));
+            Assert.False(record.TryGetProperty("episodeId", out _));
             Assert.Equal(Path.GetFileName(stored.Directory), record.GetProperty("id").GetString());
             Assert.Equal(
                 EpisodePromptBuilder.Version,
@@ -79,6 +81,42 @@ public sealed class DraftStoreTests
             Assert.True(storedLint.GetProperty("passed").GetBoolean());
             Assert.Equal(3, storedLint.GetProperty("wordCount").GetInt32());
             Assert.Empty(storedLint.GetProperty("findings").EnumerateArray());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Writes_project_and_episode_scope_into_the_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var stored = await store.SaveAsync(
+                brief,
+                draft,
+                lint,
+                EpisodePromptBuilder.Version,
+                attempts: null,
+                projectId: "demo",
+                episodeId: "episode-1");
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var record = document.RootElement;
+
+            Assert.Equal(6, record.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("demo", record.GetProperty("projectId").GetString());
+            Assert.Equal("episode-1", record.GetProperty("episodeId").GetString());
         }
         finally
         {

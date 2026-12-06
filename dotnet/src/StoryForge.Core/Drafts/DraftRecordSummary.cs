@@ -12,6 +12,12 @@ public sealed record DraftRecordSummary
 
     public required string Title { get; init; }
 
+    /// <summary>Project selected for a project-scoped draft; absent in flat mode.</summary>
+    public string? ProjectId { get; init; }
+
+    /// <summary>Episode selected for a project-scoped draft, when one was chosen.</summary>
+    public string? EpisodeId { get; init; }
+
     public string? ProviderId { get; init; }
 
     public string? ModelId { get; init; }

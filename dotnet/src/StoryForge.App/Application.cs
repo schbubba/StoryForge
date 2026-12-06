@@ -25,8 +25,11 @@ public static class Application
         + "\n"
         + "Usage:\n"
         + "  StoryForge.App draft --brief <path> [--provider <id>] [--model <id>] [--drafts <dir>]\n"
+        + "  StoryForge.App draft --brief <path> --project <slug> [--episode <slug>]\n"
+        + "      [--projects <dir>] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
-        + "  StoryForge.App validate --brief <path>\n"
+        + "  StoryForge.App validate --brief <path> [--project <slug> [--episode <slug>]\n"
+        + "      [--projects <dir>]]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -64,8 +67,10 @@ public static class Application
         + "identity plus optional series, seasons and episodes hierarchy tables. Local\n"
         + "hierarchy ids are lowercase slugs scoped to the project. A read-only v1\n"
         + "database reports identity only until opened for writing and migrated.\n"
-        + "project list scans the workspace read-only; project show is an alias for\n"
-        + "project open. project import --dry-run reads\n"
+        + "With --project, draft writes under projects/<id>/drafts/ and both draft and\n"
+        + "validate resolve project and optional episode selection; --project and\n"
+        + "--drafts are mutually exclusive. project list scans the workspace read-only;\n"
+        + "project show is an alias for project open. project import --dry-run reads\n"
         + "existing drafts/*/record.json files and reports what a future import would\n"
         + "accept; it writes nothing, and actual import is not implemented yet.\n"
         + "\n"
@@ -142,6 +147,7 @@ public static class Application
             builder.Services.AddSingleton<RateCommand>();
             builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
             builder.Services.AddSingleton<SqliteProjectStore>();
+            builder.Services.AddSingleton<ProjectWorkspaceResolver>();
             builder.Services.AddSingleton<LegacyDraftImportPlanner>();
             builder.Services.AddSingleton<ProjectCommand>();
 
@@ -157,12 +163,39 @@ public static class Application
             var target = new InferenceTarget(parsed.ProviderId, parsed.ModelId);
             try
             {
+                ProjectWorkspace? workspace = null;
+                if ((parsed.Kind is CommandKind.Draft or CommandKind.Validate)
+                    && parsed.ProjectId is not null)
+                {
+                    workspace = await host.Services
+                        .GetRequiredService<ProjectWorkspaceResolver>()
+                        .ResolveAsync(
+                            parsed.ProjectId,
+                            parsed.EpisodeId,
+                            forWriting: parsed.Kind == CommandKind.Draft,
+                            cancellationToken: cancellation.Token)
+                        .ConfigureAwait(false);
+                }
+
+                var draftStore = workspace is null
+                    ? host.Services.GetRequiredService<DraftStore>()
+                    : new DraftStore(
+                        new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+                        host.Services.GetRequiredService<TimeProvider>());
+
                 return parsed.Kind switch
                 {
                     CommandKind.Draft => await host.Services
                         .GetRequiredService<DraftCommand>()
                         .ExecuteAsync(
-                            parsed.BriefPath!, target, output, error, cancellation.Token)
+                            parsed.BriefPath!,
+                            target,
+                            draftStore,
+                            workspace?.Project.Project.Id,
+                            workspace?.Episode?.Id,
+                            output,
+                            error,
+                            cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.Doctor => await host.Services
@@ -180,6 +213,7 @@ public static class Application
                         .GetRequiredService<ValidateCommand>()
                         .ExecuteAsync(
                             parsed.BriefPath!,
+                            workspace,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),

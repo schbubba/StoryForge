@@ -12,7 +12,7 @@ namespace StoryForge.Core.Drafts;
 public sealed record DraftRecord
 {
     /// <summary>Version of this record shape, so old files stay readable.</summary>
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 6;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -23,6 +23,12 @@ public sealed record DraftRecord
 
     /// <summary>Prompt template version that produced the draft.</summary>
     public required string PromptVersion { get; init; }
+
+    /// <summary>Project selected for a project-scoped draft; null in flat mode.</summary>
+    public string? ProjectId { get; init; }
+
+    /// <summary>Episode selected for a project-scoped draft, when one was chosen.</summary>
+    public string? EpisodeId { get; init; }
 
     public required EpisodeBrief Brief { get; init; }
 
