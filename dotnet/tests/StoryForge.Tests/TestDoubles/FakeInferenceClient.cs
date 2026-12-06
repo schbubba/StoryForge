@@ -31,6 +31,12 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
     /// <summary>Models returned by <see cref="ListModelsAsync"/>.</summary>
     public IReadOnlyList<ModelDescriptor> Models { get; set; } = Array.Empty<ModelDescriptor>();
 
+    /// <summary>Provider returned by <see cref="GetProviderAsync"/>; unset throws.</summary>
+    public ProviderDescriptor? Provider { get; set; }
+
+    /// <summary>Model returned by <see cref="GetModelAsync"/>; unset throws.</summary>
+    public ModelDescriptor? Model { get; set; }
+
     /// <summary>When set, discovery calls fault with it instead of answering.</summary>
     public Exception? DiscoveryFailure { get; set; }
 
@@ -59,7 +65,10 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
 
     public Task<ProviderDescriptor> GetProviderAsync(
         string providerId,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default) =>
+        Provider is null
+            ? throw new NotSupportedException()
+            : Task.FromResult(Provider);
 
     public Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
         string? providerId = null,
@@ -82,7 +91,21 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
     public Task<ModelDescriptor> GetModelAsync(
         string modelId,
         string? providerId = null,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        if (Model is not null)
+        {
+            return Task.FromResult(Model);
+        }
+
+        return Models.FirstOrDefault(model =>
+                string.Equals(model.ModelId, modelId, StringComparison.Ordinal)
+                && (providerId is null
+                    || string.Equals(model.ProviderId, providerId, StringComparison.Ordinal)))
+            is ModelDescriptor match
+                ? Task.FromResult(match)
+                : throw new NotSupportedException();
+    }
 
     public Task<CapabilityReport> GetCapabilitiesAsync(CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();

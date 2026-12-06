@@ -33,6 +33,18 @@ public sealed record DraftRecordSummary
     /// <summary>Requested output budget; absent in records written before schema 2.</summary>
     public int? MaxTokens { get; init; }
 
+    /// <summary>Wall-clock generation time; absent in records written before schema 3.</summary>
+    public double? DurationMs { get; init; }
+
+    /// <summary>Time to the first text delta; absent in records written before schema 3.</summary>
+    public double? FirstTokenMs { get; init; }
+
+    public string? ProviderVersion { get; init; }
+
+    public string? Backend { get; init; }
+
+    public string? Device { get; init; }
+
     /// <summary>Human score, once the draft has been rated.</summary>
     public int? Rating { get; init; }
 

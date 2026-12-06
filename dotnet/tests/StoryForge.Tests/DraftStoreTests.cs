@@ -51,9 +51,26 @@ public sealed class DraftStoreTests
             Assert.Equal("Stop", storedDraft.GetProperty("finishReason").GetString());
             Assert.Equal("draft.md", storedDraft.GetProperty("textFile").GetString());
             Assert.Equal(25, storedDraft.GetProperty("usage").GetProperty("totalTokens").GetInt32());
+            Assert.Equal(
+                12345.6,
+                storedDraft.GetProperty("timing").GetProperty("durationMs").GetDouble());
+            Assert.Equal(
+                456.7,
+                storedDraft.GetProperty("timing").GetProperty("firstTokenMs").GetDouble());
+            Assert.Equal(
+                "2.3.0",
+                storedDraft.GetProperty("engine").GetProperty("providerVersion").GetString());
+            Assert.Equal(
+                "vulkan",
+                storedDraft.GetProperty("engine").GetProperty("backend").GetString());
+            Assert.Equal(
+                "cuda:0",
+                storedDraft.GetProperty("engine").GetProperty("device").GetString());
 
             var storedRequest = record.GetProperty("request");
             Assert.Equal(1680, storedRequest.GetProperty("maxTokens").GetInt32());
+            Assert.Equal("mock", storedRequest.GetProperty("providerId").GetString());
+            Assert.Equal("mock-7b", storedRequest.GetProperty("modelId").GetString());
             Assert.Equal(0.7, storedRequest.GetProperty("temperature").GetDouble());
             Assert.Equal(42, storedRequest.GetProperty("seed").GetInt32());
             Assert.Equal("abc123", storedRequest.GetProperty("promptHash").GetString());
@@ -218,6 +235,11 @@ public sealed class DraftStoreTests
             Assert.Equal("Stop", summary.FinishReason);
             Assert.Equal(25, summary.TotalTokens);
             Assert.Equal(1680, summary.MaxTokens);
+            Assert.Equal(12345.6, summary.DurationMs);
+            Assert.Equal(456.7, summary.FirstTokenMs);
+            Assert.Equal("2.3.0", summary.ProviderVersion);
+            Assert.Equal("vulkan", summary.Backend);
+            Assert.Equal("cuda:0", summary.Device);
             Assert.Equal("mock", summary.ProviderId);
             Assert.Equal("mock-7b", summary.ModelId);
             Assert.Equal(EpisodePromptBuilder.Version, summary.PromptVersion);
@@ -264,6 +286,11 @@ public sealed class DraftStoreTests
             Assert.Null(summary.MaxTokens);
             Assert.Null(summary.TotalTokens);
             Assert.Null(summary.TargetWordCount);
+            Assert.Null(summary.DurationMs);
+            Assert.Null(summary.FirstTokenMs);
+            Assert.Null(summary.ProviderVersion);
+            Assert.Null(summary.Backend);
+            Assert.Null(summary.Device);
         }
         finally
         {

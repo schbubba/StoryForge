@@ -4,8 +4,11 @@ namespace StoryForge.Core.Episodes;
 public interface IEpisodeDraftingService
 {
     /// <summary>
-    /// Streams one draft.
+    /// Streams one draft, optionally pinning the provider and model.
     /// </summary>
+    /// <param name="target">
+    /// Provider and/or model to request; unset values are chosen by the service.
+    /// </param>
     /// <remarks>
     /// Yields text deltas followed by exactly one <see cref="EpisodeDraftCompleted"/>.
     /// Failures of the inference service propagate as
@@ -14,5 +17,6 @@ public interface IEpisodeDraftingService
     /// </remarks>
     IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
+        InferenceTarget? target = null,
         CancellationToken cancellationToken = default);
 }

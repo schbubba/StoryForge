@@ -10,7 +10,7 @@ namespace StoryForge.Core.Drafts;
 public sealed record DraftRecord
 {
     /// <summary>Version of this record shape, so old files stay readable.</summary>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 

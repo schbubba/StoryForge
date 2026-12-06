@@ -50,11 +50,32 @@ public sealed class EpisodeDraftingServiceTests
         await CollectAsync(service.DraftAsync(SampleData.Brief()));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Null(request.Provider);
         Assert.Null(request.Model);
         Assert.Null(request.Selection);
         var messages = request.Messages.ToArray();
         Assert.Equal(2, messages.Length);
         Assert.Contains("Title: The Quiet Part", messages[1].Content!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sends_the_selected_provider_and_model()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(providerId: "colibri", modelId: "inkling-2-mini-colibri"),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+        var target = new InferenceTarget("colibri", "inkling-2-mini-colibri");
+
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), target));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Equal("colibri", request.Provider);
+        Assert.Equal("inkling-2-mini-colibri", request.Model);
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal("colibri", draft.RequestedProviderId);
+        Assert.Equal("inkling-2-mini-colibri", draft.RequestedModelId);
     }
 
     [Fact]
@@ -144,6 +165,8 @@ public sealed class EpisodeDraftingServiceTests
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal(string.Empty, draft.Text);
         Assert.Equal(FinishReason.Length, draft.FinishReason);
+        Assert.NotNull(draft.DurationMs);
+        Assert.Null(draft.FirstTokenMs);
     }
 
     [Fact]
@@ -189,7 +212,8 @@ public sealed class EpisodeDraftingServiceTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
-            await foreach (var draftEvent in service.DraftAsync(SampleData.Brief(), cancellation.Token))
+            await foreach (var draftEvent in service.DraftAsync(
+                SampleData.Brief(), cancellationToken: cancellation.Token))
             {
                 received.Add(draftEvent);
                 cancellation.Cancel();
@@ -232,6 +256,57 @@ public sealed class EpisodeDraftingServiceTests
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Null(request.Parameters.Temperature);
         Assert.Null(request.Parameters.Seed);
+    }
+
+    [Fact]
+    public async Task Records_timing_and_engine_provenance()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done())
+        {
+            Provider = new ProviderDescriptor
+            {
+                ProviderId = "mock",
+                DisplayName = "Mock provider",
+                Version = "2.3.0",
+                Transport = "http",
+                Status = ProviderStatus.Available,
+                Capabilities = new ProviderCapabilities(),
+                Health = new HealthReport
+                {
+                    Status = HealthStatus.Healthy,
+                    Details = new Dictionary<string, System.Text.Json.JsonElement>
+                    {
+                        ["device"] = System.Text.Json.JsonSerializer.SerializeToElement("cuda:0"),
+                    },
+                },
+                Metadata = new Dictionary<string, System.Text.Json.JsonElement>
+                {
+                    ["backend"] = System.Text.Json.JsonSerializer.SerializeToElement("vulkan"),
+                },
+            },
+            Model = new ModelDescriptor
+            {
+                ModelId = "mock-7b",
+                ProviderId = "mock",
+                QualifiedId = "mock:mock-7b",
+                State = ModelState.Loaded,
+                Capabilities = new ModelCapabilities(),
+            },
+        };
+        var service = CreateService(client);
+
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal("2.3.0", draft.ProviderVersion);
+        Assert.Equal("vulkan", draft.Backend);
+        Assert.Equal("cuda:0", draft.Device);
+        Assert.NotNull(draft.DurationMs);
+        Assert.NotNull(draft.FirstTokenMs);
+        Assert.True(draft.FirstTokenMs <= draft.DurationMs);
     }
 
     [Fact]

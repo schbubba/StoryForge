@@ -188,12 +188,15 @@ PYTHONPATH=../src ../.venv/Scripts/python ../scripts/serve_mock_inference.py --p
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json
 # --drafts <dir> writes records somewhere other than ./drafts
+# --provider <id> and --model <id> pin the service selection for one run
 
 # Check the service, its models and whether the brief's budget fits any model.
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- doctor --brief src/StoryForge.App/briefs/example.json
+# Restrict the check with --provider <id> / --model <id>; add --smoke for a live call
 
-# One row per stored draft: length, lint, rating, finish reason, tokens, budget, model.
+# One row per stored draft: length, lint, rating, finish reason, tokens, budget, model,
+# engine provenance and speed.
 dotnet run --project src/StoryForge.App -- compare
 
 # Score an existing record; the id is the compare row's id.
@@ -255,16 +258,23 @@ drafts/20261206T093000Z-req9/
     record.json   # brief, provenance, lint and prompt version
 ```
 
-`record.json` carries `schemaVersion` (currently 2), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 3), the directory id, the creation
 time in UTC, `promptVersion`, the full brief (including cast and constraints), a
-`request` object (`maxTokens`, `temperature`, `seed`, `promptHash`), the draft's
-provider/model/request id, token usage and finish reason, and the lint report. A
-`rating` object (`score`, `notes`, `ratedAt`) appears once the draft is rated. The text
-lives in `draft.md` so it stays diffable and editable. Same-second runs get a numeric
-suffix rather than overwriting each other. `promptHash` is the SHA-256 of the assembled
-system and user messages, so a draft stays tied to the exact prompt even after the
-template changes. Records written before schema 2 have no `request` object and are still
-readable by `compare`.
+`request` object (`maxTokens`, optional `providerId`/`modelId`, `temperature`, `seed`,
+`promptHash`), the draft's actual provider/model/request id, token usage and finish
+reason, a `timing` object (`durationMs`, `firstTokenMs`), an `engine` object
+(`providerVersion`, `backend`, `device`) and the lint report. A `rating` object
+(`score`, `notes`, `ratedAt`) appears once the draft is rated. The text lives in
+`draft.md` so it stays diffable and editable. Same-second runs get a numeric suffix
+rather than overwriting each other. `promptHash` is the SHA-256 of the assembled system
+and user messages, so a draft stays tied to the exact prompt even after the template
+changes. Records written before schema 2 have no `request` object; records before
+schema 3 have no `timing` or `engine` object. Both remain readable by `compare`.
+
+Timing starts when the request is sent. `durationMs` ends at the completed frame;
+`firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the
+provider and model descriptors after a successful stream and is best-effort: a
+provider that does not report a version, backend or device leaves that field absent.
 
 ### Deterministic lint
 
@@ -296,10 +306,12 @@ divider is not treated as markdown emphasis.
 
 `doctor` reads the configured service before any engine time is spent. It reports health,
 contract version, every model with its state and `max_output_tokens`, and — when given
-`--brief` — the derived budget and whether each model's output cap can hold it. It is
-read-only by default and exits `5` when health is not healthy, no models are available,
-or every known cap is below the budget. An unknown cap is reported as such and does not
-fail the check, because it cannot be verified.
+`--brief` — the derived budget and whether each model's output cap can hold it. With
+`--provider` and/or `--model` it restricts the model list, budget fit and smoke request
+to that selection; a selection that matches nothing is a problem. It is read-only by
+default and exits `5` when health is not healthy, no models are available, or every
+known cap is below the budget. An unknown cap is reported as such and does not fail the
+check, because it cannot be verified.
 
 `doctor --smoke` is the opt-in live check. It sends one generation request using
 `briefs/smoke.json` (or the `--brief` path when supplied), capped at 16 output tokens,
@@ -311,10 +323,11 @@ the smoke check is skipped unless `--smoke` is passed.
 
 `compare` reads every `record.json` under the drafts directory and prints a table ordered
 by creation time: words against target, lint verdict (`fail 2e/1w` counts errors and
-warnings), human rating, finish reason, total tokens, requested budget, provider/model
-and prompt version. Records from before request parameters existed show `-` for budget
-and tokens. A malformed record fails the command with its path instead of being skipped
-silently.
+warnings), human rating, finish reason, total tokens, requested budget, provider/model,
+engine version, backend, device, duration, first-token time and prompt version. Records
+from before request parameters existed show `-` for budget and tokens; records from
+before schema 3 show `-` for timing and engine fields. A malformed record fails the
+command with its path instead of being skipped silently.
 
 ### Ratings
 
@@ -342,8 +355,10 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Drafting:Seed` | unset (provider default) |
 | `StoryForge:Drafts:Directory` | `drafts` |
 
-The provider and model are not chosen here: the request leaves them unset so the
-service selects from what is available, and the record captures which model answered.
+By default the provider and model are not chosen here: the request leaves them unset so
+the service selects from what is available, and the record captures which model
+answered. `draft --provider` / `--model` (and the same flags on `doctor`) pin that
+selection for one run without changing configuration.
 
 The request's `max_tokens` is derived from the brief so a draft can reach the requested
 runtime instead of stopping at the provider's default: `targetWords` when given,
