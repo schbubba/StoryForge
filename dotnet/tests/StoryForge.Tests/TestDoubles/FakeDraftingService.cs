@@ -7,13 +7,16 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 {
     private readonly IEnumerable<EpisodeDraftEvent> _events;
     private readonly IEnumerable<EpisodeDraftEvent> _repairEvents;
+    private readonly Exception? _repairFailure;
 
     public FakeDraftingService(
         IEnumerable<EpisodeDraftEvent> events,
-        IEnumerable<EpisodeDraftEvent>? repairEvents = null)
+        IEnumerable<EpisodeDraftEvent>? repairEvents = null,
+        Exception? repairFailure = null)
     {
         _events = events;
         _repairEvents = repairEvents ?? Array.Empty<EpisodeDraftEvent>();
+        _repairFailure = repairFailure;
     }
 
     public int DraftCallCount { get; private set; }
@@ -60,6 +63,12 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
         LastRepairPreviousDraft = previousDraft;
         LastRepairFindings = findings.ToArray();
         LastRepairTarget = target;
+
+        if (_repairFailure is not null)
+        {
+            throw _repairFailure;
+        }
+
         foreach (var draftEvent in _repairEvents)
         {
             cancellationToken.ThrowIfCancellationRequested();
