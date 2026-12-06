@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # Pushes to a feature branch do not build: the pull request does. A merge to
+  # main builds once, on the merged commit.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
