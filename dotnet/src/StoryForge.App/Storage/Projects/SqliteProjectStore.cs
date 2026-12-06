@@ -1,5 +1,6 @@
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Story;
 
 namespace StoryForge.App.Storage.Projects;
 
@@ -49,7 +50,7 @@ public sealed class SqliteProjectStore
     /// <summary>Absolute projects root.</summary>
     public string Directory => _root;
 
-    /// <summary>Creates a project directory and initializes schema v4.</summary>
+    /// <summary>Creates a project directory and initializes schema v5.</summary>
     public async Task<StoredProject> CreateAsync(
         string id,
         string title,
@@ -246,6 +247,74 @@ public sealed class SqliteProjectStore
 
         await database
             .ReplaceHierarchyAsync(connection, hierarchy, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Loads the project story bible without writing or migrating. A schema-4
+    /// project must be opened for writing first.
+    /// </summary>
+    public async Task<StoryBible> LoadStoryBibleAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        var safeId = Project.ValidateId(id);
+        var directory = ProjectPath(safeId);
+        if (!System.IO.Directory.Exists(directory))
+        {
+            throw new InvalidDataException(
+                $"Project '{safeId}' does not exist at '{directory}'.");
+        }
+
+        var database = new ProjectDatabase(directory);
+        await using var connection = await database
+            .OpenAsync(create: false, readOnly: true, cancellationToken)
+            .ConfigureAwait(false);
+        var project = await database
+            .ReadProjectAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(project.Id, safeId, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Project database '{database.DatabasePath}' contains project '{project.Id}'.");
+        }
+
+        return await database
+            .ReadStoryBibleAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Saves the story bible as a unit, migrating the database if needed.</summary>
+    public async Task SaveStoryBibleAsync(
+        string id,
+        StoryBible bible,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bible);
+
+        var safeId = Project.ValidateId(id);
+        var directory = ProjectPath(safeId);
+        if (!System.IO.Directory.Exists(directory))
+        {
+            throw new InvalidDataException(
+                $"Project '{safeId}' does not exist at '{directory}'.");
+        }
+
+        var database = new ProjectDatabase(directory);
+        await using var connection = await database
+            .OpenAsync(create: false, readOnly: false, cancellationToken)
+            .ConfigureAwait(false);
+        var project = await database
+            .ReadProjectAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(project.Id, safeId, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Project database '{database.DatabasePath}' contains project '{project.Id}'.");
+        }
+
+        await database
+            .ReplaceStoryBibleAsync(connection, bible, cancellationToken)
             .ConfigureAwait(false);
     }
 

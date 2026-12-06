@@ -266,11 +266,15 @@ projects/demo/
     drafts/
 ```
 
-`project.db` uses `PRAGMA user_version = 4`; there is no migration-history table yet.
+`project.db` uses `PRAGMA user_version = 5`; there is no migration-history table yet.
 Schema v3 adds optional `series`, `seasons` and `episodes` tables with a 1-based
 contiguous `position` within each sibling scope to the original `projects` table.
 Schema v4 adds `artifact_nodes` and `artifact_edges`: one row per immutable artifact
-version and one row per child-to-parent input edge.
+version and one row per child-to-parent input edge. Schema v5 adds the story bible:
+`story_bible_meta`, `characters`, `character_relationships` and `character_states`.
+Characters, relationships and states carry a 1-based `position`, so the order a story
+bible was saved with is the order it is read back in. The story-bible content schema
+is versioned separately; this build reads version 1.
 Hierarchy ids are lowercase slugs unique within the project; each project database
 is its own boundary, so the hierarchy tables have no project id.
 Seasons belong to a series; episodes may attach directly to the project, to a series,
@@ -278,11 +282,11 @@ or to a season, and an episode with a season must also name its series. Series
 positions are scoped to the project, season positions to their series, and episode
 positions to their season, series or the project when no parent is set.
 Titles are trimmed, non-empty and at most 200 characters. A v1 database is migrated
-through v2 and v3 to v4 when opened for writing; a v2 database migrates through v3
-to v4. v2 positions are assigned from the existing `created_at, id` order. Read-only
+through v2, v3 and v4 to v5 when opened for writing; a v2 database migrates through
+v3 to v5. v2 positions are assigned from the existing `created_at, id` order. Read-only
 opens of v1 report identity only and refuse hierarchy reads; a read-only v2 open
-derives positions in memory without migrating, and a read-only v3 open has no
-artifact graph tables.
+derives positions in memory without migrating, a read-only v3 open has no artifact
+graph tables, and a read-only v4 open has no story-bible tables.
 Commands accept `--projects <dir>`; the default is `projects`
 (`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
 temporary directory and renames it into place, so a failed create leaves no
@@ -337,6 +341,17 @@ whose scope is inconsistent, are reported and skipped. If a graph commit succeed
 but an identity attach then fails, the node remains and the next run adopts it; the
 command reports it as unlinked. The command exits 3 when anything was skipped or
 unlinked.
+
+The story bible lives in the same project database. `StoryBible` contains validated
+`Character` entities addressed by stable slug id. A character keeps permanent traits
+(appearance, voice, personality, background, motivations, knowledge and
+relationships); clothing, injuries and temporary knowledge live in separate
+`CharacterState` rows scoped to an episode and optional scene. Character ids and names
+must be unique in the bible, names compare case-insensitively, relationships must
+point at another character, and permanent text or list fields are length-bounded.
+`SqliteProjectStore.SaveStoryBibleAsync` replaces the bible in one transaction;
+`LoadStoryBibleAsync` reads it without migrating. The character model is available to
+the application layer; a character-management CLI is a later slice.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

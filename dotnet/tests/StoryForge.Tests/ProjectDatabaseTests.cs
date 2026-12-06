@@ -8,7 +8,7 @@ namespace StoryForge.Tests;
 public sealed class ProjectDatabaseTests
 {
     [Fact]
-    public async Task Creates_schema_v4_and_stores_the_project_row()
+    public async Task Creates_schema_v5_and_stores_the_project_row()
     {
         var root = NewRoot();
         try
@@ -19,7 +19,7 @@ public sealed class ProjectDatabaseTests
             {
                 await database.InsertProjectAsync(connection, project);
 
-                Assert.Equal(4, ProjectDatabase.CurrentSchemaVersion);
+                Assert.Equal(5, ProjectDatabase.CurrentSchemaVersion);
                 Assert.Equal(ProjectDatabase.CurrentSchemaVersion, await UserVersionAsync(connection));
                 Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
                 Assert.Equal(
@@ -47,6 +47,18 @@ public sealed class ProjectDatabaseTests
                         connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' "
                         + "AND name IN ('artifact_nodes_episode', 'artifact_edges_parent');"));
+                Assert.Equal(
+                    "4",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('story_bible_meta', 'characters', "
+                        + "'character_relationships', 'character_states');"));
+                Assert.Equal(
+                    "1",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT schema_version FROM story_bible_meta WHERE id = 1;"));
             }
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
@@ -64,7 +76,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v1_to_v4_and_preserves_the_project()
+    public async Task Migrates_schema_v1_to_v5_and_preserves_the_project()
     {
         var root = NewRoot();
         try
@@ -75,7 +87,7 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(4, await UserVersionAsync(connection));
+                Assert.Equal(5, await UserVersionAsync(connection));
                 Assert.Equal("demo", (await database.ReadProjectAsync(connection)).Id);
                 Assert.Equal(
                     "3",
@@ -256,7 +268,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v2_to_v4_and_preserves_created_at_order()
+    public async Task Migrates_schema_v2_to_v5_and_preserves_created_at_order()
     {
         var root = NewRoot();
         try
@@ -267,7 +279,7 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(4, await UserVersionAsync(connection));
+                Assert.Equal(5, await UserVersionAsync(connection));
                 var loaded = await database.ReadHierarchyAsync(connection, project);
 
                 Assert.Equal(new[] { "s2", "s1" },
@@ -323,7 +335,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v3_to_v4_and_preserves_the_hierarchy()
+    public async Task Migrates_schema_v3_to_v5_and_preserves_the_hierarchy()
     {
         var root = NewRoot();
         try
@@ -334,7 +346,7 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(4, await UserVersionAsync(connection));
+                Assert.Equal(5, await UserVersionAsync(connection));
                 Assert.Equal(
                     "2",
                     await ScalarAsync(
@@ -349,6 +361,91 @@ public sealed class ProjectDatabaseTests
                     new[] { "e-project", "e-season" },
                     loaded.Episodes.Select(item => item.Id));
                 Assert.Equal(new[] { 1, 1 }, loaded.Episodes.Select(item => item.Position));
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Migrates_schema_v4_to_v5_and_creates_story_bible_tables()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV4DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                Assert.Equal(5, await UserVersionAsync(connection));
+                Assert.Equal(
+                    "4",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('story_bible_meta', 'characters', "
+                        + "'character_relationships', 'character_states');"));
+                Assert.Empty((await database.ReadStoryBibleAsync(connection)).Characters);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task V4_read_only_open_does_not_create_story_bible_tables()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV4DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: true))
+            {
+                Assert.Equal(4, await UserVersionAsync(connection));
+                Assert.Equal(
+                    "0",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('story_bible_meta', 'characters', "
+                        + "'character_relationships', 'character_states');"));
+
+                var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                    () => database.ReadStoryBibleAsync(connection));
+                Assert.Contains("open the project", exception.Message, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task V4_read_only_open_still_reads_the_artifact_graph()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV4DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: true))
+            {
+                Assert.Equal(4, await UserVersionAsync(connection));
+                var graph = await database.ReadArtifactGraphAsync(connection, "demo");
+                Assert.Equal("demo", graph.ProjectId);
+                Assert.Empty(graph.Nodes);
             }
         }
         finally
@@ -672,6 +769,77 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
+    public async Task Enforces_story_bible_uniqueness_and_shape_constraints()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(
+                connection, Project.Create("demo", "Demo", SampleData.Now));
+            await ExecuteAsync(connection, """
+                INSERT INTO characters
+                    (id, name, motivations, knowledge, created_at, position)
+                VALUES
+                    ('mara', 'Mara Vance', '[]', '[]',
+                     '2026-12-06T09:30:00+00:00', 1);
+                """);
+
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO characters
+                        (id, name, motivations, knowledge, created_at, position)
+                    VALUES
+                        ('other', 'mara vance', '[]', '[]',
+                         '2026-12-06T09:31:00+00:00', 2);
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO characters
+                        (id, name, motivations, knowledge, created_at, position)
+                    VALUES
+                        ('mara', 'Another Mara', '[]', '[]',
+                         '2026-12-06T09:31:00+00:00', 2);
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO characters
+                        (id, name, motivations, knowledge, created_at, position)
+                    VALUES
+                        ('second', 'Second Mara', '[]', '[]',
+                         '2026-12-06T09:31:00+00:00', 1);
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO character_relationships
+                        (character_id, position, target_character_id, kind, description)
+                    VALUES
+                        ('mara', 1, 'mara', 'self', NULL);
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO character_relationships
+                        (character_id, position, target_character_id, kind, description)
+                    VALUES
+                        ('mara', 1, 'missing', 'sister', NULL);
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO character_states
+                        (character_id, position, episode_id, scene_number,
+                         clothing, injuries, temporary_knowledge)
+                    VALUES
+                        ('mara', 1, 'episode-1', 0, '[]', '[]', '[]');
+                    """));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_an_invalid_created_at_with_a_data_error()
     {
         var root = NewRoot();
@@ -832,6 +1000,20 @@ public sealed class ProjectDatabaseTests
         {
             DeleteRoot(root);
         }
+    }
+
+    private static async Task CreateV4DatabaseAsync(string root, Project project)
+    {
+        var database = new ProjectDatabase(root);
+        await using var connection = await database.OpenAsync(create: true, readOnly: false);
+        await database.InsertProjectAsync(connection, project);
+        await ExecuteAsync(connection, """
+            DROP TABLE character_states;
+            DROP TABLE character_relationships;
+            DROP TABLE characters;
+            DROP TABLE story_bible_meta;
+            PRAGMA user_version = 4;
+            """);
     }
 
     private static async Task CreateV1DatabaseAsync(string root, Project project)
