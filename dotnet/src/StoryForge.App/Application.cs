@@ -31,6 +31,8 @@ public static class Application
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
         + "  StoryForge.App project open --id <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project list [--projects <dir>]\n"
+        + "  StoryForge.App project show --id <slug> [--projects <dir>]\n"
         + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
         + "\n"
         + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
@@ -57,11 +59,12 @@ public static class Application
         + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
         + "the calibration data a model judge will later be measured against.\n"
         + "\n"
-        + "project create and project open manage a per-project SQLite database at\n"
-        + "projects/<id>/project.db. The database is schema version 1 and currently\n"
-        + "stores only the project identity. project import --dry-run reads existing\n"
-        + "drafts/*/record.json files and reports what a future import would accept;\n"
-        + "it writes nothing, and actual import is not implemented yet.\n"
+        + "project create, open, list and show manage a per-project SQLite database\n"
+        + "at projects/<id>/project.db. The database is schema version 1 and currently\n"
+        + "stores only the project identity. project list scans the workspace read-only;\n"
+        + "project show is an alias for project open. project import --dry-run reads\n"
+        + "existing drafts/*/record.json files and reports what a future import would\n"
+        + "accept; it writes nothing, and actual import is not implemented yet.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -208,6 +211,11 @@ public static class Application
                             parsed.ProjectId!,
                             output,
                             cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectList => await host.Services
+                        .GetRequiredService<ProjectCommand>()
+                        .ListAsync(output, cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.ProjectImport => await host.Services

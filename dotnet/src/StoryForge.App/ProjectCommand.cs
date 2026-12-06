@@ -4,8 +4,8 @@ using StoryForge.App.Storage.Projects;
 namespace StoryForge.App;
 
 /// <summary>
-/// Project lifecycle commands. This slice creates and opens a project database
-/// and validates legacy drafts; it does not import them.
+/// Project lifecycle commands. This slice creates, opens, lists and shows project
+/// databases and validates legacy drafts; it does not import them.
 /// </summary>
 public sealed class ProjectCommand
 {
@@ -45,6 +45,32 @@ public sealed class ProjectCommand
 
         var stored = await _store.OpenAsync(id, cancellationToken).ConfigureAwait(false);
         await WriteSummaryAsync(stored, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Reads every project in the workspace without changing it.</summary>
+    public async Task<int> ListAsync(
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+
+        var projects = await _store.ListAsync(cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"projects: {_store.Directory}").ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"count: {projects.Count.ToString(CultureInfo.InvariantCulture)}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync("id\ttitle\tcreated\tpath").ConfigureAwait(false);
+
+        foreach (var stored in projects)
+        {
+            await output.WriteLineAsync(
+                    $"{stored.Project.Id}\t{stored.Project.Title}\t"
+                    + $"{stored.Project.CreatedAt.ToString("O", CultureInfo.InvariantCulture)}\t"
+                    + stored.Directory)
+                .ConfigureAwait(false);
+        }
+
         return 0;
     }
 
@@ -108,6 +134,9 @@ public sealed class ProjectCommand
     {
         await output.WriteLineAsync($"project: {stored.Project.Id}").ConfigureAwait(false);
         await output.WriteLineAsync($"title: {stored.Project.Title}").ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"created: {stored.Project.CreatedAt.ToString("O", CultureInfo.InvariantCulture)}")
+            .ConfigureAwait(false);
         await output.WriteLineAsync($"path: {stored.Directory}").ConfigureAwait(false);
         await output.WriteLineAsync($"database: {stored.DatabasePath}").ConfigureAwait(false);
         await output.WriteLineAsync(

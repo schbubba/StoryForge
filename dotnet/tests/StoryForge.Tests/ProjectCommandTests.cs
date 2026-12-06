@@ -40,6 +40,131 @@ public sealed class ProjectCommandTests
     }
 
     [Fact]
+    public async Task Lists_projects_in_id_order_and_ignores_non_project_directories()
+    {
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            await command.CreateAsync("zeta", "Zeta", TextWriter.Null);
+            await command.CreateAsync("alpha", "Alpha", TextWriter.Null);
+            var notes = Path.Combine(root, "notes");
+            Directory.CreateDirectory(notes);
+            await File.WriteAllTextAsync(Path.Combine(notes, "readme.txt"), "not a project");
+
+            var output = new StringWriter();
+            var code = await command.ListAsync(output);
+
+            var text = output.ToString();
+            Assert.Equal(0, code);
+            Assert.Contains($"projects: {root}", text, StringComparison.Ordinal);
+            Assert.Contains("count: 2", text, StringComparison.Ordinal);
+            Assert.Contains("id\ttitle\tcreated\tpath", text, StringComparison.Ordinal);
+            var alpha = text.IndexOf("alpha\tAlpha\t", StringComparison.Ordinal);
+            var zeta = text.IndexOf("zeta\tZeta\t", StringComparison.Ordinal);
+            Assert.True(alpha >= 0, "alpha row missing");
+            Assert.True(zeta >= 0, "zeta row missing");
+            Assert.True(alpha < zeta, "projects are not sorted by id");
+            Assert.DoesNotContain("notes", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Lists_an_empty_projects_root_without_creating_it()
+    {
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            var output = new StringWriter();
+
+            var code = await command.ListAsync(output);
+
+            Assert.Equal(0, code);
+            Assert.Contains("count: 0", output.ToString(), StringComparison.Ordinal);
+            Assert.False(Directory.Exists(root));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Application_runs_project_list_and_show_end_to_end()
+    {
+        var root = NewRoot();
+        try
+        {
+            await NewCommand(root).CreateAsync("demo", "Demo", TextWriter.Null);
+
+            var listOutput = new StringWriter();
+            var listError = new StringWriter();
+            var listCode = await Application.RunAsync(
+                new[] { "project", "list", "--projects", root },
+                listOutput,
+                listError);
+
+            Assert.Equal(0, listCode);
+            Assert.Contains("count: 1", listOutput.ToString(), StringComparison.Ordinal);
+            Assert.Contains("demo\tDemo\t", listOutput.ToString(), StringComparison.Ordinal);
+            Assert.Equal(string.Empty, listError.ToString());
+
+            var showOutput = new StringWriter();
+            var showError = new StringWriter();
+            var showCode = await Application.RunAsync(
+                new[] { "project", "show", "--id", "demo", "--projects", root },
+                showOutput,
+                showError);
+
+            Assert.Equal(0, showCode);
+            Assert.Contains("title: Demo", showOutput.ToString(), StringComparison.Ordinal);
+            Assert.Equal(string.Empty, showError.ToString());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Application_reports_a_corrupt_project_during_list_as_configuration_failure()
+    {
+        var root = NewRoot();
+        try
+        {
+            await NewCommand(root).CreateAsync("demo", "Demo", TextWriter.Null);
+            var databasePath = Path.Combine(root, "demo", "project.db");
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                $"Data Source={databasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var update = connection.CreateCommand();
+                update.CommandText = "UPDATE projects SET created_at = 'not-a-date';";
+                await update.ExecuteNonQueryAsync();
+            }
+
+            var output = new StringWriter();
+            var error = new StringWriter();
+            var code = await Application.RunAsync(
+                new[] { "project", "list", "--projects", root },
+                output,
+                error);
+
+            Assert.Equal(3, code);
+            Assert.Contains("invalid created_at", error.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Dry_run_reports_importable_records_and_leaves_the_database_unchanged()
     {
         var root = NewRoot();

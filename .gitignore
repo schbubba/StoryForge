@@ -24,6 +24,9 @@ obj/
 *.user
 .vs/
 
+# Kiota's generation log is machine-specific.
+.kiota.log
+
 # Freebuff project marker
 .freebuff/
 

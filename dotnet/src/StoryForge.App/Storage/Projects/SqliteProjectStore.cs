@@ -101,6 +101,36 @@ public sealed class SqliteProjectStore
         CancellationToken cancellationToken = default) =>
         await OpenCoreAsync(id, readOnly: true, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>
+    /// Lists projects by reading each immediate project database. Directories
+    /// without a project database are ignored; an unreadable database fails the
+    /// listing so a damaged project is not silently hidden.
+    /// </summary>
+    public async Task<IReadOnlyList<StoredProject>> ListAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!System.IO.Directory.Exists(_root))
+        {
+            return Array.Empty<StoredProject>();
+        }
+
+        var projects = new List<StoredProject>();
+        foreach (var directory in System.IO.Directory.EnumerateDirectories(_root))
+        {
+            if (!File.Exists(Path.Combine(directory, ProjectDatabase.FileName)))
+            {
+                continue;
+            }
+
+            var id = Path.GetFileName(directory);
+            projects.Add(await OpenReadOnlyAsync(id, cancellationToken).ConfigureAwait(false));
+        }
+
+        return projects
+            .OrderBy(project => project.Project.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     private async Task<StoredProject> OpenCoreAsync(
         string id,
         bool readOnly,
