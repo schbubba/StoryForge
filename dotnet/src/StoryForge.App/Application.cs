@@ -54,6 +54,7 @@ public static class Application
         + "  StoryForge.App project episode move --project <slug> --id <slug>\n"
         + "      (--before <slug> | --after <slug>) [--projects <dir>]\n"
         + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
+        + "  StoryForge.App project graph backfill --project <slug> [--dry-run] [--projects <dir>]\n"
         + "\n"
         + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
@@ -106,7 +107,9 @@ public static class Application
         + "project list scans the workspace read-only; project show is an alias for\n"
         + "project open. project import --dry-run reads existing drafts/*/record.json\n"
         + "files and reports what a future import would accept; it writes nothing, and\n"
-        + "actual import is not implemented yet.\n"
+        + "actual import is not implemented yet. project graph backfill repairs draft\n"
+        + "records that have no graph identity, including records committed before a\n"
+        + "record attach failed; --dry-run reports the changes without writing.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -188,6 +191,7 @@ public static class Application
             builder.Services.AddSingleton<ProjectWorkspaceResolver>();
             builder.Services.AddSingleton<LegacyDraftImportPlanner>();
             builder.Services.AddSingleton<ProjectCommand>();
+            builder.Services.AddSingleton<ProjectGraphCommand>();
             builder.Services.AddSingleton<ProjectHierarchyCommand>();
 
             using var host = builder.Build();
@@ -324,6 +328,15 @@ public static class Application
                         .ImportAsync(
                             parsed.ProjectId!,
                             parsed.DraftsPath!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectGraphBackfill => await host.Services
+                        .GetRequiredService<ProjectGraphCommand>()
+                        .BackfillAsync(
+                            parsed.ProjectId!,
+                            parsed.DryRun,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
