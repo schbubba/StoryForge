@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using StoryForge.App;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Projects;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -289,6 +291,160 @@ public sealed class ProjectCommandTests
     }
 
     [Fact]
+    public async Task Application_validates_a_project_and_episode_selection()
+    {
+        var root = NewRoot();
+        var briefPath = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var stored = await store.CreateAsync("demo", "Demo");
+            var series = Series.Create("series-1", "Series One", SampleData.Now);
+            var season = Season.Create("season-1", "series-1", "Season One", SampleData.Now);
+            var episode = Episode.Create(
+                "episode-1", "Episode One", "series-1", "season-1", SampleData.Now);
+            await store.SaveHierarchyAsync(
+                "demo",
+                new ProjectHierarchy(
+                    stored.Project,
+                    new[] { series },
+                    new[] { season },
+                    new[] { episode }));
+            await File.WriteAllTextAsync(
+                briefPath,
+                """{ "title": "The Quiet Part", "premise": "A dispatcher waits." }""");
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var code = await Application.RunAsync(
+                new[]
+                {
+                    "validate", "--brief", briefPath, "--project", "demo",
+                    "--episode", "episode-1", "--projects", root,
+                },
+                output,
+                error);
+
+            Assert.Equal(0, code);
+            Assert.Contains("project: demo", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("episode: episode-1", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("validate: ok", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(string.Empty, error.ToString());
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Application_validates_a_v1_project_without_an_episode_without_migrating()
+    {
+        var root = NewRoot();
+        var briefPath = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await CreateV1ProjectAsync(root, "demo", "Demo");
+            await File.WriteAllTextAsync(
+                briefPath,
+                """{ "title": "The Quiet Part", "premise": "A dispatcher waits." }""");
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var code = await Application.RunAsync(
+                new[]
+                {
+                    "validate", "--brief", briefPath, "--project", "demo",
+                    "--projects", root,
+                },
+                output,
+                error);
+
+            Assert.Equal(0, code);
+            Assert.Contains("project: demo", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(1, await UserVersionAsync(root));
+            Assert.Equal(string.Empty, error.ToString());
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Application_does_not_migrate_a_v1_project_when_the_brief_is_unusable()
+    {
+        var root = NewRoot();
+        var briefPath = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await CreateV1ProjectAsync(root, "demo", "Demo");
+            await File.WriteAllTextAsync(briefPath, """{ "title": "No premise" }""");
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var code = await Application.RunAsync(
+                new[]
+                {
+                    "draft", "--brief", briefPath, "--project", "demo",
+                    "--projects", root,
+                },
+                output,
+                error);
+
+            Assert.Equal(3, code);
+            Assert.Contains("Cannot run 'draft'", error.ToString(), StringComparison.Ordinal);
+            Assert.Equal(1, await UserVersionAsync(root));
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Application_rejects_an_unknown_project_for_validate()
+    {
+        var root = NewRoot();
+        var briefPath = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(
+                briefPath,
+                """{ "title": "The Quiet Part", "premise": "A dispatcher waits." }""");
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var code = await Application.RunAsync(
+                new[]
+                {
+                    "validate", "--brief", briefPath, "--project", "missing",
+                    "--projects", root,
+                },
+                output,
+                error);
+
+            Assert.Equal(3, code);
+            Assert.Contains("Cannot run 'validate'", error.ToString(), StringComparison.Ordinal);
+            Assert.Contains("does not exist", error.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Application_runs_project_create_end_to_end()
     {
         var root = NewRoot();
@@ -372,6 +528,39 @@ public sealed class ProjectCommandTests
         await File.WriteAllTextAsync(
             Path.Combine(directory, "record.json"),
             JsonSerializer.Serialize(record));
+    }
+
+    private static async Task CreateV1ProjectAsync(string root, string id, string title)
+    {
+        var directory = Path.Combine(root, id);
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, ProjectDatabase.FileName);
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={databasePath};Pooling=False");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            CREATE TABLE projects (
+                id         TEXT PRIMARY KEY NOT NULL,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            ) STRICT;
+            INSERT INTO projects (id, title, created_at)
+            VALUES ('{id}', '{title}', '{SampleData.Now:O}');
+            PRAGMA user_version = 1;
+            """;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<int> UserVersionAsync(string root)
+    {
+        var databasePath = Path.Combine(root, "demo", ProjectDatabase.FileName);
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={databasePath};Pooling=False");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
     private static string NewRoot() =>

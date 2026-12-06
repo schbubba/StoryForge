@@ -1,3 +1,4 @@
+using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.App;
@@ -20,8 +21,16 @@ public sealed class ValidateCommand
     }
 
     /// <returns>0 when the brief is usable; 3 when it is not.</returns>
+    public Task<int> ExecuteAsync(
+        string briefPath,
+        TextWriter output,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(briefPath, workspace: null, output, cancellationToken);
+
+    /// <summary>Validates a brief in the context of an optional project workspace.</summary>
     public async Task<int> ExecuteAsync(
         string briefPath,
+        ProjectWorkspace? workspace,
         TextWriter output,
         CancellationToken cancellationToken = default)
     {
@@ -32,6 +41,16 @@ public sealed class ValidateCommand
             .ConfigureAwait(false);
 
         await output.WriteLineAsync($"brief: {briefPath}").ConfigureAwait(false);
+        if (workspace is not null)
+        {
+            await output.WriteLineAsync($"project: {workspace.Project.Project.Id}")
+                .ConfigureAwait(false);
+            if (workspace.Episode is not null)
+            {
+                await output.WriteLineAsync($"episode: {workspace.Episode.Id}").ConfigureAwait(false);
+            }
+        }
+
         if (result.IsValid)
         {
             await output.WriteLineAsync($"title: {result.Brief!.Title}").ConfigureAwait(false);

@@ -58,6 +58,47 @@ public sealed class DraftCommandTests
     }
 
     [Fact]
+    public async Task Writes_project_and_episode_scope_into_the_saved_record()
+    {
+        var briefPath = await WriteBriefAsync(BriefJson);
+        var (command, root) = CreateCommand(new FakeDraftingService(new EpisodeDraftEvent[]
+        {
+            new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+        }));
+        try
+        {
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(
+                await BriefFile.ReadAsync(briefPath),
+                new InferenceTarget(),
+                store,
+                "demo",
+                "episode-1",
+                output,
+                error);
+
+            Assert.Equal(0, exitCode);
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            var record = document.RootElement;
+            Assert.Equal(6, record.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("demo", record.GetProperty("projectId").GetString());
+            Assert.Equal("episode-1", record.GetProperty("episodeId").GetString());
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Passes_provider_and_model_selection_to_the_drafting_service()
     {
         var briefPath = await WriteBriefAsync(BriefJson);

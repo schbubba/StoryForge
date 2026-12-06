@@ -40,6 +40,7 @@ public sealed record CommandArguments(
     string? ProviderId,
     string? ModelId,
     string? ProjectId,
+    string? EpisodeId,
     string? ProjectTitle,
     string? ProjectsPath,
     bool DryRun,
@@ -62,7 +63,7 @@ public sealed record CommandArguments(
         {
             return new CommandArguments(
                 CommandKind.Help, null, null, null, null, null, false, null, null,
-                null, null, null, false, null);
+                null, null, null, null, false, null);
         }
 
         if (args[0] == "project")
@@ -92,6 +93,9 @@ public sealed record CommandArguments(
         int? score = null;
         string? providerId = null;
         string? modelId = null;
+        string? projectId = null;
+        string? episodeId = null;
+        string? projectsPath = null;
         var smoke = false;
 
         for (var index = 1; index < args.Count; index++)
@@ -128,6 +132,15 @@ public sealed record CommandArguments(
                 case "--drafts":
                     draftsPath = value;
                     break;
+                case "--project":
+                    projectId = value;
+                    break;
+                case "--episode":
+                    episodeId = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
                 case "--id":
                     recordId = value;
                     break;
@@ -152,6 +165,21 @@ public sealed record CommandArguments(
             return Help("Option '--brief' is required.");
         }
 
+        if (projectId is not null && draftsPath is not null)
+        {
+            return Help("Options '--project' and '--drafts' cannot be used together.");
+        }
+
+        if (episodeId is not null && projectId is null)
+        {
+            return Help("Option '--episode' requires '--project'.");
+        }
+
+        if (projectsPath is not null && projectId is null)
+        {
+            return Help("Option '--projects' requires '--project'.");
+        }
+
         if (kind.Value == CommandKind.Rate && recordId is null)
         {
             return Help("Option '--id' is required.");
@@ -164,7 +192,7 @@ public sealed record CommandArguments(
 
         return new CommandArguments(
             kind.Value, briefPath, draftsPath, recordId, score, notes, smoke,
-            providerId, modelId, null, null, null, false, null);
+            providerId, modelId, projectId, episodeId, null, projectsPath, false, null);
     }
 
     private static CommandArguments ParseProject(IReadOnlyList<string> args)
@@ -257,14 +285,16 @@ public sealed record CommandArguments(
 
         return new CommandArguments(
             kind.Value, null, draftsPath, null, null, null, false, null, null,
-            projectId, projectTitle, projectsPath, dryRun, null);
+            projectId, null, projectTitle, projectsPath, dryRun, null);
     }
 
     private static bool IsAllowed(CommandKind kind, string argument) => kind switch
     {
-        CommandKind.Draft => argument is "--brief" or "--drafts" or "--provider" or "--model",
+        CommandKind.Draft => argument is "--brief" or "--drafts" or "--provider"
+            or "--model" or "--project" or "--episode" or "--projects",
         CommandKind.Doctor => argument is "--brief" or "--smoke" or "--provider" or "--model",
-        CommandKind.Validate => argument is "--brief",
+        CommandKind.Validate => argument is "--brief" or "--project" or "--episode"
+            or "--projects",
         CommandKind.Compare => argument is "--drafts",
         CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
         _ => false,
@@ -281,5 +311,5 @@ public sealed record CommandArguments(
 
     private static CommandArguments Help(string error) =>
         new(CommandKind.Help, null, null, null, null, null, false, null, null,
-            null, null, null, false, error);
+            null, null, null, null, false, error);
 }

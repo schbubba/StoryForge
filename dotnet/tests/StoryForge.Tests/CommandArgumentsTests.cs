@@ -50,6 +50,62 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_project_and_episode_selection_for_draft_and_validate()
+    {
+        var draft = CommandArguments.Parse(new[]
+        {
+            "draft", "--brief", "b.json", "--project", "demo", "--episode", "episode-1",
+            "--projects", "workspace",
+        });
+        var validate = CommandArguments.Parse(new[]
+        {
+            "validate", "--project", "demo", "--episode", "episode-1", "--brief", "b.json",
+        });
+
+        Assert.Equal(CommandKind.Draft, draft.Kind);
+        Assert.Equal("demo", draft.ProjectId);
+        Assert.Equal("episode-1", draft.EpisodeId);
+        Assert.Equal("workspace", draft.ProjectsPath);
+        Assert.Equal(CommandKind.Validate, validate.Kind);
+        Assert.Equal("demo", validate.ProjectId);
+        Assert.Equal("episode-1", validate.EpisodeId);
+        Assert.Null(draft.Error);
+        Assert.Null(validate.Error);
+    }
+
+    [Fact]
+    public void Rejects_project_and_drafts_together()
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "draft", "--brief", "b.json", "--project", "demo", "--drafts", "out" });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("cannot be used together", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("draft", "--brief", "b.json", "--episode", "episode-1")]
+    [InlineData("validate", "--brief", "b.json", "--episode", "episode-1")]
+    public void Rejects_an_episode_without_a_project(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("requires '--project'", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("draft", "--brief", "b.json", "--projects", "workspace")]
+    [InlineData("validate", "--brief", "b.json", "--projects", "workspace")]
+    public void Rejects_a_projects_root_without_a_project(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("requires '--project'", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Parses_doctor_smoke_with_and_without_a_brief()
     {
         var plain = CommandArguments.Parse(new[] { "doctor", "--smoke" });

@@ -51,12 +51,45 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
+
+        var brief = await BriefFile.ReadAsync(briefPath, cancellationToken).ConfigureAwait(false);
+        return await ExecuteAsync(
+                brief, target, _store, projectId: null, episodeId: null,
+                output, error, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Streams a draft into a selected project or episode scope.</summary>
+    public Task<int> ExecuteAsync(
+        EpisodeBrief brief,
+        InferenceTarget target,
+        DraftStore store,
+        string? projectId,
+        string? episodeId,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteCoreAsync(
+            brief, target, store, projectId, episodeId,
+            output, error, cancellationToken);
+
+    private async Task<int> ExecuteCoreAsync(
+        EpisodeBrief brief,
+        InferenceTarget target,
+        DraftStore store,
+        string? projectId,
+        string? episodeId,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
 
-        var brief = await BriefFile.ReadAsync(briefPath, cancellationToken).ConfigureAwait(false);
         var typedConstraintsExist = brief.BannedTerms.Count > 0
             || brief.RequiredMentions.Count > 0
             || brief.MaxScenes is not null;
@@ -90,13 +123,15 @@ public sealed class DraftCommand
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
-        var stored = await _store
+        var stored = await store
             .SaveAsync(
                 brief,
                 outcome.Draft,
                 outcome.Lint,
                 outcome.PromptVersion,
                 outcome.Attempts,
+                projectId,
+                episodeId,
                 cancellationToken)
             .ConfigureAwait(false);
 
