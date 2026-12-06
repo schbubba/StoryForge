@@ -1,20 +1,22 @@
 using System.Globalization;
 using StoryForge.App.Storage;
+using StoryForge.Core.Drafts;
 
 namespace StoryForge.App;
 
 /// <summary>
-/// Prints one row per stored draft, oldest first: length against target, lint
-/// verdict, finish reason, tokens, requested budget, model, engine provenance,
-/// speed and prompt version.
+/// Prints one row per stored draft, oldest first: project/episode scope,
+/// artifact lineage, length against target, lint verdict, finish reason, tokens,
+/// requested budget, model, engine provenance, speed and prompt version.
 /// </summary>
 /// <remarks>Read-only. Reports what records already say; it runs no inference.</remarks>
 public sealed class CompareCommand
 {
     private static readonly string[] Headers =
     {
-        "id", "title", "words", "lint", "rating", "finish", "tokens", "budget", "model",
-        "engine-version", "backend", "device", "duration", "first-token", "prompt",
+        "id", "title", "project", "episode", "artifact", "parent", "words", "lint",
+        "rating", "finish", "tokens", "budget", "model", "engine-version", "backend",
+        "device", "duration", "first-token", "prompt",
     };
 
     private readonly DraftStore _store;
@@ -47,6 +49,10 @@ public sealed class CompareCommand
             {
                 summary.Id,
                 Truncate(summary.Title, 32),
+                summary.ProjectId ?? "-",
+                summary.EpisodeId ?? "-",
+                summary.ArtifactType ?? "-",
+                Parent(summary),
                 summary.TargetWordCount is int target
                     ? $"{Number(summary.WordCount)}/{Number(target)}"
                     : Number(summary.WordCount),
@@ -106,6 +112,13 @@ public sealed class CompareCommand
     }
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Parent(DraftRecordSummary summary) =>
+        summary.ParentArtifactId is null
+            ? "-"
+            : summary.ParentArtifactVersion is int version
+                ? $"{summary.ParentArtifactId}@v{version.ToString(CultureInfo.InvariantCulture)}"
+                : summary.ParentArtifactId;
 
     private static string Seconds(double? milliseconds) =>
         milliseconds is double value

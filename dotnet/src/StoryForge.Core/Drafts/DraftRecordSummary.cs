@@ -12,6 +12,21 @@ public sealed record DraftRecordSummary
 
     public required string Title { get; init; }
 
+    /// <summary>Project scope; absent in flat drafts and records written before schema 6.</summary>
+    public string? ProjectId { get; init; }
+
+    /// <summary>Episode scope, when one was selected.</summary>
+    public string? EpisodeId { get; init; }
+
+    /// <summary>Artifact type; absent in records written before schema 7.</summary>
+    public string? ArtifactType { get; init; }
+
+    /// <summary>Parent artifact id; absent when no lineage was recorded.</summary>
+    public string? ParentArtifactId { get; init; }
+
+    /// <summary>Parent artifact version; absent when no lineage was recorded.</summary>
+    public int? ParentArtifactVersion { get; init; }
+
     public string? ProviderId { get; init; }
 
     public string? ModelId { get; init; }

@@ -55,31 +55,29 @@ public sealed class DraftCommand
 
         var brief = await BriefFile.ReadAsync(briefPath, cancellationToken).ConfigureAwait(false);
         return await ExecuteAsync(
-                brief, target, _store, projectId: null, episodeId: null,
+                brief, target, _store, DraftRecordScope.Flat,
                 output, error, cancellationToken)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Streams a draft into a selected project or episode scope.</summary>
+    /// <summary>Streams a draft into a resolved project or episode scope.</summary>
     public Task<int> ExecuteAsync(
         EpisodeBrief brief,
         InferenceTarget target,
         DraftStore store,
-        string? projectId,
-        string? episodeId,
+        DraftRecordScope scope,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken = default) =>
         ExecuteCoreAsync(
-            brief, target, store, projectId, episodeId,
+            brief, target, store, scope,
             output, error, cancellationToken);
 
     private async Task<int> ExecuteCoreAsync(
         EpisodeBrief brief,
         InferenceTarget target,
         DraftStore store,
-        string? projectId,
-        string? episodeId,
+        DraftRecordScope scope,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
@@ -87,6 +85,7 @@ public sealed class DraftCommand
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
 
@@ -130,8 +129,7 @@ public sealed class DraftCommand
                 outcome.Lint,
                 outcome.PromptVersion,
                 outcome.Attempts,
-                projectId,
-                episodeId,
+                scope,
                 cancellationToken)
             .ConfigureAwait(false);
 

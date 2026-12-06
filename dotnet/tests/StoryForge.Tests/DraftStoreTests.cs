@@ -1,7 +1,9 @@
 using System.Text.Json;
 using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Projects;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -36,8 +38,11 @@ public sealed class DraftStoreTests
             var record = document.RootElement;
 
             Assert.Equal(DraftRecord.CurrentSchemaVersion, record.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(DraftRecord.EpisodeDraftArtifactType, record.GetProperty("artifactType").GetString());
             Assert.False(record.TryGetProperty("projectId", out _));
             Assert.False(record.TryGetProperty("episodeId", out _));
+            Assert.False(record.TryGetProperty("parentArtifactId", out _));
+            Assert.False(record.TryGetProperty("parentArtifactVersion", out _));
             Assert.Equal(Path.GetFileName(stored.Directory), record.GetProperty("id").GetString());
             Assert.Equal(
                 EpisodePromptBuilder.Version,
@@ -92,6 +97,7 @@ public sealed class DraftStoreTests
     public async Task Writes_project_and_episode_scope_into_the_record()
     {
         var root = NewRoot();
+        var (workspace, projectRoot) = await CreateWorkspaceAsync(withEpisode: true);
         try
         {
             var brief = SampleData.Brief(length: new EpisodeLength());
@@ -107,20 +113,102 @@ public sealed class DraftStoreTests
                 lint,
                 EpisodePromptBuilder.Version,
                 attempts: null,
-                projectId: "demo",
-                episodeId: "episode-1");
+                workspace.DraftScope());
 
             using var document = JsonDocument.Parse(
                 await File.ReadAllTextAsync(stored.RecordPath));
             var record = document.RootElement;
 
-            Assert.Equal(6, record.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(DraftRecord.CurrentSchemaVersion, record.GetProperty("schemaVersion").GetInt32());
             Assert.Equal("demo", record.GetProperty("projectId").GetString());
             Assert.Equal("episode-1", record.GetProperty("episodeId").GetString());
+            Assert.Equal(
+                DraftRecord.EpisodeDraftArtifactType,
+                record.GetProperty("artifactType").GetString());
         }
         finally
         {
             DeleteRoot(root);
+            DeleteRoot(projectRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Writes_parent_artifact_and_version_when_supplied()
+    {
+        var root = NewRoot();
+        var (workspace, projectRoot) = await CreateWorkspaceAsync(withEpisode: true);
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var stored = await store.SaveAsync(
+                brief,
+                draft,
+                lint,
+                EpisodePromptBuilder.Version,
+                attempts: null,
+                workspace.DraftScope(parentArtifactId: "outline-1", parentArtifactVersion: 3));
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var record = document.RootElement;
+            Assert.Equal("outline-1", record.GetProperty("parentArtifactId").GetString());
+            Assert.Equal(3, record.GetProperty("parentArtifactVersion").GetInt32());
+
+            var summary = await store.ReadSummaryAsync(stored.Record.Id);
+            Assert.Equal("demo", summary.ProjectId);
+            Assert.Equal("episode-1", summary.EpisodeId);
+            Assert.Equal(DraftRecord.EpisodeDraftArtifactType, summary.ArtifactType);
+            Assert.Equal("outline-1", summary.ParentArtifactId);
+            Assert.Equal(3, summary.ParentArtifactVersion);
+        }
+        finally
+        {
+            DeleteRoot(root);
+            DeleteRoot(projectRoot);
+        }
+    }
+
+    [Theory]
+    [InlineData("outline-1", null)]
+    [InlineData(null, 2)]
+    public async Task Rejects_a_partial_parent_artifact_link(string? parentId, int? parentVersion)
+    {
+        var (workspace, projectRoot) = await CreateWorkspaceAsync(withEpisode: false);
+        try
+        {
+            var exception = Assert.Throws<ArgumentException>(
+                () => workspace.DraftScope(
+                    parentArtifactId: parentId,
+                    parentArtifactVersion: parentVersion));
+            Assert.Contains("together", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(projectRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_a_nonpositive_parent_artifact_version()
+    {
+        var (workspace, projectRoot) = await CreateWorkspaceAsync(withEpisode: false);
+        try
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => workspace.DraftScope(
+                    parentArtifactId: "outline-1",
+                    parentArtifactVersion: 0));
+        }
+        finally
+        {
+            DeleteRoot(projectRoot);
         }
     }
 
@@ -281,6 +369,11 @@ public sealed class DraftStoreTests
             Assert.Equal("mock", summary.ProviderId);
             Assert.Equal("mock-7b", summary.ModelId);
             Assert.Equal(EpisodePromptBuilder.Version, summary.PromptVersion);
+            Assert.Null(summary.ProjectId);
+            Assert.Null(summary.EpisodeId);
+            Assert.Equal(DraftRecord.EpisodeDraftArtifactType, summary.ArtifactType);
+            Assert.Null(summary.ParentArtifactId);
+            Assert.Null(summary.ParentArtifactVersion);
         }
         finally
         {
@@ -329,6 +422,11 @@ public sealed class DraftStoreTests
             Assert.Null(summary.ProviderVersion);
             Assert.Null(summary.Backend);
             Assert.Null(summary.Device);
+            Assert.Null(summary.ProjectId);
+            Assert.Null(summary.EpisodeId);
+            Assert.Null(summary.ArtifactType);
+            Assert.Null(summary.ParentArtifactId);
+            Assert.Null(summary.ParentArtifactVersion);
         }
         finally
         {
@@ -485,6 +583,32 @@ public sealed class DraftStoreTests
             () => new DraftStore(
                 new DraftStoreOptions { Directory = " " },
                 new FixedTimeProvider(SampleData.Now)));
+    }
+
+    private static async Task<(ProjectWorkspace Workspace, string Root)> CreateWorkspaceAsync(
+        bool withEpisode)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-scope-{Guid.NewGuid():N}");
+        var clock = new FixedTimeProvider(SampleData.Now);
+        var store = new SqliteProjectStore(new ProjectStoreOptions { Directory = root }, clock);
+        var stored = await store.CreateAsync("demo", "Demo");
+
+        if (withEpisode)
+        {
+            var series = Series.Create("series-1", "Series One", SampleData.Now);
+            var season = Season.Create("season-1", "series-1", "Season One", SampleData.Now);
+            var episode = Episode.Create(
+                "episode-1", "Episode One", "series-1", "season-1", SampleData.Now);
+            await store.SaveHierarchyAsync("demo", new ProjectHierarchy(
+                stored.Project,
+                new[] { series },
+                new[] { season },
+                new[] { episode }));
+        }
+
+        var workspace = await new ProjectWorkspaceResolver(store)
+            .ResolveAsync("demo", withEpisode ? "episode-1" : null, forWriting: false);
+        return (workspace, root);
     }
 
     private static string NewRoot() =>
