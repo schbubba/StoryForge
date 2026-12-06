@@ -45,7 +45,7 @@ public sealed class DraftCommand
     /// <summary>
     /// Streams one draft using an optional provider/model selection. When lint
     /// fails only on typed brief constraints, makes one repair attempt with those
-    /// findings and records both completed attempts.
+    /// findings and records both attempts, including a repair that failed.
     /// </summary>
     public async Task<int> ExecuteAsync(
         string briefPath,
@@ -163,9 +163,20 @@ public sealed class DraftCommand
             }
             else
             {
+                // A failed repair still ran, so it is recorded with its reason
+                // even though the initial draft is the one that is kept.
+                attempts.Add(CreateFailedAttempt(
+                    2,
+                    "repair",
+                    EpisodePromptBuilder.RepairVersion,
+                    repairFailure));
+
+                var reason = repairFailure is null
+                    ? "no completed draft"
+                    : $"{repairFailure.GetType().Name}: {repairFailure.Message}";
+
                 await error.WriteLineAsync(
-                        $"repair: failed ({repairFailure?.GetType().Name ?? "no completed draft"}); "
-                        + "keeping the initial draft")
+                        $"repair: failed ({reason}); keeping the initial draft")
                     .ConfigureAwait(false);
             }
         }
@@ -262,5 +273,27 @@ public sealed class DraftCommand
             Usage = draft.Usage,
             PromptHash = draft.PromptHash,
             Lint = lint,
+        };
+
+    private static DraftAttempt CreateFailedAttempt(
+        int number,
+        string kind,
+        string promptVersion,
+        Exception? failure) => new()
+        {
+            Number = number,
+            Kind = kind,
+            PromptVersion = promptVersion,
+            Failure = failure is null
+                ? new DraftAttemptFailure
+                {
+                    Type = "IncompleteStream",
+                    Message = "The repair stream ended without a completed draft.",
+                }
+                : new DraftAttemptFailure
+                {
+                    Type = failure.GetType().Name,
+                    Message = failure.Message,
+                },
         };
 }

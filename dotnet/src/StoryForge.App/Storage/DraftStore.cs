@@ -420,7 +420,7 @@ public sealed class DraftStore
                 attempt.RequestId,
                 attempt.ProviderId,
                 attempt.ModelId,
-                attempt.FinishReason.ToString(),
+                attempt.FinishReason?.ToString(),
                 attempt.Usage is null
                     ? null
                     : new StoredUsageDocument(
@@ -428,7 +428,12 @@ public sealed class DraftStore
                         attempt.Usage.CompletionTokens,
                         attempt.Usage.TotalTokens),
                 attempt.PromptHash,
-                ToLintDocument(attempt.Lint))).ToArray(),
+                attempt.Lint is null ? null : ToLintDocument(attempt.Lint),
+                attempt.Failure is null
+                    ? null
+                    : new StoredAttemptFailureDocument(
+                        attempt.Failure.Type,
+                        attempt.Failure.Message))).ToArray(),
         ToLintDocument(record.Lint));
 
     private static StoredLintDocument ToLintDocument(LintReport lint) => new(
@@ -501,13 +506,16 @@ internal sealed record StoredAttemptDocument(
     int Number,
     string Kind,
     string PromptVersion,
-    string RequestId,
-    string ProviderId,
-    string ModelId,
-    string FinishReason,
+    string? RequestId,
+    string? ProviderId,
+    string? ModelId,
+    string? FinishReason,
     StoredUsageDocument? Usage,
     string? PromptHash,
-    StoredLintDocument Lint);
+    StoredLintDocument? Lint,
+    StoredAttemptFailureDocument? Failure);
+
+internal sealed record StoredAttemptFailureDocument(string Type, string Message);
 
 internal sealed record StoredLintDocument(
     bool Passed,

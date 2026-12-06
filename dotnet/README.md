@@ -247,10 +247,11 @@ When lint fails with errors from only `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request. The repair prompt
 repeats the brief, the failed draft and those typed findings, and asks for a
 complete replacement. Prose, length, cast, truncation and mixed failures are
-never retried, and a second failure is recorded rather than retried again. For a
-brief with typed constraints the first attempt is buffered so stdout and
-`draft.md` contain only the final attempt; briefs without typed constraints keep
-the normal live stream.
+never retried, and a second failure is recorded rather than retried again. If the
+repair request itself fails, the initial draft is kept and the failure is
+recorded with its reason. For a brief with typed constraints the first attempt is
+buffered so stdout and `draft.md` contain only the final attempt; briefs without
+typed constraints keep the normal live stream.
 
 For `draft`, only the episode text goes to stdout; `validate`, `doctor` and `compare`
 write their reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
@@ -271,23 +272,25 @@ drafts/20261206T093000Z-req9/
     record.json   # brief, provenance, lint, prompt version and attempts
 ```
 
-`record.json` carries `schemaVersion` (currently 4), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 5), the directory id, the creation
 time in UTC, `promptVersion` (the final attempt's template), the full brief
 (including cast and constraints), a `request` object (`maxTokens`, optional
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
 (`durationMs`, `firstTokenMs`), an `engine` object (`providerVersion`, `backend`,
 `device`) and the lint report. When a typed repair ran, an `attempts` array records
-each completed attempt: `number`, `kind` (`initial` or `repair`), its
-`promptVersion`, request/provider/model provenance, finish reason, usage, prompt
-hash and lint report. A `rating` object (`score`, `notes`, `ratedAt`) appears once
+each attempt: `number`, `kind` (`initial` or `repair`), its `promptVersion`,
+request/provider/model provenance, finish reason, usage, prompt hash and lint
+report. A failed repair has a `failure` object (`type`, `message`) instead of
+provenance and lint, and the record's draft and lint stay the initial attempt's.
+A `rating` object (`score`, `notes`, `ratedAt`) appears once
 the draft is rated. The text lives in `draft.md` so it stays diffable and editable.
 Same-second runs get a numeric suffix rather than overwriting each other.
 `promptHash` is the SHA-256 of the assembled system and user messages, so a draft
 stays tied to the exact prompt even after the template changes. Records written
 before schema 2 have no `request` object; records before schema 3 have no `timing`
-or `engine` object; records before schema 4 have no `attempts` array. All remain
-readable by `compare`.
+or `engine` object; records before schema 4 have no `attempts` array; records
+before schema 5 only list completed attempts. All remain readable by `compare`.
 
 Timing starts when the request is sent. `durationMs` ends at the completed frame;
 `firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the
