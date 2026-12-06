@@ -51,6 +51,62 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_rate_with_a_score_notes_and_directory()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "rate", "--id", "20261206T093000Z-req9", "--score", "4",
+            "--notes", "Tight middle, weak ending.", "--drafts", "out",
+        });
+
+        Assert.Equal(CommandKind.Rate, parsed.Kind);
+        Assert.Equal("20261206T093000Z-req9", parsed.RecordId);
+        Assert.Equal(4, parsed.Score);
+        Assert.Equal("Tight middle, weak ending.", parsed.Notes);
+        Assert.Equal("out", parsed.DraftsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_rate_without_notes()
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "rate", "--id", "rec", "--score", "1" });
+
+        Assert.Equal(CommandKind.Rate, parsed.Kind);
+        Assert.Equal(1, parsed.Score);
+        Assert.Null(parsed.Notes);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("6")]
+    [InlineData("-1")]
+    [InlineData("abc")]
+    [InlineData("4.5")]
+    public void Rejects_a_score_outside_the_scale(string score)
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "rate", "--id", "rec", "--score", score });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("1 to 5", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("rate")]
+    [InlineData("rate", "--id", "rec")]
+    [InlineData("rate", "--score", "3")]
+    public void Requires_an_id_and_a_score_for_rate(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.NotNull(parsed.Error);
+        Assert.Contains("required", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Prints_usage_for_help_without_an_error()
     {
         var parsed = CommandArguments.Parse(new[] { "--help" });
@@ -81,6 +137,7 @@ public sealed class CommandArgumentsTests
     [InlineData("draft", "--stream")]
     [InlineData("doctor", "--drafts", "out")]
     [InlineData("compare", "--brief", "b.json")]
+    [InlineData("rate", "--id", "rec", "--score", "3", "--brief", "b.json")]
     public void Rejects_an_argument_the_command_does_not_take(params string[] args)
     {
         var parsed = CommandArguments.Parse(args);
@@ -105,6 +162,8 @@ public sealed class CommandArgumentsTests
     [Theory]
     [InlineData("draft", "--brief", "b.json", "--drafts")]
     [InlineData("doctor", "--brief")]
+    [InlineData("rate", "--id", "rec", "--score")]
+    [InlineData("rate", "--id", "rec", "--score", "3", "--notes")]
     public void Rejects_an_option_without_a_value(params string[] args)
     {
         var parsed = CommandArguments.Parse(args);

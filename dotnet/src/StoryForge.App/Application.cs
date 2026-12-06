@@ -25,6 +25,7 @@ public static class Application
         + "  StoryForge.App draft --brief <path> [--drafts <dir>]\n"
         + "  StoryForge.App doctor [--brief <path>]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
+        + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "\n"
         + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
         + "draft.md, record.json (brief, request parameters, provenance, lint) and lint\n"
@@ -34,7 +35,10 @@ public static class Application
         + "and with --brief whether the derived token budget fits any model.\n"
         + "\n"
         + "compare prints one row per stored record: words against target, lint\n"
-        + "verdict, finish reason, tokens, budget, model and prompt version.\n"
+        + "verdict, human rating, finish reason, tokens, budget, model and prompt version.\n"
+        + "\n"
+        + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
+        + "the calibration data a model judge will later be measured against.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -102,6 +106,7 @@ public static class Application
             builder.Services.AddSingleton<DraftCommand>();
             builder.Services.AddSingleton<DoctorCommand>();
             builder.Services.AddSingleton<CompareCommand>();
+            builder.Services.AddSingleton<RateCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -131,6 +136,16 @@ public static class Application
                     CommandKind.Compare => await host.Services
                         .GetRequiredService<CompareCommand>()
                         .ExecuteAsync(output, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.Rate => await host.Services
+                        .GetRequiredService<RateCommand>()
+                        .ExecuteAsync(
+                            parsed.RecordId!,
+                            parsed.Score!.Value,
+                            parsed.Notes,
+                            output,
+                            cancellation.Token)
                         .ConfigureAwait(false),
 
                     _ => throw new InvalidOperationException(

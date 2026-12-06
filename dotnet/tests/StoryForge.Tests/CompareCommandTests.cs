@@ -49,6 +49,36 @@ public sealed class CompareCommandTests
     }
 
     [Fact]
+    public async Task Shows_a_human_rating()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = EpisodeBrief.Create("First", "One room.");
+            var store = Store(root);
+            var stored = await SaveAsync(store, brief, SampleData.Draft(brief));
+            await store.RateAsync(stored.Record.Id, 3, "Solid.");
+
+            var output = new StringWriter();
+
+            var exitCode = await new CompareCommand(store).ExecuteAsync(output);
+
+            Assert.Equal(0, exitCode);
+            var report = output.ToString();
+            Assert.Contains("rating", report, StringComparison.Ordinal);
+            var row = report
+                .Split('\n')
+                .Single(line => line.Contains("First", StringComparison.Ordinal));
+            var cells = row.Split("  ", StringSplitOptions.RemoveEmptyEntries);
+            Assert.Contains("3", cells);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reports_an_empty_directory_without_failing()
     {
         var root = NewRoot();
@@ -114,8 +144,17 @@ public sealed class CompareCommandTests
         EpisodeBrief brief,
         EpisodeDraft draft)
     {
+        await SaveAsync(Store(root, now), brief, draft);
+    }
+
+    private static async Task<StoredDraft> SaveAsync(
+        DraftStore store,
+        EpisodeBrief brief,
+        EpisodeDraft draft)
+    {
         var lint = new DraftLinter().Lint(brief, draft);
-        await Store(root, now).SaveAsync(brief, draft, lint, EpisodePromptBuilder.Version);
+        return await store.SaveAsync(
+            brief, draft, lint, EpisodePromptBuilder.Version);
     }
 
     private static DraftStore Store(string root, DateTimeOffset? now = null) =>

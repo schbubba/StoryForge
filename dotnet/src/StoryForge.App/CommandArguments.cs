@@ -1,3 +1,6 @@
+using System.Globalization;
+using StoryForge.Core.Drafts;
+
 namespace StoryForge.App;
 
 /// <summary>Which command the process was asked to run.</summary>
@@ -11,6 +14,8 @@ public enum CommandKind
     Doctor,
 
     Compare,
+
+    Rate,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -18,11 +23,15 @@ public sealed record CommandArguments(
     CommandKind Kind,
     string? BriefPath,
     string? DraftsPath,
+    string? RecordId,
+    int? Score,
+    string? Notes,
     string? Error)
 {
     /// <summary>
     /// Parses <c>draft --brief &lt;path&gt; [--drafts &lt;dir&gt;]</c>,
-    /// <c>doctor [--brief &lt;path&gt;]</c>, <c>compare [--drafts &lt;dir&gt;]</c>
+    /// <c>doctor [--brief &lt;path&gt;]</c>, <c>compare [--drafts &lt;dir&gt;]</c>,
+    /// <c>rate --id &lt;id&gt; --score &lt;1-5&gt; [--notes &lt;text&gt;] [--drafts &lt;dir&gt;]</c>
     /// and <c>--help</c>. Anything else is a usage error.
     /// </summary>
     public static CommandArguments Parse(IReadOnlyList<string> args)
@@ -36,7 +45,7 @@ public sealed record CommandArguments(
 
         if (args[0] is "--help" or "-h")
         {
-            return new CommandArguments(CommandKind.Help, null, null, null);
+            return new CommandArguments(CommandKind.Help, null, null, null, null, null, null);
         }
 
         var kind = args[0] switch
@@ -44,6 +53,7 @@ public sealed record CommandArguments(
             "draft" => CommandKind.Draft,
             "doctor" => CommandKind.Doctor,
             "compare" => CommandKind.Compare,
+            "rate" => CommandKind.Rate,
             _ => (CommandKind?)null,
         };
 
@@ -54,6 +64,9 @@ public sealed record CommandArguments(
 
         string? briefPath = null;
         string? draftsPath = null;
+        string? recordId = null;
+        string? notes = null;
+        int? score = null;
 
         for (var index = 1; index < args.Count; index++)
         {
@@ -69,19 +82,49 @@ public sealed record CommandArguments(
             }
 
             var value = args[++index];
-            if (argument == "--brief")
+            switch (argument)
             {
-                briefPath = value;
-            }
-            else
-            {
-                draftsPath = value;
+                case "--brief":
+                    briefPath = value;
+                    break;
+                case "--drafts":
+                    draftsPath = value;
+                    break;
+                case "--id":
+                    recordId = value;
+                    break;
+                case "--notes":
+                    notes = value;
+                    break;
+                case "--score" when int.TryParse(
+                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                    && parsed is >= DraftRating.MinScore and <= DraftRating.MaxScore:
+                    score = parsed;
+                    break;
+                case "--score":
+                    return Help(
+                        $"Option '--score' must be an integer from "
+                        + $"{DraftRating.MinScore} to {DraftRating.MaxScore}.");
             }
         }
 
-        return kind.Value == CommandKind.Draft && briefPath is null
-            ? Help("Option '--brief' is required.")
-            : new CommandArguments(kind.Value, briefPath, draftsPath, null);
+        if (kind.Value == CommandKind.Draft && briefPath is null)
+        {
+            return Help("Option '--brief' is required.");
+        }
+
+        if (kind.Value == CommandKind.Rate && recordId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (kind.Value == CommandKind.Rate && score is null)
+        {
+            return Help("Option '--score' is required.");
+        }
+
+        return new CommandArguments(
+            kind.Value, briefPath, draftsPath, recordId, score, notes, null);
     }
 
     private static bool IsAllowed(CommandKind kind, string argument) => kind switch
@@ -89,9 +132,10 @@ public sealed record CommandArguments(
         CommandKind.Draft => argument is "--brief" or "--drafts",
         CommandKind.Doctor => argument is "--brief",
         CommandKind.Compare => argument is "--drafts",
+        CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
         _ => false,
     };
 
     private static CommandArguments Help(string error) =>
-        new(CommandKind.Help, null, null, error);
+        new(CommandKind.Help, null, null, null, null, null, error);
 }
