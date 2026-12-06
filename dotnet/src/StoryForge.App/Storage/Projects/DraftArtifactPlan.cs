@@ -11,6 +11,7 @@ public sealed class DraftArtifactPlan
 {
     internal DraftArtifactPlan(
         ArtifactGraph graph,
+        string graphRevision,
         BriefArtifactDecision brief,
         ArtifactRef artifactRef,
         string contentHash,
@@ -24,6 +25,7 @@ public sealed class DraftArtifactPlan
         IReadOnlyList<PlannedSceneArtifact> scenes)
     {
         Graph = graph;
+        GraphRevision = graphRevision;
         Brief = brief;
         Ref = artifactRef;
         ContentHash = contentHash;
@@ -44,6 +46,9 @@ public sealed class DraftArtifactPlan
     internal string ContentHash { get; }
 
     internal ArtifactGraph Graph { get; }
+
+    /// <summary>Revision the graph had when this plan was made.</summary>
+    internal string GraphRevision { get; }
 
     internal BriefArtifactDecision Brief { get; }
 

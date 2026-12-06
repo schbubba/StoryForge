@@ -585,6 +585,21 @@ public sealed class ProjectDatabase
         }
 
         using var transaction = connection.BeginTransaction();
+        await ReplaceArtifactGraphAsync(connection, graph, transaction, cancellationToken)
+            .ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task ReplaceArtifactGraphAsync(
+        SqliteConnection connection,
+        ArtifactGraph graph,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(transaction);
+
         await ExecuteAsync(connection, transaction, "DELETE FROM artifact_edges;", cancellationToken)
             .ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "DELETE FROM artifact_nodes;", cancellationToken)
@@ -601,8 +616,6 @@ public sealed class ProjectDatabase
             await InsertArtifactEdgeAsync(connection, transaction, edge, cancellationToken)
                 .ConfigureAwait(false);
         }
-
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Replaces the hierarchy rows in one transaction.</summary>
