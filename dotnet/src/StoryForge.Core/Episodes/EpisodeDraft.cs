@@ -29,5 +29,17 @@ public sealed record EpisodeDraft
 
     public TokenUsage? Usage { get; init; }
 
+    /// <summary>Output budget sent with the request, when the brief implied one.</summary>
+    public int? RequestedMaxTokens { get; init; }
+
+    /// <summary>Sampling temperature sent with the request, when configured.</summary>
+    public double? Temperature { get; init; }
+
+    /// <summary>Sampling seed sent with the request, when configured.</summary>
+    public int? Seed { get; init; }
+
+    /// <summary>SHA-256 of the assembled prompt, lowercase hex.</summary>
+    public string? PromptHash { get; init; }
+
     public required DateTimeOffset CreatedAt { get; init; }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using InferencePlatform.Contracts.Models;
 
@@ -98,6 +99,26 @@ public sealed class EpisodePromptBuilder
             new ChatMessage { Role = MessageRole.System, Content = Instructions },
             new ChatMessage { Role = MessageRole.User, Content = text },
         };
+    }
+
+    /// <summary>
+    /// SHA-256 of the assembled messages, lowercase hex. Recorded so a draft can
+    /// be tied to the exact prompt even after the template changes.
+    /// </summary>
+    public static string ComputeHash(IReadOnlyList<ChatMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var text = new StringBuilder();
+        foreach (var message in messages)
+        {
+            text.Append(message.Role.ToString()).Append('\n')
+                .Append(message.Content).Append('\n');
+        }
+
+        return Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))
+            .ToLowerInvariant();
     }
 
     private static string? DescribeLength(EpisodeLength? length)

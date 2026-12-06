@@ -49,13 +49,17 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
     {
         ArgumentNullException.ThrowIfNull(brief);
 
-        var parameters = _options.EstimateMaxTokens(brief) is int maxTokens
-            ? new GenerationParameters { MaxTokens = maxTokens }
-            : new GenerationParameters();
+        var messages = _promptBuilder.Build(brief);
+        var parameters = new GenerationParameters
+        {
+            MaxTokens = _options.EstimateMaxTokens(brief),
+            Temperature = _options.Temperature,
+            Seed = _options.Seed,
+        };
 
         var request = new InferenceRequest
         {
-            Messages = _promptBuilder.Build(brief),
+            Messages = messages,
             Parameters = parameters,
         };
 
@@ -89,6 +93,10 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
                         RequestId = streamEvent.RequestId,
                         FinishReason = streamEvent.FinishReason ?? FinishReason.Unknown,
                         Usage = streamEvent.Usage,
+                        RequestedMaxTokens = parameters.MaxTokens,
+                        Temperature = parameters.Temperature,
+                        Seed = parameters.Seed,
+                        PromptHash = EpisodePromptBuilder.ComputeHash(messages),
                         CreatedAt = _clock.GetUtcNow(),
                     });
                     break;

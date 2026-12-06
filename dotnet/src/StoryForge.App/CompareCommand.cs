@@ -1,0 +1,104 @@
+using System.Globalization;
+using StoryForge.App.Storage;
+
+namespace StoryForge.App;
+
+/// <summary>
+/// Prints one row per stored draft, oldest first: length against target, lint
+/// verdict, finish reason, tokens, requested budget, model and prompt version.
+/// </summary>
+/// <remarks>Read-only. Reports what records already say; it runs no inference.</remarks>
+public sealed class CompareCommand
+{
+    private static readonly string[] Headers =
+    {
+        "id", "title", "words", "lint", "finish", "tokens", "budget", "model", "prompt",
+    };
+
+    private readonly DraftStore _store;
+
+    public CompareCommand(DraftStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        _store = store;
+    }
+
+    /// <returns>0 when the report was produced, including when there are no records.</returns>
+    public async Task<int> ExecuteAsync(
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+
+        var summaries = await _store.ReadSummariesAsync(cancellationToken).ConfigureAwait(false);
+
+        await output.WriteLineAsync($"drafts: {_store.Directory}").ConfigureAwait(false);
+
+        if (summaries.Count == 0)
+        {
+            await output.WriteLineAsync("No draft records found.").ConfigureAwait(false);
+            return 0;
+        }
+
+        var rows = summaries
+            .Select(summary => new[]
+            {
+                summary.Id,
+                Truncate(summary.Title, 32),
+                summary.TargetWordCount is int target
+                    ? $"{Number(summary.WordCount)}/{Number(target)}"
+                    : Number(summary.WordCount),
+                summary.LintPassed
+                    ? "pass"
+                    : $"fail {Number(summary.ErrorCount)}e/{Number(summary.WarningCount)}w",
+                summary.FinishReason ?? "unknown",
+                summary.TotalTokens is int tokens ? Number(tokens) : "-",
+                summary.MaxTokens is int budget ? Number(budget) : "-",
+                summary.ModelId is null
+                    ? "-"
+                    : $"{summary.ProviderId}/{summary.ModelId}",
+                summary.PromptVersion,
+            })
+            .ToArray();
+
+        WriteTable(output, rows);
+
+        var failures = summaries.Count(summary => !summary.LintPassed);
+        await output.WriteLineAsync(
+                $"records: {Number(summaries.Count)}, lint failures: {Number(failures)}")
+            .ConfigureAwait(false);
+
+        return 0;
+    }
+
+    private static void WriteTable(TextWriter output, IReadOnlyList<string[]> rows)
+    {
+        var widths = new int[Headers.Length];
+        for (var column = 0; column < Headers.Length; column++)
+        {
+            widths[column] = rows.Max(row => row[column].Length);
+            widths[column] = Math.Max(widths[column], Headers[column].Length);
+        }
+
+        WriteRow(output, Headers, widths);
+        WriteRow(output, widths.Select(width => new string('-', width)).ToArray(), widths);
+
+        foreach (var row in rows)
+        {
+            WriteRow(output, row, widths);
+        }
+    }
+
+    private static void WriteRow(TextWriter output, string[] cells, int[] widths)
+    {
+        var line = string.Join(
+            "  ",
+            cells.Select((cell, index) => cell.PadRight(widths[index])));
+        output.WriteLine(line.TrimEnd());
+    }
+
+    private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Truncate(string value, int length) =>
+        value.Length <= length ? value : value[..(length - 3)] + "...";
+}

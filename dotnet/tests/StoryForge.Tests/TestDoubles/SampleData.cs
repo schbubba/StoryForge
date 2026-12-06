@@ -82,6 +82,10 @@ internal static class SampleData
         RequestId = "req_9",
         FinishReason = FinishReason.Stop,
         Usage = new TokenUsage { PromptTokens = 20, CompletionTokens = 5, TotalTokens = 25 },
+        RequestedMaxTokens = 1680,
+        Temperature = 0.7,
+        Seed = 42,
+        PromptHash = "abc123",
         CreatedAt = Now,
     };
 }

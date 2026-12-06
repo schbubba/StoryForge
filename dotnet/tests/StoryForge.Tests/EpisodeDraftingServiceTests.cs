@@ -200,6 +200,76 @@ public sealed class EpisodeDraftingServiceTests
         Assert.Empty(received.OfType<EpisodeDraftCompleted>());
     }
 
+    [Fact]
+    public async Task Sends_configured_sampling_parameters()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(
+            client,
+            new DraftingOptions { Temperature = 0.7, Seed = 42 });
+
+        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Equal(0.7, request.Parameters.Temperature);
+        Assert.Equal(42, request.Parameters.Seed);
+    }
+
+    [Fact]
+    public async Task Omits_sampling_parameters_when_not_configured()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+
+        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Null(request.Parameters.Temperature);
+        Assert.Null(request.Parameters.Seed);
+    }
+
+    [Fact]
+    public async Task Records_the_request_that_produced_the_draft()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(
+            client,
+            new DraftingOptions { Temperature = 0.7, Seed = 42 });
+        var brief = SampleData.Brief();
+
+        var events = await CollectAsync(service.DraftAsync(brief));
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal(1680, draft.RequestedMaxTokens);
+        Assert.Equal(0.7, draft.Temperature);
+        Assert.Equal(42, draft.Seed);
+        Assert.Equal(
+            EpisodePromptBuilder.ComputeHash(_promptBuilder.Build(brief)),
+            draft.PromptHash);
+    }
+
+    [Fact]
+    public void Rejects_a_temperature_outside_the_supported_range()
+    {
+        var client = new FakeInferenceClient();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new EpisodeDraftingService(
+                client,
+                _promptBuilder,
+                new DraftingOptions { Temperature = 2.5 },
+                new FixedTimeProvider(SampleData.Now)));
+    }
+
     private EpisodeDraftingService CreateService(
         FakeInferenceClient client,
         DraftingOptions? options = null) =>

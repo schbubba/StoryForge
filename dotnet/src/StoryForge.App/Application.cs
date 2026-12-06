@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using InferencePlatform.Client;
 using InferencePlatform.Contracts;
@@ -11,33 +12,44 @@ using StoryForge.Core.Episodes;
 namespace StoryForge.App;
 
 /// <summary>
-/// Console composition root. Host services are built here; the use case itself
-/// lives in <see cref="DraftCommand"/>.
+/// Console composition root. Host services are built here; the commands
+/// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>
+/// and <see cref="CompareCommand"/>.
 /// </summary>
 public static class Application
 {
     private const string Usage =
-        "StoryForge drafting pipeline\n"
+        "StoryForge\n"
         + "\n"
         + "Usage:\n"
         + "  StoryForge.App draft --brief <path> [--drafts <dir>]\n"
+        + "  StoryForge.App doctor [--brief <path>]\n"
+        + "  StoryForge.App compare [--drafts <dir>]\n"
+        + "\n"
+        + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
+        + "draft.md, record.json (brief, request parameters, provenance, lint) and lint\n"
+        + "findings on stderr.\n"
+        + "\n"
+        + "doctor reports service health, the available models and their output caps,\n"
+        + "and with --brief whether the derived token budget fits any model.\n"
+        + "\n"
+        + "compare prints one row per stored record: words against target, lint\n"
+        + "verdict, finish reason, tokens, budget, model and prompt version.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
-        + "\n"
-        + "Every run writes drafts/<timestamp>-<id>/draft.md and record.json, then reports\n"
-        + "deterministic lint findings on stderr. --drafts overrides the directory.\n"
         + "\n"
         + "Configuration is read from appsettings.json and overridden by environment\n"
         + "variables, for example:\n"
         + "  STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8098\n"
         + "\n"
-        + "Exit codes: 0 drafted, 130 cancelled, 2 usage, 3 unusable brief or\n"
-        + "configuration, 4 inference failure, 1 stream ended without a draft.";
+        + "Exit codes: 0 success, 1 draft stream ended without a completion,\n"
+        + "2 usage, 3 unusable brief, record or configuration, 4 inference service\n"
+        + "failure, 5 doctor found problems, 130 cancelled.";
 
     /// <summary>Runs the command line and returns the process exit code.</summary>
     /// <remarks>
-    /// Console logging goes to stderr so stdout carries only the episode text.
+    /// Console logging goes to stderr so stdout carries command output only.
     /// No prompt or generated content is logged.
     /// </remarks>
     public static async Task<int> RunAsync(
@@ -48,8 +60,8 @@ public static class Application
         var output = standardOutput ?? Console.Out;
         var error = standardError ?? Console.Error;
 
-        var parsed = DraftArguments.Parse(args);
-        if (parsed.Kind == DraftInvocationKind.Help)
+        var parsed = CommandArguments.Parse(args);
+        if (parsed.Kind == CommandKind.Help)
         {
             if (parsed.Error is not null)
             {
@@ -88,6 +100,8 @@ public static class Application
             builder.Services.AddSingleton<IEpisodeDraftingService>(
                 provider => provider.GetRequiredService<EpisodeDraftingService>());
             builder.Services.AddSingleton<DraftCommand>();
+            builder.Services.AddSingleton<DoctorCommand>();
+            builder.Services.AddSingleton<CompareCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -100,10 +114,28 @@ public static class Application
             Console.CancelKeyPress += onCancel;
             try
             {
-                return await host.Services
-                    .GetRequiredService<DraftCommand>()
-                    .ExecuteAsync(parsed.BriefPath!, output, error, cancellation.Token)
-                    .ConfigureAwait(false);
+                return parsed.Kind switch
+                {
+                    CommandKind.Draft => await host.Services
+                        .GetRequiredService<DraftCommand>()
+                        .ExecuteAsync(
+                            parsed.BriefPath!, output, error, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.Doctor => await host.Services
+                        .GetRequiredService<DoctorCommand>()
+                        .ExecuteAsync(
+                            parsed.BriefPath, output, error, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.Compare => await host.Services
+                        .GetRequiredService<CompareCommand>()
+                        .ExecuteAsync(output, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    _ => throw new InvalidOperationException(
+                        $"Unhandled command {parsed.Kind}."),
+                };
             }
             finally
             {
@@ -112,23 +144,33 @@ public static class Application
         }
         catch (OperationCanceledException)
         {
-            await error.WriteLineAsync("Drafting was cancelled.").ConfigureAwait(false);
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
             return 130;
         }
         catch (InferenceServiceException exception)
         {
             await error.WriteLineAsync(string.Create(
-                    System.Globalization.CultureInfo.InvariantCulture,
+                    CultureInfo.InvariantCulture,
                     $"Inference failed: {exception.Message} "
                     + $"(code={exception.ErrorCode ?? "none"}, status={exception.StatusCode?.ToString() ?? "none"}, "
                     + $"retryable={exception.Retryable})"))
                 .ConfigureAwait(false);
             return 4;
         }
-        catch (Exception exception) when (
-            exception is ArgumentException or IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
         {
-            await error.WriteLineAsync($"Cannot draft: {exception.Message}").ConfigureAwait(false);
+            await error.WriteLineAsync(
+                    $"Inference service unavailable: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
             return 3;
         }
     }

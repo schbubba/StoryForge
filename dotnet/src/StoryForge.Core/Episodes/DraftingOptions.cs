@@ -19,6 +19,12 @@ public sealed record DraftingOptions
 
     public double TokensPerWord { get; set; } = DefaultTokensPerWord;
 
+    /// <summary>Sampling temperature, or <see langword="null"/> for the provider default.</summary>
+    public double? Temperature { get; set; }
+
+    /// <summary>Sampling seed, or <see langword="null"/> for the provider default.</summary>
+    public int? Seed { get; set; }
+
     /// <summary>Throws when a setting cannot be used.</summary>
     public void Validate()
     {
@@ -28,6 +34,14 @@ public sealed record DraftingOptions
                 nameof(TokensPerWord),
                 TokensPerWord,
                 "TokensPerWord must be a positive, finite number.");
+        }
+
+        if (Temperature is double temperature && (temperature is < 0 or > 2))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(Temperature),
+                temperature,
+                "Temperature must be between 0 and 2 when set.");
         }
     }
 

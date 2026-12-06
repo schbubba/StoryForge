@@ -29,6 +29,9 @@ public sealed class DraftStore
     private readonly string _root;
     private readonly TimeProvider _clock;
 
+    /// <summary>Absolute directory that records are written to and read from.</summary>
+    public string Directory => _root;
+
     public DraftStore(DraftStoreOptions options, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -58,7 +61,7 @@ public sealed class DraftStore
 
         var now = _clock.GetUtcNow();
         var directory = UniqueDirectory(now, draft.RequestId);
-        Directory.CreateDirectory(directory);
+        System.IO.Directory.CreateDirectory(directory);
 
         var textPath = Path.Combine(directory, TextFileName);
         var recordPath = Path.Combine(directory, RecordFileName);
@@ -84,6 +87,124 @@ public sealed class DraftStore
         return new StoredDraft(directory, recordPath, textPath, record);
     }
 
+    /// <summary>
+    /// Reads every record under <see cref="Directory"/> as a comparison row,
+    /// oldest first. Records written before request parameters existed are read
+    /// with those fields absent rather than rejected.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A record cannot be read.</exception>
+    public async Task<IReadOnlyList<DraftRecordSummary>> ReadSummariesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!System.IO.Directory.Exists(_root))
+        {
+            return Array.Empty<DraftRecordSummary>();
+        }
+
+        var files = System.IO.Directory
+            .EnumerateFiles(_root, RecordFileName, SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal);
+
+        var summaries = new List<DraftRecordSummary>();
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                using var document = JsonDocument.Parse(
+                    await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false));
+                summaries.Add(ReadSummary(document.RootElement));
+            }
+            catch (Exception exception) when (
+                exception is JsonException or InvalidOperationException or KeyNotFoundException
+                or FormatException)
+            {
+                throw new InvalidDataException(
+                    $"Cannot read draft record '{file}': {exception.Message}", exception);
+            }
+        }
+
+        return summaries
+            .OrderBy(summary => summary.CreatedAt)
+            .ThenBy(summary => summary.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static DraftRecordSummary ReadSummary(JsonElement record)
+    {
+        var draft = record.GetProperty("draft");
+        var lint = record.GetProperty("lint");
+        var errors = 0;
+        var warnings = 0;
+
+        if (lint.TryGetProperty("findings", out var findings)
+            && findings.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var finding in findings.EnumerateArray())
+            {
+                var severity = finding.TryGetProperty("severity", out var value)
+                    ? value.GetString()
+                    : null;
+
+                if (severity == "Error")
+                {
+                    errors++;
+                }
+                else if (severity == "Warning")
+                {
+                    warnings++;
+                }
+            }
+        }
+
+        int? maxTokens = null;
+        if (record.TryGetProperty("request", out var request)
+            && request.TryGetProperty("maxTokens", out var budget)
+            && budget.ValueKind == JsonValueKind.Number)
+        {
+            maxTokens = budget.GetInt32();
+        }
+
+        int? totalTokens = null;
+        if (draft.TryGetProperty("usage", out var usage)
+            && usage.ValueKind == JsonValueKind.Object
+            && usage.TryGetProperty("totalTokens", out var total)
+            && total.ValueKind == JsonValueKind.Number)
+        {
+            totalTokens = total.GetInt32();
+        }
+
+        return new DraftRecordSummary
+        {
+            Id = RequiredString(record, "id"),
+            CreatedAt = record.GetProperty("createdAt").GetDateTimeOffset(),
+            Title = RequiredString(record.GetProperty("brief"), "title"),
+            ProviderId = OptionalString(draft, "providerId"),
+            ModelId = OptionalString(draft, "modelId"),
+            WordCount = lint.GetProperty("wordCount").GetInt32(),
+            TargetWordCount = lint.TryGetProperty("targetWordCount", out var target)
+                ? target.GetInt32()
+                : null,
+            LintPassed = lint.GetProperty("passed").GetBoolean(),
+            ErrorCount = errors,
+            WarningCount = warnings,
+            FinishReason = OptionalString(draft, "finishReason"),
+            TotalTokens = totalTokens,
+            MaxTokens = maxTokens,
+            PromptVersion = RequiredString(record, "promptVersion"),
+        };
+    }
+
+    private static string RequiredString(JsonElement element, string name) =>
+        OptionalString(element, name)
+        ?? throw new InvalidOperationException($"The record has no '{name}'.");
+
+    private static string? OptionalString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
     private string UniqueDirectory(DateTimeOffset now, string requestId)
     {
         var stamp = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
@@ -91,7 +212,7 @@ public sealed class DraftStore
         var candidate = Path.Combine(_root, baseName);
 
         var attempt = 1;
-        while (Directory.Exists(candidate))
+        while (System.IO.Directory.Exists(candidate))
         {
             attempt++;
             candidate = Path.Combine(_root, $"{baseName}-{attempt.ToString(CultureInfo.InvariantCulture)}");
@@ -117,6 +238,11 @@ public sealed class DraftStore
         record.Id,
         record.CreatedAt,
         record.PromptVersion,
+        new StoredRequestDocument(
+            record.Draft.RequestedMaxTokens,
+            record.Draft.Temperature,
+            record.Draft.Seed,
+            record.Draft.PromptHash),
         new StoredBriefDocument(
             record.Brief.Title,
             record.Brief.Premise,
@@ -160,9 +286,16 @@ internal sealed record StoredRecordDocument(
     string Id,
     DateTimeOffset CreatedAt,
     string PromptVersion,
+    StoredRequestDocument? Request,
     StoredBriefDocument Brief,
     StoredDraftDocument Draft,
     StoredLintDocument Lint);
+
+internal sealed record StoredRequestDocument(
+    int? MaxTokens,
+    double? Temperature,
+    int? Seed,
+    string? PromptHash);
 
 internal sealed record StoredBriefDocument(
     string Title,

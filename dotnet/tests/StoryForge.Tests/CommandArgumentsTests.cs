@@ -1,0 +1,115 @@
+using StoryForge.App;
+
+namespace StoryForge.Tests;
+
+public sealed class CommandArgumentsTests
+{
+    [Fact]
+    public void Parses_the_draft_command_and_its_brief_path()
+    {
+        var parsed = CommandArguments.Parse(new[] { "draft", "--brief", "briefs/example.json" });
+
+        Assert.Equal(CommandKind.Draft, parsed.Kind);
+        Assert.Equal("briefs/example.json", parsed.BriefPath);
+        Assert.Null(parsed.DraftsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_an_optional_drafts_directory_in_either_order()
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "draft", "--drafts", "out", "--brief", "briefs/example.json" });
+
+        Assert.Equal(CommandKind.Draft, parsed.Kind);
+        Assert.Equal("briefs/example.json", parsed.BriefPath);
+        Assert.Equal("out", parsed.DraftsPath);
+    }
+
+    [Fact]
+    public void Parses_doctor_with_and_without_a_brief()
+    {
+        var plain = CommandArguments.Parse(new[] { "doctor" });
+        var withBrief = CommandArguments.Parse(new[] { "doctor", "--brief", "b.json" });
+
+        Assert.Equal(CommandKind.Doctor, plain.Kind);
+        Assert.Null(plain.BriefPath);
+        Assert.Equal("b.json", withBrief.BriefPath);
+        Assert.Null(withBrief.Error);
+    }
+
+    [Fact]
+    public void Parses_compare_with_an_optional_drafts_directory()
+    {
+        var plain = CommandArguments.Parse(new[] { "compare" });
+        var withDirectory = CommandArguments.Parse(new[] { "compare", "--drafts", "out" });
+
+        Assert.Equal(CommandKind.Compare, plain.Kind);
+        Assert.Null(plain.DraftsPath);
+        Assert.Equal("out", withDirectory.DraftsPath);
+        Assert.Null(withDirectory.Error);
+    }
+
+    [Fact]
+    public void Prints_usage_for_help_without_an_error()
+    {
+        var parsed = CommandArguments.Parse(new[] { "--help" });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Requires_a_command()
+    {
+        var parsed = CommandArguments.Parse(Array.Empty<string>());
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("A command is required", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_an_unknown_command()
+    {
+        var parsed = CommandArguments.Parse(new[] { "render" });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("Unknown command 'render'", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("draft", "--stream")]
+    [InlineData("doctor", "--drafts", "out")]
+    [InlineData("compare", "--brief", "b.json")]
+    public void Rejects_an_argument_the_command_does_not_take(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("Unknown argument", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("draft", "--brief")]
+    [InlineData("draft", "--drafts", "out")]
+    public void Requires_a_brief_path_for_draft(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.NotNull(parsed.Error);
+        Assert.Contains("--brief", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("draft", "--brief", "b.json", "--drafts")]
+    [InlineData("doctor", "--brief")]
+    public void Rejects_an_option_without_a_value(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("needs a value", parsed.Error, StringComparison.Ordinal);
+    }
+}

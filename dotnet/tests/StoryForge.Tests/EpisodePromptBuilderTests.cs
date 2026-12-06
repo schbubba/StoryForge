@@ -152,4 +152,31 @@ public sealed class EpisodePromptBuilderTests
     {
         Assert.Throws<ArgumentNullException>(() => _builder.Build(null!));
     }
+
+    [Fact]
+    public void Hashes_the_assembled_prompt_deterministically()
+    {
+        var first = EpisodePromptBuilder.ComputeHash(_builder.Build(SampleData.Brief()));
+        var second = EpisodePromptBuilder.ComputeHash(_builder.Build(SampleData.Brief()));
+
+        Assert.Equal(first, second);
+        Assert.Equal(64, first.Length);
+        Assert.Matches("^[0-9a-f]{64}$", first);
+    }
+
+    [Fact]
+    public void Changes_the_hash_when_the_prompt_changes()
+    {
+        var original = EpisodePromptBuilder.ComputeHash(_builder.Build(SampleData.Brief()));
+        var changed = EpisodePromptBuilder.ComputeHash(
+            _builder.Build(SampleData.Brief(tone: "Comic.")));
+
+        Assert.NotEqual(original, changed);
+    }
+
+    [Fact]
+    public void Rejects_a_null_message_list_when_hashing()
+    {
+        Assert.Throws<ArgumentNullException>(() => EpisodePromptBuilder.ComputeHash(null!));
+    }
 }

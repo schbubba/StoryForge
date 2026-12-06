@@ -35,7 +35,7 @@ public sealed class DraftStoreTests
                 await File.ReadAllTextAsync(stored.RecordPath));
             var record = document.RootElement;
 
-            Assert.Equal(1, record.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(DraftRecord.CurrentSchemaVersion, record.GetProperty("schemaVersion").GetInt32());
             Assert.Equal(Path.GetFileName(stored.Directory), record.GetProperty("id").GetString());
             Assert.Equal(
                 EpisodePromptBuilder.Version,
@@ -52,10 +52,118 @@ public sealed class DraftStoreTests
             Assert.Equal("draft.md", storedDraft.GetProperty("textFile").GetString());
             Assert.Equal(25, storedDraft.GetProperty("usage").GetProperty("totalTokens").GetInt32());
 
+            var storedRequest = record.GetProperty("request");
+            Assert.Equal(1680, storedRequest.GetProperty("maxTokens").GetInt32());
+            Assert.Equal(0.7, storedRequest.GetProperty("temperature").GetDouble());
+            Assert.Equal(42, storedRequest.GetProperty("seed").GetInt32());
+            Assert.Equal("abc123", storedRequest.GetProperty("promptHash").GetString());
+
             var storedLint = record.GetProperty("lint");
             Assert.True(storedLint.GetProperty("passed").GetBoolean());
             Assert.Equal(3, storedLint.GetProperty("wordCount").GetInt32());
             Assert.Empty(storedLint.GetProperty("findings").EnumerateArray());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_written_records_as_summaries()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength(targetWords: 100));
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            await store.SaveAsync(brief, draft, lint, EpisodePromptBuilder.Version);
+            var summary = Assert.Single(await store.ReadSummariesAsync());
+
+            Assert.Equal("The Quiet Part", summary.Title);
+            Assert.Equal(3, summary.WordCount);
+            Assert.Equal(100, summary.TargetWordCount);
+            Assert.False(summary.LintPassed);
+            Assert.Equal(1, summary.ErrorCount);
+            Assert.Equal("Stop", summary.FinishReason);
+            Assert.Equal(25, summary.TotalTokens);
+            Assert.Equal(1680, summary.MaxTokens);
+            Assert.Equal("mock", summary.ProviderId);
+            Assert.Equal("mock-7b", summary.ModelId);
+            Assert.Equal(EpisodePromptBuilder.Version, summary.PromptVersion);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_a_record_written_before_request_parameters_existed()
+    {
+        var root = NewRoot();
+        try
+        {
+            Directory.CreateDirectory(root);
+            var directory = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 1,
+                  "id": "legacy",
+                  "createdAt": "2026-12-01T00:00:00+00:00",
+                  "promptVersion": "episode-v0",
+                  "brief": { "title": "Legacy" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var summary = Assert.Single(await store.ReadSummariesAsync());
+
+            Assert.Equal("Legacy", summary.Title);
+            Assert.Null(summary.MaxTokens);
+            Assert.Null(summary.TotalTokens);
+            Assert.Null(summary.TargetWordCount);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_a_malformed_record_with_its_path()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "broken");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "record.json");
+            await File.WriteAllTextAsync(path, "{}");
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.ReadSummariesAsync());
+
+            Assert.Contains(path, exception.Message, StringComparison.Ordinal);
         }
         finally
         {
