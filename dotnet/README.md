@@ -235,16 +235,24 @@ dotnet run --project src/StoryForge.App -- project series move \
   --project demo --id series-one --after series-two
 dotnet run --project src/StoryForge.App -- project tree --project demo
 
+# Read the persisted artifact graph directly; no draft-record scan.
+dotnet run --project src/StoryForge.App -- graph --project demo \
+  --artifact episode-one:episodeDraft
+dotnet run --project src/StoryForge.App -- graph --project demo \
+  --artifact episode-one:episodeDraft --version 2
+dotnet run --project src/StoryForge.App -- graph --project demo \
+  --artifact episode-one:episodeDraft --trace
+
 # Validate existing draft records without importing them.
 dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
 ```
 
 ### Projects
 
-`project` manages the per-project SQLite database. It is the future home for the
-story bible and artifact lineage; schema v3 stores project identity and the
-optional series/season/episode hierarchy with stable sibling positions.
-Project-scoped draft records live under the project directory.
+`project` manages the per-project SQLite database. It stores project identity,
+the optional series/season/episode hierarchy with stable sibling positions, and
+the artifact lineage graph. Project-scoped draft records live under the project
+directory.
 
 ```text
 projects/demo/
@@ -252,9 +260,11 @@ projects/demo/
     drafts/
 ```
 
-`project.db` uses `PRAGMA user_version = 3`; there is no migration-history table yet.
+`project.db` uses `PRAGMA user_version = 4`; there is no migration-history table yet.
 Schema v3 adds optional `series`, `seasons` and `episodes` tables with a 1-based
 contiguous `position` within each sibling scope to the original `projects` table.
+Schema v4 adds `artifact_nodes` and `artifact_edges`: one row per immutable artifact
+version and one row per child-to-parent input edge.
 Hierarchy ids are lowercase slugs unique within the project; each project database
 is its own boundary, so the hierarchy tables have no project id.
 Seasons belong to a series; episodes may attach directly to the project, to a series,
@@ -262,10 +272,11 @@ or to a season, and an episode with a season must also name its series. Series
 positions are scoped to the project, season positions to their series, and episode
 positions to their season, series or the project when no parent is set.
 Titles are trimmed, non-empty and at most 200 characters. A v1 database is migrated
-through v2 to v3 in one transaction when opened for writing; a v2 database migrates
-to v3 in one transaction. v2 positions are assigned from the existing
-`created_at, id` order. Read-only opens of v1 report identity only and refuse
-hierarchy reads; a read-only v2 open derives positions in memory without migrating.
+through v2 and v3 to v4 when opened for writing; a v2 database migrates through v3
+to v4. v2 positions are assigned from the existing `created_at, id` order. Read-only
+opens of v1 report identity only and refuse hierarchy reads; a read-only v2 open
+derives positions in memory without migrating, and a read-only v3 open has no
+artifact graph tables.
 Commands accept `--projects <dir>`; the default is `projects`
 (`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
 temporary directory and renames it into place, so a failed create leaves no
@@ -287,6 +298,12 @@ series-level or season-level. `project series move`, `project season move` and
 `--after`; cross-parent moves are rejected. `project tree` reads the hierarchy
 without writing, orders each group by `position, id`, and prints derived `#N`
 numbers. Positions and display numbers are stable until a move or new append.
+
+`graph --project <slug> --artifact <artifact-id>` reads the persisted graph directly,
+without scanning draft records. It opens the project read-only and lists every stored
+version and the head; `--version <n>` prints one node, and `--trace` prints the
+lineage for that version, or the head when no version is given, followed by the
+stored input edges. `--projects <dir>` selects the workspace.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

@@ -68,5 +68,10 @@ public sealed class ApplicationUsageTests
         Assert.Contains("project series create", usage, StringComparison.Ordinal);
         Assert.Contains("project tree", usage, StringComparison.Ordinal);
         Assert.Contains("project series move", usage, StringComparison.Ordinal);
+        Assert.Contains(
+            "graph --project <slug> --artifact <artifact-id>",
+            usage,
+            StringComparison.Ordinal);
+        Assert.Contains("--trace", usage, StringComparison.Ordinal);
     }
 }
