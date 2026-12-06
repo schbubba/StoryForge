@@ -1,3 +1,6 @@
+# Draft output: generated content belongs to the user, not the repository.
+drafts/
+
 # Python
 .venv/
 __pycache__/

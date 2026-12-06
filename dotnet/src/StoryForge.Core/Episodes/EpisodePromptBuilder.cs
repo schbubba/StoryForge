@@ -18,6 +18,12 @@ public sealed class EpisodePromptBuilder
     /// <summary>Largest assembled prompt accepted, in characters.</summary>
     public const int MaxPromptCharacters = 12_000;
 
+    /// <summary>
+    /// Identifier recorded with every draft. Bump it whenever the instructions
+    /// or the brief rendering change, so results map to a template.
+    /// </summary>
+    public const string Version = "episode-v1";
+
     private const string Instructions =
         "You are drafting one episode of an ongoing episodic drama.\n"
         + "Write the episode as continuous prose that could be read aloud.\n"

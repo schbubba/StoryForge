@@ -1,20 +1,29 @@
 using System.Globalization;
+using StoryForge.App.Storage;
+using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.App;
 
 /// <summary>
 /// Runs the drafting use case for one brief file: streamed text to the caller's
-/// output, provenance to diagnostics.
+/// output, then a durable record, lint findings and provenance to diagnostics.
 /// </summary>
 public sealed class DraftCommand
 {
     private readonly IEpisodeDraftingService _drafting;
+    private readonly DraftLinter _linter;
+    private readonly DraftStore _store;
 
-    public DraftCommand(IEpisodeDraftingService drafting)
+    public DraftCommand(IEpisodeDraftingService drafting, DraftLinter linter, DraftStore store)
     {
         ArgumentNullException.ThrowIfNull(drafting);
+        ArgumentNullException.ThrowIfNull(linter);
+        ArgumentNullException.ThrowIfNull(store);
+
         _drafting = drafting;
+        _linter = linter;
+        _store = store;
     }
 
     /// <returns>
@@ -60,6 +69,27 @@ public sealed class DraftCommand
             await error.WriteLineAsync("The draft stream ended without a completed draft.")
                 .ConfigureAwait(false);
             return 1;
+        }
+
+        var lint = _linter.Lint(brief, draft);
+        var stored = await _store
+            .SaveAsync(brief, draft, lint, EpisodePromptBuilder.Version, cancellationToken)
+            .ConfigureAwait(false);
+
+        await error.WriteLineAsync($"record={stored.Directory}").ConfigureAwait(false);
+        await error.WriteLineAsync(string.Create(
+                CultureInfo.InvariantCulture,
+                $"lint: {(lint.Passed ? "passed" : "failed")} words={lint.WordCount} "
+                + $"target={lint.TargetWordCount?.ToString(CultureInfo.InvariantCulture) ?? "none"} "
+                + $"findings={lint.Findings.Count}"))
+            .ConfigureAwait(false);
+
+        foreach (var finding in lint.Findings)
+        {
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"lint: {finding.Severity.ToString().ToLowerInvariant()} {finding.Code}: {finding.Message}"))
+                .ConfigureAwait(false);
         }
 
         await error.WriteLineAsync(string.Create(

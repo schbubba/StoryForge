@@ -50,6 +50,27 @@ public sealed class AppSetupTests
     }
 
     [Fact]
+    public void Binds_the_drafts_directory()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Drafts:Directory"] = "records",
+            })
+            .Build();
+
+        Assert.Equal("records", AppSetup.BindDraftDirectory(configuration));
+    }
+
+    [Fact]
+    public void Falls_back_to_the_default_drafts_directory()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+
+        Assert.Equal("drafts", AppSetup.BindDraftDirectory(configuration));
+    }
+
+    [Fact]
     public void Rejects_a_non_http_base_address_at_startup()
     {
         var configuration = new ConfigurationBuilder()

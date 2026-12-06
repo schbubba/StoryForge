@@ -1,0 +1,23 @@
+{
+  "title": "The Long Way Home",
+  "premise": "A courier with one last delivery takes a detour to return a decade-old letter to the person who wrote it.",
+  "tone": "Patient, wry, road-worn. Kind without being sweet.",
+  "targetMinutes": 10,
+  "cast": [
+    {
+      "name": "Iris Bell",
+      "role": "Courier",
+      "description": "Knows every shortcut and avoids all of them."
+    },
+    {
+      "name": "Sam Okafor",
+      "role": "Letter writer",
+      "description": "Has been waiting without admitting he was waiting."
+    }
+  ],
+  "constraints": [
+    "No flashbacks; the past arrives only through the letter.",
+    "The delivery is completed before the last scene.",
+    "End on the empty van, not on a conversation."
+  ]
+}
