@@ -21,7 +21,7 @@ public sealed class ProjectCommand
         _planner = planner;
     }
 
-    /// <summary>Creates a project and initializes schema v1.</summary>
+    /// <summary>Creates a project and initializes schema v2.</summary>
     public async Task<int> CreateAsync(
         string id,
         string title,

@@ -1,4 +1,6 @@
+using Microsoft.Data.Sqlite;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Projects;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -41,6 +43,64 @@ public sealed class SqliteProjectStoreTests
             Assert.Equal("demo", opened.Project.Id);
             Assert.Equal("Demo", opened.Project.Title);
             Assert.Equal(Path.Combine(root, "demo"), opened.Directory);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Round_trips_a_project_hierarchy()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var stored = await store.CreateAsync("demo", "Demo");
+            var hierarchy = new ProjectHierarchy(
+                stored.Project,
+                new[] { Series.Create("s1", "Series One", SampleData.Now) },
+                new[] { Season.Create("season-1", "s1", "Season One", SampleData.Now) },
+                new[]
+                {
+                    Episode.Create("e-project", "Standalone", null, null, SampleData.Now),
+                    Episode.Create(
+                        "e-season", "Season episode", "s1", "season-1", SampleData.Now),
+                });
+
+            await store.SaveHierarchyAsync("demo", hierarchy);
+            var loaded = await store.LoadHierarchyAsync("demo");
+
+            Assert.Equal("demo", loaded.Project.Id);
+            Assert.Equal("s1", Assert.Single(loaded.Series).Id);
+            Assert.Equal("season-1", Assert.Single(loaded.Seasons).Id);
+            Assert.Equal(2, loaded.Episodes.Count);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reports_v1_and_migrates_it_when_opened_for_writing()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV1DatabaseAsync(root, project);
+
+            var opened = await store.OpenReadOnlyAsync("demo");
+            Assert.Equal(1, opened.SchemaVersion);
+            Assert.Equal("demo", opened.Project.Id);
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.LoadHierarchyAsync("demo"));
+
+            var migrated = await store.OpenAsync("demo");
+            Assert.Equal(ProjectDatabase.CurrentSchemaVersion, migrated.SchemaVersion);
         }
         finally
         {
@@ -128,6 +188,28 @@ public sealed class SqliteProjectStoreTests
                 File.Delete(root);
             }
         }
+    }
+
+    private static async Task CreateV1DatabaseAsync(string root, Project project)
+    {
+        var directory = Path.Combine(root, project.Id);
+        Directory.CreateDirectory(directory);
+        var database = new ProjectDatabase(directory);
+        await using var connection = new SqliteConnection(
+            $"Data Source={database.DatabasePath};Pooling=False");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            CREATE TABLE projects (
+                id         TEXT PRIMARY KEY NOT NULL,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            ) STRICT;
+            INSERT INTO projects (id, title, created_at)
+            VALUES ('{project.Id}', '{project.Title}', '{project.CreatedAt:O}');
+            PRAGMA user_version = 1;
+            """;
+        await command.ExecuteNonQueryAsync();
     }
 
     private static SqliteProjectStore NewStore(string root) =>

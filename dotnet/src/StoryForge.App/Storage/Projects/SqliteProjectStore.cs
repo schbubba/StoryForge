@@ -45,7 +45,7 @@ public sealed class SqliteProjectStore
     /// <summary>Absolute projects root.</summary>
     public string Directory => _root;
 
-    /// <summary>Creates a project directory and initializes schema v1.</summary>
+    /// <summary>Creates a project directory and initializes schema v2.</summary>
     public async Task<StoredProject> CreateAsync(
         string id,
         string title,
@@ -131,6 +131,72 @@ public sealed class SqliteProjectStore
             .ToArray();
     }
 
+    /// <summary>Loads a project hierarchy without writing or migrating.</summary>
+    public async Task<ProjectHierarchy> LoadHierarchyAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        var safeId = Project.ValidateId(id);
+        var directory = ProjectPath(safeId);
+        if (!System.IO.Directory.Exists(directory))
+        {
+            throw new InvalidDataException(
+                $"Project '{safeId}' does not exist at '{directory}'.");
+        }
+
+        var database = new ProjectDatabase(directory);
+        await using var connection = await database
+            .OpenAsync(create: false, readOnly: true, cancellationToken)
+            .ConfigureAwait(false);
+        var project = await database
+            .ReadProjectAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+        return await database
+            .ReadHierarchyAsync(connection, project, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Saves a project hierarchy, migrating the database if needed.</summary>
+    public async Task SaveHierarchyAsync(
+        string id,
+        ProjectHierarchy hierarchy,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(hierarchy);
+
+        var safeId = Project.ValidateId(id);
+        if (!string.Equals(hierarchy.Project.Id, safeId, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                $"Hierarchy project id '{hierarchy.Project.Id}' does not match '{safeId}'.",
+                nameof(hierarchy));
+        }
+
+        var directory = ProjectPath(safeId);
+        if (!System.IO.Directory.Exists(directory))
+        {
+            throw new InvalidDataException(
+                $"Project '{safeId}' does not exist at '{directory}'.");
+        }
+
+        var database = new ProjectDatabase(directory);
+        await using var connection = await database
+            .OpenAsync(create: false, readOnly: false, cancellationToken)
+            .ConfigureAwait(false);
+        var project = await database
+            .ReadProjectAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(project.Id, safeId, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Project database '{database.DatabasePath}' contains project '{project.Id}'.");
+        }
+
+        await database
+            .ReplaceHierarchyAsync(connection, hierarchy, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task<StoredProject> OpenCoreAsync(
         string id,
         bool readOnly,
@@ -150,12 +216,15 @@ public sealed class SqliteProjectStore
         var project = await database
             .ReadProjectAsync(connection, cancellationToken)
             .ConfigureAwait(false);
+        var schemaVersion = await database
+            .ReadSchemaVersionAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
 
         return new StoredProject(
             project,
             directory,
             database.DatabasePath,
-            ProjectDatabase.CurrentSchemaVersion);
+            schemaVersion);
     }
 
     private string ProjectPath(string id)

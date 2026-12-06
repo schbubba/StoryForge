@@ -8,7 +8,7 @@ namespace StoryForge.Tests;
 public sealed class ProjectDatabaseTests
 {
     [Fact]
-    public async Task Creates_schema_v1_and_stores_the_project_row()
+    public async Task Creates_schema_v2_and_stores_the_project_row()
     {
         var root = NewRoot();
         try
@@ -19,8 +19,15 @@ public sealed class ProjectDatabaseTests
             {
                 await database.InsertProjectAsync(connection, project);
 
+                Assert.Equal(2, ProjectDatabase.CurrentSchemaVersion);
                 Assert.Equal(ProjectDatabase.CurrentSchemaVersion, await UserVersionAsync(connection));
                 Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
+                Assert.Equal(
+                    "3",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('series', 'seasons', 'episodes');"));
             }
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
@@ -30,6 +37,232 @@ public sealed class ProjectDatabaseTests
                 Assert.Equal("Demo", stored.Title);
                 Assert.Equal(SampleData.Now, stored.CreatedAt);
             }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Migrates_schema_v1_to_v2_and_preserves_the_project()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV1DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                Assert.Equal(2, await UserVersionAsync(connection));
+                Assert.Equal("demo", (await database.ReadProjectAsync(connection)).Id);
+                Assert.Equal(
+                    "3",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('series', 'seasons', 'episodes');"));
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rolls_back_a_failed_v1_migration()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            await CreateV1DatabaseAsync(root, Project.Create("demo", "Demo", SampleData.Now));
+            await using (var connection = new SqliteConnection(
+                $"Data Source={database.DatabasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await ExecuteAsync(connection, "CREATE TABLE series (id TEXT);");
+            }
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => database.OpenAsync(create: false, readOnly: false));
+
+            await using (var connection = new SqliteConnection(
+                $"Data Source={database.DatabasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                Assert.Equal(1, await UserVersionAsync(connection));
+                Assert.Equal(
+                    "0",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('seasons', 'episodes');"));
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task V1_read_only_open_reads_identity_but_not_hierarchy()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            await CreateV1DatabaseAsync(root, Project.Create("demo", "Demo", SampleData.Now));
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: true))
+            {
+                Assert.Equal(1, await UserVersionAsync(connection));
+                var project = await database.ReadProjectAsync(connection);
+                Assert.Equal("demo", project.Id);
+
+                var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                    () => database.ReadHierarchyAsync(connection, project));
+                Assert.Contains("open the project", exception.Message, StringComparison.Ordinal);
+            }
+
+            await using (var connection = new SqliteConnection(
+                $"Data Source={database.DatabasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                Assert.Equal(1, await UserVersionAsync(connection));
+                Assert.Equal(
+                    "0",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('series', 'seasons', 'episodes');"));
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_and_replaces_the_hierarchy()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(connection, project);
+
+            var hierarchy = new ProjectHierarchy(
+                project,
+                new[] { Series.Create("s1", "Series One", SampleData.Now) },
+                new[] { Season.Create("season-1", "s1", "Season One", SampleData.Now) },
+                new[]
+                {
+                    Episode.Create("e-project", "Standalone", null, null, SampleData.Now),
+                    Episode.Create("e-series", "Series episode", "s1", null, SampleData.Now),
+                    Episode.Create(
+                        "e-season", "Season episode", "s1", "season-1", SampleData.Now),
+                });
+
+            await database.ReplaceHierarchyAsync(connection, hierarchy);
+            var loaded = await database.ReadHierarchyAsync(connection, project);
+
+            Assert.Equal("s1", Assert.Single(loaded.Series).Id);
+            Assert.Equal("season-1", Assert.Single(loaded.Seasons).Id);
+            Assert.Equal(new[] { "e-project", "e-season", "e-series" },
+                loaded.Episodes.Select(item => item.Id));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Round_trips_each_supported_hierarchy_shape()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(connection, project);
+
+            var series = Series.Create("s1", "Series One", SampleData.Now);
+            var season = Season.Create("season-1", "s1", "Season One", SampleData.Now);
+            var projectEpisode = Episode.Create(
+                "e-project", "Standalone", null, null, SampleData.Now);
+            var seriesEpisode = Episode.Create(
+                "e-series", "Series episode", "s1", null, SampleData.Now);
+            var seasonEpisode = Episode.Create(
+                "e-season", "Season episode", "s1", "season-1", SampleData.Now);
+
+            var shapes = new[]
+            {
+                new ProjectHierarchy(project, [], [], []),
+                new ProjectHierarchy(project, new[] { series }, [], new[] { seriesEpisode }),
+                new ProjectHierarchy(
+                    project, new[] { series }, new[] { season }, new[] { seasonEpisode }),
+                new ProjectHierarchy(project, [], [], new[] { projectEpisode }),
+            };
+
+            foreach (var shape in shapes)
+            {
+                await database.ReplaceHierarchyAsync(connection, shape);
+                var loaded = await database.ReadHierarchyAsync(connection, project);
+
+                Assert.Equal(shape.Series.Count, loaded.Series.Count);
+                Assert.Equal(shape.Seasons.Count, loaded.Seasons.Count);
+                Assert.Equal(shape.Episodes.Count, loaded.Episodes.Count);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Enforces_hierarchy_foreign_keys_and_the_season_series_check()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(
+                connection, Project.Create("demo", "Demo", SampleData.Now));
+            await ExecuteAsync(connection, """
+                INSERT INTO series (id, title, created_at) VALUES
+                    ('s1', 'Series One', '2026-12-06T09:30:00+00:00'),
+                    ('s2', 'Series Two', '2026-12-06T09:30:00+00:00');
+                INSERT INTO seasons (id, series_id, title, created_at) VALUES
+                    ('season-1', 's1', 'Season One', '2026-12-06T09:30:00+00:00');
+                """);
+
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO episodes (id, series_id, season_id, title, created_at)
+                    VALUES ('bad-check', NULL, 'season-1', 'Bad', '2026-12-06T09:30:00+00:00');
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO episodes (id, series_id, season_id, title, created_at)
+                    VALUES ('bad-parent', 's2', 'season-1', 'Bad', '2026-12-06T09:30:00+00:00');
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO episodes (id, series_id, season_id, title, created_at)
+                    VALUES ('missing-series', 'missing', NULL, 'Bad', '2026-12-06T09:30:00+00:00');
+                    """));
         }
         finally
         {
@@ -198,6 +431,25 @@ public sealed class ProjectDatabaseTests
         {
             DeleteRoot(root);
         }
+    }
+
+    private static async Task CreateV1DatabaseAsync(string root, Project project)
+    {
+        Directory.CreateDirectory(root);
+        var database = new ProjectDatabase(root);
+        await using var connection = new SqliteConnection(
+            $"Data Source={database.DatabasePath};Pooling=False");
+        await connection.OpenAsync();
+        await ExecuteAsync(connection, $"""
+            CREATE TABLE projects (
+                id         TEXT PRIMARY KEY NOT NULL,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            ) STRICT;
+            INSERT INTO projects (id, title, created_at)
+            VALUES ('{project.Id}', '{project.Title}', '{project.CreatedAt:O}');
+            PRAGMA user_version = 1;
+            """);
     }
 
     private static async Task<int> UserVersionAsync(SqliteConnection connection) =>
