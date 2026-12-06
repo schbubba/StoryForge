@@ -39,7 +39,7 @@ public sealed class ProjectWorkspaceResolver
         if (!string.IsNullOrEmpty(normalizedEpisodeId))
         {
             // A project-level command only needs project identity, so reading a
-            // v1 database without an episode must not require the v2 hierarchy.
+            // v1 database without an episode must not require hierarchy tables.
             var hierarchy = await _store
                 .LoadHierarchyAsync(stored.Project.Id, cancellationToken)
                 .ConfigureAwait(false);

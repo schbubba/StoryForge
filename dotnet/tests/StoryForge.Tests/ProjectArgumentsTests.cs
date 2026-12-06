@@ -135,6 +135,56 @@ public sealed class ProjectArgumentsTests
     }
 
     [Fact]
+    public void Parses_project_series_move()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "series", "move", "--project", "demo", "--id", "series-one",
+            "--before", "series-two", "--projects", "out",
+        });
+
+        Assert.Equal(CommandKind.ProjectSeriesMove, parsed.Kind);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("series-one", parsed.ProjectNodeId);
+        Assert.Equal("series-two", parsed.BeforeId);
+        Assert.Null(parsed.AfterId);
+        Assert.Equal("out", parsed.ProjectsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_project_season_move()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "season", "move", "--project", "demo", "--series", "series-one",
+            "--id", "season-one", "--after", "season-two",
+        });
+
+        Assert.Equal(CommandKind.ProjectSeasonMove, parsed.Kind);
+        Assert.Equal("series-one", parsed.SeriesId);
+        Assert.Equal("season-one", parsed.ProjectNodeId);
+        Assert.Null(parsed.BeforeId);
+        Assert.Equal("season-two", parsed.AfterId);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_project_episode_move()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "episode", "move", "--project", "demo", "--id", "episode-one",
+            "--before", "episode-two",
+        });
+
+        Assert.Equal(CommandKind.ProjectEpisodeMove, parsed.Kind);
+        Assert.Equal("episode-one", parsed.ProjectNodeId);
+        Assert.Equal("episode-two", parsed.BeforeId);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
     public void Parses_project_tree()
     {
         var parsed = CommandArguments.Parse(new[]
@@ -168,6 +218,13 @@ public sealed class ProjectArgumentsTests
     [InlineData("project", "tree")]
     [InlineData("project", "tree", "--project", "demo", "--id", "demo")]
     [InlineData("project", "series")]
+    [InlineData("project", "series", "move", "--project", "demo", "--id", "s1")]
+    [InlineData("project", "series", "move", "--project", "demo", "--id", "s1", "--before", "s2", "--after", "s3")]
+    [InlineData("project", "series", "move", "--project", "demo", "--id", "s1", "--before", "s2", "--series", "s3")]
+    [InlineData("project", "season", "move", "--project", "demo", "--id", "season-1", "--before", "season-2")]
+    [InlineData("project", "episode", "move", "--project", "demo", "--id", "e1", "--before", "e2", "--season", "season-1")]
+    [InlineData("project", "tree", "--project", "demo", "--before", "s2")]
+    [InlineData("project", "series", "create", "--project", "demo", "--id", "s1", "--title", "S", "--before", "s2")]
     public void Rejects_invalid_project_commands(params string[] args)
     {
         var parsed = CommandArguments.Parse(args);

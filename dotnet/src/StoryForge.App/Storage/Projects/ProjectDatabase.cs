@@ -11,7 +11,7 @@ namespace StoryForge.App.Storage.Projects;
 public sealed class ProjectDatabase
 {
     /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -24,7 +24,7 @@ public sealed class ProjectDatabase
         ) STRICT;
         """;
 
-    private const string CreateSeriesTableSql = """
+    private const string CreateSeriesV2TableSql = """
         CREATE TABLE series (
             id         TEXT PRIMARY KEY NOT NULL,
             title      TEXT NOT NULL,
@@ -32,7 +32,7 @@ public sealed class ProjectDatabase
         ) STRICT;
         """;
 
-    private const string CreateSeasonsTableSql = """
+    private const string CreateSeasonsV2TableSql = """
         CREATE TABLE seasons (
             id         TEXT PRIMARY KEY NOT NULL,
             series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
@@ -42,7 +42,7 @@ public sealed class ProjectDatabase
         ) STRICT;
         """;
 
-    private const string CreateEpisodesTableSql = """
+    private const string CreateEpisodesV2TableSql = """
         CREATE TABLE episodes (
             id         TEXT PRIMARY KEY NOT NULL,
             series_id  TEXT,
@@ -54,6 +54,92 @@ public sealed class ProjectDatabase
                 REFERENCES seasons(series_id, id) ON DELETE CASCADE,
             CHECK (season_id IS NULL OR series_id IS NOT NULL)
         ) STRICT;
+        """;
+
+    private const string CreateSeriesV3TableSql = """
+        CREATE TABLE series (
+            id         TEXT PRIMARY KEY NOT NULL,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            position   INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (position)
+        ) STRICT;
+        """;
+
+    private const string CreateSeasonsV3TableSql = """
+        CREATE TABLE seasons (
+            id         TEXT PRIMARY KEY NOT NULL,
+            series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            position   INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (series_id, id),
+            UNIQUE (series_id, position)
+        ) STRICT;
+        """;
+
+    private const string CreateEpisodesV3TableSql = """
+        CREATE TABLE episodes (
+            id         TEXT PRIMARY KEY NOT NULL,
+            series_id  TEXT,
+            season_id  TEXT,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            position   INTEGER NOT NULL CHECK (position >= 1),
+            FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE,
+            FOREIGN KEY (series_id, season_id)
+                REFERENCES seasons(series_id, id) ON DELETE CASCADE,
+            CHECK (season_id IS NULL OR series_id IS NOT NULL)
+        ) STRICT;
+        """;
+
+    private const string CreateSeriesV3TempTableSql = """
+        CREATE TABLE series_v3 (
+            id         TEXT PRIMARY KEY NOT NULL,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            position   INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (position)
+        ) STRICT;
+        """;
+
+    private const string CreateSeasonsV3TempTableSql = """
+        CREATE TABLE seasons_v3 (
+            id         TEXT PRIMARY KEY NOT NULL,
+            series_id  TEXT NOT NULL REFERENCES series_v3(id) ON DELETE CASCADE,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            position   INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (series_id, id),
+            UNIQUE (series_id, position)
+        ) STRICT;
+        """;
+
+    private const string CreateEpisodesV3TempTableSql = """
+        CREATE TABLE episodes_v3 (
+            id         TEXT PRIMARY KEY NOT NULL,
+            series_id  TEXT,
+            season_id  TEXT,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            position   INTEGER NOT NULL CHECK (position >= 1),
+            FOREIGN KEY (series_id) REFERENCES series_v3(id) ON DELETE CASCADE,
+            FOREIGN KEY (series_id, season_id)
+                REFERENCES seasons_v3(series_id, id) ON DELETE CASCADE,
+            CHECK (season_id IS NULL OR series_id IS NOT NULL)
+        ) STRICT;
+        """;
+
+    private const string CreateEpisodePositionIndexesSql = """
+        CREATE UNIQUE INDEX episodes_project_position
+            ON episodes(position)
+            WHERE series_id IS NULL AND season_id IS NULL;
+        CREATE UNIQUE INDEX episodes_series_position
+            ON episodes(series_id, position)
+            WHERE series_id IS NOT NULL AND season_id IS NULL;
+        CREATE UNIQUE INDEX episodes_season_position
+            ON episodes(season_id, position)
+            WHERE season_id IS NOT NULL;
         """;
 
     private readonly string _directory;
@@ -75,9 +161,9 @@ public sealed class ProjectDatabase
     public string DatabasePath => Path.Combine(_directory, FileName);
 
     /// <summary>
-    /// Opens the database and verifies or creates schema v2. Read-only opens
+    /// Opens the database and verifies or creates schema v3. Read-only opens
     /// never migrate and never write; a read-only v1 open is limited to
-    /// identity reads.
+    /// identity reads, while a read-only v2 open derives positions in memory.
     /// </summary>
     public async Task<SqliteConnection> OpenAsync(
         bool create,
@@ -208,7 +294,7 @@ public sealed class ProjectDatabase
         return await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Reads the full hierarchy from a v2 database.</summary>
+    /// <summary>Reads the full hierarchy from a v2 or v3 database.</summary>
     public async Task<ProjectHierarchy> ReadHierarchyAsync(
         SqliteConnection connection,
         Project project,
@@ -218,35 +304,47 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(project);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < CurrentSchemaVersion)
+        if (version < 2)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
                 + "to migrate before reading its hierarchy.");
         }
 
+        var hasPositions = version >= 3;
         var series = new List<Series>();
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT id, title, created_at FROM series ORDER BY created_at, id;";
+            command.CommandText = hasPositions
+                ? "SELECT id, title, created_at, position FROM series ORDER BY position, id;"
+                : "SELECT id, title, created_at FROM series ORDER BY created_at, id;";
             await using var reader = await command
                 .ExecuteReaderAsync(cancellationToken)
                 .ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 series.Add(Series.Create(
-                    reader.GetString(0), reader.GetString(1), ReadTimestamp(reader, 2)));
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    ReadTimestamp(reader, 2),
+                    hasPositions ? reader.GetInt32(3) : 0));
             }
         }
 
         var seasons = new List<Season>();
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = """
-                SELECT id, series_id, title, created_at
-                FROM seasons
-                ORDER BY created_at, id;
-                """;
+            command.CommandText = hasPositions
+                ? """
+                    SELECT id, series_id, title, created_at, position
+                    FROM seasons
+                    ORDER BY position, id;
+                    """
+                : """
+                    SELECT id, series_id, title, created_at
+                    FROM seasons
+                    ORDER BY created_at, id;
+                    """;
             await using var reader = await command
                 .ExecuteReaderAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -256,18 +354,25 @@ public sealed class ProjectDatabase
                     reader.GetString(0),
                     reader.GetString(1),
                     reader.GetString(2),
-                    ReadTimestamp(reader, 3)));
+                    ReadTimestamp(reader, 3),
+                    hasPositions ? reader.GetInt32(4) : 0));
             }
         }
 
         var episodes = new List<Episode>();
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = """
-                SELECT id, series_id, season_id, title, created_at
-                FROM episodes
-                ORDER BY created_at, id;
-                """;
+            command.CommandText = hasPositions
+                ? """
+                    SELECT id, series_id, season_id, title, created_at, position
+                    FROM episodes
+                    ORDER BY position, id;
+                    """
+                : """
+                    SELECT id, series_id, season_id, title, created_at
+                    FROM episodes
+                    ORDER BY created_at, id;
+                    """;
             await using var reader = await command
                 .ExecuteReaderAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -278,7 +383,8 @@ public sealed class ProjectDatabase
                     reader.GetString(3),
                     reader.IsDBNull(1) ? null : reader.GetString(1),
                     reader.IsDBNull(2) ? null : reader.GetString(2),
-                    ReadTimestamp(reader, 4)));
+                    ReadTimestamp(reader, 4),
+                    hasPositions ? reader.GetInt32(5) : 0));
             }
         }
 
@@ -367,14 +473,15 @@ public sealed class ProjectDatabase
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO series (id, title, created_at)
-            VALUES ($id, $title, $createdAt);
+            INSERT INTO series (id, title, created_at, position)
+            VALUES ($id, $title, $createdAt, $position);
             """;
         command.Parameters.AddWithValue("$id", series.Id);
         command.Parameters.AddWithValue("$title", series.Title);
         command.Parameters.AddWithValue(
             "$createdAt",
             series.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$position", series.Position);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -387,8 +494,8 @@ public sealed class ProjectDatabase
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO seasons (id, series_id, title, created_at)
-            VALUES ($id, $seriesId, $title, $createdAt);
+            INSERT INTO seasons (id, series_id, title, created_at, position)
+            VALUES ($id, $seriesId, $title, $createdAt, $position);
             """;
         command.Parameters.AddWithValue("$id", season.Id);
         command.Parameters.AddWithValue("$seriesId", season.SeriesId);
@@ -396,6 +503,7 @@ public sealed class ProjectDatabase
         command.Parameters.AddWithValue(
             "$createdAt",
             season.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$position", season.Position);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -408,8 +516,8 @@ public sealed class ProjectDatabase
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO episodes (id, series_id, season_id, title, created_at)
-            VALUES ($id, $seriesId, $seasonId, $title, $createdAt);
+            INSERT INTO episodes (id, series_id, season_id, title, created_at, position)
+            VALUES ($id, $seriesId, $seasonId, $title, $createdAt, $position);
             """;
         command.Parameters.AddWithValue("$id", episode.Id);
         command.Parameters.AddWithValue(
@@ -420,6 +528,7 @@ public sealed class ProjectDatabase
         command.Parameters.AddWithValue(
             "$createdAt",
             episode.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$position", episode.Position);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -446,7 +555,7 @@ public sealed class ProjectDatabase
                     CreateProjectsTableSql,
                     cancellationToken)
                 .ConfigureAwait(false);
-            await CreateHierarchyTablesAsync(connection, transaction, cancellationToken)
+            await CreateHierarchyV3TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
@@ -470,9 +579,27 @@ public sealed class ProjectDatabase
             }
 
             using var transaction = connection.BeginTransaction();
-            await CreateHierarchyTablesAsync(connection, transaction, cancellationToken)
+            await CreateHierarchyV2TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
-            await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
+            await SetUserVersionAsync(connection, transaction, 2, cancellationToken)
+                .ConfigureAwait(false);
+            await MigrateV2ToV3Async(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = CurrentSchemaVersion;
+        }
+
+        if (version == 2)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await MigrateV2ToV3Async(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             version = CurrentSchemaVersion;
@@ -487,18 +614,122 @@ public sealed class ProjectDatabase
 
         await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+        await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task CreateHierarchyTablesAsync(
+    private static async Task CreateHierarchyV2TablesAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         CancellationToken cancellationToken)
     {
-        await ExecuteAsync(connection, transaction, CreateSeriesTableSql, cancellationToken)
+        await ExecuteAsync(connection, transaction, CreateSeriesV2TableSql, cancellationToken)
             .ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, CreateSeasonsTableSql, cancellationToken)
+        await ExecuteAsync(connection, transaction, CreateSeasonsV2TableSql, cancellationToken)
             .ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, CreateEpisodesTableSql, cancellationToken)
+        await ExecuteAsync(connection, transaction, CreateEpisodesV2TableSql, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task CreateHierarchyV3TablesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, transaction, CreateSeriesV3TableSql, cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, CreateSeasonsV3TableSql, cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, CreateEpisodesV3TableSql, cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateEpisodePositionIndexesSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task MigrateV2ToV3Async(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateSeriesV3TempTableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateSeasonsV3TempTableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateEpisodesV3TempTableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO series_v3 (id, title, created_at, position)
+            SELECT id, title, created_at,
+                   ROW_NUMBER() OVER (ORDER BY created_at, id)
+            FROM series;
+            """, cancellationToken).ConfigureAwait(false);
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO seasons_v3 (id, series_id, title, created_at, position)
+            SELECT id, series_id, title, created_at,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY series_id
+                       ORDER BY created_at, id)
+            FROM seasons;
+            """, cancellationToken).ConfigureAwait(false);
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO episodes_v3
+                (id, series_id, season_id, title, created_at, position)
+            SELECT id, series_id, season_id, title, created_at,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY series_id, season_id
+                       ORDER BY created_at, id)
+            FROM episodes;
+            """, cancellationToken).ConfigureAwait(false);
+
+        await ExecuteAsync(connection, transaction, "DROP TABLE episodes;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "DROP TABLE seasons;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "DROP TABLE series;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                "ALTER TABLE series_v3 RENAME TO series;",
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                "ALTER TABLE seasons_v3 RENAME TO seasons;",
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                "ALTER TABLE episodes_v3 RENAME TO episodes;",
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateEpisodePositionIndexesSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -533,6 +764,35 @@ public sealed class ProjectDatabase
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' has an incomplete hierarchy schema.");
+        }
+    }
+
+    private async Task VerifyPositionColumnsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        foreach (var table in new[] { "series", "seasons", "episodes" })
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA table_info({table});";
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var found = false;
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (string.Equals(reader.GetString(1), "position", StringComparison.Ordinal))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                throw new InvalidDataException(
+                    $"Project database '{DatabasePath}' has no position column on '{table}'.");
+            }
         }
     }
 

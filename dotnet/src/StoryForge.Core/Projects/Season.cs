@@ -12,12 +12,14 @@ public sealed record Season
         string id,
         string seriesId,
         string title,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        int position)
     {
         Id = id;
         SeriesId = seriesId;
         Title = title;
         CreatedAt = createdAt;
+        Position = position;
     }
 
     /// <summary>Stable, project-local season identifier.</summary>
@@ -32,15 +34,30 @@ public sealed record Season
     /// <summary>When the season was created, in UTC.</summary>
     public DateTimeOffset CreatedAt { get; }
 
+    /// <summary>1-based position within the owning series. Zero is unassigned.</summary>
+    public int Position { get; }
+
     /// <summary>Creates a season, or throws when a field is unusable.</summary>
     public static Season Create(
         string id,
         string seriesId,
         string title,
-        DateTimeOffset createdAt) =>
+        DateTimeOffset createdAt,
+        int position = 0) =>
         new(
             SlugId.Validate(id, nameof(id), "Season id"),
             SlugId.Validate(seriesId, nameof(seriesId), "Series id"),
             TextValue.Required(title, nameof(title), "Season title", TitleMaxLength),
-            createdAt);
+            createdAt,
+            ValidatePosition(position));
+
+    /// <summary>Returns a copy at a new sibling position.</summary>
+    public Season WithPosition(int position) =>
+        Create(Id, SeriesId, Title, CreatedAt, position);
+
+    private static int ValidatePosition(int position) =>
+        position >= 0
+            ? position
+            : throw new ArgumentOutOfRangeException(
+                nameof(position), position, "Position cannot be negative.");
 }

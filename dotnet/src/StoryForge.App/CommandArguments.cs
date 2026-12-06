@@ -34,6 +34,12 @@ public enum CommandKind
     ProjectEpisodeCreate,
 
     ProjectTree,
+
+    ProjectSeriesMove,
+
+    ProjectSeasonMove,
+
+    ProjectEpisodeMove,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -55,7 +61,9 @@ public sealed record CommandArguments(
     string? Error,
     string? ProjectNodeId = null,
     string? SeriesId = null,
-    string? SeasonId = null)
+    string? SeasonId = null,
+    string? BeforeId = null,
+    string? AfterId = null)
 {
     /// <summary>
     /// Parses the drafting commands, the project commands and <c>--help</c>.
@@ -309,7 +317,7 @@ public sealed record CommandArguments(
     private static CommandArguments ParseProjectHierarchy(IReadOnlyList<string> args)
     {
         var noun = args[1];
-        CommandKind kind;
+        CommandKind? kind;
         var start = 2;
 
         if (noun == "tree")
@@ -320,21 +328,24 @@ public sealed record CommandArguments(
         {
             if (args.Count < 3)
             {
-                return Help($"A subcommand is required after 'project {noun}': create.");
+                return Help($"A subcommand is required after 'project {noun}': create or move.");
             }
 
-            if (args[2] != "create")
+            kind = (noun, args[2]) switch
+            {
+                ("series", "create") => CommandKind.ProjectSeriesCreate,
+                ("series", "move") => CommandKind.ProjectSeriesMove,
+                ("season", "create") => CommandKind.ProjectSeasonCreate,
+                ("season", "move") => CommandKind.ProjectSeasonMove,
+                ("episode", "create") => CommandKind.ProjectEpisodeCreate,
+                ("episode", "move") => CommandKind.ProjectEpisodeMove,
+                _ => null,
+            };
+            if (kind is null)
             {
                 return Help($"Unknown 'project {noun}' subcommand '{args[2]}'.");
             }
 
-            kind = noun switch
-            {
-                "series" => CommandKind.ProjectSeriesCreate,
-                "season" => CommandKind.ProjectSeasonCreate,
-                "episode" => CommandKind.ProjectEpisodeCreate,
-                _ => throw new InvalidOperationException($"Unhandled hierarchy noun '{noun}'."),
-            };
             start = 3;
         }
 
@@ -343,12 +354,14 @@ public sealed record CommandArguments(
         string? title = null;
         string? seriesId = null;
         string? seasonId = null;
+        string? beforeId = null;
+        string? afterId = null;
         string? projectsPath = null;
 
         for (var index = start; index < args.Count; index++)
         {
             var argument = args[index];
-            if (!IsAllowedProject(kind, argument))
+            if (!IsAllowedProject(kind.Value, argument))
             {
                 return Help($"Unknown argument '{argument}' for 'project {noun}'.");
             }
@@ -379,6 +392,12 @@ public sealed record CommandArguments(
                 case "--season":
                     seasonId = value;
                     break;
+                case "--before":
+                    beforeId = value;
+                    break;
+                case "--after":
+                    afterId = value;
+                    break;
             }
         }
 
@@ -387,35 +406,65 @@ public sealed record CommandArguments(
             return Help("Option '--project' is required.");
         }
 
-        if (kind != CommandKind.ProjectTree)
+        if (kind == CommandKind.ProjectTree)
         {
-            if (nodeId is null)
-            {
-                return Help("Option '--id' is required.");
-            }
+            return new CommandArguments(
+                kind.Value, null, null, null, null, null, false, null, null,
+                projectId, null, null, projectsPath, false, null);
+        }
 
+        if (nodeId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (kind is CommandKind.ProjectSeriesCreate
+            or CommandKind.ProjectSeasonCreate
+            or CommandKind.ProjectEpisodeCreate)
+        {
             if (title is null)
             {
                 return Help("Option '--title' is required.");
             }
-        }
 
-        if (kind == CommandKind.ProjectSeasonCreate && seriesId is null)
-        {
-            return Help("Option '--series' is required for 'project season create'.");
-        }
+            if (kind == CommandKind.ProjectSeasonCreate && seriesId is null)
+            {
+                return Help("Option '--series' is required for 'project season create'.");
+            }
 
-        if (kind == CommandKind.ProjectEpisodeCreate && seasonId is not null && seriesId is null)
+            if (kind == CommandKind.ProjectEpisodeCreate
+                && seasonId is not null
+                && seriesId is null)
+            {
+                return Help("Option '--season' requires '--series' for 'project episode create'.");
+            }
+        }
+        else
         {
-            return Help("Option '--season' requires '--series' for 'project episode create'.");
+            if (beforeId is not null && afterId is not null)
+            {
+                return Help("Options '--before' and '--after' cannot be used together.");
+            }
+
+            if (beforeId is null && afterId is null)
+            {
+                return Help("One of '--before' or '--after' is required for a move.");
+            }
+
+            if (kind == CommandKind.ProjectSeasonMove && seriesId is null)
+            {
+                return Help("Option '--series' is required for 'project season move'.");
+            }
         }
 
         return new CommandArguments(
-            kind, null, null, null, null, null, false, null, null,
+            kind.Value, null, null, null, null, null, false, null, null,
             projectId, null, title, projectsPath, false, null,
             ProjectNodeId: nodeId,
             SeriesId: seriesId,
-            SeasonId: seasonId);
+            SeasonId: seasonId,
+            BeforeId: beforeId,
+            AfterId: afterId);
     }
 
     private static bool IsAllowed(CommandKind kind, string argument) => kind switch
@@ -443,6 +492,12 @@ public sealed record CommandArguments(
         CommandKind.ProjectEpisodeCreate => argument is "--project" or "--projects"
             or "--id" or "--title" or "--series" or "--season",
         CommandKind.ProjectTree => argument is "--project" or "--projects",
+        CommandKind.ProjectSeriesMove => argument is "--project" or "--projects"
+            or "--id" or "--before" or "--after",
+        CommandKind.ProjectSeasonMove => argument is "--project" or "--projects"
+            or "--id" or "--series" or "--before" or "--after",
+        CommandKind.ProjectEpisodeMove => argument is "--project" or "--projects"
+            or "--id" or "--before" or "--after",
         _ => false,
     };
 

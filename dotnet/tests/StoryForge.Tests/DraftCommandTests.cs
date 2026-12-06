@@ -1,6 +1,7 @@
 using System.Text.Json;
 using StoryForge.App;
 using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 using StoryForge.Tests.TestDoubles;
@@ -10,6 +11,74 @@ namespace StoryForge.Tests;
 public sealed class DraftCommandTests
 {
     private const string BriefJson = """{ "title": "The Quiet Part", "premise": "A dispatcher waits." }""";
+
+    [Fact]
+    public async Task Project_hierarchy_and_episode_draft_smoke_flow()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), $"storyforge-project-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var store = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root },
+                clock);
+            await store.CreateAsync("demo", "Demo");
+
+            var hierarchy = new ProjectHierarchyCommand(store, clock);
+            await hierarchy.CreateSeriesAsync(
+                "demo", "series-1", "Series One", TextWriter.Null);
+            await hierarchy.CreateSeasonAsync(
+                "demo", "series-1", "season-1", "Season One", TextWriter.Null);
+            await hierarchy.CreateEpisodeAsync(
+                "demo", "episode-1", "Episode One", "series-1", "season-1", TextWriter.Null);
+
+            var workspace = await new ProjectWorkspaceResolver(store)
+                .ResolveAsync("demo", "episode-1", forWriting: true);
+            Assert.NotNull(workspace.Episode);
+
+            var drafting = new FakeDraftingService(new EpisodeDraftEvent[]
+            {
+                new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+            });
+            var draftStore = new DraftStore(
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+                clock);
+            var command = new DraftCommand(drafting, new DraftLinter(), draftStore);
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(
+                BriefFile.Parse(BriefJson),
+                new InferenceTarget(),
+                draftStore,
+                workspace.Project.Project.Id,
+                workspace.Episode.Id,
+                output,
+                error);
+
+            Assert.Equal(0, exitCode);
+            var recordDirectory = Assert.Single(
+                Directory.GetDirectories(workspace.DraftsDirectory));
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(recordDirectory, "record.json")));
+            var record = document.RootElement;
+            Assert.Equal("demo", record.GetProperty("projectId").GetString());
+            Assert.Equal("episode-1", record.GetProperty("episodeId").GetString());
+            Assert.Contains("record=", error.ToString(), StringComparison.Ordinal);
+            Assert.Contains(
+                workspace.DraftsDirectory,
+                error.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
 
     [Fact]
     public async Task Writes_streamed_text_saves_a_record_and_reports_lint()
