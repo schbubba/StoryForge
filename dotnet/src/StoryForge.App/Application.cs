@@ -17,8 +17,9 @@ namespace StoryForge.App;
 /// Console composition root. Host services are built here; the commands
 /// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>,
 /// <see cref="ValidateCommand"/>, <see cref="CompareCommand"/>,
-/// <see cref="ArtifactGraphCommand"/>, <see cref="ProjectCommand"/> and
-/// <see cref="ProjectHierarchyCommand"/>.
+/// <see cref="ArtifactGraphCommand"/>, <see cref="ProjectCommand"/>,
+/// <see cref="ProjectHierarchyCommand"/>, <see cref="ProjectCharacterCommand"/> and
+/// <see cref="ProjectLocationCommand"/>.
 /// </summary>
 public static class Application
 {
@@ -76,6 +77,21 @@ public static class Application
         + "      [--learned <text>]... [--projects <dir>]\n"
         + "  StoryForge.App project character state clear --project <slug> --id <slug>\n"
         + "      --episode <slug> [--scene <n>] [--projects <dir>]\n"
+        + "  StoryForge.App project location create --project <slug> --id <slug> --name <name>\n"
+        + "      [--description <text>] [--layout <text>] [--atmosphere <text>]\n"
+        + "      [--prop <text>]... [--condition <text>]... [--character <slug>]...\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project location list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project location show --project <slug> --id <slug>\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project location update --project <slug> --id <slug>\n"
+        + "      [--name <name>] [--description <text>] [--layout <text>]\n"
+        + "      [--atmosphere <text>] [--prop <text>]... [--condition <text>]...\n"
+        + "      [--character <slug>]... [--projects <dir>]\n"
+        + "  StoryForge.App project location delete --project <slug> --id <slug>\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project location change --project <slug> --id <slug>\n"
+        + "      --summary <text> [--projects <dir>]\n"
         + "\n"
         + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
@@ -114,10 +130,11 @@ public static class Application
         + "scene versions when present.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
-        + "at projects/<id>/project.db. The database is schema version 5: project\n"
+        + "at projects/<id>/project.db. The database is schema version 6: project\n"
         + "identity, optional series, seasons and episodes hierarchy tables, the\n"
         + "artifact version graph, and the story bible with characters,\n"
-        + "relationships and temporary character state. Local\n"
+        + "relationships, temporary character state and locations with their props,\n"
+        + "conditions, characters and change history. Local\n"
         + "hierarchy ids are lowercase slugs scoped to the project and have 1-based\n"
         + "contiguous positions within their sibling scope. A read-only v1 database\n"
         + "reports identity only until opened for writing and migrated. project\n"
@@ -145,6 +162,14 @@ public static class Application
         + "were omitted; state clear removes that state. show with --episode prints the\n"
         + "state in effect there and its origin: exact, inherited from the nearest\n"
         + "earlier scene, or the whole episode.\n"
+        + "project location manages persistent places. create appends a location with\n"
+        + "its description, layout, atmosphere, props, conditions and tied characters;\n"
+        + "update edits it in place and keeps every omitted field; list prints one row\n"
+        + "per location; show prints one location with its lists and change history;\n"
+        + "delete removes it. change appends one summary with the current time and\n"
+        + "leaves the description and layout alone, so a story event does not rewrite\n"
+        + "what the place was. A location may name only characters that exist in the\n"
+        + "project.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -229,6 +254,7 @@ public static class Application
             builder.Services.AddSingleton<ProjectGraphCommand>();
             builder.Services.AddSingleton<ProjectHierarchyCommand>();
             builder.Services.AddSingleton<ProjectCharacterCommand>();
+            builder.Services.AddSingleton<ProjectLocationCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -537,6 +563,59 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
+                    CommandKind.ProjectLocationCreate => await host.Services
+                        .GetRequiredService<ProjectLocationCommand>()
+                        .CreateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToLocationEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectLocationList => await host.Services
+                        .GetRequiredService<ProjectLocationCommand>()
+                        .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectLocationShow => await host.Services
+                        .GetRequiredService<ProjectLocationCommand>()
+                        .ShowAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectLocationUpdate => await host.Services
+                        .GetRequiredService<ProjectLocationCommand>()
+                        .UpdateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToLocationEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectLocationDelete => await host.Services
+                        .GetRequiredService<ProjectLocationCommand>()
+                        .DeleteAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectLocationChange => await host.Services
+                        .GetRequiredService<ProjectLocationCommand>()
+                        .ChangeAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.ChangeSummary!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
                     _ => throw new InvalidOperationException(
                         $"Unhandled command {parsed.Kind}."),
                 };
@@ -591,6 +670,15 @@ public static class Application
         Clothing: parsed.Clothing,
         Injuries: parsed.Injuries,
         TemporaryKnowledge: parsed.TemporaryKnowledge);
+
+    private static LocationEdit ToLocationEdit(CommandArguments parsed) => new(
+        Name: parsed.LocationName,
+        Description: parsed.LocationDescription,
+        Layout: parsed.LocationLayout,
+        Atmosphere: parsed.LocationAtmosphere,
+        Props: parsed.Props,
+        Conditions: parsed.Conditions,
+        CharacterIds: parsed.LocationCharacterIds);
 
     private static CharacterEdit ToCharacterEdit(CommandArguments parsed) => new(
         Name: parsed.CharacterName,

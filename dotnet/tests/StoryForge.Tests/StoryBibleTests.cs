@@ -116,14 +116,124 @@ public sealed class StoryBibleTests
             SampleData.Now,
             relationships: new[] { CharacterRelationship.Create("mara", "sister") },
             states: new[] { CharacterState.Create("episode-1") });
-        var bible = StoryBible.Create(new[] { mara, ellis });
+        var bible = StoryBible.Create(
+            new[] { mara, ellis },
+            new[]
+            {
+                Location.Create(
+                    "mill",
+                    "The Mill",
+                    SampleData.Now,
+                    characterIds: new[] { "mara", "ellis" }),
+            });
 
         var reduced = bible.WithoutCharacter("mara");
 
         Assert.Equal("ellis", Assert.Single(reduced.Characters).Id);
         Assert.Empty(reduced.GetCharacter("ellis").Relationships);
         Assert.Single(reduced.GetCharacter("ellis").States);
+        Assert.Equal(
+            new[] { "ellis" },
+            Assert.Single(reduced.Locations).CharacterIds);
         Assert.Single(bible.GetCharacter("ellis").Relationships);
         Assert.Throws<KeyNotFoundException>(() => bible.WithoutCharacter("missing"));
+    }
+
+    [Fact]
+    public void Accepts_locations_and_addresses_them_by_id()
+    {
+        var mara = Character.Create("mara", "Mara", SampleData.Now);
+        var mill = Location.Create(
+            "mill",
+            "The Mill",
+            SampleData.Now,
+            characterIds: new[] { "mara" },
+            changes: new[] { LocationChange.Create(SampleData.Now, "Window broken") });
+
+        var bible = StoryBible.Create(new[] { mara }, new[] { mill });
+
+        Assert.Same(mill, bible.GetLocation("mill"));
+        Assert.Null(bible.FindLocation("missing"));
+        Assert.Equal("mara", Assert.Single(bible.GetLocation("mill").CharacterIds));
+        Assert.Equal("Window broken", Assert.Single(mill.Changes).Summary);
+        Assert.Throws<KeyNotFoundException>(() => StoryBible.Empty.GetLocation("mill"));
+    }
+
+    [Fact]
+    public void Rejects_duplicate_location_ids()
+    {
+        var first = Location.Create("mill", "The Mill", SampleData.Now);
+        var second = Location.Create("mill", "The Other Mill", SampleData.Now);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(locations: new[] { first, second }));
+
+        Assert.Contains("Location id", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_duplicate_location_names_case_insensitively()
+    {
+        var first = Location.Create("mill", "The Mill", SampleData.Now);
+        var second = Location.Create("chapel", "the mill", SampleData.Now);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(locations: new[] { first, second }));
+
+        Assert.Contains("Location name", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_location_that_names_a_missing_character()
+    {
+        var mill = Location.Create(
+            "mill",
+            "The Mill",
+            SampleData.Now,
+            characterIds: new[] { "missing" });
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(locations: new[] { mill }));
+
+        Assert.Contains("missing character", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithLocation_appends_and_replaces_in_place()
+    {
+        var bible = StoryBible.Create(
+            locations: new[] { Location.Create("mill", "The Mill", SampleData.Now) });
+
+        var added = bible.WithLocation(
+            Location.Create("chapel", "The Chapel", SampleData.Now));
+        var replaced = bible.WithLocation(
+            Location.Create("mill", "The Old Mill", SampleData.Now));
+
+        Assert.Equal(new[] { "mill", "chapel" }, added.Locations.Select(item => item.Id));
+        Assert.Equal("The Old Mill", replaced.GetLocation("mill").Name);
+        Assert.Single(replaced.Locations);
+        Assert.Equal("The Mill", bible.GetLocation("mill").Name);
+    }
+
+    [Fact]
+    public void WithLocation_rejects_a_name_that_is_already_taken()
+    {
+        var bible = StoryBible.Create(
+            locations: new[] { Location.Create("mill", "The Mill", SampleData.Now) });
+
+        Assert.Throws<ArgumentException>(
+            () => bible.WithLocation(
+                Location.Create("chapel", "the mill", SampleData.Now)));
+    }
+
+    [Fact]
+    public void WithoutLocation_removes_it()
+    {
+        var bible = StoryBible.Create(
+            locations: new[] { Location.Create("mill", "The Mill", SampleData.Now) });
+
+        Assert.Empty(bible.WithoutLocation("mill").Locations);
+        Assert.Single(bible.Locations);
+        Assert.Throws<KeyNotFoundException>(() => bible.WithoutLocation("missing"));
     }
 }

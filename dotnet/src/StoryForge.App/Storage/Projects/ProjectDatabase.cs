@@ -22,8 +22,11 @@ public sealed class ProjectDatabase
     /// <summary>Schema version that introduced the story bible.</summary>
     private const int StoryBibleSchemaVersion = 5;
 
+    /// <summary>Schema version that introduced persistent locations.</summary>
+    private const int LocationsSchemaVersion = 6;
+
     /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = StoryBibleSchemaVersion;
+    public const int CurrentSchemaVersion = LocationsSchemaVersion;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -252,6 +255,33 @@ public sealed class ProjectDatabase
             ON character_states(character_id, episode_id, COALESCE(scene_number, 0));
         """;
 
+    private const string CreateLocationsV6TableSql = """
+        CREATE TABLE locations (
+            id            TEXT PRIMARY KEY NOT NULL,
+            name          TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            description   TEXT,
+            layout        TEXT,
+            atmosphere    TEXT,
+            props         TEXT NOT NULL,
+            conditions    TEXT NOT NULL,
+            character_ids TEXT NOT NULL,
+            created_at    TEXT NOT NULL,
+            position      INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (position)
+        ) STRICT;
+        """;
+
+    private const string CreateLocationChangesV6TableSql = """
+        CREATE TABLE location_changes (
+            location_id TEXT NOT NULL
+                REFERENCES locations(id) ON DELETE CASCADE,
+            position    INTEGER NOT NULL CHECK (position >= 1),
+            changed_at  TEXT NOT NULL,
+            summary     TEXT NOT NULL,
+            PRIMARY KEY (location_id, position)
+        ) STRICT;
+        """;
+
     private readonly string _directory;
 
     public ProjectDatabase(string directory)
@@ -271,11 +301,11 @@ public sealed class ProjectDatabase
     public string DatabasePath => Path.Combine(_directory, FileName);
 
     /// <summary>
-    /// Opens the database and verifies or creates schema v5. Read-only opens
-    /// never migrate and never write; a read-only v1 open is limited to identity
-    /// reads, a read-only v2 open derives positions in memory, a read-only v3
-    /// open has no artifact graph tables, and a read-only v4 open has no story
-    /// bible tables.
+    /// Opens the database and verifies or creates the current schema. Read-only
+    /// opens never migrate and never write; a read-only v1 open is limited to
+    /// identity reads, a read-only v2 open derives positions in memory, a
+    /// read-only v3 open has no artifact graph tables, a read-only v4 open has no
+    /// story-bible tables, and a read-only v5 open has no location tables.
     /// </summary>
     public async Task<SqliteConnection> OpenAsync(
         bool create,
@@ -628,8 +658,8 @@ public sealed class ProjectDatabase
     }
 
     /// <summary>
-    /// Reads the project story bible. A database older than schema 5 must be
-    /// opened for writing to migrate first.
+    /// Reads the project story bible. A database older than the current schema
+    /// must be opened for writing to migrate first.
     /// </summary>
     /// <exception cref="InvalidDataException">
     /// The schema is too old, the story-bible schema is unsupported, or a stored
@@ -642,7 +672,7 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(connection);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < StoryBibleSchemaVersion)
+        if (version < LocationsSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -735,7 +765,55 @@ public sealed class ProjectDatabase
                 }
             }
 
-            return StoryBible.Create(characters);
+            var changes = new Dictionary<string, List<LocationChange>>(StringComparer.Ordinal);
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT location_id, changed_at, summary
+                    FROM location_changes
+                    ORDER BY location_id, position;
+                    """;
+                await using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    Add(changes, reader.GetString(0), LocationChange.Create(
+                        ReadTimestamp(reader, 1),
+                        reader.GetString(2)));
+                }
+            }
+
+            var locations = new List<Location>();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT id, name, description, layout, atmosphere,
+                           props, conditions, character_ids, created_at
+                    FROM locations
+                    ORDER BY position;
+                    """;
+                await using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var id = reader.GetString(0);
+                    locations.Add(Location.Create(
+                        id,
+                        reader.GetString(1),
+                        ReadTimestamp(reader, 8),
+                        NullableString(reader, 2),
+                        NullableString(reader, 3),
+                        NullableString(reader, 4),
+                        ReadStringList(reader.GetString(5)),
+                        ReadStringList(reader.GetString(6)),
+                        ReadStringList(reader.GetString(7)),
+                        changes.GetValueOrDefault(id)));
+                }
+            }
+
+            return StoryBible.Create(characters, locations);
         }
         catch (InvalidDataException)
         {
@@ -755,7 +833,7 @@ public sealed class ProjectDatabase
     /// before relationships and states, so every reference points at a stored row,
     /// and every list keeps the position it was supplied with.
     /// </summary>
-    /// <exception cref="InvalidDataException">The database has not been migrated to schema 5.</exception>
+    /// <exception cref="InvalidDataException">The database has not been migrated to the current schema.</exception>
     public async Task ReplaceStoryBibleAsync(
         SqliteConnection connection,
         StoryBible bible,
@@ -765,7 +843,7 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(bible);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < StoryBibleSchemaVersion)
+        if (version < LocationsSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -773,6 +851,12 @@ public sealed class ProjectDatabase
         }
 
         using var transaction = connection.BeginTransaction();
+        await ExecuteAsync(
+                connection, transaction, "DELETE FROM location_changes;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection, transaction, "DELETE FROM locations;", cancellationToken)
+            .ConfigureAwait(false);
         await ExecuteAsync(
                 connection, transaction, "DELETE FROM character_states;", cancellationToken)
             .ConfigureAwait(false);
@@ -824,6 +908,25 @@ public sealed class ProjectDatabase
                         character.Id,
                         character.States[index],
                         index + 1,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        for (var index = 0; index < bible.Locations.Count; index++)
+        {
+            var location = bible.Locations[index];
+            await InsertLocationAsync(
+                    connection, transaction, location, index + 1, cancellationToken)
+                .ConfigureAwait(false);
+            for (var changeIndex = 0; changeIndex < location.Changes.Count; changeIndex++)
+            {
+                await InsertLocationChangeAsync(
+                        connection,
+                        transaction,
+                        location.Id,
+                        location.Changes[changeIndex],
+                        changeIndex + 1,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -1184,6 +1287,66 @@ public sealed class ProjectDatabase
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task InsertLocationAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Location location,
+        int position,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO locations
+                (id, name, description, layout, atmosphere,
+                 props, conditions, character_ids, created_at, position)
+            VALUES
+                ($id, $name, $description, $layout, $atmosphere,
+                 $props, $conditions, $characterIds, $createdAt, $position);
+            """;
+        command.Parameters.AddWithValue("$id", location.Id);
+        command.Parameters.AddWithValue("$name", location.Name);
+        command.Parameters.AddWithValue(
+            "$description", (object?)location.Description ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$layout", (object?)location.Layout ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$atmosphere", (object?)location.Atmosphere ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$props", JsonSerializer.Serialize(location.Props));
+        command.Parameters.AddWithValue(
+            "$conditions", JsonSerializer.Serialize(location.Conditions));
+        command.Parameters.AddWithValue(
+            "$characterIds", JsonSerializer.Serialize(location.CharacterIds));
+        command.Parameters.AddWithValue(
+            "$createdAt",
+            location.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$position", position);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task InsertLocationChangeAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string locationId,
+        LocationChange change,
+        int position,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO location_changes (location_id, position, changed_at, summary)
+            VALUES ($locationId, $position, $changedAt, $summary);
+            """;
+        command.Parameters.AddWithValue("$locationId", locationId);
+        command.Parameters.AddWithValue("$position", position);
+        command.Parameters.AddWithValue(
+            "$changedAt", change.ChangedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$summary", change.Summary);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task InsertEpisodeAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -1237,6 +1400,8 @@ public sealed class ProjectDatabase
             await CreateArtifactV4TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await CreateStoryBibleV5TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await CreateLocationV6TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
@@ -1326,6 +1491,28 @@ public sealed class ProjectDatabase
             version = StoryBibleSchemaVersion;
         }
 
+        if (version == StoryBibleSchemaVersion)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyStoryBibleTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await CreateLocationV6TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(
+                    connection, transaction, LocationsSchemaVersion, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = LocationsSchemaVersion;
+        }
+
         if (version < CurrentSchemaVersion)
         {
             throw new InvalidDataException(
@@ -1338,6 +1525,7 @@ public sealed class ProjectDatabase
         await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyStoryBibleTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+        await VerifyLocationTablesAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateHierarchyV2TablesAsync(
@@ -1431,6 +1619,25 @@ public sealed class ProjectDatabase
                 connection,
                 transaction,
                 CreateCharacterStatesV5TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task CreateLocationV6TablesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateLocationsV6TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateLocationChangesV6TableSql,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -1592,6 +1799,26 @@ public sealed class ProjectDatabase
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' has an incomplete story-bible schema.");
+        }
+    }
+
+    private async Task VerifyLocationTablesAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name IN ('locations', 'location_changes');
+            """;
+        var count = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+
+        if (count != 2)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an incomplete location schema.");
         }
     }
 

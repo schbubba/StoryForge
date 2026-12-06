@@ -37,7 +37,7 @@ public sealed record CharacterStateEdit(
 /// <summary>
 /// Creates, lists, shows, updates and deletes story-bible characters, sets and
 /// clears their relationships and temporary state, and prints them. Every write
-/// loads the bible for writing so a schema-4 project migrates first, and saves
+/// loads the bible for writing so an older project migrates first, and saves
 /// it through <see cref="SqliteProjectStore.SaveStoryBibleAsync"/>.
 /// </summary>
 public sealed class ProjectCharacterCommand
