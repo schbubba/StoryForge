@@ -23,7 +23,10 @@ public sealed class ProjectCommandTests
 
             Assert.Equal(0, createCode);
             Assert.Contains("project: demo", created.ToString(), StringComparison.Ordinal);
-            Assert.Contains("schema: 2", created.ToString(), StringComparison.Ordinal);
+            Assert.Contains(
+                $"schema: {ProjectDatabase.CurrentSchemaVersion}",
+                created.ToString(),
+                StringComparison.Ordinal);
 
             var opened = new StringWriter();
             var openCode = await command.OpenAsync("demo", opened);

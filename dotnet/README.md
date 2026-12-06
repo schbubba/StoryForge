@@ -224,11 +224,15 @@ dotnet run --project src/StoryForge.App -- project show --id demo
 # Add hierarchy nodes and inspect the resulting tree.
 dotnet run --project src/StoryForge.App -- project series create \
   --project demo --id series-one --title "Series One"
+dotnet run --project src/StoryForge.App -- project series create \
+  --project demo --id series-two --title "Series Two"
 dotnet run --project src/StoryForge.App -- project season create \
   --project demo --series series-one --id season-one --title "Season One"
 dotnet run --project src/StoryForge.App -- project episode create \
   --project demo --series series-one --season season-one \
   --id episode-one --title "Episode One"
+dotnet run --project src/StoryForge.App -- project series move \
+  --project demo --id series-one --after series-two
 dotnet run --project src/StoryForge.App -- project tree --project demo
 
 # Validate existing draft records without importing them.
@@ -238,9 +242,9 @@ dotnet run --project src/StoryForge.App -- project import --id demo --drafts dra
 ### Projects
 
 `project` manages the per-project SQLite database. It is the future home for the
-story bible and artifact lineage; schema v2 stores project identity and the
-optional series/season/episode hierarchy. Project-scoped draft records live under
-the project directory.
+story bible and artifact lineage; schema v3 stores project identity and the
+optional series/season/episode hierarchy with stable sibling positions.
+Project-scoped draft records live under the project directory.
 
 ```text
 projects/demo/
@@ -248,16 +252,21 @@ projects/demo/
     drafts/
 ```
 
-`project.db` uses `PRAGMA user_version = 2`; there is no migration-history table yet.
-Schema v2 adds optional `series`, `seasons` and `episodes` tables to the original
-`projects` table. Hierarchy ids are lowercase slugs unique within the project; each
-project database is its own boundary, so the hierarchy tables have no project id.
+`project.db` uses `PRAGMA user_version = 3`; there is no migration-history table yet.
+Schema v3 adds optional `series`, `seasons` and `episodes` tables with a 1-based
+contiguous `position` within each sibling scope to the original `projects` table.
+Hierarchy ids are lowercase slugs unique within the project; each project database
+is its own boundary, so the hierarchy tables have no project id.
 Seasons belong to a series; episodes may attach directly to the project, to a series,
-or to a season, and an episode with a season must also name its series. Hierarchy
-titles are trimmed, non-empty and at most 200 characters. A v1 database
-is migrated to v2 in one transaction when opened for writing. Read-only opens of v1
-report identity only and refuse hierarchy reads until the project is opened for
-writing. Commands accept `--projects <dir>`; the default is `projects`
+or to a season, and an episode with a season must also name its series. Series
+positions are scoped to the project, season positions to their series, and episode
+positions to their season, series or the project when no parent is set.
+Titles are trimmed, non-empty and at most 200 characters. A v1 database is migrated
+through v2 to v3 in one transaction when opened for writing; a v2 database migrates
+to v3 in one transaction. v2 positions are assigned from the existing
+`created_at, id` order. Read-only opens of v1 report identity only and refuse
+hierarchy reads; a read-only v2 open derives positions in memory without migrating.
+Commands accept `--projects <dir>`; the default is `projects`
 (`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
 temporary directory and renames it into place, so a failed create leaves no
 half-project. `project open` rejects a missing project, a database with no `projects`
@@ -271,12 +280,13 @@ the project and optional episode ids. `validate --project <slug>` checks the sam
 project and episode selection read-only. `--project` and `--drafts` are mutually
 exclusive; `--episode` requires `--project`.
 
-`project series create`, `project season create` and `project episode create` add
-nodes to the v2 hierarchy. Seasons require a series; episodes may be project-level,
-series-level or season-level. `project tree` reads the hierarchy without writing.
-Tree output groups project-level episodes, series, series-direct episodes, seasons
-and season episodes, ordering each group by the v2 `created_at, id` order. Creation
-appends; user-defined ordering and numbering are deferred to schema v3.
+`project series create`, `project season create` and `project episode create` append
+nodes to the v3 hierarchy. Seasons require a series; episodes may be project-level,
+series-level or season-level. `project series move`, `project season move` and
+`project episode move` reorder nodes within their sibling scope using `--before` or
+`--after`; cross-parent moves are rejected. `project tree` reads the hierarchy
+without writing, orders each group by `position, id`, and prints derived `#N`
+numbers. Positions and display numbers are stable until a move or new append.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

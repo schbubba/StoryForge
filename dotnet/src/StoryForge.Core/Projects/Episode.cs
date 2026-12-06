@@ -16,13 +16,15 @@ public sealed record Episode
         string title,
         string? seriesId,
         string? seasonId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        int position)
     {
         Id = id;
         Title = title;
         SeriesId = seriesId;
         SeasonId = seasonId;
         CreatedAt = createdAt;
+        Position = position;
     }
 
     /// <summary>Stable, project-local episode identifier.</summary>
@@ -40,13 +42,17 @@ public sealed record Episode
     /// <summary>When the episode was created, in UTC.</summary>
     public DateTimeOffset CreatedAt { get; }
 
+    /// <summary>1-based position within the episode's parent scope. Zero is unassigned.</summary>
+    public int Position { get; }
+
     /// <summary>Creates an episode, or throws when a field is unusable.</summary>
     public static Episode Create(
         string id,
         string title,
         string? seriesId,
         string? seasonId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        int position = 0)
     {
         var normalizedSeriesId = SlugId.Optional(seriesId, nameof(seriesId), "Series id");
         var normalizedSeasonId = SlugId.Optional(seasonId, nameof(seasonId), "Season id");
@@ -63,6 +69,17 @@ public sealed record Episode
             TextValue.Required(title, nameof(title), "Episode title", TitleMaxLength),
             normalizedSeriesId,
             normalizedSeasonId,
-            createdAt);
+            createdAt,
+            ValidatePosition(position));
     }
+
+    /// <summary>Returns a copy at a new sibling position.</summary>
+    public Episode WithPosition(int position) =>
+        Create(Id, Title, SeriesId, SeasonId, CreatedAt, position);
+
+    private static int ValidatePosition(int position) =>
+        position >= 0
+            ? position
+            : throw new ArgumentOutOfRangeException(
+                nameof(position), position, "Position cannot be negative.");
 }

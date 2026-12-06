@@ -40,8 +40,8 @@ public sealed class ProjectHierarchyTests
             new[] { season },
             new[] { projectEpisode, seriesEpisode, seasonEpisode });
 
-        Assert.Equal(series, Assert.Single(hierarchy.Series));
-        Assert.Equal(season, Assert.Single(hierarchy.Seasons));
+        Assert.Equal("s1", Assert.Single(hierarchy.Series).Id);
+        Assert.Equal("season-1", Assert.Single(hierarchy.Seasons).Id);
         Assert.Equal(3, hierarchy.Episodes.Count);
     }
 
@@ -108,6 +108,65 @@ public sealed class ProjectHierarchyTests
     {
         Assert.Throws<ArgumentException>(
             () => Episode.Create("episode-1", "Episode", null, "season-1", SampleData.Now));
+    }
+
+    [Fact]
+    public void Rejects_gapped_or_duplicate_sibling_positions()
+    {
+        var project = NewProject();
+        var first = Series.Create("s1", "First", SampleData.Now, 1);
+        var second = Series.Create("s2", "Second", SampleData.Now, 3);
+
+        var gap = Assert.Throws<ArgumentException>(
+            () => new ProjectHierarchy(project, new[] { first, second }, [], []));
+        Assert.Contains("contiguous", gap.Message, StringComparison.Ordinal);
+
+        var duplicate = Series.Create("s2", "Second", SampleData.Now, 1);
+        var duplicateException = Assert.Throws<ArgumentException>(
+            () => new ProjectHierarchy(project, new[] { first, duplicate }, [], []));
+        Assert.Contains("contiguous", duplicateException.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_partially_assigned_positions()
+    {
+        var project = NewProject();
+        var first = Series.Create("s1", "First", SampleData.Now, 1);
+        var second = Series.Create("s2", "Second", SampleData.Now);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => new ProjectHierarchy(project, new[] { first, second }, [], []));
+
+        Assert.Contains("every sibling or for none", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Assigns_unassigned_positions_by_created_at_then_id()
+    {
+        var project = NewProject();
+        var later = Series.Create(
+            "z-series", "Later", SampleData.Now.AddMinutes(1));
+        var earlier = Series.Create(
+            "a-series", "Earlier", SampleData.Now);
+
+        var hierarchy = new ProjectHierarchy(
+            project, new[] { later, earlier }, [], []);
+
+        Assert.Equal(new[] { "a-series", "z-series" },
+            hierarchy.Series.Select(item => item.Id));
+        Assert.Equal(new[] { 1, 2 },
+            hierarchy.Series.Select(item => item.Position));
+    }
+
+    [Fact]
+    public void Rejects_negative_positions()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => Series.Create("s1", "Series", SampleData.Now, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => Season.Create("season-1", "s1", "Season", SampleData.Now, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => Episode.Create("episode-1", "Episode", null, null, SampleData.Now, -1));
     }
 
     [Fact]

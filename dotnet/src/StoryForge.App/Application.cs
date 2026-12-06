@@ -44,6 +44,12 @@ public static class Application
         + "  StoryForge.App project episode create --project <slug> --id <slug> --title <title>\n"
         + "      [--series <slug>] [--season <slug>] [--projects <dir>]\n"
         + "  StoryForge.App project tree --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project series move --project <slug> --id <slug>\n"
+        + "      (--before <slug> | --after <slug>) [--projects <dir>]\n"
+        + "  StoryForge.App project season move --project <slug> --series <slug> --id <slug>\n"
+        + "      (--before <slug> | --after <slug>) [--projects <dir>]\n"
+        + "  StoryForge.App project episode move --project <slug> --id <slug>\n"
+        + "      (--before <slug> | --after <slug>) [--projects <dir>]\n"
         + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
         + "\n"
         + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
@@ -71,13 +77,15 @@ public static class Application
         + "the calibration data a model judge will later be measured against.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
-        + "at projects/<id>/project.db. The database is schema version 2: project\n"
+        + "at projects/<id>/project.db. The database is schema version 3: project\n"
         + "identity plus optional series, seasons and episodes hierarchy tables. Local\n"
-        + "hierarchy ids are lowercase slugs scoped to the project. A read-only v1\n"
-        + "database reports identity only until opened for writing and migrated.\n"
-        + "project series, season and episode create add hierarchy nodes; project tree\n"
-        + "prints the hierarchy read-only. With --project, draft writes under\n"
-        + "projects/<id>/drafts/ and both draft and validate resolve project and\n"
+        + "hierarchy ids are lowercase slugs scoped to the project and have 1-based\n"
+        + "contiguous positions within their sibling scope. A read-only v1 database\n"
+        + "reports identity only until opened for writing and migrated. project\n"
+        + "series, season and episode create append nodes; move changes sibling order;\n"
+        + "project tree prints the hierarchy read-only with derived numbers. With\n"
+        + "--project, draft writes under projects/<id>/drafts/ and both draft and\n"
+        + "validate resolve project and\n"
         + "optional episode selection; --project and --drafts are mutually exclusive.\n"
         + "project list scans the workspace read-only; project show is an alias for\n"
         + "project open. project import --dry-run reads existing drafts/*/record.json\n"
@@ -319,6 +327,40 @@ public static class Application
                         .GetRequiredService<ProjectHierarchyCommand>()
                         .TreeAsync(
                             parsed.ProjectId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectSeriesMove => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .MoveSeriesAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.BeforeId,
+                            parsed.AfterId,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectSeasonMove => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .MoveSeasonAsync(
+                            parsed.ProjectId!,
+                            parsed.SeriesId!,
+                            parsed.ProjectNodeId!,
+                            parsed.BeforeId,
+                            parsed.AfterId,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectEpisodeMove => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .MoveEpisodeAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.BeforeId,
+                            parsed.AfterId,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
