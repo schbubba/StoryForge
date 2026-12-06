@@ -78,6 +78,7 @@ public static class Application
             var draftsDirectory = parsed.DraftsPath
                 ?? AppSetup.BindDraftDirectory(builder.Configuration);
 
+            builder.Services.AddSingleton(AppSetup.BindDraftingOptions(builder.Configuration));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(new DraftStoreOptions { Directory = draftsDirectory });
             builder.Services.AddSingleton(new DraftLinter());

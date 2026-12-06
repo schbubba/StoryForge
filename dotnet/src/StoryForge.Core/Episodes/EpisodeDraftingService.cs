@@ -11,7 +11,9 @@ namespace StoryForge.Core.Episodes;
 /// </summary>
 /// <remarks>
 /// The provider and model are not chosen here: the request leaves them unset so
-/// the inference service selects a model from what is actually available. No
+/// the inference service selects a model from what is actually available. The
+/// output budget comes from the brief's target length, so the service does not
+/// stop at its own much smaller default before the episode is finished. No
 /// retry, substitution or degradation happens in this layer; failures surface
 /// unchanged so orchestration can decide.
 /// </remarks>
@@ -19,19 +21,25 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
 {
     private readonly IInferenceServiceClient _client;
     private readonly EpisodePromptBuilder _promptBuilder;
+    private readonly DraftingOptions _options;
     private readonly TimeProvider _clock;
 
     public EpisodeDraftingService(
         IInferenceServiceClient client,
         EpisodePromptBuilder promptBuilder,
+        DraftingOptions options,
         TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(promptBuilder);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(clock);
+
+        options.Validate();
 
         _client = client;
         _promptBuilder = promptBuilder;
+        _options = options;
         _clock = clock;
     }
 
@@ -41,7 +49,15 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
     {
         ArgumentNullException.ThrowIfNull(brief);
 
-        var request = new InferenceRequest { Messages = _promptBuilder.Build(brief) };
+        var parameters = _options.EstimateMaxTokens(brief) is int maxTokens
+            ? new GenerationParameters { MaxTokens = maxTokens }
+            : new GenerationParameters();
+
+        var request = new InferenceRequest
+        {
+            Messages = _promptBuilder.Build(brief),
+            Parameters = parameters,
+        };
 
         var text = new StringBuilder();
         string? providerId = null;

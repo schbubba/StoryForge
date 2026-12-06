@@ -117,22 +117,8 @@ public sealed class DraftLinter
         };
     }
 
-    private int? TargetWords(EpisodeBrief brief)
-    {
-        if (brief.Length?.TargetWords is int explicitWords)
-        {
-            return explicitWords;
-        }
-
-        if (brief.Length?.TargetMinutes is int minutes)
-        {
-            return (int)Math.Round(
-                minutes * (double)_options.WordsPerMinute,
-                MidpointRounding.AwayFromZero);
-        }
-
-        return null;
-    }
+    private int? TargetWords(EpisodeBrief brief) =>
+        brief.Length?.WordsAt(_options.WordsPerMinute);
 
     private static void AddFormattingFindings(string text, List<LintFinding> findings)
     {

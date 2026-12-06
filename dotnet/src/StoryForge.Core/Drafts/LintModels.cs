@@ -1,3 +1,5 @@
+using StoryForge.Core.Episodes;
+
 namespace StoryForge.Core.Drafts;
 
 /// <summary>How serious a lint finding is.</summary>
@@ -41,7 +43,7 @@ public sealed record LintReport
 public sealed record LintOptions
 {
     /// <summary>Words per minute used to turn a runtime target into a word target.</summary>
-    public int WordsPerMinute { get; init; } = 140;
+    public int WordsPerMinute { get; init; } = EpisodeLength.DefaultWordsPerMinute;
 
     /// <summary>Allowed deviation either side of the target, as a fraction (0.25 = ±25%).</summary>
     public double LengthTolerance { get; init; } = 0.25;
