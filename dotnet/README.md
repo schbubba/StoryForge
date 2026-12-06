@@ -16,11 +16,14 @@ dotnet/
         InferencePlatform.Contracts/ # IInferenceServiceClient, records, enums, errors
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
+        StoryForge.Core/             # episode brief, prompt builder, drafting service
+        StoryForge.App/              # console host: draft --brief <file>
     tests/
         InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
         InferencePlatform.Client.StubServerTests/ # real loopback HTTP server
         InferencePlatform.Client.ContractTests/  # pinned to ../../openapi.json
         InferencePlatform.Client.LiveTests/      # opt-in, needs a running service
+        StoryForge.Tests/                        # brief, prompt, drafting, config, CLI
 ```
 
 `InferencePlatform.Contracts` has no dependency on generated code or on HTTP, so future
@@ -144,6 +147,7 @@ dotnet build InferencePlatform.sln
 dotnet test tests/InferencePlatform.Client.Tests
 dotnet test tests/InferencePlatform.Client.StubServerTests
 dotnet test tests/InferencePlatform.Client.ContractTests
+dotnet test tests/StoryForge.Tests
 ```
 
 None of these suites needs a GPU, a model, AirLLM, Colibri or a running Python
@@ -165,6 +169,60 @@ The contract suite reads the committed `openapi.json` and checks:
   did not generate it.
 
 CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_URL`.
+
+## Drafting pipeline
+
+`StoryForge.App` is a thin console host for the first application use case: turn an
+episode brief into a draft, streamed from the inference service. `StoryForge.Core`
+holds the brief, the prompt builder and the drafting service. No project or production
+state is persisted yet; the draft is the whole output.
+
+```bash
+cd dotnet
+
+# Terminal 1: the deterministic mock provider (no GPU, no model).
+PYTHONPATH=../src ../.venv/Scripts/python ../scripts/serve_mock_inference.py --port 8099
+
+# Terminal 2
+STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
+  dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json
+```
+
+The brief is a JSON object:
+
+```json
+{
+  "title": "The Quiet Part",
+  "premise": "A night-shift dispatcher takes a call from a voice she has not heard in eleven years.",
+  "tone": "Grounded, wry, quietly tense.",
+  "targetMinutes": 8,
+  "constraints": ["No supernatural explanation."]
+}
+```
+
+`title` and `premise` are required. `tone` is at most 500 characters and is trimmed;
+`targetMinutes` and `targetWords` must be positive when given, and either, both or
+neither may be set; up to 50 constraints of 200 characters each are accepted. A brief
+whose assembled prompt would exceed 12,000 characters is rejected rather than truncated.
+
+Only the episode text goes to stdout. Provenance (`request`, `provider`, `model`,
+`finish`, `tokens`) and logs go to stderr, and no prompt or generated text is logged.
+Exit codes: `0` drafted, `130` cancelled with Ctrl+C, `2` usage, `3` unusable brief or
+configuration, `4` inference failure, `1` the stream ended without a draft.
+
+Configuration lives under `StoryForge:Inference` in `appsettings.json`, overridden by
+environment variables using `__` as the separator. The host validates it at startup:
+
+| Setting | Default |
+|---|---|
+| `StoryForge:Inference:BaseAddress` | `http://127.0.0.1:8080` |
+| `StoryForge:Inference:RequestTimeout` | `00:10:00` |
+| `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
+
+The provider and model are not chosen here: the request leaves them unset so the
+service selects from what is available, and the draft records which model answered.
+The pipeline deliberately stops at the draft — no storage, scheduling or quality
+evaluation yet.
 
 ## Live boundary test
 

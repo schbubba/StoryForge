@@ -1,0 +1,11 @@
+{
+  "title": "The Quiet Part",
+  "premise": "A night-shift dispatcher takes a call from a voice she has not heard in eleven years, and has forty minutes to decide whether to believe it.",
+  "tone": "Grounded, wry, quietly tense. No melodrama.",
+  "targetMinutes": 8,
+  "constraints": [
+    "No supernatural explanation.",
+    "Her daughter is mentioned but never appears.",
+    "End on the unanswered call, not a resolution."
+  ]
+}

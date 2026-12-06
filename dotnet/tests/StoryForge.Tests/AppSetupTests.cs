@@ -1,0 +1,85 @@
+using Microsoft.Extensions.Configuration;
+using StoryForge.App;
+
+namespace StoryForge.Tests;
+
+public sealed class AppSetupTests
+{
+    [Fact]
+    public void Binds_the_inference_section()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "http://127.0.0.1:8099",
+                ["StoryForge:Inference:RequestTimeout"] = "00:00:30",
+                ["StoryForge:Inference:StreamIdleTimeout"] = "00:00:05",
+            })
+            .Build();
+
+        var options = AppSetup.BindInferenceOptions(configuration);
+
+        Assert.Equal(new Uri("http://127.0.0.1:8099"), options.BaseAddress);
+        Assert.Equal(TimeSpan.FromSeconds(30), options.RequestTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(5), options.StreamIdleTimeout);
+    }
+
+    [Fact]
+    public void Uses_the_client_defaults_when_the_section_is_absent()
+    {
+        var options = AppSetup.BindInferenceOptions(new ConfigurationBuilder().Build());
+
+        Assert.Equal(new Uri("http://127.0.0.1:8080"), options.BaseAddress);
+        Assert.Equal(TimeSpan.FromMinutes(10), options.RequestTimeout);
+    }
+
+    [Fact]
+    public void Ignores_settings_outside_the_inference_section()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "http://127.0.0.1:8099",
+                ["Inference:BaseAddress"] = "http://127.0.0.1:9999",
+            })
+            .Build();
+
+        Assert.Equal(
+            new Uri("http://127.0.0.1:8099"),
+            AppSetup.BindInferenceOptions(configuration).BaseAddress);
+    }
+
+    [Fact]
+    public void Rejects_a_non_http_base_address_at_startup()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "ftp://example.test",
+            })
+            .Build();
+
+        Assert.Throws<ArgumentException>(() => AppSetup.BindInferenceOptions(configuration));
+    }
+
+    [Fact]
+    public void Lets_a_later_source_override_the_file_value()
+    {
+        // appsettings.json is added first and environment variables second, so
+        // this mirrors how the host resolves the same setting.
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "http://127.0.0.1:8080",
+            })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "http://127.0.0.1:8099",
+            })
+            .Build();
+
+        Assert.Equal(
+            new Uri("http://127.0.0.1:8099"),
+            AppSetup.BindInferenceOptions(configuration).BaseAddress);
+    }
+}
