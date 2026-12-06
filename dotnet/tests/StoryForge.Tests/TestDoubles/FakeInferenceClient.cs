@@ -25,6 +25,17 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
 
     public InferenceRequest? LastRequest { get; private set; }
 
+    /// <summary>Request supplied to <see cref="InferAsync"/>.</summary>
+    public InferenceRequest? LastInferenceRequest { get; private set; }
+
+    public int InferCallCount { get; private set; }
+
+    /// <summary>Result returned by <see cref="InferAsync"/>; unset throws.</summary>
+    public InferenceResult? InferenceResult { get; set; }
+
+    /// <summary>Optional handler that takes precedence over <see cref="InferenceResult"/>.</summary>
+    public Func<InferenceRequest, CancellationToken, Task<InferenceResult>>? InferHandler { get; set; }
+
     /// <summary>Health returned by <see cref="GetHealthAsync"/>; unset throws.</summary>
     public ServiceHealth? Health { get; set; }
 
@@ -112,7 +123,20 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
 
     public Task<InferenceResult> InferAsync(
         InferenceRequest request,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        InferCallCount++;
+        LastInferenceRequest = request;
+
+        if (InferHandler is not null)
+        {
+            return InferHandler(request, cancellationToken);
+        }
+
+        return InferenceResult is null
+            ? throw new NotSupportedException()
+            : Task.FromResult(InferenceResult);
+    }
 
     public Task<string> GetMetricsAsync(CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();

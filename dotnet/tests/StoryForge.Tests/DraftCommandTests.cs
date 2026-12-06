@@ -38,16 +38,21 @@ public sealed class DraftCommandTests
                 .ResolveAsync("demo", "episode-1", forWriting: true);
             Assert.NotNull(workspace.Episode);
 
+            const string episodeText = "A different final prose than the plan.";
+            var plan = SampleData.Plan();
+            var planning = new FakePlanningService(plan);
             var drafting = new FakeDraftingService(new EpisodeDraftEvent[]
             {
-                new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+                new EpisodeDraftCompleted(
+                    SampleData.Draft(BriefFile.Parse(BriefJson)) with { Text = episodeText }),
             });
             var draftStore = new DraftStore(
                 new DraftStoreOptions { Directory = workspace.DraftsDirectory },
                 clock);
             var repository = new ArtifactGraphRepository(
                 new ProjectDatabase(workspace.Project.Directory));
-            var command = new DraftCommand(drafting, new DraftLinter(), draftStore);
+            var command = new DraftCommand(
+                drafting, planning, new DraftLinter(), draftStore);
             var output = new StringWriter();
             var error = new StringWriter();
 
@@ -61,6 +66,9 @@ public sealed class DraftCommandTests
                 error);
 
             Assert.Equal(0, exitCode);
+            Assert.Equal(1, planning.PlanCallCount);
+            Assert.Same(plan, drafting.LastPlan);
+            Assert.Equal(1, drafting.DraftCallCount);
             var recordDirectory = Assert.Single(
                 Directory.GetDirectories(workspace.DraftsDirectory));
             using var document = JsonDocument.Parse(
@@ -78,9 +86,27 @@ public sealed class DraftCommandTests
 
             var graph = await repository.LoadAsync();
             Assert.Equal(
-                new[] { "episode-1:brief@1", "episode-1:episodeDraft@1" },
+                new[]
+                {
+                    "episode-1:brief@1",
+                    "episode-1:outline@1",
+                    "episode-1:scene-1@1",
+                    "episode-1:scene-2@1",
+                    "episode-1:episodeDraft@1",
+                },
                 graph.Trace(new ArtifactRef("episode-1:episodeDraft", 1))
                     .Select(node => node.Ref.ToString()));
+
+            Assert.Equal(
+                plan.Outline,
+                await File.ReadAllTextAsync(Path.Combine(recordDirectory, "outline.md")));
+            Assert.Equal(
+                plan.Scenes[0],
+                await File.ReadAllTextAsync(Path.Combine(recordDirectory, "scene-01.md")));
+            Assert.Equal(
+                plan.Scenes[1],
+                await File.ReadAllTextAsync(Path.Combine(recordDirectory, "scene-02.md")));
+
             Assert.Contains("record=", error.ToString(), StringComparison.Ordinal);
             Assert.Contains(
                 workspace.DraftsDirectory,
@@ -110,6 +136,7 @@ public sealed class DraftCommandTests
                 {
                     new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
                 }),
+                new FakePlanningService(),
                 new DraftLinter(),
                 draftStore);
             var missing = new ArtifactGraphRepository(new ProjectDatabase(
@@ -143,6 +170,7 @@ public sealed class DraftCommandTests
                 {
                     new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
                 }),
+                new FakePlanningService(),
                 new DraftLinter(),
                 draftStore);
 
@@ -231,6 +259,7 @@ public sealed class DraftCommandTests
                 {
                     new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
                 }),
+                new FakePlanningService(),
                 new DraftLinter(),
                 store);
             var output = new StringWriter();
@@ -354,6 +383,31 @@ public sealed class DraftCommandTests
             await Assert.ThrowsAsync<ArgumentException>(
                 () => command.ExecuteAsync(briefPath, new StringWriter(), new StringWriter()));
             Assert.Null(drafting.LastBrief);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Fails_before_drafting_when_planning_fails()
+    {
+        var briefPath = await WriteBriefAsync(BriefJson);
+        var failure = new InvalidDataException("the plan was unusable");
+        var planning = new FakePlanningService(failure: failure);
+        var drafting = new FakeDraftingService(Array.Empty<EpisodeDraftEvent>());
+        var (command, root) = CreateCommand(drafting, planning);
+        try
+        {
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => command.ExecuteAsync(briefPath, new StringWriter(), new StringWriter()));
+
+            Assert.Same(failure, exception);
+            Assert.Equal(1, planning.PlanCallCount);
+            Assert.Equal(0, drafting.DraftCallCount);
+            Assert.False(Directory.Exists(root));
         }
         finally
         {
@@ -774,14 +828,16 @@ public sealed class DraftCommandTests
     }
 
     private static (DraftCommand Command, string Root) CreateCommand(
-        FakeDraftingService drafting)
+        FakeDraftingService drafting,
+        FakePlanningService? planning = null)
     {
         var root = Path.Combine(Path.GetTempPath(), $"storyforge-drafts-{Guid.NewGuid():N}");
         var store = new DraftStore(
             new DraftStoreOptions { Directory = root },
             new FixedTimeProvider(SampleData.Now));
 
-        return (new DraftCommand(drafting, new DraftLinter(), store), root);
+        return (new DraftCommand(
+            drafting, planning ?? new FakePlanningService(), new DraftLinter(), store), root);
     }
 
     private static async Task<string> WriteBriefAsync(string json)

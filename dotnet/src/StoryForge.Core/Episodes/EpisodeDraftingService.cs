@@ -49,29 +49,33 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
 
     public IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         InferenceTarget? target = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
+        ArgumentNullException.ThrowIfNull(plan);
 
         return StreamAsync(
-            brief, _promptBuilder.Build(brief), target, cancellationToken);
+            brief, _promptBuilder.Build(brief, plan), target, cancellationToken);
     }
 
     public IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         EpisodeDraft previousDraft,
         IReadOnlyList<string> findings,
         InferenceTarget? target = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
+        ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(previousDraft);
         ArgumentNullException.ThrowIfNull(findings);
 
         return StreamAsync(
             brief,
-            _promptBuilder.BuildRepair(brief, previousDraft.Text, findings),
+            _promptBuilder.BuildRepair(brief, plan, previousDraft.Text, findings),
             target,
             cancellationToken);
     }

@@ -1,6 +1,7 @@
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Episodes;
 using StoryForge.Core.Projects;
 using StoryForge.Tests.TestDoubles;
 
@@ -9,14 +10,15 @@ namespace StoryForge.Tests;
 public sealed class DraftArtifactRecorderTests
 {
     [Fact]
-    public async Task Records_a_brief_and_draft_with_their_edge()
+    public async Task Records_a_brief_outline_scenes_and_draft_with_their_edges()
     {
         var project = await CreateProjectAsync(withEpisode: true);
         try
         {
             var brief = SampleData.Brief();
+            var artifacts = Artifacts("The switchboard hums.");
             var plan = await project.Recorder.PlanAsync(
-                project.Workspace.DraftScope(), brief, "The switchboard hums.");
+                project.Workspace.DraftScope(), brief, "The switchboard hums.", artifacts);
 
             Assert.Equal("episode-1:episodeDraft@1", plan.Ref.ToString());
 
@@ -30,6 +32,20 @@ public sealed class DraftArtifactRecorderTests
             Assert.Equal("record-1", briefNode.RecordId);
             Assert.Equal(BriefCanonicalizer.ComputeHash(brief), briefNode.ContentHash);
 
+            var outlineNode = graph.GetNode(new ArtifactRef("episode-1:outline", 1));
+            Assert.Equal(ArtifactTypes.Outline, outlineNode.ArtifactType);
+            Assert.Equal(ArtifactStatus.Draft, outlineNode.Status);
+            Assert.Equal("episode-1", outlineNode.EpisodeId);
+            Assert.Equal("record-1", outlineNode.RecordId);
+            Assert.Equal(ArtifactContentHash.OfText(artifacts.Outline), outlineNode.ContentHash);
+
+            var sceneNode = graph.GetNode(new ArtifactRef("episode-1:scene-1", 1));
+            Assert.Equal(ArtifactTypes.Scene, sceneNode.ArtifactType);
+            Assert.Equal(ArtifactStatus.Draft, sceneNode.Status);
+            Assert.Equal("episode-1", sceneNode.EpisodeId);
+            Assert.Equal("record-1", sceneNode.RecordId);
+            Assert.Equal(ArtifactContentHash.OfText("The switchboard hums."), sceneNode.ContentHash);
+
             var draftNode = graph.GetNode(plan.Ref);
             Assert.Equal(ArtifactTypes.EpisodeDraft, draftNode.ArtifactType);
             Assert.Equal(ArtifactStatus.Draft, draftNode.Status);
@@ -37,11 +53,23 @@ public sealed class DraftArtifactRecorderTests
             Assert.Equal("record-1", draftNode.RecordId);
             Assert.Equal(ArtifactContentHash.OfText("The switchboard hums."), draftNode.ContentHash);
 
-            var edge = Assert.Single(graph.Inputs(plan.Ref));
-            Assert.Equal(new ArtifactRef("episode-1:brief", 1), edge.Parent);
-            Assert.Equal(ArtifactEdgeRole.Primary, edge.Role);
             Assert.Equal(
-                new[] { "episode-1:brief@1", "episode-1:episodeDraft@1" },
+                new[] { "episode-1:brief@1" },
+                graph.Inputs(outlineNode.Ref).Select(edge => edge.Parent.ToString()));
+            Assert.Equal(
+                new[] { "episode-1:outline@1" },
+                graph.Inputs(sceneNode.Ref).Select(edge => edge.Parent.ToString()));
+            Assert.Equal(
+                new[] { "episode-1:brief@1", "episode-1:scene-1@1" },
+                graph.Inputs(plan.Ref).Select(edge => edge.Parent.ToString()));
+            Assert.Equal(
+                new[]
+                {
+                    "episode-1:brief@1",
+                    "episode-1:outline@1",
+                    "episode-1:scene-1@1",
+                    "episode-1:episodeDraft@1",
+                },
                 graph.Trace(plan.Ref).Select(node => node.Ref.ToString()));
         }
         finally
@@ -57,7 +85,8 @@ public sealed class DraftArtifactRecorderTests
         try
         {
             var plan = await project.Recorder.PlanAsync(
-                project.Workspace.DraftScope(), SampleData.Brief(), "Project draft.");
+                project.Workspace.DraftScope(), SampleData.Brief(), "Project draft.",
+                Artifacts("Project draft."));
 
             Assert.Equal("project:episodeDraft@1", plan.Ref.ToString());
             await project.Recorder.RecordAsync(plan, "record-1", SampleData.Now);
@@ -66,7 +95,13 @@ public sealed class DraftArtifactRecorderTests
             Assert.Null(graph.GetNode(new ArtifactRef("project:brief", 1)).EpisodeId);
             Assert.Null(graph.GetNode(plan.Ref).EpisodeId);
             Assert.Equal(
-                new[] { "project:brief@1", "project:episodeDraft@1" },
+                new[]
+                {
+                    "project:brief@1",
+                    "project:outline@1",
+                    "project:scene-1@1",
+                    "project:episodeDraft@1",
+                },
                 graph.Trace(plan.Ref).Select(node => node.Ref.ToString()));
         }
         finally
@@ -84,10 +119,12 @@ public sealed class DraftArtifactRecorderTests
             var brief = SampleData.Brief();
             var scope = project.Workspace.DraftScope();
 
-            var first = await project.Recorder.PlanAsync(scope, brief, "First draft.");
+            var first = await project.Recorder.PlanAsync(
+                scope, brief, "First draft.", Artifacts("First draft."));
             await project.Recorder.RecordAsync(first, "record-1", SampleData.Now);
 
-            var second = await project.Recorder.PlanAsync(scope, brief, "Second draft.");
+            var second = await project.Recorder.PlanAsync(
+                scope, brief, "Second draft.", Artifacts("Second draft."));
 
             Assert.Equal("episode-1:episodeDraft@2", second.Ref.ToString());
             await project.Recorder.RecordAsync(second, "record-2", SampleData.Now);
@@ -100,12 +137,23 @@ public sealed class DraftArtifactRecorderTests
                 .Select(edge => edge.Parent.ToString())
                 .ToArray();
             Assert.Equal(
-                new[] { "episode-1:brief@1", "episode-1:episodeDraft@1" },
+                new[]
+                {
+                    "episode-1:brief@1",
+                    "episode-1:episodeDraft@1",
+                    "episode-1:scene-1@2",
+                },
                 inputs);
             Assert.Equal(
                 new[]
                 {
-                    "episode-1:brief@1", "episode-1:episodeDraft@1", "episode-1:episodeDraft@2",
+                    "episode-1:brief@1",
+                    "episode-1:outline@1",
+                    "episode-1:scene-1@1",
+                    "episode-1:episodeDraft@1",
+                    "episode-1:outline@2",
+                    "episode-1:scene-1@2",
+                    "episode-1:episodeDraft@2",
                 },
                 graph.Trace(second.Ref).Select(node => node.Ref.ToString()));
         }
@@ -123,11 +171,17 @@ public sealed class DraftArtifactRecorderTests
         {
             var scope = project.Workspace.DraftScope();
             var first = await project.Recorder.PlanAsync(
-                scope, SampleData.Brief(title: "First"), "First draft.");
+                scope,
+                SampleData.Brief(title: "First"),
+                "First draft.",
+                Artifacts("First draft."));
             await project.Recorder.RecordAsync(first, "record-1", SampleData.Now);
 
             var second = await project.Recorder.PlanAsync(
-                scope, SampleData.Brief(title: "Second"), "Second draft.");
+                scope,
+                SampleData.Brief(title: "Second"),
+                "Second draft.",
+                Artifacts("Second draft."));
 
             await project.Recorder.RecordAsync(second, "record-2", SampleData.Now);
 
@@ -154,7 +208,11 @@ public sealed class DraftArtifactRecorderTests
                 {
                     "episode-1:brief@1",
                     "episode-1:brief@2",
+                    "episode-1:outline@1",
+                    "episode-1:scene-1@1",
                     "episode-1:episodeDraft@1",
+                    "episode-1:outline@2",
+                    "episode-1:scene-1@2",
                     "episode-1:episodeDraft@2",
                 },
                 graph.Trace(second.Ref).Select(node => node.Ref.ToString()));
@@ -184,7 +242,8 @@ public sealed class DraftArtifactRecorderTests
             var scope = project.Workspace.DraftScope(
                 parentArtifactId: "outline",
                 parentArtifactVersion: 1);
-            var plan = await project.Recorder.PlanAsync(scope, SampleData.Brief(), "Draft.");
+            var plan = await project.Recorder.PlanAsync(
+                scope, SampleData.Brief(), "Draft.", Artifacts("Draft."));
             await project.Recorder.RecordAsync(plan, "record-1", SampleData.Now);
 
             var graph = await project.Repository.LoadAsync();
@@ -209,13 +268,14 @@ public sealed class DraftArtifactRecorderTests
             var scope = project.Workspace.DraftScope(
                 parentArtifactId: "missing",
                 parentArtifactVersion: 1);
-            var plan = await project.Recorder.PlanAsync(scope, SampleData.Brief(), "Draft.");
+            var plan = await project.Recorder.PlanAsync(
+                scope, SampleData.Brief(), "Draft.", Artifacts("Draft."));
 
             await project.Recorder.RecordAsync(plan, "record-1", SampleData.Now);
 
             var graph = await project.Repository.LoadAsync();
             Assert.Equal(
-                new[] { "episode-1:brief@1" },
+                new[] { "episode-1:brief@1", "episode-1:scene-1@1" },
                 graph.Inputs(plan.Ref).Select(edge => edge.Parent.ToString()));
         }
         finally
@@ -234,7 +294,8 @@ public sealed class DraftArtifactRecorderTests
                 () => project.Recorder.PlanAsync(
                     DraftRecordScope.Flat,
                     SampleData.Brief(),
-                    "Draft."));
+                    "Draft.",
+                    Artifacts("Draft.")));
 
             Assert.Contains("project scope", exception.Message, StringComparison.Ordinal);
         }
@@ -276,6 +337,12 @@ public sealed class DraftArtifactRecorderTests
 
         return (new DraftArtifactRecorder(repository), repository, workspace, root);
     }
+
+    private static EpisodeArtifacts Artifacts(string text) => new()
+    {
+        Outline = $"Outline for {text}",
+        Scenes = new[] { text },
+    };
 
     private static void DeleteRoot(string root)
     {

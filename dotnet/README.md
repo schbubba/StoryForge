@@ -173,9 +173,10 @@ CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_U
 ## Drafting pipeline
 
 `StoryForge.App` is a thin console host for the first application use case: turn an
-episode brief into a draft, streamed from the inference service. `StoryForge.Core`
-holds the brief, the prompt builder, the drafting service, the lint and the record
-shape; the host writes each run to disk. Flat drafts remain supported, while
+episode brief into an outline and scene drafts, then draft the episode from them,
+streamed from the inference service. `StoryForge.Core` holds the brief, the prompt
+builders, the planning and drafting services, the lint and the record shape; the host
+writes each run to disk. Flat drafts remain supported, while
 `--project` links a run to a project and optional episode in its SQLite database.
 
 ```bash
@@ -195,7 +196,7 @@ STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
 dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json \
   --project demo --episode episode-1
 
-# Validate a brief offline: every bad field by path, plus assembled prompt size.
+# Validate a brief offline: every bad field by path, plus planning-prompt size.
 dotnet run --project src/StoryForge.App -- validate --brief src/StoryForge.App/briefs/example.json
 
 # Validate project and episode selection without writing or calling the service.
@@ -303,7 +304,9 @@ numbers. Positions and display numbers are stable until a move or new append.
 without scanning draft records. It opens the project read-only and lists every stored
 version and the head; `--version <n>` prints one node, and `--trace` prints the
 lineage for that version, or the head when no version is given, followed by the
-stored input edges. `--projects <dir>` selects the workspace.
+stored input edges. A draft trace includes its outline and `scene-N` versions, so
+`graph --project demo --artifact episode-one:episodeDraft --trace` prints the full
+`brief -> outline -> scenes -> draft` path. `--projects <dir>` selects the workspace.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import
@@ -347,6 +350,14 @@ are checkable, so lint enforces them. Prose `constraints` stay prose: whether a
 draft honours "no supernatural explanation" remains a judgement call for the
 model judge rather than a string check.
 
+Before drafting, `draft` sends one planning request and expects a JSON object with
+an `outline` and a `scenes` array of complete scene drafts. The plan must have at
+least one scene and must not exceed `maxScenes`; a truncated, malformed or empty plan,
+or one that did not finish normally, fails before any draft record is written. The
+planning request uses the draft's token budget plus an outline allowance. The same
+plan is supplied to the drafting prompt (and to a repair prompt) and, for
+project-scoped runs, written unchanged as `outline.md` and `scene-NN.md`.
+
 When lint fails with errors from only `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request. The repair prompt
 repeats the brief, the failed draft and those typed findings, and asks for a
@@ -369,7 +380,8 @@ the draft and its record are still saved, and the findings say why it is weak.
 ### Draft records
 
 Every completed flat run writes one directory under `drafts/` (or `--drafts`).
-A project-scoped run writes the same layout under `projects/<id>/drafts/`:
+A project-scoped run writes the same layout plus the generated outline and scene
+files under `projects/<id>/drafts/`:
 
 ```text
 drafts/20261206T093000Z-req9/
@@ -377,9 +389,16 @@ drafts/20261206T093000Z-req9/
     record.json   # brief, provenance, lint, prompt version and attempts
 
 projects/demo/drafts/20261206T093000Z-req9/
-    draft.md
+    draft.md      # the final episode text
+    outline.md    # the planner's outline, used as a drafting input
+    scene-01.md   # a planned scene draft, used as a drafting input
+    scene-02.md
     record.json   # also carries projectId and, when selected, episodeId
 ```
+
+`outline.md` and `scene-NN.md` are the planner's output. One non-streaming planning
+request produces a JSON outline and scene drafts; the drafting prompt receives the
+same values, and the files are written unchanged before the episode record.
 
 `record.json` carries `schemaVersion` (currently 8), the directory id, the creation
 time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
@@ -411,14 +430,19 @@ project scope fields; records before schema 7 have no `artifactType` or parent
 artifact fields; records before schema 8 have no own artifact identity. All remain
 readable by `compare` and `rate`.
 
-A project-scoped schema 8 save also records the brief and draft in the project's
-artifact graph. The brief is content-addressed: an unchanged brief reuses its
-version, while changed content appends a new version linked to the one it replaces.
-Each draft appends a version to its `<episode>:episodeDraft` family (or
-`project:episodeDraft` when no episode is selected) and links its brief, the previous
-draft version and any resolvable explicit parent. Flat drafts have no graph. The
-record is written before graph work, so a graph failure leaves the draft readable
-without an artifact identity rather than claiming a version that was not stored.
+A project-scoped schema 8 save also records the brief, planned outline, the planned
+scenes, and the draft in the project's artifact graph. The brief is
+content-addressed: an unchanged brief reuses its version, while changed content
+appends a new version linked to the one it replaces. Each run appends a version to
+its `<episode>:outline` family, one version to each `<episode>:scene-N` family, and
+a version to its `<episode>:episodeDraft` family (`project:*` when no episode is
+selected). The outline links the brief and its previous outline; each scene links
+the outline and its previous scene; the draft links its brief, every scene in that
+draft, the previous draft version and any resolvable explicit parent. A trace from
+the draft therefore reaches the brief through the outline and scenes. Flat drafts
+write no outline, scene or graph files. The record is written before graph work, so
+a graph failure leaves the draft readable without an artifact identity rather than
+claiming a version that was not stored.
 
 Timing starts when the request is sent. `durationMs` ends at the completed frame;
 `firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the
@@ -455,14 +479,15 @@ divider is not treated as markdown emphasis.
 
 `validate --brief <path>` is the offline gate. It parses the file without contacting
 the inference service, reports every bad JSON field by path (`title`,
-`cast[0].name`, `constraints[1]`, ...), then assembles the prompt and rejects one over
-the 12,000-character ceiling. A usable brief prints its prompt size and `validate: ok`.
+`cast[0].name`, `constraints[1]`, ...), then assembles the planning prompt that
+`draft` sends first and rejects one over the 12,000-character ceiling. A usable
+brief prints its planning-prompt size and `validate: ok`.
 Any invalid field or over-limit prompt exits `3`, so it can run before a model is loaded
 or a generation request is sent.
 
 `doctor` reads the configured service before any engine time is spent. It reports health,
 contract version, every model with its state and `max_output_tokens`, and — when given
-`--brief` — the derived budget and whether each model's output cap can hold it. With
+`--brief` — the derived planning budget and whether each model's output cap can hold it. With
 `--provider` and/or `--model` it restricts the model list, budget fit and smoke request
 to that selection; a selection that matches nothing is a problem. It is read-only by
 default and exits `5` when health is not healthy, no models are available, or every
@@ -523,10 +548,11 @@ selection for one run without changing configuration.
 The request's `max_tokens` is derived from the brief so a draft can reach the requested
 runtime instead of stopping at the provider's default: `targetWords` when given,
 otherwise `targetMinutes × 140`, multiplied by `TokensPerWord` (default 1.5) and
-rounded up. A brief that asks for no length sends no budget. The estimate is not
-clamped to the selected model's own output limit — the service rejects a request above
-it, and that failure is better than a budget silently cut to the point that lint
-reports a truncated draft.
+rounded up. The planning request adds `PlanOutlineTokens` (512) to that estimate for
+the outline above the final scene prose. A brief that asks for no length sends no
+budget. The estimate is not clamped to the selected model's own output limit — the
+service rejects a request above it, and that failure is better than a budget silently
+cut to the point that lint reports a truncated draft.
 
 Records are files, not a database; projects, revisions and model evaluation are later
 milestones.

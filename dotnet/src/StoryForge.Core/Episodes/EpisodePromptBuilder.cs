@@ -23,10 +23,10 @@ public sealed class EpisodePromptBuilder
     /// Identifier recorded with every initial draft. Bump it whenever the
     /// instructions or the brief rendering change, so results map to a template.
     /// </summary>
-    public const string Version = "episode-v3";
+    public const string Version = "episode-v4";
 
     /// <summary>Identifier recorded when a draft was repaired after typed lint failures.</summary>
-    public const string RepairVersion = "episode-repair-v1";
+    public const string RepairVersion = "episode-repair-v2";
 
     private const string Instructions =
         "You are drafting one episode of an ongoing episodic drama.\n"
@@ -34,6 +34,16 @@ public sealed class EpisodePromptBuilder
         + "Follow the premise and tone, keep every constraint, and do not introduce events that contradict them.\n"
         + "Respect the requested length.\n"
         + "Return only the episode text: no title, headings, notes or commentary.";
+
+    private const string PlanInstructions =
+        "You are planning one episode of an ongoing episodic drama.\n"
+        + "Follow the premise and tone, keep every constraint, and do not introduce events that contradict them.\n"
+        + "Return only one JSON object with no markdown fences or commentary.\n"
+        + "The object must have exactly these keys:\n"
+        + "\"outline\": a concise prose outline of the episode.\n"
+        + "\"scenes\": an array of complete scene drafts in order, each a string of prose.\n"
+        + "Each scene must be complete prose, not a summary. Do not include scene dividers or headings.\n"
+        + "Use no more scenes than the brief allows.";
 
     /// <summary>Builds the system and user messages for one brief.</summary>
     /// <exception cref="ArgumentException">
@@ -47,16 +57,62 @@ public sealed class EpisodePromptBuilder
         return Compose(Instructions, BuildBriefText(brief));
     }
 
+    /// <summary>Builds the planning prompt for an episode outline and scene drafts.</summary>
+    public IReadOnlyList<ChatMessage> BuildPlan(EpisodeBrief brief)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+
+        return Compose(
+            PlanInstructions,
+            BuildBriefText(brief) + "\nCreate the episode plan now.\n");
+    }
+
     /// <summary>
-    /// Builds a compact repair prompt from the original brief, the failed draft
-    /// and the typed findings the next attempt must fix.
+    /// Builds the drafting prompt from the generated outline and scene drafts.
+    /// The same values are persisted as the run's outline and scene artifacts.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// No findings were supplied or the assembled prompt exceeds
+    /// The plan has no scenes, or the assembled prompt exceeds
     /// <see cref="MaxPromptCharacters"/>; it is rejected rather than truncated.
+    /// </exception>
+    public IReadOnlyList<ChatMessage> Build(EpisodeBrief brief, EpisodeArtifacts plan)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        ValidatePlan(plan);
+
+        var user = new StringBuilder()
+            .Append(BuildBriefText(brief))
+            .Append('\n');
+        AppendPlanText(plan, user);
+        user.Append("Draft the complete episode from this outline and these scene drafts. ")
+            .Append("Keep the scene order and every event, and make the result read as continuous prose. ")
+            .Append("Return only the episode text: no title, headings, notes or commentary.");
+
+        return Compose(Instructions, user.ToString());
+    }
+
+    /// <summary>
+    /// Builds a repair prompt that keeps the generated outline and scenes as the
+    /// source of truth for the replacement draft.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The plan is unusable, no findings were supplied, or the assembled prompt
+    /// exceeds <see cref="MaxPromptCharacters"/>.
     /// </exception>
     public IReadOnlyList<ChatMessage> BuildRepair(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
+        string previousDraft,
+        IReadOnlyList<string> findings)
+    {
+        ValidatePlan(plan);
+
+        return BuildRepairCore(brief, plan, previousDraft, findings);
+    }
+
+    private static IReadOnlyList<ChatMessage> BuildRepairCore(
+        EpisodeBrief brief,
+        EpisodeArtifacts plan,
         string previousDraft,
         IReadOnlyList<string> findings)
     {
@@ -71,8 +127,10 @@ public sealed class EpisodePromptBuilder
 
         var user = new StringBuilder()
             .Append(BuildBriefText(brief))
-            .Append('\n')
-            .Append("The previous draft failed these typed constraints:\n");
+            .Append('\n');
+
+        AppendPlanText(plan, user);
+        user.Append("The previous draft failed these typed constraints:\n");
 
         foreach (var finding in findings)
         {
@@ -88,6 +146,42 @@ public sealed class EpisodePromptBuilder
             .Append("Return only the episode text: no title, headings, notes or commentary.");
 
         return Compose(Instructions, user.ToString());
+    }
+
+    private static void ValidatePlan(EpisodeArtifacts plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        if (string.IsNullOrWhiteSpace(plan.Outline))
+        {
+            throw new ArgumentException("The episode plan has no outline.", nameof(plan));
+        }
+
+        if (plan.Scenes.Count == 0)
+        {
+            throw new ArgumentException(
+                "The episode plan has no scenes.", nameof(plan));
+        }
+
+        if (plan.Scenes.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException(
+                "Every planned scene must contain text.", nameof(plan));
+        }
+    }
+
+    private static void AppendPlanText(EpisodeArtifacts plan, StringBuilder user)
+    {
+        user.Append("Outline:\n")
+            .Append(plan.Outline).Append('\n')
+            .Append('\n');
+
+        for (var index = 0; index < plan.Scenes.Count; index++)
+        {
+            user.Append("Scene ").Append(Invariant(index + 1)).Append(":\n")
+                .Append(plan.Scenes[index]).Append('\n')
+                .Append('\n');
+        }
     }
 
     private static string BuildBriefText(EpisodeBrief brief)

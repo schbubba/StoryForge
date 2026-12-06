@@ -9,22 +9,30 @@ using StoryForge.Core.Episodes;
 namespace StoryForge.App;
 
 /// <summary>
-/// Runs the drafting use case for one brief file: streamed text to the caller's
-/// output, then a durable record, lint findings and provenance to diagnostics.
+/// Runs the drafting use case for one brief file: generate the outline and scene
+/// drafts, stream the episode to the caller's output, then write a durable record,
+/// lint findings and provenance to diagnostics.
 /// </summary>
 public sealed class DraftCommand
 {
     private readonly IEpisodeDraftingService _drafting;
+    private readonly IEpisodePlanningService _planning;
     private readonly DraftLinter _linter;
     private readonly DraftStore _store;
 
-    public DraftCommand(IEpisodeDraftingService drafting, DraftLinter linter, DraftStore store)
+    public DraftCommand(
+        IEpisodeDraftingService drafting,
+        IEpisodePlanningService planning,
+        DraftLinter linter,
+        DraftStore store)
     {
         ArgumentNullException.ThrowIfNull(drafting);
+        ArgumentNullException.ThrowIfNull(planning);
         ArgumentNullException.ThrowIfNull(linter);
         ArgumentNullException.ThrowIfNull(store);
 
         _drafting = drafting;
+        _planning = planning;
         _linter = linter;
         _store = store;
     }
@@ -75,8 +83,8 @@ public sealed class DraftCommand
             output, error, cancellationToken);
 
     /// <summary>
-    /// Streams a draft into a project scope and records its brief and draft
-    /// versions in the project artifact graph.
+    /// Streams a draft into a project scope and records its brief, outline, scene
+    /// and draft versions in the project artifact graph.
     /// </summary>
     public Task<int> ExecuteAsync(
         EpisodeBrief brief,
@@ -112,11 +120,18 @@ public sealed class DraftCommand
             || brief.RequiredMentions.Count > 0
             || brief.MaxScenes is not null;
 
+        // The outline and scene drafts are generated first and are the inputs
+        // for the episode draft. The same plan is persisted unchanged with the
+        // record, so the graph never contains a post-draft derivation.
+        var plan = await _planning
+            .PlanAsync(brief, target, cancellationToken)
+            .ConfigureAwait(false);
+
         // A typed constraint can trigger a replacement draft, so hold the first
         // attempt back until the final one is known. Briefs without typed
         // constraints keep the normal live stream.
         var initial = await CollectAsync(
-                _drafting.DraftAsync(brief, target, cancellationToken),
+                _drafting.DraftAsync(brief, plan, target, cancellationToken),
                 typedConstraintsExist ? null : output,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -131,7 +146,7 @@ public sealed class DraftCommand
 
         var initialLint = _linter.Lint(brief, initial);
         var outcome = await ResolveAsync(
-                brief, initial, initialLint, target, error, cancellationToken)
+                brief, plan, initial, initialLint, target, error, cancellationToken)
             .ConfigureAwait(false);
 
         if (typedConstraintsExist)
@@ -141,6 +156,8 @@ public sealed class DraftCommand
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
+        // Project drafts persist the same outline and scene text that seeded the
+        // drafting prompt; flat drafts keep their single draft.md layout.
         var stored = await store
             .SaveAsync(
                 brief,
@@ -149,6 +166,7 @@ public sealed class DraftCommand
                 outcome.PromptVersion,
                 outcome.Attempts,
                 scope,
+                artifacts is null ? null : plan,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -159,7 +177,8 @@ public sealed class DraftCommand
         if (artifacts is not null)
         {
             var artifactPlan = await artifacts
-                .PlanAsync(scope, brief, outcome.Draft.Text, cancellationToken)
+                .PlanAsync(
+                    scope, brief, outcome.Draft.Text, plan, cancellationToken)
                 .ConfigureAwait(false);
 
             await artifacts
@@ -206,6 +225,7 @@ public sealed class DraftCommand
     /// </summary>
     private async Task<DraftOutcome> ResolveAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         EpisodeDraft initial,
         LintReport initialLint,
         InferenceTarget target,
@@ -250,7 +270,8 @@ public sealed class DraftCommand
             // complete initial draft is still available for the record and
             // output instead of a partial replacement.
             repair = await CollectAsync(
-                    _drafting.RepairAsync(brief, initial, findings, target, cancellationToken),
+                    _drafting.RepairAsync(
+                        brief, plan, initial, findings, target, cancellationToken),
                     null,
                     cancellationToken)
                 .ConfigureAwait(false);

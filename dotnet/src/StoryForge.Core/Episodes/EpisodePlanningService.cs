@@ -1,0 +1,96 @@
+using System.Text.Json;
+using InferencePlatform.Contracts;
+using InferencePlatform.Contracts.Models;
+
+namespace StoryForge.Core.Episodes;
+
+/// <summary>
+/// Generates the episode outline and scene drafts through one non-streaming
+/// inference request.
+/// </summary>
+/// <remarks>
+/// The planner output is parsed before drafting starts. A plan that was cut off
+/// by the output limit, did not finish normally, has no scenes, exceeds the
+/// brief's scene limit, or cannot fit the drafting prompt is rejected rather than
+/// silently repaired by this layer; orchestration decides what to do with the
+/// failure.
+/// </remarks>
+public sealed class EpisodePlanningService : IEpisodePlanningService
+{
+    private readonly IInferenceServiceClient _client;
+    private readonly EpisodePromptBuilder _promptBuilder;
+    private readonly DraftingOptions _options;
+
+    public EpisodePlanningService(
+        IInferenceServiceClient client,
+        EpisodePromptBuilder promptBuilder,
+        DraftingOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(promptBuilder);
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Validate();
+
+        _client = client;
+        _promptBuilder = promptBuilder;
+        _options = options;
+    }
+
+    public async Task<EpisodeArtifacts> PlanAsync(
+        EpisodeBrief brief,
+        InferenceTarget? target = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+
+        var request = new InferenceRequest
+        {
+            Messages = _promptBuilder.BuildPlan(brief),
+            Model = target?.ModelId,
+            Provider = target?.ProviderId,
+            Parameters = new GenerationParameters
+            {
+                MaxTokens = _options.EstimatePlanMaxTokens(brief),
+                Temperature = _options.Temperature,
+                Seed = _options.Seed,
+            },
+        };
+
+        var result = await _client.InferAsync(request, cancellationToken).ConfigureAwait(false);
+        if (result.FinishReason is not (FinishReason.Stop or FinishReason.Unknown))
+        {
+            throw new InvalidDataException(
+                result.FinishReason == FinishReason.Length
+                    ? "The episode plan stopped at the token limit; increase the output budget."
+                    : $"The episode plan ended with finish reason {result.FinishReason}.");
+        }
+
+        var payload = result.Output.Structured is JsonElement structured
+            ? structured.ValueKind == JsonValueKind.String
+                ? structured.GetString()
+                : structured.GetRawText()
+            : result.Output.Text;
+
+        var plan = EpisodePlanParser.Parse(payload ?? string.Empty);
+        if (brief.MaxScenes is int maxScenes && plan.Scenes.Count > maxScenes)
+        {
+            throw new InvalidDataException(
+                $"The episode plan has {plan.Scenes.Count} scenes; the brief allows {maxScenes}.");
+        }
+
+        // Fail here rather than after the caller has started drafting when the
+        // generated plan cannot fit the prompt that will consume it.
+        try
+        {
+            _ = _promptBuilder.Build(brief, plan);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidDataException(
+                $"The episode plan cannot be drafted: {exception.Message}", exception);
+        }
+
+        return plan;
+    }
+}

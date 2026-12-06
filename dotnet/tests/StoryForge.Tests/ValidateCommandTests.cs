@@ -119,9 +119,15 @@ public sealed class ValidateCommandTests
     }
 
     [Fact]
-    public async Task A_sample_brief_reports_its_prompt_size()
+    public async Task A_sample_brief_reports_its_planning_prompt_size()
     {
         var briefPath = Path.Combine(AppContext.BaseDirectory, "briefs", "example.json");
+        var brief = await BriefFile.ReadAsync(briefPath);
+        var planningPrompt = new EpisodePromptBuilder().BuildPlan(brief);
+        var planningCharacters = planningPrompt.Sum(message => message.Content?.Length ?? 0);
+        var draftCharacters = new EpisodePromptBuilder()
+            .Build(brief)
+            .Sum(message => message.Content?.Length ?? 0);
         var output = new StringWriter();
 
         var exitCode = await new ValidateCommand(new BriefValidator())
@@ -130,9 +136,12 @@ public sealed class ValidateCommandTests
         Assert.Equal(0, exitCode);
         var report = output.ToString();
         Assert.Contains("title: The Quiet Part", report, StringComparison.Ordinal);
-        Assert.Contains("prompt: ", report, StringComparison.Ordinal);
+        Assert.True(
+            planningCharacters > draftCharacters,
+            "The planning prompt should be larger than the bare drafting prompt.");
         Assert.Contains(
-            $" characters (limit {EpisodePromptBuilder.MaxPromptCharacters})",
+            $"prompt: {planningCharacters} characters "
+            + $"(limit {EpisodePromptBuilder.MaxPromptCharacters})",
             report,
             StringComparison.Ordinal);
         Assert.Contains("validate: ok", report, StringComparison.Ordinal);

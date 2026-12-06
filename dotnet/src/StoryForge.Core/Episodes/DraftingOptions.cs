@@ -17,6 +17,13 @@ public sealed record DraftingOptions
     /// </summary>
     public const double DefaultTokensPerWord = 1.5;
 
+    /// <summary>
+    /// Output tokens reserved for the outline above the final episode's prose
+    /// budget. The planning response also carries complete scene drafts, so it
+    /// needs the drafting budget plus this allowance.
+    /// </summary>
+    public const int PlanOutlineTokens = 512;
+
     public double TokensPerWord { get; set; } = DefaultTokensPerWord;
 
     /// <summary>Sampling temperature, or <see langword="null"/> for the provider default.</summary>
@@ -60,6 +67,23 @@ public sealed record DraftingOptions
         }
 
         var tokens = Math.Ceiling(words.Value * TokensPerWord);
+        return tokens >= int.MaxValue ? int.MaxValue : (int)tokens;
+    }
+
+    /// <summary>
+    /// The planning output budget: the episode prose budget plus an outline
+    /// allowance, or <see langword="null"/> when the brief asks for no length.
+    /// </summary>
+    public int? EstimatePlanMaxTokens(EpisodeBrief brief)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+
+        if (EstimateMaxTokens(brief) is not int draftTokens)
+        {
+            return null;
+        }
+
+        var tokens = (long)draftTokens + PlanOutlineTokens;
         return tokens >= int.MaxValue ? int.MaxValue : (int)tokens;
     }
 }
