@@ -1,0 +1,136 @@
+using StoryForge.App;
+using StoryForge.App.Storage;
+using StoryForge.Core.Drafts;
+using StoryForge.Core.Episodes;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class CompareCommandTests
+{
+    [Fact]
+    public async Task Prints_one_row_per_record_oldest_first()
+    {
+        var root = NewRoot();
+        try
+        {
+            var firstBrief = EpisodeBrief.Create(
+                "First", "One room.", length: new EpisodeLength(targetWords: 100));
+            var firstDraft = SampleData.Draft(firstBrief);
+            await SaveAsync(
+                root,
+                SampleData.Now.AddHours(-1),
+                firstBrief,
+                firstDraft);
+
+            var secondBrief = EpisodeBrief.Create("Second", "One room.");
+            await SaveAsync(root, SampleData.Now, secondBrief, SampleData.Draft(secondBrief));
+
+            var output = new StringWriter();
+
+            var exitCode = await new CompareCommand(Store(root)).ExecuteAsync(output);
+
+            Assert.Equal(0, exitCode);
+            var report = output.ToString();
+            Assert.Contains("drafts:", report, StringComparison.Ordinal);
+            Assert.Contains("3/100", report, StringComparison.Ordinal);
+            Assert.Contains("fail 1e/0w", report, StringComparison.Ordinal);
+            Assert.Contains("mock/mock-7b", report, StringComparison.Ordinal);
+            Assert.Contains("episode-v1", report, StringComparison.Ordinal);
+            Assert.Contains("records: 2, lint failures: 1", report, StringComparison.Ordinal);
+            Assert.True(
+                report.IndexOf("First", StringComparison.Ordinal)
+                < report.IndexOf("Second", StringComparison.Ordinal));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reports_an_empty_directory_without_failing()
+    {
+        var root = NewRoot();
+        try
+        {
+            var output = new StringWriter();
+
+            var exitCode = await new CompareCommand(Store(root)).ExecuteAsync(output);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("No draft records found.", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_a_record_written_before_request_parameters_existed()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 1,
+                  "id": "legacy",
+                  "createdAt": "2026-12-01T00:00:00+00:00",
+                  "promptVersion": "episode-v0",
+                  "brief": { "title": "Legacy" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+            var output = new StringWriter();
+
+            var exitCode = await new CompareCommand(Store(root)).ExecuteAsync(output);
+
+            Assert.Equal(0, exitCode);
+            var report = output.ToString();
+            Assert.Contains("Legacy", report, StringComparison.Ordinal);
+            Assert.Contains("episode-v0", report, StringComparison.Ordinal);
+            Assert.Contains("records: 1", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    private static async Task SaveAsync(
+        string root,
+        DateTimeOffset now,
+        EpisodeBrief brief,
+        EpisodeDraft draft)
+    {
+        var lint = new DraftLinter().Lint(brief, draft);
+        await Store(root, now).SaveAsync(brief, draft, lint, EpisodePromptBuilder.Version);
+    }
+
+    private static DraftStore Store(string root, DateTimeOffset? now = null) =>
+        new(
+            new DraftStoreOptions { Directory = root },
+            new FixedTimeProvider(now ?? SampleData.Now));
+
+    private static string NewRoot() =>
+        Path.Combine(Path.GetTempPath(), $"storyforge-compare-{Guid.NewGuid():N}");
+
+    private static void DeleteRoot(string root)
+    {
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+}

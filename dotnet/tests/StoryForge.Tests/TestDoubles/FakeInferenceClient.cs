@@ -25,6 +25,15 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
 
     public InferenceRequest? LastRequest { get; private set; }
 
+    /// <summary>Health returned by <see cref="GetHealthAsync"/>; unset throws.</summary>
+    public ServiceHealth? Health { get; set; }
+
+    /// <summary>Models returned by <see cref="ListModelsAsync"/>.</summary>
+    public IReadOnlyList<ModelDescriptor> Models { get; set; } = Array.Empty<ModelDescriptor>();
+
+    /// <summary>When set, discovery calls fault with it instead of answering.</summary>
+    public Exception? DiscoveryFailure { get; set; }
+
     public IAsyncEnumerable<InferenceStreamEvent> StreamAsync(
         InferenceRequest request,
         CancellationToken cancellationToken = default)
@@ -33,8 +42,17 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
         return _stream(cancellationToken);
     }
 
-    public Task<ServiceHealth> GetHealthAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+    public Task<ServiceHealth> GetHealthAsync(CancellationToken cancellationToken = default)
+    {
+        if (DiscoveryFailure is not null)
+        {
+            return Task.FromException<ServiceHealth>(DiscoveryFailure);
+        }
+
+        return Health is null
+            ? throw new NotSupportedException()
+            : Task.FromResult(Health);
+    }
 
     public Task<IReadOnlyList<ProviderDescriptor>> ListProvidersAsync(
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -46,7 +64,15 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
     public Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
         string? providerId = null,
         bool refresh = false,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        if (DiscoveryFailure is not null)
+        {
+            return Task.FromException<IReadOnlyList<ModelDescriptor>>(DiscoveryFailure);
+        }
+
+        return Task.FromResult(Models);
+    }
 
     public Task<IReadOnlyList<ModelDescriptor>> ListProviderModelsAsync(
         string providerId,

@@ -88,6 +88,37 @@ public sealed class AppSetupTests
     }
 
     [Fact]
+    public void Binds_sampling_parameters()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Drafting:Temperature"] = "0.7",
+                ["StoryForge:Drafting:Seed"] = "42",
+            })
+            .Build();
+
+        var options = AppSetup.BindDraftingOptions(configuration);
+
+        Assert.Equal(0.7, options.Temperature);
+        Assert.Equal(42, options.Seed);
+    }
+
+    [Fact]
+    public void Rejects_a_temperature_outside_the_supported_range_at_startup()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Drafting:Temperature"] = "2.5",
+            })
+            .Build();
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => AppSetup.BindDraftingOptions(configuration));
+    }
+
+    [Fact]
     public void Binds_the_drafts_directory()
     {
         var configuration = new ConfigurationBuilder()

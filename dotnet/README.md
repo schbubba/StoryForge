@@ -188,6 +188,13 @@ PYTHONPATH=../src ../.venv/Scripts/python ../scripts/serve_mock_inference.py --p
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json
 # --drafts <dir> writes records somewhere other than ./drafts
+
+# Check the service, its models and whether the brief's budget fits any model.
+STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
+  dotnet run --project src/StoryForge.App -- doctor --brief src/StoryForge.App/briefs/example.json
+
+# One row per stored draft: length, lint, finish reason, tokens, budget, model.
+dotnet run --project src/StoryForge.App -- compare
 ```
 
 The brief is a JSON object:
@@ -213,12 +220,13 @@ accepts up to 24 members in billing order: `name` is required (1–100 character
 `role` (100) and `description` (500) are optional. A brief whose assembled prompt would
 exceed 12,000 characters is rejected rather than truncated.
 
-Only the episode text goes to stdout. Provenance (`request`, `provider`, `model`,
-`finish`, `tokens`), lint findings and logs go to stderr, and no prompt or generated
-text is logged. Exit codes: `0` drafted, `130` cancelled with Ctrl+C, `2` usage, `3`
-unusable brief or configuration, `4` inference failure, `1` the stream ended without a
-draft. Lint errors do not change the exit code: the draft and its record are still
-saved, and the findings say why it is weak.
+For `draft`, only the episode text goes to stdout; `doctor` and `compare` write their
+reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
+lint findings and logs go to stderr, and no prompt or generated text is logged. Exit
+codes: `0` success, `1` the draft stream ended without a completion, `2` usage, `3`
+unusable brief, record or configuration, `4` inference service failure, `5` doctor found
+problems, `130` cancelled with Ctrl+C. Lint errors do not change the draft exit code:
+the draft and its record are still saved, and the findings say why it is weak.
 
 ### Draft records
 
@@ -230,12 +238,15 @@ drafts/20261206T093000Z-req9/
     record.json   # brief, provenance, lint and prompt version
 ```
 
-`record.json` carries `schemaVersion` (currently 1), the directory id, the creation
-time in UTC, `promptVersion`, the full brief (including cast and constraints), the
-draft's provider/model/request id, token usage and finish reason, and the lint report.
-The text lives in `draft.md` so it stays diffable and editable. Same-second runs get a
-numeric suffix rather than overwriting each other. Nothing reads records back yet; the
-format exists so revisions and comparison can build on it.
+`record.json` carries `schemaVersion` (currently 2), the directory id, the creation
+time in UTC, `promptVersion`, the full brief (including cast and constraints), a
+`request` object (`maxTokens`, `temperature`, `seed`, `promptHash`), the draft's
+provider/model/request id, token usage and finish reason, and the lint report. The text
+lives in `draft.md` so it stays diffable and editable. Same-second runs get a numeric
+suffix rather than overwriting each other. `promptHash` is the SHA-256 of the assembled
+system and user messages, so a draft stays tied to the exact prompt even after the
+template changes. Records written before schema 2 have no `request` object and are still
+readable by `compare`.
 
 ### Deterministic lint
 
@@ -258,6 +269,21 @@ measured property of the model, and ±25% is the tolerance (`LengthTolerance`).
 Constraints are not linted: whether a draft honours "no supernatural explanation" is a
 judgement call, not a string check, and it belongs to the later evaluation milestone.
 
+### Preflight and comparison
+
+`doctor` reads the configured service before any engine time is spent. It reports health,
+contract version, every model with its state and `max_output_tokens`, and — when given
+`--brief` — the derived budget and whether each model's output cap can hold it. It is
+read-only, never streams, and exits `5` when health is not healthy, no models are
+available, or every known cap is below the budget. An unknown cap is reported as such
+and does not fail the check, because it cannot be verified.
+
+`compare` reads every `record.json` under the drafts directory and prints a table ordered
+by creation time: words against target, lint verdict (`fail 2e/1w` counts errors and
+warnings), finish reason, total tokens, requested budget, provider/model and prompt
+version. Records from before request parameters existed show `-` for budget and tokens.
+A malformed record fails the command with its path instead of being skipped silently.
+
 Configuration lives under `StoryForge:Inference` in `appsettings.json`, overridden by
 environment variables using `__` as the separator. The host validates it at startup:
 
@@ -267,6 +293,8 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Inference:RequestTimeout` | `00:10:00` |
 | `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
 | `StoryForge:Drafting:TokensPerWord` | `1.5` |
+| `StoryForge:Drafting:Temperature` | unset (provider default) |
+| `StoryForge:Drafting:Seed` | unset (provider default) |
 | `StoryForge:Drafts:Directory` | `drafts` |
 
 The provider and model are not chosen here: the request leaves them unset so the
