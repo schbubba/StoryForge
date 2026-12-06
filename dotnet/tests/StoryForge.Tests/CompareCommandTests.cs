@@ -36,7 +36,7 @@ public sealed class CompareCommandTests
             Assert.Contains("3/100", report, StringComparison.Ordinal);
             Assert.Contains("fail 1e/0w", report, StringComparison.Ordinal);
             Assert.Contains("mock/mock-7b", report, StringComparison.Ordinal);
-            Assert.Contains("episode-v1", report, StringComparison.Ordinal);
+            Assert.Contains(EpisodePromptBuilder.Version, report, StringComparison.Ordinal);
             Assert.Contains("records: 2, lint failures: 1", report, StringComparison.Ordinal);
             Assert.True(
                 report.IndexOf("First", StringComparison.Ordinal)

@@ -19,5 +19,8 @@
     "The mother never appears, alive or as a ghost.",
     "No reconciliation scene; a truce at most.",
     "The jar is never opened."
-  ]
+  ],
+  "bannedTerms": ["ghost", "afterlife"],
+  "requiredMentions": ["sea salt"],
+  "maxScenes": 8
 }

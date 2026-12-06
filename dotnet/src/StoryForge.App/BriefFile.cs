@@ -45,7 +45,10 @@ public static class BriefFile
             document.Tone,
             length,
             document.Constraints,
-            ParseCast(document.Cast));
+            ParseCast(document.Cast),
+            document.BannedTerms,
+            document.RequiredMentions,
+            document.MaxScenes);
     }
 
     private static CastMember[]? ParseCast(IReadOnlyList<CastDocument?>? cast)
@@ -78,7 +81,10 @@ internal sealed record BriefDocument(
     int? TargetMinutes,
     int? TargetWords,
     IReadOnlyList<string>? Constraints,
-    IReadOnlyList<CastDocument?>? Cast);
+    IReadOnlyList<CastDocument?>? Cast,
+    IReadOnlyList<string>? BannedTerms,
+    IReadOnlyList<string>? RequiredMentions,
+    int? MaxScenes);
 
 /// <summary>JSON shape of one cast entry.</summary>
 internal sealed record CastDocument(

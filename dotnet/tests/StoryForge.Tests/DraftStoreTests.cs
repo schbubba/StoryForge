@@ -297,6 +297,44 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task Writes_typed_constraints_into_the_brief_snapshot()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(
+                length: new EpisodeLength(),
+                bannedTerms: new[] { "ghost" },
+                requiredMentions: new[] { "sea salt" },
+                maxScenes: 6);
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var stored = await store.SaveAsync(
+                brief, draft, lint, EpisodePromptBuilder.Version);
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var storedBrief = document.RootElement.GetProperty("brief");
+
+            Assert.Equal(
+                "ghost",
+                Assert.Single(storedBrief.GetProperty("bannedTerms").EnumerateArray()).GetString());
+            Assert.Equal(
+                "sea salt",
+                Assert.Single(storedBrief.GetProperty("requiredMentions").EnumerateArray()).GetString());
+            Assert.Equal(6, storedBrief.GetProperty("maxScenes").GetInt32());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Writes_lint_findings_into_the_record()
     {
         var root = NewRoot();

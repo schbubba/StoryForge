@@ -113,6 +113,64 @@ public sealed class EpisodeBriefTests
     }
 
     [Fact]
+    public void Normalises_and_deduplicates_typed_constraints()
+    {
+        var brief = EpisodeBrief.Create(
+            "Title",
+            "Premise",
+            bannedTerms: new[] { "  ghost  ", "GHOST", "cell   phone" },
+            requiredMentions: new[] { "Sea  Salt" },
+            maxScenes: 6);
+
+        Assert.Equal(new[] { "ghost", "cell phone" }, brief.BannedTerms.ToArray());
+        Assert.Equal(new[] { "Sea Salt" }, brief.RequiredMentions.ToArray());
+        Assert.Equal(6, brief.MaxScenes);
+    }
+
+    [Fact]
+    public void Rejects_a_term_that_is_both_banned_and_required()
+    {
+        var exception = Assert.Throws<ArgumentException>(() => EpisodeBrief.Create(
+            "Title",
+            "Premise",
+            bannedTerms: new[] { "ghost" },
+            requiredMentions: new[] { "GHOST" }));
+
+        Assert.Contains("both banned and required", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(EpisodeBrief.MaxScenesLimit + 1)]
+    public void Rejects_a_scene_limit_outside_the_range(int maxScenes)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => EpisodeBrief.Create("Title", "Premise", maxScenes: maxScenes));
+    }
+
+    [Fact]
+    public void Rejects_more_typed_terms_than_the_limit()
+    {
+        var terms = Enumerable
+            .Range(0, EpisodeBrief.MaxBannedTerms + 1)
+            .Select(index => $"term {index}");
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => EpisodeBrief.Create(
+            "Title", "Premise", bannedTerms: terms));
+    }
+
+    [Fact]
+    public void Has_no_typed_constraints_by_default()
+    {
+        var brief = EpisodeBrief.Create("Title", "Premise");
+
+        Assert.Empty(brief.BannedTerms);
+        Assert.Empty(brief.RequiredMentions);
+        Assert.Null(brief.MaxScenes);
+    }
+
+    [Fact]
     public void Has_no_constraints_or_length_by_default()
     {
         var brief = EpisodeBrief.Create("Title", "Premise");

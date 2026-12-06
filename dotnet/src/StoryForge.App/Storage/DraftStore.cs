@@ -351,7 +351,10 @@ public sealed class DraftStore
             record.Brief.Cast
                 .Select(member => new StoredCastDocument(member.Name, member.Role, member.Description))
                 .ToArray(),
-            record.Brief.Constraints.ToArray()),
+            record.Brief.Constraints.ToArray(),
+            record.Brief.BannedTerms.ToArray(),
+            record.Brief.RequiredMentions.ToArray(),
+            record.Brief.MaxScenes),
         new StoredDraftDocument(
             record.Draft.ProviderId,
             record.Draft.ModelId,
@@ -399,7 +402,10 @@ internal sealed record StoredBriefDocument(
     string? Tone,
     StoredLengthDocument? Length,
     IReadOnlyList<StoredCastDocument> Cast,
-    IReadOnlyList<string> Constraints);
+    IReadOnlyList<string> Constraints,
+    IReadOnlyList<string> BannedTerms,
+    IReadOnlyList<string> RequiredMentions,
+    int? MaxScenes);
 
 internal sealed record StoredLengthDocument(int? TargetMinutes, int? TargetWords);
 
