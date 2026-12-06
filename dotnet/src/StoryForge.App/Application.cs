@@ -4,6 +4,8 @@ using InferencePlatform.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StoryForge.App.Storage;
+using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.App;
@@ -18,14 +20,17 @@ public static class Application
         "StoryForge drafting pipeline\n"
         + "\n"
         + "Usage:\n"
-        + "  StoryForge.App draft --brief <path>\n"
+        + "  StoryForge.App draft --brief <path> [--drafts <dir>]\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
-        + "tone, targetMinutes, targetWords and constraints (see briefs/example.json).\n"
+        + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
+        + "\n"
+        + "Every run writes drafts/<timestamp>-<id>/draft.md and record.json, then reports\n"
+        + "deterministic lint findings on stderr. --drafts overrides the directory.\n"
         + "\n"
         + "Configuration is read from appsettings.json and overridden by environment\n"
         + "variables, for example:\n"
-        + "  STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099\n"
+        + "  STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8098\n"
         + "\n"
         + "Exit codes: 0 drafted, 130 cancelled, 2 usage, 3 unusable brief or\n"
         + "configuration, 4 inference failure, 1 stream ended without a draft.";
@@ -69,7 +74,14 @@ public static class Application
 
             builder.Services.AddInferenceServiceClient(
                 AppSetup.BindInferenceOptions(builder.Configuration));
+
+            var draftsDirectory = parsed.DraftsPath
+                ?? AppSetup.BindDraftDirectory(builder.Configuration);
+
             builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton(new DraftStoreOptions { Directory = draftsDirectory });
+            builder.Services.AddSingleton(new DraftLinter());
+            builder.Services.AddSingleton<DraftStore>();
             builder.Services.AddSingleton<EpisodePromptBuilder>();
             builder.Services.AddSingleton<EpisodeDraftingService>();
             builder.Services.AddSingleton<IEpisodeDraftingService>(

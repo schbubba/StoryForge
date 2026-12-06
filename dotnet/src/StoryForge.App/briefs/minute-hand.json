@@ -1,0 +1,23 @@
+{
+  "title": "Minute Hand",
+  "premise": "A watch repairer notices the same customer's clock returning every year with exactly one extra minute lost, and finally asks why.",
+  "tone": "Precise, patient, faintly uncanny.",
+  "targetMinutes": 6,
+  "cast": [
+    {
+      "name": "Ada Rook",
+      "role": "Watch repairer",
+      "description": "Talks to mechanisms more easily than to people."
+    },
+    {
+      "name": "The Customer",
+      "role": "Recurring visitor",
+      "description": "Never gives a name; always pays in old notes."
+    }
+  ],
+  "constraints": [
+    "No explanation of the missing minute.",
+    "The workshop never leaves frame.",
+    "End on the clock being wound, not opened."
+  ]
+}

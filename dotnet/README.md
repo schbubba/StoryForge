@@ -174,8 +174,9 @@ CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_U
 
 `StoryForge.App` is a thin console host for the first application use case: turn an
 episode brief into a draft, streamed from the inference service. `StoryForge.Core`
-holds the brief, the prompt builder and the drafting service. No project or production
-state is persisted yet; the draft is the whole output.
+holds the brief, the prompt builder, the drafting service, the lint and the record
+shape; the host writes each run to disk. There is still no project, episode or
+database layer.
 
 ```bash
 cd dotnet
@@ -186,6 +187,7 @@ PYTHONPATH=../src ../.venv/Scripts/python ../scripts/serve_mock_inference.py --p
 # Terminal 2
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json
+# --drafts <dir> writes records somewhere other than ./drafts
 ```
 
 The brief is a JSON object:
@@ -212,9 +214,49 @@ accepts up to 24 members in billing order: `name` is required (1–100 character
 exceed 12,000 characters is rejected rather than truncated.
 
 Only the episode text goes to stdout. Provenance (`request`, `provider`, `model`,
-`finish`, `tokens`) and logs go to stderr, and no prompt or generated text is logged.
-Exit codes: `0` drafted, `130` cancelled with Ctrl+C, `2` usage, `3` unusable brief or
-configuration, `4` inference failure, `1` the stream ended without a draft.
+`finish`, `tokens`), lint findings and logs go to stderr, and no prompt or generated
+text is logged. Exit codes: `0` drafted, `130` cancelled with Ctrl+C, `2` usage, `3`
+unusable brief or configuration, `4` inference failure, `1` the stream ended without a
+draft. Lint errors do not change the exit code: the draft and its record are still
+saved, and the findings say why it is weak.
+
+### Draft records
+
+Every completed run writes one directory under `drafts/` (or `--drafts`):
+
+```text
+drafts/20261206T093000Z-req9/
+    draft.md      # the episode text, exactly as streamed
+    record.json   # brief, provenance, lint and prompt version
+```
+
+`record.json` carries `schemaVersion` (currently 1), the directory id, the creation
+time in UTC, `promptVersion`, the full brief (including cast and constraints), the
+draft's provider/model/request id, token usage and finish reason, and the lint report.
+The text lives in `draft.md` so it stays diffable and editable. Same-second runs get a
+numeric suffix rather than overwriting each other. Nothing reads records back yet; the
+format exists so revisions and comparison can build on it.
+
+### Deterministic lint
+
+`DraftLinter` checks what needs no judgement against the brief:
+
+| Code | Severity | Checks |
+|---|---|---|
+| `empty_draft` | error | no words at all |
+| `length_too_short` / `length_too_long` | error / warning | outside ±25% of the target |
+| `cast_missing` | error | a cast member's name never appears (case-insensitive) |
+| `truncated` | error | finish reason `Length` |
+| `finish_reason` | warning | finished some other way than `Stop` |
+| `markdown_heading`, `markdown_emphasis`, `code_fence` | warning | markdown leaked into prose |
+| `meta_text` | warning | opens with `Title:`, `Here is`, … |
+| `repeated_sentence` | warning | the same 40+ character sentence twice |
+
+The word target is `targetWords` when set, otherwise `targetMinutes × 140` words per
+minute. That rate is an explicit assumption (`LintOptions.WordsPerMinute`), not a
+measured property of the model, and ±25% is the tolerance (`LengthTolerance`).
+Constraints are not linted: whether a draft honours "no supernatural explanation" is a
+judgement call, not a string check, and it belongs to the later evaluation milestone.
 
 Configuration lives under `StoryForge:Inference` in `appsettings.json`, overridden by
 environment variables using `__` as the separator. The host validates it at startup:
@@ -224,11 +266,12 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Inference:BaseAddress` | `http://127.0.0.1:8080` |
 | `StoryForge:Inference:RequestTimeout` | `00:10:00` |
 | `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
+| `StoryForge:Drafts:Directory` | `drafts` |
 
 The provider and model are not chosen here: the request leaves them unset so the
-service selects from what is available, and the draft records which model answered.
-The pipeline deliberately stops at the draft — no storage, scheduling or quality
-evaluation yet.
+service selects from what is available, and the record captures which model answered.
+Records are files, not a database; projects, revisions and model evaluation are later
+milestones.
 
 ## Live boundary test
 

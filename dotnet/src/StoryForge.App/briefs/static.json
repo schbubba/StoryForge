@@ -1,0 +1,28 @@
+{
+  "title": "Static",
+  "premise": "A local radio host's late-night call-in show receives a caller who describes tomorrow's news, and the station manager wants it off air.",
+  "tone": "Fast, dry, increasingly uneasy.",
+  "targetMinutes": 7,
+  "cast": [
+    {
+      "name": "Dee Calder",
+      "role": "Host",
+      "description": "Keeps the show moving; hates dead air more than being wrong."
+    },
+    {
+      "name": "Miles",
+      "role": "Station manager",
+      "description": "Speaks in policy language until he stops."
+    },
+    {
+      "name": "The Caller",
+      "role": "Voice only",
+      "description": "Calm, specific, never raises their voice."
+    }
+  ],
+  "constraints": [
+    "The caller is never identified.",
+    "No news footage or external scenes; the booth only.",
+    "The prediction must be small and verifiable, not apocalyptic."
+  ]
+}

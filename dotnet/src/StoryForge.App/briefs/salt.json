@@ -1,0 +1,23 @@
+{
+  "title": "Salt",
+  "premise": "Two sisters clearing their mother's house find a jar of sea salt labelled with a date that has not happened yet.",
+  "tone": "Warm, argumentative, quietly sad. Comedy in the margins.",
+  "targetMinutes": 9,
+  "cast": [
+    {
+      "name": "Nora",
+      "role": "Older sister",
+      "description": "Organises everything, including grief."
+    },
+    {
+      "name": "Beth",
+      "role": "Younger sister",
+      "description": "Deflects with jokes, then says the true thing."
+    }
+  ],
+  "constraints": [
+    "The mother never appears, alive or as a ghost.",
+    "No reconciliation scene; a truce at most.",
+    "The jar is never opened."
+  ]
+}

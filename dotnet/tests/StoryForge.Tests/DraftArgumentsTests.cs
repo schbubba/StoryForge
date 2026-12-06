@@ -11,7 +11,19 @@ public sealed class DraftArgumentsTests
 
         Assert.Equal(DraftInvocationKind.Draft, parsed.Kind);
         Assert.Equal("briefs/example.json", parsed.BriefPath);
+        Assert.Null(parsed.DraftsPath);
         Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_an_optional_drafts_directory_in_either_order()
+    {
+        var parsed = DraftArguments.Parse(
+            new[] { "draft", "--drafts", "out", "--brief", "briefs/example.json" });
+
+        Assert.Equal(DraftInvocationKind.Draft, parsed.Kind);
+        Assert.Equal("briefs/example.json", parsed.BriefPath);
+        Assert.Equal("out", parsed.DraftsPath);
     }
 
     [Fact]
@@ -53,6 +65,7 @@ public sealed class DraftArgumentsTests
     [Theory]
     [InlineData("draft")]
     [InlineData("draft", "--brief")]
+    [InlineData("draft", "--drafts", "out")]
     public void Requires_a_brief_path(params string[] args)
     {
         var parsed = DraftArguments.Parse(args);
@@ -60,5 +73,14 @@ public sealed class DraftArgumentsTests
         Assert.Equal(DraftInvocationKind.Help, parsed.Kind);
         Assert.NotNull(parsed.Error);
         Assert.Contains("--brief", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_drafts_option_without_a_value()
+    {
+        var parsed = DraftArguments.Parse(new[] { "draft", "--brief", "b.json", "--drafts" });
+
+        Assert.Equal(DraftInvocationKind.Help, parsed.Kind);
+        Assert.Contains("'--drafts' needs a value", parsed.Error, StringComparison.Ordinal);
     }
 }

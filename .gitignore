@@ -1,3 +1,8 @@
+# Draft output: generated content belongs to the user, not the repository.
+# Anchored so the StoryForge.Core/Drafts source folder is not ignored.
+/drafts/
+dotnet/drafts/
+
 # Python
 .venv/
 __pycache__/
