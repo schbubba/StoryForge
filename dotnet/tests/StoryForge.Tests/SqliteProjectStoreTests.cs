@@ -109,6 +109,29 @@ public sealed class SqliteProjectStoreTests
     }
 
     [Fact]
+    public async Task Loads_a_v1_hierarchy_for_writing_after_migration()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV1DatabaseAsync(root, project);
+
+            var hierarchy = await store.LoadHierarchyForWritingAsync("demo");
+
+            Assert.Empty(hierarchy.Series);
+            Assert.Equal(
+                ProjectDatabase.CurrentSchemaVersion,
+                (await store.OpenReadOnlyAsync("demo")).SchemaVersion);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_an_existing_project_id_without_changing_it()
     {
         var root = NewRoot();

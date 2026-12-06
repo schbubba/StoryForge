@@ -221,6 +221,16 @@ dotnet run --project src/StoryForge.App -- project open --id demo
 dotnet run --project src/StoryForge.App -- project list
 dotnet run --project src/StoryForge.App -- project show --id demo
 
+# Add hierarchy nodes and inspect the resulting tree.
+dotnet run --project src/StoryForge.App -- project series create \
+  --project demo --id series-one --title "Series One"
+dotnet run --project src/StoryForge.App -- project season create \
+  --project demo --series series-one --id season-one --title "Season One"
+dotnet run --project src/StoryForge.App -- project episode create \
+  --project demo --series series-one --season season-one \
+  --id episode-one --title "Episode One"
+dotnet run --project src/StoryForge.App -- project tree --project demo
+
 # Validate existing draft records without importing them.
 dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
 ```
@@ -260,6 +270,13 @@ than silently hiding it.
 the project and optional episode ids. `validate --project <slug>` checks the same
 project and episode selection read-only. `--project` and `--drafts` are mutually
 exclusive; `--episode` requires `--project`.
+
+`project series create`, `project season create` and `project episode create` add
+nodes to the v2 hierarchy. Seasons require a series; episodes may be project-level,
+series-level or season-level. `project tree` reads the hierarchy without writing.
+Tree output groups project-level episodes, series, series-direct episodes, seasons
+and season episodes, ordering each group by the v2 `created_at, id` order. Creation
+appends; user-defined ordering and numbering are deferred to schema v3.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

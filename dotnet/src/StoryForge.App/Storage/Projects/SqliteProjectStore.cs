@@ -132,9 +132,21 @@ public sealed class SqliteProjectStore
     }
 
     /// <summary>Loads a project hierarchy without writing or migrating.</summary>
-    public async Task<ProjectHierarchy> LoadHierarchyAsync(
+    public Task<ProjectHierarchy> LoadHierarchyAsync(
         string id,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LoadHierarchyCoreAsync(id, readOnly: true, cancellationToken);
+
+    /// <summary>Loads a hierarchy after opening the project for writing and migration.</summary>
+    public Task<ProjectHierarchy> LoadHierarchyForWritingAsync(
+        string id,
+        CancellationToken cancellationToken = default) =>
+        LoadHierarchyCoreAsync(id, readOnly: false, cancellationToken);
+
+    private async Task<ProjectHierarchy> LoadHierarchyCoreAsync(
+        string id,
+        bool readOnly,
+        CancellationToken cancellationToken)
     {
         var safeId = Project.ValidateId(id);
         var directory = ProjectPath(safeId);
@@ -146,7 +158,7 @@ public sealed class SqliteProjectStore
 
         var database = new ProjectDatabase(directory);
         await using var connection = await database
-            .OpenAsync(create: false, readOnly: true, cancellationToken)
+            .OpenAsync(create: false, readOnly, cancellationToken)
             .ConfigureAwait(false);
         var project = await database
             .ReadProjectAsync(connection, cancellationToken)

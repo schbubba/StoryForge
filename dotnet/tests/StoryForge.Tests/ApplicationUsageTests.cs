@@ -26,5 +26,7 @@ public sealed class ApplicationUsageTests
             usage,
             StringComparison.Ordinal);
         Assert.Contains("read-only v1", usage, StringComparison.Ordinal);
+        Assert.Contains("project series create", usage, StringComparison.Ordinal);
+        Assert.Contains("project tree", usage, StringComparison.Ordinal);
     }
 }

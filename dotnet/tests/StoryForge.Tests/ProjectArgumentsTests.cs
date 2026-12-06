@@ -76,6 +76,79 @@ public sealed class ProjectArgumentsTests
         Assert.Null(parsed.Error);
     }
 
+    [Fact]
+    public void Parses_project_series_create()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "series", "create", "--project", "demo", "--id", "series-one",
+            "--title", "Series One", "--projects", "out",
+        });
+
+        Assert.Equal(CommandKind.ProjectSeriesCreate, parsed.Kind);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("series-one", parsed.ProjectNodeId);
+        Assert.Equal("Series One", parsed.ProjectTitle);
+        Assert.Equal("out", parsed.ProjectsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_project_season_create()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "season", "create", "--project", "demo", "--series", "series-one",
+            "--id", "season-one", "--title", "Season One",
+        });
+
+        Assert.Equal(CommandKind.ProjectSeasonCreate, parsed.Kind);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("series-one", parsed.SeriesId);
+        Assert.Equal("season-one", parsed.ProjectNodeId);
+        Assert.Equal("Season One", parsed.ProjectTitle);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_project_episode_create_with_optional_parents()
+    {
+        var seasonEpisode = CommandArguments.Parse(new[]
+        {
+            "project", "episode", "create", "--project", "demo", "--series", "series-one",
+            "--season", "season-one", "--id", "episode-one", "--title", "Episode One",
+        });
+        var projectEpisode = CommandArguments.Parse(new[]
+        {
+            "project", "episode", "create", "--project", "demo", "--id", "episode-zero",
+            "--title", "Episode Zero",
+        });
+
+        Assert.Equal(CommandKind.ProjectEpisodeCreate, seasonEpisode.Kind);
+        Assert.Equal("series-one", seasonEpisode.SeriesId);
+        Assert.Equal("season-one", seasonEpisode.SeasonId);
+        Assert.Equal("episode-one", seasonEpisode.ProjectNodeId);
+        Assert.Null(projectEpisode.SeriesId);
+        Assert.Null(projectEpisode.SeasonId);
+        Assert.Null(seasonEpisode.Error);
+        Assert.Null(projectEpisode.Error);
+    }
+
+    [Fact]
+    public void Parses_project_tree()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "tree", "--project", "demo", "--projects", "out",
+        });
+
+        Assert.Equal(CommandKind.ProjectTree, parsed.Kind);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("out", parsed.ProjectsPath);
+        Assert.Null(parsed.ProjectNodeId);
+        Assert.Null(parsed.Error);
+    }
+
     [Theory]
     [InlineData("project")]
     [InlineData("project", "unknown")]
@@ -87,6 +160,14 @@ public sealed class ProjectArgumentsTests
     [InlineData("project", "import", "--id", "demo", "--drafts", "drafts")]
     [InlineData("project", "import", "--id", "demo", "--dry-run")]
     [InlineData("project", "create", "--id", "demo", "--title", "Demo", "--dry-run")]
+    [InlineData("project", "series", "create", "--project", "demo", "--id", "s1")]
+    [InlineData("project", "series", "create", "--project", "demo", "--title", "Series")]
+    [InlineData("project", "season", "create", "--project", "demo", "--id", "season-1", "--title", "Season")]
+    [InlineData("project", "episode", "create", "--project", "demo", "--id", "e1", "--title", "Episode", "--season", "season-1")]
+    [InlineData("project", "episode", "create", "--id", "e1", "--title", "Episode")]
+    [InlineData("project", "tree")]
+    [InlineData("project", "tree", "--project", "demo", "--id", "demo")]
+    [InlineData("project", "series")]
     public void Rejects_invalid_project_commands(params string[] args)
     {
         var parsed = CommandArguments.Parse(args);

@@ -16,7 +16,8 @@ namespace StoryForge.App;
 /// <summary>
 /// Console composition root. Host services are built here; the commands
 /// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>,
-/// <see cref="ValidateCommand"/> and <see cref="CompareCommand"/>.
+/// <see cref="ValidateCommand"/>, <see cref="CompareCommand"/>,
+/// <see cref="ProjectCommand"/> and <see cref="ProjectHierarchyCommand"/>.
 /// </summary>
 public static class Application
 {
@@ -36,6 +37,13 @@ public static class Application
         + "  StoryForge.App project open --id <slug> [--projects <dir>]\n"
         + "  StoryForge.App project list [--projects <dir>]\n"
         + "  StoryForge.App project show --id <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project series create --project <slug> --id <slug> --title <title>\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project season create --project <slug> --series <slug> --id <slug>\n"
+        + "      --title <title> [--projects <dir>]\n"
+        + "  StoryForge.App project episode create --project <slug> --id <slug> --title <title>\n"
+        + "      [--series <slug>] [--season <slug>] [--projects <dir>]\n"
+        + "  StoryForge.App project tree --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
         + "\n"
         + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
@@ -67,12 +75,14 @@ public static class Application
         + "identity plus optional series, seasons and episodes hierarchy tables. Local\n"
         + "hierarchy ids are lowercase slugs scoped to the project. A read-only v1\n"
         + "database reports identity only until opened for writing and migrated.\n"
-        + "With --project, draft writes under projects/<id>/drafts/ and both draft and\n"
-        + "validate resolve project and optional episode selection; --project and\n"
-        + "--drafts are mutually exclusive. project list scans the workspace read-only;\n"
-        + "project show is an alias for project open. project import --dry-run reads\n"
-        + "existing drafts/*/record.json files and reports what a future import would\n"
-        + "accept; it writes nothing, and actual import is not implemented yet.\n"
+        + "project series, season and episode create add hierarchy nodes; project tree\n"
+        + "prints the hierarchy read-only. With --project, draft writes under\n"
+        + "projects/<id>/drafts/ and both draft and validate resolve project and\n"
+        + "optional episode selection; --project and --drafts are mutually exclusive.\n"
+        + "project list scans the workspace read-only; project show is an alias for\n"
+        + "project open. project import --dry-run reads existing drafts/*/record.json\n"
+        + "files and reports what a future import would accept; it writes nothing, and\n"
+        + "actual import is not implemented yet.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -150,6 +160,7 @@ public static class Application
             builder.Services.AddSingleton<ProjectWorkspaceResolver>();
             builder.Services.AddSingleton<LegacyDraftImportPlanner>();
             builder.Services.AddSingleton<ProjectCommand>();
+            builder.Services.AddSingleton<ProjectHierarchyCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -267,6 +278,47 @@ public static class Application
                         .ImportAsync(
                             parsed.ProjectId!,
                             parsed.DraftsPath!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectSeriesCreate => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .CreateSeriesAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.ProjectTitle!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectSeasonCreate => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .CreateSeasonAsync(
+                            parsed.ProjectId!,
+                            parsed.SeriesId!,
+                            parsed.ProjectNodeId!,
+                            parsed.ProjectTitle!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectEpisodeCreate => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .CreateEpisodeAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.ProjectTitle!,
+                            parsed.SeriesId,
+                            parsed.SeasonId,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectTree => await host.Services
+                        .GetRequiredService<ProjectHierarchyCommand>()
+                        .TreeAsync(
+                            parsed.ProjectId!,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
