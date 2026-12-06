@@ -1,3 +1,4 @@
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Storage.Projects;
@@ -18,6 +19,9 @@ public sealed record StoredProject(
     string Directory,
     string DatabasePath,
     int SchemaVersion);
+
+/// <summary>A project and its artifact graph, read through one database open.</summary>
+public sealed record StoredProjectGraph(StoredProject Details, ArtifactGraph Graph);
 
 /// <summary>
 /// Creates and opens project directories. Creation is staged in a temporary
@@ -129,6 +133,42 @@ public sealed class SqliteProjectStore
         return projects
             .OrderBy(project => project.Project.Id, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>Loads a project's artifact graph through one read-only open.</summary>
+    public async Task<StoredProjectGraph> LoadArtifactGraphAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        var safeId = Project.ValidateId(id);
+        var directory = ProjectPath(safeId);
+        if (!System.IO.Directory.Exists(directory))
+        {
+            throw new InvalidDataException(
+                $"Project '{safeId}' does not exist at '{directory}'.");
+        }
+
+        var database = new ProjectDatabase(directory);
+        await using var connection = await database
+            .OpenAsync(create: false, readOnly: true, cancellationToken)
+            .ConfigureAwait(false);
+        var project = await database
+            .ReadProjectAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+        var schemaVersion = await database
+            .ReadSchemaVersionAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+        var graph = await database
+            .ReadArtifactGraphAsync(connection, project.Id, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new StoredProjectGraph(
+            new StoredProject(
+                project,
+                directory,
+                database.DatabasePath,
+                schemaVersion),
+            graph);
     }
 
     /// <summary>Loads a project hierarchy without writing or migrating.</summary>

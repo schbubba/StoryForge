@@ -81,12 +81,79 @@ public sealed class GraphArgumentsTests
     }
 
     [Fact]
-    public void Requires_an_artifact()
+    public void Parses_a_family_inventory_query_without_an_artifact()
     {
         var parsed = CommandArguments.Parse(new[] { "graph", "--project", "demo" });
 
+        Assert.Equal(CommandKind.Graph, parsed.Kind);
+        Assert.Null(parsed.ArtifactId);
+        Assert.False(parsed.Trace);
+        Assert.False(parsed.Inputs);
+        Assert.Null(parsed.Error);
+    }
+
+    [Theory]
+    [InlineData("--version", "Option '--version' requires '--artifact'.")]
+    [InlineData("--trace", "Option '--trace' requires '--artifact'.")]
+    [InlineData("--inputs", "Option '--inputs' requires '--artifact'.")]
+    public void Rejects_version_trace_or_inputs_without_an_artifact(
+        string option,
+        string expected)
+    {
+        var args = option == "--version"
+            ? new[] { "graph", "--project", "demo", option, "2" }
+            : new[] { "graph", "--project", "demo", option };
+
+        var parsed = CommandArguments.Parse(args);
+
         Assert.Equal(CommandKind.Help, parsed.Kind);
-        Assert.Equal("Option '--artifact' is required.", parsed.Error);
+        Assert.Equal(expected, parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_direct_inputs_for_a_version()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "graph", "--project", "demo", "--artifact", "episode-1:episodeDraft",
+            "--version", "1", "--inputs",
+        });
+
+        Assert.Equal(CommandKind.Graph, parsed.Kind);
+        Assert.Equal(1, parsed.ArtifactVersion);
+        Assert.True(parsed.Inputs);
+        Assert.False(parsed.Trace);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_direct_inputs_for_the_head()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "graph", "--project", "demo", "--artifact", "episode-1:episodeDraft",
+            "--inputs",
+        });
+
+        Assert.Equal(CommandKind.Graph, parsed.Kind);
+        Assert.Null(parsed.ArtifactVersion);
+        Assert.True(parsed.Inputs);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Rejects_trace_and_inputs_together()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "graph", "--project", "demo", "--artifact", "episode-1:episodeDraft",
+            "--trace", "--inputs",
+        });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Equal(
+            "Options '--trace' and '--inputs' cannot be used together.",
+            parsed.Error);
     }
 
     [Fact]

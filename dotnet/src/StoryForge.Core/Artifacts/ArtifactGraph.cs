@@ -162,6 +162,26 @@ public sealed class ArtifactGraph
         return versions.Count == 0 ? null : versions[^1];
     }
 
+    /// <summary>One summary per artifact family, ordered by artifact id.</summary>
+    public IReadOnlyList<ArtifactFamilySummary> Families()
+    {
+        return _nodes.Values
+            .GroupBy(node => node.Ref.ArtifactId, StringComparer.Ordinal)
+            .Select(group =>
+            {
+                var versions = group.OrderBy(node => node.Ref.Version).ToArray();
+                var head = versions[^1];
+                return new ArtifactFamilySummary(
+                    group.Key,
+                    head.Ref,
+                    versions.Length,
+                    head.ArtifactType,
+                    head.EpisodeId);
+            })
+            .OrderBy(family => family.ArtifactId, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     /// <summary>Direct inputs of one artifact, in insertion order.</summary>
     public IReadOnlyList<ArtifactEdge> Inputs(ArtifactRef artifactRef)
     {

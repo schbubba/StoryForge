@@ -34,8 +34,8 @@ public static class Application
         + "      [--projects <dir>]]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
-        + "  StoryForge.App graph --project <slug> --artifact <artifact-id>\n"
-        + "      [--version <n>] [--trace] [--projects <dir>]\n"
+        + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
+        + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
         + "  StoryForge.App project open --id <slug> [--projects <dir>]\n"
         + "  StoryForge.App project list [--projects <dir>]\n"
@@ -84,10 +84,12 @@ public static class Application
         + "the record's scope, artifact type and identity, and parent lineage.\n"
         + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
-        + "records. It opens the project read-only and lists every stored version and\n"
-        + "the head; --version prints one node, and --trace walks that version (or the\n"
-        + "head when no version is given) back through the stored parent edges;\n"
-        + "a draft trace includes its outline and scene versions when present.\n"
+        + "records. It opens the project read-only once; without --artifact it lists\n"
+        + "every family and head. With --artifact it lists every stored version and the\n"
+        + "head; --version prints one node, --inputs prints its direct inputs, and\n"
+        + "--trace walks that version (or the head when no version is given) back\n"
+        + "through the stored parent edges; a draft trace includes its outline and\n"
+        + "scene versions when present.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
         + "at projects/<id>/project.db. The database is schema version 4: project\n"
@@ -287,10 +289,11 @@ public static class Application
                         .GetRequiredService<ArtifactGraphCommand>()
                         .ExecuteAsync(
                             parsed.ProjectId!,
-                            parsed.ArtifactId!,
+                            parsed.ArtifactId,
                             parsed.ArtifactVersion,
                             parsed.Trace,
                             output,
+                            parsed.Inputs,
                             cancellation.Token)
                         .ConfigureAwait(false),
 

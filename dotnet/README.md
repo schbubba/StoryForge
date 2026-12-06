@@ -237,10 +237,11 @@ dotnet run --project src/StoryForge.App -- project series move \
 dotnet run --project src/StoryForge.App -- project tree --project demo
 
 # Read the persisted artifact graph directly; no draft-record scan.
+dotnet run --project src/StoryForge.App -- graph --project demo
 dotnet run --project src/StoryForge.App -- graph --project demo \
   --artifact episode-one:episodeDraft
 dotnet run --project src/StoryForge.App -- graph --project demo \
-  --artifact episode-one:episodeDraft --version 2
+  --artifact episode-one:episodeDraft --version 2 --inputs
 dotnet run --project src/StoryForge.App -- graph --project demo \
   --artifact episode-one:episodeDraft --trace
 
@@ -300,11 +301,13 @@ series-level or season-level. `project series move`, `project season move` and
 without writing, orders each group by `position, id`, and prints derived `#N`
 numbers. Positions and display numbers are stable until a move or new append.
 
-`graph --project <slug> --artifact <artifact-id>` reads the persisted graph directly,
-without scanning draft records. It opens the project read-only and lists every stored
-version and the head; `--version <n>` prints one node, and `--trace` prints the
-lineage for that version, or the head when no version is given, followed by the
-stored input edges. A draft trace includes its outline and `scene-N` versions, so
+`graph --project <slug>` reads the persisted graph directly, without scanning draft
+records. It opens the project read-only once and lists every artifact family with its
+head and version count. Adding `--artifact <artifact-id>` lists every stored version
+and the head; `--version <n>` prints one node, `--inputs` prints that node's direct
+input edges, and `--trace` prints the lineage for that version, or the head when no
+version is given, followed by the stored input edges. A draft trace includes its
+outline and `scene-N` versions, so
 `graph --project demo --artifact episode-one:episodeDraft --trace` prints the full
 `brief -> outline -> scenes -> draft` path. `--projects <dir>` selects the workspace.
 
