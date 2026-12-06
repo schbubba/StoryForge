@@ -245,6 +245,61 @@ public sealed class SqliteProjectStoreTests
     }
 
     [Fact]
+    public async Task Round_trips_canon_facts_with_a_decision_and_supersede_link()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            await store.CreateAsync("demo", "Demo");
+            var approved = CanonFact
+                .Create(
+                    "mara-desk",
+                    "Mara worked the night desk.",
+                    "Mara",
+                    "outline",
+                    SampleData.Now)
+                .Decide(
+                    CanonFactStatus.Approved,
+                    SampleData.Now.AddHours(1),
+                    "Matches the outline.");
+            var superseding = CanonFact.Create(
+                "mara-desk-v2",
+                "Mara worked eleven years on the night desk.",
+                "Mara",
+                "episode-1:draft@2",
+                SampleData.Now.AddHours(2),
+                "mara-desk");
+
+            await store.SaveStoryBibleAsync(
+                "demo",
+                StoryBible.Create(canonFacts: new[] { approved, superseding }));
+            var loaded = await store.LoadStoryBibleAsync("demo");
+
+            Assert.Equal(
+                new[] { "mara-desk", "mara-desk-v2" },
+                loaded.CanonFacts.Select(fact => fact.Id));
+            var first = loaded.GetCanonFact("mara-desk");
+            Assert.Equal(CanonFactStatus.Approved, first.Status);
+            Assert.Equal(SampleData.Now.AddHours(1), first.DecidedAt);
+            Assert.Equal("Matches the outline.", first.DecisionNote);
+            var second = loaded.GetCanonFact("mara-desk-v2");
+            Assert.Equal(CanonFactStatus.Proposed, second.Status);
+            Assert.Equal("mara-desk", second.SupersedesId);
+            Assert.Equal(
+                "episode-1:draft@2",
+                second.Source);
+
+            await store.SaveStoryBibleAsync("demo", StoryBible.Empty);
+            Assert.Empty((await store.LoadStoryBibleAsync("demo")).CanonFacts);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reports_v1_and_migrates_it_when_opened_for_writing()
     {
         var root = NewRoot();
@@ -410,6 +465,7 @@ public sealed class SqliteProjectStoreTests
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
                 command.CommandText = """
+                    DROP TABLE canon_facts;
                     DROP TABLE location_changes;
                     DROP TABLE locations;
                     DROP TABLE character_states;

@@ -19,7 +19,7 @@ public sealed class ProjectDatabaseTests
             {
                 await database.InsertProjectAsync(connection, project);
 
-                Assert.Equal(6, ProjectDatabase.CurrentSchemaVersion);
+                Assert.Equal(7, ProjectDatabase.CurrentSchemaVersion);
                 Assert.Equal(ProjectDatabase.CurrentSchemaVersion, await UserVersionAsync(connection));
                 Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
                 Assert.Equal(
@@ -65,6 +65,12 @@ public sealed class ProjectDatabaseTests
                         connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
                         + "AND name IN ('locations', 'location_changes');"));
+                Assert.Equal(
+                    "1",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name = 'canon_facts';"));
             }
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
@@ -397,16 +403,17 @@ public sealed class ProjectDatabaseTests
                     ProjectDatabase.CurrentSchemaVersion,
                     await UserVersionAsync(connection));
                 Assert.Equal(
-                    "6",
+                    "7",
                     await ScalarAsync(
                         connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
                         + "AND name IN ('story_bible_meta', 'characters', "
                         + "'character_relationships', 'character_states', "
-                        + "'locations', 'location_changes');"));
+                        + "'locations', 'location_changes', 'canon_facts');"));
                 var bible = await database.ReadStoryBibleAsync(connection);
                 Assert.Empty(bible.Characters);
                 Assert.Empty(bible.Locations);
+                Assert.Empty(bible.CanonFacts);
             }
         }
         finally
@@ -416,7 +423,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v5_to_v6_and_creates_location_tables()
+    public async Task Migrates_schema_v5_to_current_and_creates_location_and_canon_tables()
     {
         var root = NewRoot();
         try
@@ -436,7 +443,45 @@ public sealed class ProjectDatabaseTests
                         connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
                         + "AND name IN ('locations', 'location_changes');"));
-                Assert.Empty((await database.ReadStoryBibleAsync(connection)).Locations);
+                Assert.Equal(
+                    "1",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name = 'canon_facts';"));
+                var bible = await database.ReadStoryBibleAsync(connection);
+                Assert.Empty(bible.Locations);
+                Assert.Empty(bible.CanonFacts);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Migrates_schema_v6_to_v7_and_creates_canon_tables()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV6DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                Assert.Equal(
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
+                Assert.Equal(
+                    "1",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name = 'canon_facts';"));
+                Assert.Empty((await database.ReadStoryBibleAsync(connection)).CanonFacts);
             }
         }
         finally
@@ -1055,6 +1100,7 @@ public sealed class ProjectDatabaseTests
         await using var connection = await database.OpenAsync(create: true, readOnly: false);
         await database.InsertProjectAsync(connection, project);
         await ExecuteAsync(connection, """
+            DROP TABLE canon_facts;
             DROP TABLE location_changes;
             DROP TABLE locations;
             DROP TABLE character_states;
@@ -1071,9 +1117,21 @@ public sealed class ProjectDatabaseTests
         await using var connection = await database.OpenAsync(create: true, readOnly: false);
         await database.InsertProjectAsync(connection, project);
         await ExecuteAsync(connection, """
+            DROP TABLE canon_facts;
             DROP TABLE location_changes;
             DROP TABLE locations;
             PRAGMA user_version = 5;
+            """);
+    }
+
+    private static async Task CreateV6DatabaseAsync(string root, Project project)
+    {
+        var database = new ProjectDatabase(root);
+        await using var connection = await database.OpenAsync(create: true, readOnly: false);
+        await database.InsertProjectAsync(connection, project);
+        await ExecuteAsync(connection, """
+            DROP TABLE canon_facts;
+            PRAGMA user_version = 6;
             """);
     }
 

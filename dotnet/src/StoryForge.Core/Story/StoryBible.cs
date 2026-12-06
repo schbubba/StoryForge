@@ -3,7 +3,8 @@ namespace StoryForge.Core.Story;
 /// <summary>
 /// A project's story bible. Characters and locations are unique by id and,
 /// case-insensitively, by name; every relationship points at a character in the
-/// same bible and every location's character ids exist there.
+/// same bible and every location's character ids exist there. Canon facts are
+/// unique by id, and their supersede links form an acyclic chain inside the bible.
 /// </summary>
 public sealed record StoryBible
 {
@@ -12,10 +13,12 @@ public sealed record StoryBible
 
     private StoryBible(
         IReadOnlyList<Character> characters,
-        IReadOnlyList<Location> locations)
+        IReadOnlyList<Location> locations,
+        IReadOnlyList<CanonFact> canonFacts)
     {
         Characters = characters;
         Locations = locations;
+        CanonFacts = canonFacts;
     }
 
     /// <summary>Characters in the order supplied to <see cref="Create"/>.</summary>
@@ -24,22 +27,27 @@ public sealed record StoryBible
     /// <summary>Locations in the order supplied to <see cref="Create"/>.</summary>
     public IReadOnlyList<Location> Locations { get; }
 
+    /// <summary>Canon facts in the order supplied to <see cref="Create"/>.</summary>
+    public IReadOnlyList<CanonFact> CanonFacts { get; }
+
     /// <summary>An empty story bible.</summary>
     public static StoryBible Empty { get; } =
-        new(Array.Empty<Character>(), Array.Empty<Location>());
+        new(Array.Empty<Character>(), Array.Empty<Location>(), Array.Empty<CanonFact>());
 
     /// <summary>Creates a story bible, or throws when its entries conflict.</summary>
     /// <exception cref="ArgumentException">
-    /// A character or location is null, an id or name appears more than once, a
-    /// relationship targets a missing character, or a location names a missing
-    /// character.
+    /// A character, location or fact is null, an id or name appears more than once,
+    /// a relationship targets a missing character, a location names a missing
+    /// character, or canon supersede links are missing, self-referential or cyclic.
     /// </exception>
     public static StoryBible Create(
         IEnumerable<Character>? characters = null,
-        IEnumerable<Location>? locations = null)
+        IEnumerable<Location>? locations = null,
+        IEnumerable<CanonFact>? canonFacts = null)
     {
         var items = characters?.ToArray() ?? Array.Empty<Character>();
         var places = locations?.ToArray() ?? Array.Empty<Location>();
+        var facts = canonFacts?.ToArray() ?? Array.Empty<CanonFact>();
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -121,9 +129,69 @@ public sealed record StoryBible
             }
         }
 
+        var factIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var fact in facts)
+        {
+            if (fact is null)
+            {
+                throw new ArgumentException(
+                    "Canon facts cannot contain null entries.",
+                    nameof(canonFacts));
+            }
+
+            if (!factIds.Add(fact.Id))
+            {
+                throw new ArgumentException(
+                    $"Canon fact id '{fact.Id}' appears more than once.",
+                    nameof(canonFacts));
+            }
+        }
+
+        var factsById = facts.ToDictionary(fact => fact.Id, StringComparer.Ordinal);
+        foreach (var fact in facts)
+        {
+            if (fact.SupersedesId is null)
+            {
+                continue;
+            }
+
+            if (string.Equals(fact.SupersedesId, fact.Id, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"Canon fact '{fact.Id}' cannot supersede itself.",
+                    nameof(canonFacts));
+            }
+
+            if (!factsById.ContainsKey(fact.SupersedesId))
+            {
+                throw new ArgumentException(
+                    $"Canon fact '{fact.Id}' supersedes missing fact "
+                    + $"'{fact.SupersedesId}'.",
+                    nameof(canonFacts));
+            }
+        }
+
+        foreach (var fact in facts)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var current = fact;
+            while (current.SupersedesId is not null)
+            {
+                if (!seen.Add(current.Id))
+                {
+                    throw new ArgumentException(
+                        $"Canon supersede links form a cycle at '{current.Id}'.",
+                        nameof(canonFacts));
+                }
+
+                current = factsById[current.SupersedesId];
+            }
+        }
+
         return new StoryBible(
             Array.AsReadOnly(items),
-            Array.AsReadOnly(places));
+            Array.AsReadOnly(places),
+            Array.AsReadOnly(facts));
     }
 
     /// <summary>
@@ -134,7 +202,10 @@ public sealed record StoryBible
     public StoryBible WithCharacter(Character character)
     {
         ArgumentNullException.ThrowIfNull(character);
-        return Create(Replace(Characters, character, item => item.Id, character.Id), Locations);
+        return Create(
+            Replace(Characters, character, item => item.Id, character.Id),
+            Locations,
+            CanonFacts);
     }
 
     /// <summary>
@@ -162,7 +233,7 @@ public sealed record StoryBible
                         characterId, removed.Id, StringComparison.Ordinal)))
                 : location);
 
-        return Create(kept, places);
+        return Create(kept, places, CanonFacts);
     }
 
     /// <summary>Finds a character by its stable id.</summary>
@@ -188,7 +259,10 @@ public sealed record StoryBible
     public StoryBible WithLocation(Location location)
     {
         ArgumentNullException.ThrowIfNull(location);
-        return Create(Characters, Replace(Locations, location, item => item.Id, location.Id));
+        return Create(
+            Characters,
+            Replace(Locations, location, item => item.Id, location.Id),
+            CanonFacts);
     }
 
     /// <summary>Returns a bible without the location.</summary>
@@ -199,7 +273,8 @@ public sealed record StoryBible
         return Create(
             Characters,
             Locations.Where(location => !string.Equals(
-                location.Id, removed.Id, StringComparison.Ordinal)));
+                location.Id, removed.Id, StringComparison.Ordinal)),
+            CanonFacts);
     }
 
     /// <summary>Finds a location by its stable id.</summary>
@@ -215,6 +290,53 @@ public sealed record StoryBible
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         return Locations.FirstOrDefault(
             location => string.Equals(location.Id, id.Trim(), StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Returns a bible with the canon fact appended, or with the fact that shares
+    /// its id replaced in place so the stored order is preserved.
+    /// </summary>
+    /// <exception cref="ArgumentException">The result would break a bible rule.</exception>
+    public StoryBible WithCanonFact(CanonFact fact)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        return Create(
+            Characters,
+            Locations,
+            Replace(CanonFacts, fact, item => item.Id, fact.Id));
+    }
+
+    /// <summary>Finds a canon fact by its stable id.</summary>
+    /// <exception cref="KeyNotFoundException">No fact has that id.</exception>
+    public CanonFact GetCanonFact(string id) =>
+        FindCanonFact(id)
+        ?? throw new KeyNotFoundException(
+            $"Canon fact '{id}' does not exist in the story bible.");
+
+    /// <summary>Finds a canon fact by id without throwing when it is absent.</summary>
+    public CanonFact? FindCanonFact(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return CanonFacts.FirstOrDefault(
+            fact => string.Equals(fact.Id, id.Trim(), StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Returns the approved fact that directly supersedes the supplied fact, or
+    /// <see langword="null" /> when none does. A proposed or rejected superseder
+    /// leaves the supplied fact authoritative, and stored statuses are not
+    /// rewritten.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No fact has that id.</exception>
+    public CanonFact? FindSuperseding(string id)
+    {
+        var fact = GetCanonFact(id);
+        return CanonFacts.FirstOrDefault(
+            candidate => candidate.IsApproved
+                && string.Equals(
+                    candidate.SupersedesId,
+                    fact.Id,
+                    StringComparison.Ordinal));
     }
 
     private static IEnumerable<T> Replace<T>(
