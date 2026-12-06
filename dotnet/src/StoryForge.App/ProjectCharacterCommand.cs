@@ -251,8 +251,9 @@ public sealed class ProjectCharacterCommand
     }
 
     /// <summary>
-    /// Adds a relationship, or replaces the description of an existing one with
-    /// the same target and kind.
+    /// Adds a relationship, or updates the description of an existing one with
+    /// the same target and kind. An omitted description keeps the stored one;
+    /// an empty description clears it.
     /// </summary>
     /// <exception cref="InvalidDataException">A character does not exist.</exception>
     public async Task<int> RelateAsync(
@@ -275,8 +276,11 @@ public sealed class ProjectCharacterCommand
                 $"Character '{edit.TargetCharacterId}' does not exist in project '{projectId}'.");
         }
 
+        var existing = character.FindRelationship(edit.TargetCharacterId, edit.Kind);
         var relationship = CharacterRelationship.Create(
-            edit.TargetCharacterId, edit.Kind, edit.Description);
+            edit.TargetCharacterId,
+            edit.Kind,
+            edit.Description ?? existing?.Description);
         await _store
             .SaveStoryBibleAsync(
                 projectId,
