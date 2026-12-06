@@ -247,6 +247,10 @@ dotnet run --project src/StoryForge.App -- graph --project demo \
 
 # Validate existing draft records without importing them.
 dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
+
+# Repair legacy records and graph/record identity gaps.
+dotnet run --project src/StoryForge.App -- project graph backfill --project demo --dry-run
+dotnet run --project src/StoryForge.App -- project graph backfill --project demo
 ```
 
 ### Projects
@@ -316,6 +320,22 @@ write transaction. If another writer committed first, the stale write is rejecte
 before any rows change; the recorder reloads the graph, re-plans versions, and
 retries up to three times. A terminal conflict is reported like any other storage
 error and the already-written record remains readable without an artifact identity.
+
+`project graph backfill --project <slug>` scans the project's draft records and
+repairs two cases. A record with no identity gets a new artifact node with its
+content hash, previous family head as an input edge, and any recorded parent edge,
+then the identity is attached to `record.json`. A graph node that names a record
+whose identity attach never completed is adopted instead, so a crash between the
+graph commit and the record write does not create a duplicate version. A manifest
+record whose outline, scenes or brief cannot be read still gets a draft-only node, so
+the draft is never dropped. The graph is
+committed before identities are attached; if an attach still fails, rerunning the
+command reconciles the node. `--dry-run` opens the project read-only and reports the
+same work without writing. Records whose identity has no matching graph node, or
+whose scope is inconsistent, are reported and skipped. If a graph commit succeeds
+but an identity attach then fails, the node remains and the next run adopts it; the
+command reports it as unlinked. The command exits 3 when anything was skipped or
+unlinked.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

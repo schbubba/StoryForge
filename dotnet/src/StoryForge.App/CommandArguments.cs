@@ -29,6 +29,8 @@ public enum CommandKind
 
     ProjectImport,
 
+    ProjectGraphBackfill,
+
     ProjectSeriesCreate,
 
     ProjectSeasonCreate,
@@ -288,12 +290,17 @@ public sealed record CommandArguments(
         {
             return Help(
                 "A project subcommand is required: create, open, list, show, import, "
-                + "series, season, episode or tree.");
+                + "graph, series, season, episode or tree.");
         }
 
         if (args[1] is "series" or "season" or "episode" or "tree")
         {
             return ParseProjectHierarchy(args);
+        }
+
+        if (args[1] == "graph")
+        {
+            return ParseProjectGraph(args);
         }
 
         var kind = args[1] switch
@@ -380,6 +387,57 @@ public sealed record CommandArguments(
         return new CommandArguments(
             kind.Value, null, draftsPath, null, null, null, false, null, null,
             projectId, null, projectTitle, projectsPath, dryRun, null);
+    }
+
+    private static CommandArguments ParseProjectGraph(IReadOnlyList<string> args)
+    {
+        if (args.Count < 3 || args[2] != "backfill")
+        {
+            return Help("A 'project graph' subcommand is required: backfill.");
+        }
+
+        string? projectId = null;
+        string? projectsPath = null;
+        var dryRun = false;
+
+        for (var index = 3; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (argument == "--dry-run")
+            {
+                dryRun = true;
+                continue;
+            }
+
+            if (argument is not "--project" and not "--projects")
+            {
+                return Help($"Unknown argument '{argument}' for 'project graph backfill'.");
+            }
+
+            if (index + 1 >= args.Count || string.IsNullOrWhiteSpace(args[index + 1]))
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            if (argument == "--project")
+            {
+                projectId = value;
+            }
+            else
+            {
+                projectsPath = value;
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--project' is required.");
+        }
+
+        return new CommandArguments(
+            CommandKind.ProjectGraphBackfill, null, null, null, null, null, false, null,
+            null, projectId, null, null, projectsPath, dryRun, null);
     }
 
     private static CommandArguments ParseProjectHierarchy(IReadOnlyList<string> args)
@@ -555,6 +613,8 @@ public sealed record CommandArguments(
         CommandKind.ProjectOpen => argument is "--id" or "--projects",
         CommandKind.ProjectList => argument is "--projects",
         CommandKind.ProjectImport => argument is "--id" or "--drafts" or "--dry-run" or "--projects",
+        CommandKind.ProjectGraphBackfill => argument is "--project" or "--projects"
+            or "--dry-run",
         CommandKind.ProjectSeriesCreate => argument is "--project" or "--projects"
             or "--id" or "--title",
         CommandKind.ProjectSeasonCreate => argument is "--project" or "--projects"

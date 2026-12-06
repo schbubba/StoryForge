@@ -255,12 +255,13 @@ public sealed class DraftStore
                 $"Draft record '{stored.Record.Id}' already has an artifact identity.");
         }
 
-        var recordPath = RecordPath(stored.Record.Id);
-        var record = await ReadRecordObjectAsync(recordPath, cancellationToken)
-            .ConfigureAwait(false);
-        record["artifactId"] = artifact.ArtifactId;
-        record["artifactVersion"] = artifact.Version;
-        await WriteRecordObjectAsync(recordPath, record, cancellationToken)
+        await AttachArtifactAsync(
+                stored.Record.Id,
+                scope.ProjectId,
+                scope.EpisodeId,
+                scope.ArtifactType,
+                artifact,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return stored with
@@ -271,6 +272,118 @@ public sealed class DraftStore
                 ArtifactVersion = artifact.Version,
             },
         };
+    }
+
+    /// <summary>
+    /// Attaches an artifact identity to a record by id, validating the record's
+    /// scope against the graph before writing. Repeating the same identity is
+    /// idempotent so a crash between graph commit and record attach can be repaired.
+    /// </summary>
+    /// <exception cref="ArgumentException">The record scope does not match.</exception>
+    /// <exception cref="InvalidOperationException">The record has another identity.</exception>
+    public async Task AttachArtifactAsync(
+        string recordId,
+        string projectId,
+        string? episodeId,
+        string artifactType,
+        ArtifactRef artifact,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(artifactType);
+        ArgumentNullException.ThrowIfNull(artifact);
+
+        var family = DraftArtifactFamily.For(episodeId, artifactType);
+        if (!string.Equals(artifact.ArtifactId, family, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                $"Artifact '{artifact}' does not belong to draft family '{family}'.",
+                nameof(artifact));
+        }
+
+        var recordPath = RecordPath(recordId);
+        var record = await ReadRecordObjectAsync(recordPath, cancellationToken)
+            .ConfigureAwait(false);
+        var storedArtifactType = OptionalNodeString(record, "artifactType");
+        if (!string.Equals(OptionalNodeString(record, "projectId"), projectId, StringComparison.Ordinal)
+            || !string.Equals(
+                OptionalNodeString(record, "episodeId"), episodeId, StringComparison.Ordinal)
+            || (storedArtifactType is not null
+                && !string.Equals(
+                    storedArtifactType, artifactType, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException(
+                $"Draft record '{recordId}' does not match the supplied scope.",
+                nameof(recordId));
+        }
+
+        var existingId = OptionalNodeString(record, "artifactId");
+        var existingVersion = OptionalNodeInt(record, "artifactVersion");
+        if (existingId is not null || existingVersion is not null)
+        {
+            if (string.Equals(existingId, artifact.ArtifactId, StringComparison.Ordinal)
+                && existingVersion == artifact.Version)
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"Draft record '{recordId}' already has an artifact identity.");
+        }
+
+        record["artifactId"] = artifact.ArtifactId;
+        record["artifactVersion"] = artifact.Version;
+        await WriteRecordObjectAsync(recordPath, record, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Reads and validates the brief stored in a record.</summary>
+    /// <exception cref="FileNotFoundException">No record has that id.</exception>
+    /// <exception cref="InvalidDataException">The record or brief cannot be read.</exception>
+    public async Task<EpisodeBrief> ReadBriefAsync(
+        string recordId,
+        CancellationToken cancellationToken = default)
+    {
+        var recordPath = RecordPath(recordId);
+        var record = await ReadRecordObjectAsync(recordPath, cancellationToken)
+            .ConfigureAwait(false);
+        if (record["brief"] is not JsonObject brief)
+        {
+            throw new InvalidDataException(
+                $"Draft record '{recordPath}' has no brief object.");
+        }
+
+        try
+        {
+            var length = brief["length"] as JsonObject;
+            var cast = (brief["cast"] as JsonArray)?.OfType<JsonObject>().Select(member =>
+                CastMember.Create(
+                    RequiredNodeString(member, "name"),
+                    OptionalNodeString(member, "role"),
+                    OptionalNodeString(member, "description")));
+
+            return EpisodeBrief.Create(
+                RequiredNodeString(brief, "title"),
+                RequiredNodeString(brief, "premise"),
+                OptionalNodeString(brief, "tone"),
+                length is null
+                    ? null
+                    : new EpisodeLength(
+                        OptionalNodeInt(length, "targetMinutes"),
+                        OptionalNodeInt(length, "targetWords")),
+                NodeStrings(brief, "constraints"),
+                cast,
+                NodeStrings(brief, "bannedTerms"),
+                NodeStrings(brief, "requiredMentions"),
+                OptionalNodeInt(brief, "maxScenes"));
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or InvalidOperationException)
+        {
+            throw new InvalidDataException(
+                $"Cannot read the brief in draft record '{recordPath}': {exception.Message}",
+                exception);
+        }
     }
 
     /// <summary>Reads a record's content manifest; older records have an empty one.</summary>
@@ -338,21 +451,23 @@ public sealed class DraftStore
     private static IReadOnlyList<DraftRecordFile> LegacyManifest(JsonElement record)
     {
         if (!record.TryGetProperty("draft", out var draft)
-            || draft.ValueKind != JsonValueKind.Object
-            || !draft.TryGetProperty("textFile", out var textFile)
-            || textFile.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(textFile.GetString()))
+            || draft.ValueKind != JsonValueKind.Object)
         {
             return Array.Empty<DraftRecordFile>();
         }
 
+        var textFile = draft.TryGetProperty("textFile", out var textFileElement)
+            && textFileElement.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(textFileElement.GetString())
+                ? textFileElement.GetString()!
+                : "draft.md";
         var artifactType = record.TryGetProperty("artifactType", out var type)
             && type.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(type.GetString())
                 ? type.GetString()!
                 : DraftRecord.EpisodeDraftArtifactType;
 
-        return new[] { new DraftRecordFile(artifactType, textFile.GetString()!) };
+        return new[] { new DraftRecordFile(artifactType, textFile) };
     }
 
     /// <summary>
@@ -671,6 +786,28 @@ public sealed class DraftStore
     private static double? OptionalDouble(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
             ? value.GetDouble()
+            : null;
+
+    private static string RequiredNodeString(JsonObject element, string name) =>
+        OptionalNodeString(element, name)
+        ?? throw new InvalidOperationException($"The brief has no '{name}'.");
+
+    private static IReadOnlyList<string> NodeStrings(JsonObject element, string name) =>
+        (element[name] as JsonArray)?.OfType<JsonValue>()
+            .Select(value => value.TryGetValue<string>(out var text) ? text : null)
+            .Where(text => text is not null)
+            .Select(text => text!)
+            .ToArray()
+        ?? Array.Empty<string>();
+
+    private static string? OptionalNodeString(JsonObject element, string name) =>
+        element[name] is JsonValue value && value.TryGetValue<string>(out var text)
+            ? text
+            : null;
+
+    private static int? OptionalNodeInt(JsonObject element, string name) =>
+        element[name] is JsonValue value && value.TryGetValue<int>(out var number)
+            ? number
             : null;
 
     private static int? OptionalInt(JsonElement element, string name) =>

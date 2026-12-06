@@ -199,6 +199,22 @@ public sealed class ProjectArgumentsTests
         Assert.Null(parsed.Error);
     }
 
+    [Fact]
+    public void Parses_project_graph_backfill()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "graph", "backfill", "--project", "demo", "--dry-run",
+            "--projects", "out",
+        });
+
+        Assert.Equal(CommandKind.ProjectGraphBackfill, parsed.Kind);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("out", parsed.ProjectsPath);
+        Assert.True(parsed.DryRun);
+        Assert.Null(parsed.Error);
+    }
+
     [Theory]
     [InlineData("project")]
     [InlineData("project", "unknown")]
@@ -209,6 +225,9 @@ public sealed class ProjectArgumentsTests
     [InlineData("project", "show")]
     [InlineData("project", "import", "--id", "demo", "--drafts", "drafts")]
     [InlineData("project", "import", "--id", "demo", "--dry-run")]
+    [InlineData("project", "graph")]
+    [InlineData("project", "graph", "backfill")]
+    [InlineData("project", "graph", "backfill", "--project", "demo", "--id", "demo")]
     [InlineData("project", "create", "--id", "demo", "--title", "Demo", "--dry-run")]
     [InlineData("project", "series", "create", "--project", "demo", "--id", "s1")]
     [InlineData("project", "series", "create", "--project", "demo", "--title", "Series")]
