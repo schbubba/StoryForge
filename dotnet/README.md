@@ -17,7 +17,7 @@ dotnet/
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
         StoryForge.Core/             # episode brief, prompt builder, drafting service
-        StoryForge.App/              # console host: draft --brief <file>
+        StoryForge.App/              # console host: draft, validate, doctor, compare, rate
     tests/
         InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
         InferencePlatform.Client.StubServerTests/ # real loopback HTTP server
@@ -190,6 +190,9 @@ STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
 # --drafts <dir> writes records somewhere other than ./drafts
 # --provider <id> and --model <id> pin the service selection for one run
 
+# Validate a brief offline: every bad field by path, plus assembled prompt size.
+dotnet run --project src/StoryForge.App -- validate --brief src/StoryForge.App/briefs/example.json
+
 # Check the service, its models and whether the brief's budget fits any model.
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- doctor --brief src/StoryForge.App/briefs/example.json
@@ -240,12 +243,13 @@ are checkable, so lint enforces them. Prose `constraints` stay prose: whether a
 draft honours "no supernatural explanation" remains a judgement call for the
 model judge rather than a string check.
 
-For `draft`, only the episode text goes to stdout; `doctor` and `compare` write their
-reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
+For `draft`, only the episode text goes to stdout; `validate`, `doctor` and `compare`
+write their reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
 lint findings and logs go to stderr, and no prompt or generated text is logged. Exit
 codes: `0` success, `1` the draft stream ended without a completion, `2` usage, `3`
 unusable brief, record or configuration, `4` inference service failure, `5` doctor found
-problems, `130` cancelled with Ctrl+C. Lint errors do not change the draft exit code:
+problems, `130` cancelled with Ctrl+C. `validate` returns `3` for field or prompt-limit
+errors. Lint errors do not change the draft exit code:
 the draft and its record are still saved, and the findings say why it is weak.
 
 ### Draft records
@@ -303,6 +307,13 @@ milestone. Typed constraints are linted because they can be checked exactly; a s
 divider is not treated as markdown emphasis.
 
 ### Preflight and comparison
+
+`validate --brief <path>` is the offline gate. It parses the file without contacting
+the inference service, reports every bad JSON field by path (`title`,
+`cast[0].name`, `constraints[1]`, ...), then assembles the prompt and rejects one over
+the 12,000-character ceiling. A usable brief prints its prompt size and `validate: ok`.
+Any invalid field or over-limit prompt exits `3`, so it can run before a model is loaded
+or a generation request is sent.
 
 `doctor` reads the configured service before any engine time is spent. It reports health,
 contract version, every model with its state and `max_output_tokens`, and — when given
