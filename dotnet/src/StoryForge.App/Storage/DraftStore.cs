@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
@@ -24,6 +25,11 @@ public sealed class DraftStore
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private static readonly JsonSerializerOptions RecordEditOptions = new()
+    {
+        WriteIndented = true,
     };
 
     private readonly string _root;
@@ -85,6 +91,86 @@ public sealed class DraftStore
             .ConfigureAwait(false);
 
         return new StoredDraft(directory, recordPath, textPath, record);
+    }
+
+    /// <summary>
+    /// Writes a human rating into an existing record, leaving every other field
+    /// untouched. The file is replaced atomically so a rating cannot truncate a
+    /// record.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">No record has that id.</exception>
+    /// <exception cref="InvalidDataException">The record cannot be read.</exception>
+    public async Task<StoredRating> RateAsync(
+        string recordId,
+        int score,
+        string? notes,
+        CancellationToken cancellationToken = default)
+    {
+        var recordPath = RecordPath(recordId);
+        if (!File.Exists(recordPath))
+        {
+            throw new FileNotFoundException(
+                $"No draft record '{recordId}' under '{_root}'.", recordPath);
+        }
+
+        JsonObject record;
+        try
+        {
+            record = JsonNode.Parse(
+                    await File.ReadAllTextAsync(recordPath, cancellationToken).ConfigureAwait(false))
+                as JsonObject
+                ?? throw new InvalidDataException(
+                    $"Draft record '{recordPath}' is not a JSON object.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException(
+                $"Cannot read draft record '{recordPath}': {exception.Message}", exception);
+        }
+
+        var rating = new DraftRating(score, notes, _clock.GetUtcNow());
+        var ratingNode = new JsonObject
+        {
+            ["score"] = rating.Score,
+            ["ratedAt"] = rating.RatedAt,
+        };
+        if (rating.Notes is not null)
+        {
+            ratingNode["notes"] = rating.Notes;
+        }
+
+        record["rating"] = ratingNode;
+
+        var temporary = recordPath + ".tmp";
+        await File.WriteAllTextAsync(
+                temporary, record.ToJsonString(RecordEditOptions), cancellationToken)
+            .ConfigureAwait(false);
+        File.Move(temporary, recordPath, overwrite: true);
+
+        return new StoredRating(recordPath, rating);
+    }
+
+    private string RecordPath(string recordId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recordId);
+
+        if (recordId is "." or ".."
+            || Path.GetFileName(recordId) != recordId
+            || recordId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException(
+                $"'{recordId}' is not a draft record id.", nameof(recordId));
+        }
+
+        var root = _root.EndsWith(Path.DirectorySeparatorChar)
+            ? _root
+            : _root + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(_root, recordId, RecordFileName));
+
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            ? path
+            : throw new ArgumentException(
+                $"'{recordId}' is not a draft record id.", nameof(recordId));
     }
 
     /// <summary>
@@ -166,6 +252,15 @@ public sealed class DraftStore
             maxTokens = budget.GetInt32();
         }
 
+        int? rating = null;
+        if (record.TryGetProperty("rating", out var ratingElement)
+            && ratingElement.ValueKind == JsonValueKind.Object
+            && ratingElement.TryGetProperty("score", out var scoreElement)
+            && scoreElement.ValueKind == JsonValueKind.Number)
+        {
+            rating = scoreElement.GetInt32();
+        }
+
         int? totalTokens = null;
         if (draft.TryGetProperty("usage", out var usage)
             && usage.ValueKind == JsonValueKind.Object
@@ -192,6 +287,7 @@ public sealed class DraftStore
             FinishReason = OptionalString(draft, "finishReason"),
             TotalTokens = totalTokens,
             MaxTokens = maxTokens,
+            Rating = rating,
             PromptVersion = RequiredString(record, "promptVersion"),
         };
     }

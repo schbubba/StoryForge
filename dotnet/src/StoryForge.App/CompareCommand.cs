@@ -12,7 +12,8 @@ public sealed class CompareCommand
 {
     private static readonly string[] Headers =
     {
-        "id", "title", "words", "lint", "finish", "tokens", "budget", "model", "prompt",
+        "id", "title", "words", "lint", "rating", "finish", "tokens", "budget", "model",
+        "prompt",
     };
 
     private readonly DraftStore _store;
@@ -51,6 +52,7 @@ public sealed class CompareCommand
                 summary.LintPassed
                     ? "pass"
                     : $"fail {Number(summary.ErrorCount)}e/{Number(summary.WarningCount)}w",
+                summary.Rating is int rating ? Number(rating) : "-",
                 summary.FinishReason ?? "unknown",
                 summary.TotalTokens is int tokens ? Number(tokens) : "-",
                 summary.MaxTokens is int budget ? Number(budget) : "-",

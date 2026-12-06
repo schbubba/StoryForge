@@ -193,8 +193,12 @@ STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- doctor --brief src/StoryForge.App/briefs/example.json
 
-# One row per stored draft: length, lint, finish reason, tokens, budget, model.
+# One row per stored draft: length, lint, rating, finish reason, tokens, budget, model.
 dotnet run --project src/StoryForge.App -- compare
+
+# Score an existing record; the id is the compare row's id.
+dotnet run --project src/StoryForge.App -- rate --id 20261206T093000Z-req9 \
+  --score 4 --notes "Tight middle, weak ending."
 ```
 
 The brief is a JSON object:
@@ -241,7 +245,8 @@ drafts/20261206T093000Z-req9/
 `record.json` carries `schemaVersion` (currently 2), the directory id, the creation
 time in UTC, `promptVersion`, the full brief (including cast and constraints), a
 `request` object (`maxTokens`, `temperature`, `seed`, `promptHash`), the draft's
-provider/model/request id, token usage and finish reason, and the lint report. The text
+provider/model/request id, token usage and finish reason, and the lint report. A
+`rating` object (`score`, `notes`, `ratedAt`) appears once the draft is rated. The text
 lives in `draft.md` so it stays diffable and editable. Same-second runs get a numeric
 suffix rather than overwriting each other. `promptHash` is the SHA-256 of the assembled
 system and user messages, so a draft stays tied to the exact prompt even after the
@@ -280,9 +285,23 @@ and does not fail the check, because it cannot be verified.
 
 `compare` reads every `record.json` under the drafts directory and prints a table ordered
 by creation time: words against target, lint verdict (`fail 2e/1w` counts errors and
-warnings), finish reason, total tokens, requested budget, provider/model and prompt
-version. Records from before request parameters existed show `-` for budget and tokens.
-A malformed record fails the command with its path instead of being skipped silently.
+warnings), human rating, finish reason, total tokens, requested budget, provider/model
+and prompt version. Records from before request parameters existed show `-` for budget
+and tokens. A malformed record fails the command with its path instead of being skipped
+silently.
+
+### Ratings
+
+`rate --id <id> --score <1-5> [--notes <text>]` writes a writer's verdict into an
+existing record, atomically and without touching any other field. The id is the
+directory name shown by `compare`. Notes are trimmed, capped at 2,000 characters and
+stored with the score and a UTC `ratedAt`; rating the same record again replaces the
+rating rather than appending. An unknown id fails instead of creating a record, and an
+id that is not a single directory name (`..`, a nested path) is rejected.
+
+The point is calibration: these ratings are the human signal a model judge must agree
+with later, so they live with the drafts from the first batch instead of being
+reconstructed afterwards.
 
 Configuration lives under `StoryForge:Inference` in `appsettings.json`, overridden by
 environment variables using `__` as the separator. The host validates it at startup:

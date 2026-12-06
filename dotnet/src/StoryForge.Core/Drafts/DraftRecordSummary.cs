@@ -33,5 +33,8 @@ public sealed record DraftRecordSummary
     /// <summary>Requested output budget; absent in records written before schema 2.</summary>
     public int? MaxTokens { get; init; }
 
+    /// <summary>Human score, once the draft has been rated.</summary>
+    public int? Rating { get; init; }
+
     public required string PromptVersion { get; init; }
 }

@@ -70,6 +70,131 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task Writes_a_rating_without_touching_the_rest_of_the_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var stored = await store.SaveAsync(
+                brief, draft, lint, EpisodePromptBuilder.Version);
+
+            var rated = await store.RateAsync(
+                stored.Record.Id, 4, "  Tight middle, weak ending.  ");
+
+            Assert.False(File.Exists(stored.RecordPath + ".tmp"));
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var record = document.RootElement;
+
+            var rating = record.GetProperty("rating");
+            Assert.Equal(4, rating.GetProperty("score").GetInt32());
+            Assert.Equal(
+                "Tight middle, weak ending.", rating.GetProperty("notes").GetString());
+            Assert.Equal(
+                SampleData.Now,
+                rating.GetProperty("ratedAt").GetDateTimeOffset());
+            Assert.Equal(4, rated.Rating.Score);
+
+            Assert.Equal("The Quiet Part", record.GetProperty("brief").GetProperty("title").GetString());
+            Assert.Equal(1680, record.GetProperty("request").GetProperty("maxTokens").GetInt32());
+            Assert.Equal(3, record.GetProperty("lint").GetProperty("wordCount").GetInt32());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Replaces_an_existing_rating()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var stored = await store.SaveAsync(
+                brief, draft, lint, EpisodePromptBuilder.Version);
+
+            await store.RateAsync(stored.Record.Id, 2, null);
+            await store.RateAsync(stored.Record.Id, 5, "On second read.");
+
+            var summary = Assert.Single(await store.ReadSummariesAsync());
+            Assert.Equal(5, summary.Rating);
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            Assert.Equal(5, document.RootElement
+                .GetProperty("rating").GetProperty("score").GetInt32());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_rating_an_unknown_record()
+    {
+        var store = new DraftStore(
+            new DraftStoreOptions { Directory = NewRoot() },
+            new FixedTimeProvider(SampleData.Now));
+
+        var exception = await Assert.ThrowsAsync<FileNotFoundException>(
+            () => store.RateAsync("missing", 3, null));
+
+        Assert.Contains("missing", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData("../escape")]
+    [InlineData("sub/dir")]
+    public async Task Rejects_a_record_id_that_is_not_a_single_directory(string id)
+    {
+        var store = new DraftStore(
+            new DraftStoreOptions { Directory = NewRoot() },
+            new FixedTimeProvider(SampleData.Now));
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => store.RateAsync(id, 3, null));
+    }
+
+    [Fact]
+    public async Task Rejects_a_rating_score_outside_the_scale()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var stored = await store.SaveAsync(
+                brief, draft, lint, EpisodePromptBuilder.Version);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                () => store.RateAsync(stored.Record.Id, 6, null));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reads_written_records_as_summaries()
     {
         var root = NewRoot();
