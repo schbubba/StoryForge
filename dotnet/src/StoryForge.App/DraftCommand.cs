@@ -13,9 +13,6 @@ namespace StoryForge.App;
 /// </summary>
 public sealed class DraftCommand
 {
-    /// <summary>At most one repair, so a run can produce two completed attempts.</summary>
-    public const int MaxAttempts = 2;
-
     private readonly IEpisodeDraftingService _drafting;
     private readonly DraftLinter _linter;
     private readonly DraftStore _store;
@@ -82,132 +79,36 @@ public sealed class DraftCommand
         }
 
         var initialLint = _linter.Lint(brief, initial);
-        var finalDraft = initial;
-        var finalLint = initialLint;
-        var finalPromptVersion = EpisodePromptBuilder.Version;
-        var attempts = new List<DraftAttempt>();
-        var repaired = false;
-        var repairAttempted = false;
-
-        var errorFindings = initialLint.Findings
-            .Where(finding => finding.Severity == LintSeverity.Error)
-            .ToArray();
-        var typedFindings = errorFindings
-            .Where(finding => finding.IsTypedConstraint)
-            .ToArray();
-
-        if (!initialLint.Passed
-            && typedFindings.Length > 0
-            && typedFindings.Length == errorFindings.Length)
-        {
-            repairAttempted = true;
-            attempts.Add(CreateAttempt(
-                1,
-                "initial",
-                EpisodePromptBuilder.Version,
-                initial,
-                initialLint));
-
-            var findings = typedFindings
-                .Select(finding => $"{finding.Code}: {finding.Message}")
-                .ToArray();
-
-            await error.WriteLineAsync(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"repair: attempting {findings.Length} typed finding(s) once"))
-                .ConfigureAwait(false);
-
-            EpisodeDraft? repair = null;
-            Exception? repairFailure = null;
-            try
-            {
-                // The repair is buffered too: if the request fails midway, the
-                // complete initial draft is still available for the record and
-                // output instead of a partial replacement.
-                repair = await CollectAsync(
-                        _drafting.RepairAsync(brief, initial, findings, target, cancellationToken),
-                        null,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception exception) when (
-                exception is InferenceServiceException or HttpRequestException or TimeoutException
-                or ArgumentException or InvalidOperationException or JsonException)
-            {
-                repairFailure = exception;
-            }
-
-            if (repair is not null && attempts.Count < MaxAttempts)
-            {
-                var repairLint = _linter.Lint(brief, repair);
-                attempts.Add(CreateAttempt(
-                    2,
-                    "repair",
-                    EpisodePromptBuilder.RepairVersion,
-                    repair,
-                    repairLint));
-
-                finalDraft = repair;
-                finalLint = repairLint;
-                finalPromptVersion = EpisodePromptBuilder.RepairVersion;
-                repaired = true;
-
-                await error.WriteLineAsync(
-                        $"repair: completed request={repair.RequestId} "
-                        + $"lint={(repairLint.Passed ? "passed" : "failed")}")
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                // A failed repair still ran, so it is recorded with its reason
-                // even though the initial draft is the one that is kept.
-                attempts.Add(CreateFailedAttempt(
-                    2,
-                    "repair",
-                    EpisodePromptBuilder.RepairVersion,
-                    repairFailure));
-
-                var reason = repairFailure is null
-                    ? "no completed draft"
-                    : $"{repairFailure.GetType().Name}: {repairFailure.Message}";
-
-                await error.WriteLineAsync(
-                        $"repair: failed ({reason}); keeping the initial draft")
-                    .ConfigureAwait(false);
-            }
-        }
+        var outcome = await ResolveAsync(
+                brief, initial, initialLint, target, error, cancellationToken)
+            .ConfigureAwait(false);
 
         if (typedConstraintsExist)
         {
-            await output.WriteAsync((repaired ? finalDraft : initial).Text).ConfigureAwait(false);
+            await output.WriteAsync(outcome.Draft.Text).ConfigureAwait(false);
         }
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
-        var recordedAttempts = repairAttempted ? attempts : null;
         var stored = await _store
             .SaveAsync(
                 brief,
-                finalDraft,
-                finalLint,
-                finalPromptVersion,
-                recordedAttempts,
+                outcome.Draft,
+                outcome.Lint,
+                outcome.PromptVersion,
+                outcome.Attempts,
                 cancellationToken)
             .ConfigureAwait(false);
 
         await error.WriteLineAsync($"record={stored.Directory}").ConfigureAwait(false);
         await error.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
-                $"lint: {(finalLint.Passed ? "passed" : "failed")} words={finalLint.WordCount} "
-                + $"target={finalLint.TargetWordCount?.ToString(CultureInfo.InvariantCulture) ?? "none"} "
-                + $"findings={finalLint.Findings.Count}"))
+                $"lint: {(outcome.Lint.Passed ? "passed" : "failed")} words={outcome.Lint.WordCount} "
+                + $"target={outcome.Lint.TargetWordCount?.ToString(CultureInfo.InvariantCulture) ?? "none"} "
+                + $"findings={outcome.Lint.Findings.Count}"))
             .ConfigureAwait(false);
 
-        foreach (var finding in finalLint.Findings)
+        foreach (var finding in outcome.Lint.Findings)
         {
             await error.WriteLineAsync(string.Create(
                     CultureInfo.InvariantCulture,
@@ -217,11 +118,131 @@ public sealed class DraftCommand
 
         await error.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
-                $"request={finalDraft.RequestId} provider={finalDraft.ProviderId} model={finalDraft.ModelId} "
-                + $"finish={finalDraft.FinishReason} tokens={finalDraft.Usage?.TotalTokens ?? 0}"))
+                $"request={outcome.Draft.RequestId} provider={outcome.Draft.ProviderId} "
+                + $"model={outcome.Draft.ModelId} finish={outcome.Draft.FinishReason} "
+                + $"tokens={outcome.Draft.Usage?.TotalTokens ?? 0}"))
             .ConfigureAwait(false);
 
         return 0;
+    }
+
+    /// <summary>
+    /// Chooses the draft to keep and the attempts to record. Runs at most one
+    /// repair, and only when every lint error is a typed brief constraint. A
+    /// failed repair keeps the initial draft and is recorded with its reason.
+    /// </summary>
+    private async Task<DraftOutcome> ResolveAsync(
+        EpisodeBrief brief,
+        EpisodeDraft initial,
+        LintReport initialLint,
+        InferenceTarget target,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var errorFindings = initialLint.Findings
+            .Where(finding => finding.Severity == LintSeverity.Error)
+            .ToArray();
+        var typedFindings = errorFindings
+            .Where(finding => finding.IsTypedConstraint)
+            .ToArray();
+
+        if (initialLint.Passed
+            || typedFindings.Length == 0
+            || typedFindings.Length != errorFindings.Length)
+        {
+            return new DraftOutcome(
+                initial, initialLint, EpisodePromptBuilder.Version, null);
+        }
+
+        var attempts = new List<DraftAttempt>
+        {
+            DraftAttempt.Completed(
+                1, "initial", EpisodePromptBuilder.Version, initial, initialLint),
+        };
+
+        var findings = typedFindings
+            .Select(finding => $"{finding.Code}: {finding.Message}")
+            .ToArray();
+
+        await error.WriteLineAsync(string.Create(
+                CultureInfo.InvariantCulture,
+                $"repair: attempting {findings.Length} typed finding(s) once"))
+            .ConfigureAwait(false);
+
+        EpisodeDraft? repair = null;
+        Exception? repairFailure = null;
+        try
+        {
+            // The repair is buffered too: if the request fails midway, the
+            // complete initial draft is still available for the record and
+            // output instead of a partial replacement.
+            repair = await CollectAsync(
+                    _drafting.RepairAsync(brief, initial, findings, target, cancellationToken),
+                    null,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // Any other failure of the repair request keeps the initial draft;
+            // losing it would be worse than recording an unexpected exception.
+            repairFailure = exception;
+        }
+
+        if (repair is null)
+        {
+            var reason = repairFailure is null
+                ? DraftAttemptFailure.IncompleteStream()
+                : DescribeFailure(repairFailure);
+
+            attempts.Add(DraftAttempt.Failed(
+                2, "repair", EpisodePromptBuilder.RepairVersion, reason));
+
+            await error.WriteLineAsync(
+                    $"repair: failed ({reason.Code}: {reason.Message}); keeping the initial draft")
+                .ConfigureAwait(false);
+
+            return new DraftOutcome(
+                initial, initialLint, EpisodePromptBuilder.Version, attempts);
+        }
+
+        var repairLint = _linter.Lint(brief, repair);
+        attempts.Add(DraftAttempt.Completed(
+            2, "repair", EpisodePromptBuilder.RepairVersion, repair, repairLint));
+
+        await error.WriteLineAsync(
+                $"repair: completed request={repair.RequestId} "
+                + $"lint={(repairLint.Passed ? "passed" : "failed")}")
+            .ConfigureAwait(false);
+
+        return new DraftOutcome(
+            repair, repairLint, EpisodePromptBuilder.RepairVersion, attempts);
+    }
+
+    private static DraftAttemptFailure DescribeFailure(Exception exception)
+    {
+        var code = exception switch
+        {
+            InferenceServiceException => DraftAttemptFailure.InferenceServiceCode,
+            HttpRequestException or IOException or TimeoutException =>
+                DraftAttemptFailure.TransportCode,
+            JsonException => DraftAttemptFailure.InvalidResponseCode,
+            _ => DraftAttemptFailure.RequestFailedCode,
+        };
+
+        var serviceFailure = exception as InferenceServiceException;
+
+        return DraftAttemptFailure.Create(
+            code,
+            exception.GetType().Name,
+            exception.Message,
+            serviceFailure?.RequestId,
+            serviceFailure?.ErrorCode,
+            serviceFailure?.StatusCode);
     }
 
     private static async Task<EpisodeDraft?> CollectAsync(
@@ -256,44 +277,10 @@ public sealed class DraftCommand
         return draft;
     }
 
-    private static DraftAttempt CreateAttempt(
-        int number,
-        string kind,
-        string promptVersion,
-        EpisodeDraft draft,
-        LintReport lint) => new()
-        {
-            Number = number,
-            Kind = kind,
-            PromptVersion = promptVersion,
-            RequestId = draft.RequestId,
-            ProviderId = draft.ProviderId,
-            ModelId = draft.ModelId,
-            FinishReason = draft.FinishReason,
-            Usage = draft.Usage,
-            PromptHash = draft.PromptHash,
-            Lint = lint,
-        };
-
-    private static DraftAttempt CreateFailedAttempt(
-        int number,
-        string kind,
-        string promptVersion,
-        Exception? failure) => new()
-        {
-            Number = number,
-            Kind = kind,
-            PromptVersion = promptVersion,
-            Failure = failure is null
-                ? new DraftAttemptFailure
-                {
-                    Type = "IncompleteStream",
-                    Message = "The repair stream ended without a completed draft.",
-                }
-                : new DraftAttemptFailure
-                {
-                    Type = failure.GetType().Name,
-                    Message = failure.Message,
-                },
-        };
+    /// <summary>The draft that was kept and what the record should say about it.</summary>
+    private sealed record DraftOutcome(
+        EpisodeDraft Draft,
+        LintReport Lint,
+        string PromptVersion,
+        IReadOnlyList<DraftAttempt>? Attempts);
 }

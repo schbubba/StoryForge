@@ -273,7 +273,7 @@ drafts/20261206T093000Z-req9/
 ```
 
 `record.json` carries `schemaVersion` (currently 5), the directory id, the creation
-time in UTC, `promptVersion` (the final attempt's template), the full brief
+time in UTC, `promptVersion` (the kept draft's template), the full brief
 (including cast and constraints), a `request` object (`maxTokens`, optional
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
@@ -281,8 +281,11 @@ provider/model/request id, token usage and finish reason, a `timing` object
 `device`) and the lint report. When a typed repair ran, an `attempts` array records
 each attempt: `number`, `kind` (`initial` or `repair`), its `promptVersion`,
 request/provider/model provenance, finish reason, usage, prompt hash and lint
-report. A failed repair has a `failure` object (`type`, `message`) instead of
-provenance and lint, and the record's draft and lint stay the initial attempt's.
+report. A failed repair has a `failure` object (`code`, `type`, `message`, plus
+optional `requestId`/`errorCode`/`statusCode` when the service reported them)
+instead of provenance and lint, and the record's draft and lint stay the initial
+attempt's. A dropped connection, unreadable response and incomplete repair stream
+are recorded as `transport`, `invalid_response` and `incomplete_stream`.
 A `rating` object (`score`, `notes`, `ratedAt`) appears once
 the draft is rated. The text lives in `draft.md` so it stays diffable and editable.
 Same-second runs get a numeric suffix rather than overwriting each other.
