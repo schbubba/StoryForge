@@ -364,11 +364,12 @@ projects/demo/drafts/20261206T093000Z-req9/
     record.json   # also carries projectId and, when selected, episodeId
 ```
 
-`record.json` carries `schemaVersion` (currently 7), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 8), the directory id, the creation
 time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
 `episodeId` scope fields for project-scoped runs, `artifactType` (currently
-`episodeDraft`), and optional `parentArtifactId`/`parentArtifactVersion` lineage
-fields, the full brief
+`episodeDraft`), `artifactId`/`artifactVersion` for the draft's own identity on
+project-scoped schema 8 saves (absent in flat saves and earlier records), and
+optional `parentArtifactId`/`parentArtifactVersion` lineage fields, the full brief
 (including cast and constraints), a `request` object (`maxTokens`, optional
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
@@ -390,7 +391,17 @@ before schema 2 have no `request` object; records before schema 3 have no `timin
 or `engine` object; records before schema 4 have no `attempts` array; records
 before schema 5 only list completed attempts; records before schema 6 have no
 project scope fields; records before schema 7 have no `artifactType` or parent
-artifact fields. All remain readable by `compare` and `rate`.
+artifact fields; records before schema 8 have no own artifact identity. All remain
+readable by `compare` and `rate`.
+
+A project-scoped schema 8 save also records the brief and draft in the project's
+artifact graph. The brief is content-addressed: an unchanged brief reuses its
+version, while changed content appends a new version linked to the one it replaces.
+Each draft appends a version to its `<episode>:episodeDraft` family (or
+`project:episodeDraft` when no episode is selected) and links its brief, the previous
+draft version and any resolvable explicit parent. Flat drafts have no graph. The
+record is written before graph work, so a graph failure leaves the draft readable
+without an artifact identity rather than claiming a version that was not stored.
 
 Timing starts when the request is sent. `durationMs` ends at the completed frame;
 `firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the

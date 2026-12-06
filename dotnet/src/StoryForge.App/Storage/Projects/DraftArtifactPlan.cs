@@ -1,0 +1,49 @@
+using StoryForge.Core.Artifacts;
+
+namespace StoryForge.App.Storage.Projects;
+
+/// <summary>
+/// The graph identity a draft will be saved under. Commit it with
+/// <see cref="DraftArtifactRecorder.RecordAsync"/> once the record id exists, then
+/// attach it to the record with <c>DraftStore.AttachArtifactAsync</c>.
+/// </summary>
+public sealed class DraftArtifactPlan
+{
+    internal DraftArtifactPlan(
+        ArtifactGraph graph,
+        BriefArtifactDecision brief,
+        ArtifactRef artifactRef,
+        string contentHash,
+        string artifactType,
+        string? episodeId,
+        ArtifactRef? previousDraft,
+        ArtifactRef? parent)
+    {
+        Graph = graph;
+        Brief = brief;
+        Ref = artifactRef;
+        ContentHash = contentHash;
+        ArtifactType = artifactType;
+        EpisodeId = episodeId;
+        PreviousDraft = previousDraft;
+        Parent = parent;
+    }
+
+    /// <summary>Version this draft will occupy in its artifact family.</summary>
+    public ArtifactRef Ref { get; }
+
+    /// <summary>SHA-256 of the draft text, lowercase hex.</summary>
+    internal string ContentHash { get; }
+
+    internal ArtifactGraph Graph { get; }
+
+    internal BriefArtifactDecision Brief { get; }
+
+    internal string ArtifactType { get; }
+
+    internal string? EpisodeId { get; }
+
+    internal ArtifactRef? PreviousDraft { get; }
+
+    internal ArtifactRef? Parent { get; }
+}

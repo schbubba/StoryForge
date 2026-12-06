@@ -1,5 +1,6 @@
 using System.Text.Json;
 using StoryForge.App.Storage;
+using StoryForge.Core.Artifacts;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
@@ -41,6 +42,8 @@ public sealed class DraftStoreTests
             Assert.Equal(DraftRecord.EpisodeDraftArtifactType, record.GetProperty("artifactType").GetString());
             Assert.False(record.TryGetProperty("projectId", out _));
             Assert.False(record.TryGetProperty("episodeId", out _));
+            Assert.False(record.TryGetProperty("artifactId", out _));
+            Assert.False(record.TryGetProperty("artifactVersion", out _));
             Assert.False(record.TryGetProperty("parentArtifactId", out _));
             Assert.False(record.TryGetProperty("parentArtifactVersion", out _));
             Assert.Equal(Path.GetFileName(stored.Directory), record.GetProperty("id").GetString());
@@ -165,6 +168,8 @@ public sealed class DraftStoreTests
             Assert.Equal("demo", summary.ProjectId);
             Assert.Equal("episode-1", summary.EpisodeId);
             Assert.Equal(DraftRecord.EpisodeDraftArtifactType, summary.ArtifactType);
+            Assert.Null(summary.ArtifactId);
+            Assert.Null(summary.ArtifactVersion);
             Assert.Equal("outline-1", summary.ParentArtifactId);
             Assert.Equal(3, summary.ParentArtifactVersion);
         }
@@ -425,8 +430,112 @@ public sealed class DraftStoreTests
             Assert.Null(summary.ProjectId);
             Assert.Null(summary.EpisodeId);
             Assert.Null(summary.ArtifactType);
+            Assert.Null(summary.ArtifactId);
+            Assert.Null(summary.ArtifactVersion);
             Assert.Null(summary.ParentArtifactId);
             Assert.Null(summary.ParentArtifactVersion);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Attaches_own_artifact_identity_after_scope_check()
+    {
+        var root = NewRoot();
+        var (workspace, projectRoot) = await CreateWorkspaceAsync(withEpisode: true);
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var scope = workspace.DraftScope();
+
+            var saved = await store.SaveAsync(
+                brief,
+                draft,
+                lint,
+                EpisodePromptBuilder.Version,
+                attempts: null,
+                scope);
+
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => store.AttachArtifactAsync(
+                    saved, scope, new ArtifactRef("episode-2:episodeDraft", 1)));
+            Assert.Null((await store.ReadSummaryAsync(saved.Record.Id)).ArtifactId);
+
+            var stored = await store.AttachArtifactAsync(
+                saved, scope, new ArtifactRef("episode-1:episodeDraft", 2));
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var record = document.RootElement;
+
+            Assert.Equal(
+                "episode-1:episodeDraft",
+                record.GetProperty("artifactId").GetString());
+            Assert.Equal(2, record.GetProperty("artifactVersion").GetInt32());
+
+            var summary = await store.ReadSummaryAsync(stored.Record.Id);
+            Assert.Equal("episode-1:episodeDraft", summary.ArtifactId);
+            Assert.Equal(2, summary.ArtifactVersion);
+        }
+        finally
+        {
+            DeleteRoot(root);
+            DeleteRoot(projectRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_a_v7_record_without_own_artifact_identity()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "legacy-v7");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 7,
+                  "id": "legacy-v7",
+                  "createdAt": "2026-12-01T00:00:00+00:00",
+                  "promptVersion": "episode-v3",
+                  "projectId": "demo",
+                  "episodeId": "episode-1",
+                  "artifactType": "episodeDraft",
+                  "parentArtifactId": "outline",
+                  "parentArtifactVersion": 2,
+                  "brief": { "title": "Legacy v7" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var summary = Assert.Single(await store.ReadSummariesAsync());
+
+            Assert.Equal("Legacy v7", summary.Title);
+            Assert.Equal("demo", summary.ProjectId);
+            Assert.Equal("episode-1", summary.EpisodeId);
+            Assert.Equal("episodeDraft", summary.ArtifactType);
+            Assert.Null(summary.ArtifactId);
+            Assert.Null(summary.ArtifactVersion);
+            Assert.Equal("outline", summary.ParentArtifactId);
+            Assert.Equal(2, summary.ParentArtifactVersion);
         }
         finally
         {

@@ -21,6 +21,12 @@ public sealed record DraftRecordSummary
     /// <summary>Artifact type; absent in records written before schema 7.</summary>
     public string? ArtifactType { get; init; }
 
+    /// <summary>Own artifact family id; absent in flat drafts and before schema 8.</summary>
+    public string? ArtifactId { get; init; }
+
+    /// <summary>Own artifact version; absent in flat drafts and before schema 8.</summary>
+    public int? ArtifactVersion { get; init; }
+
     /// <summary>Parent artifact id; absent when no lineage was recorded.</summary>
     public string? ParentArtifactId { get; init; }
 

@@ -13,7 +13,7 @@ namespace StoryForge.Core.Drafts;
 public sealed record DraftRecord
 {
     /// <summary>Version of this record shape, so old files stay readable.</summary>
-    public const int CurrentSchemaVersion = 7;
+    public const int CurrentSchemaVersion = 8;
 
     /// <summary>Artifact type recorded for an episode draft.</summary>
     public const string EpisodeDraftArtifactType = ArtifactTypes.EpisodeDraft;
@@ -36,6 +36,15 @@ public sealed record DraftRecord
 
     /// <summary>Type of artifact this record holds; new records are episode drafts.</summary>
     public string ArtifactType { get; init; } = EpisodeDraftArtifactType;
+
+    /// <summary>
+    /// This draft's own artifact family id when it was recorded in a project
+    /// graph; absent for flat drafts and records written before schema 8.
+    /// </summary>
+    public string? ArtifactId { get; init; }
+
+    /// <summary>Version of <see cref="ArtifactId"/>; absent without an artifact id.</summary>
+    public int? ArtifactVersion { get; init; }
 
     /// <summary>Artifact this draft was generated from, when lineage was recorded.</summary>
     public string? ParentArtifactId { get; init; }
