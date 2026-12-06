@@ -192,6 +192,59 @@ public sealed class ProjectCharacterRelationTests
     }
 
     [Fact]
+    public async Task Shows_the_state_in_effect_for_an_episode_and_scene()
+    {
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            await NewProjectAsync(root);
+            await CreateAsync(command, "mara", "Mara");
+            await command.SetStateAsync(
+                "demo",
+                "mara",
+                new CharacterStateEdit("episode-1", Clothing: new[] { "Night-desk uniform" }),
+                TextWriter.Null);
+            await command.SetStateAsync(
+                "demo",
+                "mara",
+                new CharacterStateEdit("episode-1", 2, Injuries: new[] { "Bandaged left hand" }),
+                TextWriter.Null);
+
+            var exact = new StringWriter();
+            Assert.Equal(0, await command.ShowAsync("demo", "mara", exact, "episode-1", 2));
+            Assert.Contains("state: episode-1\tscene 2", exact.ToString(), StringComparison.Ordinal);
+            Assert.Contains("origin: exact", exact.ToString(), StringComparison.Ordinal);
+            Assert.Contains("  * Bandaged left hand", exact.ToString(), StringComparison.Ordinal);
+
+            var inherited = new StringWriter();
+            Assert.Equal(0, await command.ShowAsync("demo", "mara", inherited, "episode-1", 4));
+            Assert.Contains(
+                "origin: inherited from scene 2",
+                inherited.ToString(),
+                StringComparison.Ordinal);
+
+            var whole = new StringWriter();
+            Assert.Equal(0, await command.ShowAsync("demo", "mara", whole, "episode-1", 1));
+            Assert.Contains("origin: whole episode", whole.ToString(), StringComparison.Ordinal);
+            Assert.Contains("  * Night-desk uniform", whole.ToString(), StringComparison.Ordinal);
+
+            var none = new StringWriter();
+            Assert.Equal(0, await command.ShowAsync("demo", "mara", none, "episode-2", 1));
+            Assert.Contains("state: none", none.ToString(), StringComparison.Ordinal);
+
+            var stored = new StringWriter();
+            Assert.Equal(0, await command.ShowAsync("demo", "mara", stored));
+            Assert.DoesNotContain("origin:", stored.ToString(), StringComparison.Ordinal);
+            Assert.Contains("states: 2", stored.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Sets_replaces_and_clears_episode_and_scene_state()
     {
         var root = NewRoot();
@@ -331,6 +384,12 @@ public sealed class ProjectCharacterRelationTests
                 "  * episode-1\tscene 2\tclothing: 1, injuries: 1, knowledge: 1",
                 show.Output,
                 StringComparison.Ordinal);
+
+            var resolved = await RunAsync(
+                "project", "character", "show", "--project", "demo", "--id", "mara",
+                "--episode", "episode-1", "--scene", "2", "--projects", root);
+            Assert.Equal(0, resolved.Code);
+            Assert.Contains("origin: exact", resolved.Output, StringComparison.Ordinal);
 
             var reRelate = await RunAsync(
                 "project", "character", "relate", "--project", "demo", "--id", "mara",

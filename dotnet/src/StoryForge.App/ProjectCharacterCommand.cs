@@ -125,12 +125,17 @@ public sealed class ProjectCharacterCommand
         return 0;
     }
 
-    /// <summary>Prints one character with its relationships and temporary state.</summary>
+    /// <summary>
+    /// Prints one character with its relationships and temporary state. When an
+    /// episode is given, also prints the state in effect there and its origin.
+    /// </summary>
     /// <exception cref="InvalidDataException">The character does not exist.</exception>
     public async Task<int> ShowAsync(
         string projectId,
         string characterId,
         TextWriter output,
+        string? episodeId = null,
+        int? sceneNumber = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -175,6 +180,12 @@ public sealed class ProjectCharacterCommand
                     + $"knowledge: "
                     + state.TemporaryKnowledge.Count.ToString(CultureInfo.InvariantCulture))
             .ConfigureAwait(false);
+
+        if (episodeId is not null)
+        {
+            await WriteResolvedStateAsync(output, character, episodeId, sceneNumber)
+                .ConfigureAwait(false);
+        }
 
         return 0;
     }
@@ -373,13 +384,7 @@ public sealed class ProjectCharacterCommand
         await output.WriteLineAsync(
                 $"state: {state.EpisodeId}\t{SceneLabel(state.SceneNumber)}")
             .ConfigureAwait(false);
-        await WriteListAsync(output, "clothing", state.Clothing, entry => entry)
-            .ConfigureAwait(false);
-        await WriteListAsync(output, "injuries", state.Injuries, entry => entry)
-            .ConfigureAwait(false);
-        await WriteListAsync(
-                output, "temporary knowledge", state.TemporaryKnowledge, entry => entry)
-            .ConfigureAwait(false);
+        await WriteStateListsAsync(output, state).ConfigureAwait(false);
         return 0;
     }
 
@@ -436,6 +441,46 @@ public sealed class ProjectCharacterCommand
 
     private static string SceneLabel(int? sceneNumber) =>
         sceneNumber is int scene ? $"scene {scene}" : "whole episode";
+
+    private static async Task WriteResolvedStateAsync(
+        TextWriter output,
+        Character character,
+        string episodeId,
+        int? sceneNumber)
+    {
+        var resolved = character.ResolveState(episodeId, sceneNumber);
+        if (resolved is null)
+        {
+            await output.WriteLineAsync("state: none").ConfigureAwait(false);
+            return;
+        }
+
+        await output.WriteLineAsync(
+                $"state: {resolved.State.EpisodeId}\t{SceneLabel(resolved.State.SceneNumber)}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync($"origin: {OriginLabel(resolved)}").ConfigureAwait(false);
+        await WriteStateListsAsync(output, resolved.State).ConfigureAwait(false);
+    }
+
+    private static async Task WriteStateListsAsync(TextWriter output, CharacterState state)
+    {
+        await WriteListAsync(output, "clothing", state.Clothing, entry => entry)
+            .ConfigureAwait(false);
+        await WriteListAsync(output, "injuries", state.Injuries, entry => entry)
+            .ConfigureAwait(false);
+        await WriteListAsync(
+                output, "temporary knowledge", state.TemporaryKnowledge, entry => entry)
+            .ConfigureAwait(false);
+    }
+
+    private static string OriginLabel(ResolvedCharacterState resolved) =>
+        resolved.Origin switch
+        {
+            CharacterStateOrigin.EarlierScene =>
+                $"inherited from {SceneLabel(resolved.State.SceneNumber)}",
+            CharacterStateOrigin.WholeEpisode => "whole episode",
+            _ => "exact",
+        };
 
     private static async Task WriteCreatedAsync(
         TextWriter output,

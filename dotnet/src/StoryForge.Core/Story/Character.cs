@@ -256,6 +256,53 @@ public sealed record Character
             States.Where(state => !SameScope(state, existing)));
     }
 
+    /// <summary>
+    /// Resolves the state in effect for an episode and optional scene: the exact
+    /// state when stored, otherwise the nearest lower scene state in that
+    /// episode, otherwise the whole-episode state. Stored rows are not changed.
+    /// </summary>
+    /// <returns>The state and its origin, or null when no state applies.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The scene number is less than one.</exception>
+    public ResolvedCharacterState? ResolveState(string episodeId, int? sceneNumber = null)
+    {
+        if (sceneNumber is int requestedScene && requestedScene < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(sceneNumber),
+                sceneNumber,
+                "Scene number must be positive when set.");
+        }
+
+        var episode = CharacterState.ValidateEpisodeId(episodeId);
+        var wholeEpisode = FindState(episode, null);
+        if (sceneNumber is null)
+        {
+            return wholeEpisode is null
+                ? null
+                : new ResolvedCharacterState(wholeEpisode, CharacterStateOrigin.Exact);
+        }
+
+        if (FindState(episode, sceneNumber) is { } exact)
+        {
+            return new ResolvedCharacterState(exact, CharacterStateOrigin.Exact);
+        }
+
+        var earlier = States
+            .Where(state => string.Equals(state.EpisodeId, episode, StringComparison.Ordinal)
+                && state.SceneNumber is int storedScene
+                && storedScene < sceneNumber)
+            .OrderByDescending(state => state.SceneNumber)
+            .FirstOrDefault();
+        if (earlier is not null)
+        {
+            return new ResolvedCharacterState(earlier, CharacterStateOrigin.EarlierScene);
+        }
+
+        return wholeEpisode is null
+            ? null
+            : new ResolvedCharacterState(wholeEpisode, CharacterStateOrigin.WholeEpisode);
+    }
+
     private Character Copy(
         IEnumerable<CharacterRelationship>? relationships,
         IEnumerable<CharacterState>? states) =>

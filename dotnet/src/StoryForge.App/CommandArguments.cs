@@ -469,6 +469,8 @@ public sealed record CommandArguments(
         string? relationshipDescription = null;
         List<string>? motivations = null;
         List<string>? knowledge = null;
+        string? episodeId = null;
+        int? sceneNumber = null;
 
         for (var index = 3; index < args.Count; index++)
         {
@@ -527,6 +529,19 @@ public sealed record CommandArguments(
                 case "--description":
                     relationshipDescription = value;
                     break;
+                case "--episode":
+                    episodeId = value;
+                    break;
+                case "--scene" when int.TryParse(
+                    value,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var parsedScene)
+                    && parsedScene >= 1:
+                    sceneNumber = parsedScene;
+                    break;
+                case "--scene":
+                    return Help("Option '--scene' must be a positive integer.");
             }
         }
 
@@ -577,9 +592,19 @@ public sealed record CommandArguments(
             }
         }
 
+        if (sceneNumber is not null && episodeId is null)
+        {
+            return Help("Option '--scene' requires '--episode'.");
+        }
+
+        if (episodeId is not null && string.IsNullOrWhiteSpace(episodeId))
+        {
+            return Help("Option '--episode' cannot be empty.");
+        }
+
         return new CommandArguments(
             kind.Value, null, null, null, null, null, false, null, null,
-            projectId, null, null, projectsPath, false, null,
+            projectId, episodeId, null, projectsPath, false, null,
             ProjectNodeId: characterId,
             CharacterName: name,
             CharacterAppearance: appearance,
@@ -590,7 +615,8 @@ public sealed record CommandArguments(
             Knowledge: knowledge,
             RelationshipTargetId: targetId,
             RelationshipKind: relationshipKind,
-            RelationshipDescription: relationshipDescription);
+            RelationshipDescription: relationshipDescription,
+            SceneNumber: sceneNumber);
     }
 
     private static CommandArguments ParseProjectCharacterState(IReadOnlyList<string> args)
@@ -960,7 +986,9 @@ public sealed record CommandArguments(
             argument is "--project" or "--projects" or "--id"
             || CharacterDetailOptions.Contains(argument),
         CommandKind.ProjectCharacterList => argument is "--project" or "--projects",
-        CommandKind.ProjectCharacterShow or CommandKind.ProjectCharacterDelete => argument is
+        CommandKind.ProjectCharacterShow => argument is "--project" or "--projects" or "--id"
+            or "--episode" or "--scene",
+        CommandKind.ProjectCharacterDelete => argument is
             "--project" or "--projects" or "--id",
         CommandKind.ProjectCharacterRelate => argument is "--project" or "--projects"
             or "--id" or "--target" or "--kind" or "--description",

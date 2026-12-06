@@ -60,7 +60,8 @@ public static class Application
         + "      [--background <text>] [--motivation <text>]... [--knowledge <text>]...\n"
         + "      [--projects <dir>]\n"
         + "  StoryForge.App project character list --project <slug> [--projects <dir>]\n"
-        + "  StoryForge.App project character show --project <slug> --id <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project character show --project <slug> --id <slug>\n"
+        + "      [--episode <slug>] [--scene <n>] [--projects <dir>]\n"
         + "  StoryForge.App project character update --project <slug> --id <slug>\n"
         + "      [--name <name>] [--appearance <text>] [--voice <text>] [--personality <text>]\n"
         + "      [--background <text>] [--motivation <text>]... [--knowledge <text>]...\n"
@@ -141,7 +142,9 @@ public static class Application
         + "with the same pair updates its description instead of adding a duplicate, and\n"
         + "an omitted --description keeps the stored one.\n"
         + "state set writes one episode or scene state and keeps the lists whose options\n"
-        + "were omitted; state clear removes that state.\n"
+        + "were omitted; state clear removes that state. show with --episode prints the\n"
+        + "state in effect there and its origin: exact, inherited from the nearest\n"
+        + "earlier scene, or the whole episode.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -470,6 +473,8 @@ public static class Application
                             parsed.ProjectId!,
                             parsed.ProjectNodeId!,
                             output,
+                            parsed.EpisodeId,
+                            parsed.SceneNumber,
                             cancellation.Token)
                         .ConfigureAwait(false),
 

@@ -260,6 +260,34 @@ public sealed class ProjectCharacterArgumentsTests
     }
 
     [Fact]
+    public void Parses_character_show_with_an_episode_and_scene()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "show", "--project", "demo", "--id", "mara",
+            "--episode", "episode-1", "--scene", "2",
+        });
+
+        Assert.Equal(CommandKind.ProjectCharacterShow, parsed.Kind);
+        Assert.Equal("episode-1", parsed.EpisodeId);
+        Assert.Equal(2, parsed.SceneNumber);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Requires_an_episode_for_a_character_show_scene()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "show", "--project", "demo", "--id", "mara",
+            "--scene", "2",
+        });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("'--scene' requires '--episode'", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_an_unknown_character_subcommand()
     {
         var parsed = CommandArguments.Parse(new[] { "project", "character", "rename" });
