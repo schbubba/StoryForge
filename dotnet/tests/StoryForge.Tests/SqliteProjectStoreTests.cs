@@ -342,6 +342,42 @@ public sealed class SqliteProjectStoreTests
         await command.ExecuteNonQueryAsync();
     }
 
+    [Fact]
+    public async Task Loads_a_v4_story_bible_for_writing_after_migration()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            await store.CreateAsync("demo", "Demo");
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                $"Data Source={Path.Combine(root, "demo", ProjectDatabase.FileName)};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    DROP TABLE character_states;
+                    DROP TABLE character_relationships;
+                    DROP TABLE characters;
+                    DROP TABLE story_bible_meta;
+                    PRAGMA user_version = 4;
+                    """;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.LoadStoryBibleAsync("demo"));
+
+            Assert.Empty((await store.LoadStoryBibleForWritingAsync("demo")).Characters);
+            Assert.Equal(ProjectDatabase.CurrentSchemaVersion, (await store.OpenAsync("demo")).SchemaVersion);
+            Assert.Empty((await store.LoadStoryBibleAsync("demo")).Characters);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static SqliteProjectStore NewStore(string root) =>
         new(new ProjectStoreOptions { Directory = root }, new FixedTimeProvider(SampleData.Now));
 

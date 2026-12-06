@@ -44,6 +44,16 @@ public enum CommandKind
     ProjectSeasonMove,
 
     ProjectEpisodeMove,
+
+    ProjectCharacterCreate,
+
+    ProjectCharacterList,
+
+    ProjectCharacterShow,
+
+    ProjectCharacterUpdate,
+
+    ProjectCharacterDelete,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -71,7 +81,14 @@ public sealed record CommandArguments(
     string? ArtifactId = null,
     int? ArtifactVersion = null,
     bool Trace = false,
-    bool Inputs = false)
+    bool Inputs = false,
+    string? CharacterName = null,
+    string? CharacterAppearance = null,
+    string? CharacterVoice = null,
+    string? CharacterPersonality = null,
+    string? CharacterBackground = null,
+    IReadOnlyList<string>? Motivations = null,
+    IReadOnlyList<string>? Knowledge = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -290,12 +307,17 @@ public sealed record CommandArguments(
         {
             return Help(
                 "A project subcommand is required: create, open, list, show, import, "
-                + "graph, series, season, episode or tree.");
+                + "graph, character, series, season, episode or tree.");
         }
 
         if (args[1] is "series" or "season" or "episode" or "tree")
         {
             return ParseProjectHierarchy(args);
+        }
+
+        if (args[1] == "character")
+        {
+            return ParseProjectCharacter(args);
         }
 
         if (args[1] == "graph")
@@ -387,6 +409,138 @@ public sealed record CommandArguments(
         return new CommandArguments(
             kind.Value, null, draftsPath, null, null, null, false, null, null,
             projectId, null, projectTitle, projectsPath, dryRun, null);
+    }
+
+    private static CommandArguments ParseProjectCharacter(IReadOnlyList<string> args)
+    {
+        if (args.Count < 3)
+        {
+            return Help(
+                "A 'project character' subcommand is required: create, list, show, "
+                + "update or delete.");
+        }
+
+        var kind = args[2] switch
+        {
+            "create" => CommandKind.ProjectCharacterCreate,
+            "list" => CommandKind.ProjectCharacterList,
+            "show" => CommandKind.ProjectCharacterShow,
+            "update" => CommandKind.ProjectCharacterUpdate,
+            "delete" => CommandKind.ProjectCharacterDelete,
+            _ => (CommandKind?)null,
+        };
+        if (kind is null)
+        {
+            return Help($"Unknown 'project character' subcommand '{args[2]}'.");
+        }
+
+        string? projectId = null;
+        string? characterId = null;
+        string? name = null;
+        string? appearance = null;
+        string? voice = null;
+        string? personality = null;
+        string? background = null;
+        string? projectsPath = null;
+        List<string>? motivations = null;
+        List<string>? knowledge = null;
+
+        for (var index = 3; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (!IsAllowedCharacter(kind.Value, argument))
+            {
+                return Help(
+                    $"Unknown argument '{argument}' for 'project character {args[2]}'.");
+            }
+
+            // An empty value is meaningful here: it clears a field or a list.
+            if (index + 1 >= args.Count)
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            switch (argument)
+            {
+                case "--project":
+                    projectId = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
+                case "--id":
+                    characterId = value;
+                    break;
+                case "--name":
+                    name = value;
+                    break;
+                case "--appearance":
+                    appearance = value;
+                    break;
+                case "--voice":
+                    voice = value;
+                    break;
+                case "--personality":
+                    personality = value;
+                    break;
+                case "--background":
+                    background = value;
+                    break;
+                case "--motivation":
+                    (motivations ??= new()).Add(value);
+                    break;
+                case "--knowledge":
+                    (knowledge ??= new()).Add(value);
+                    break;
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--project' is required.");
+        }
+
+        if (kind != CommandKind.ProjectCharacterList && characterId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (kind == CommandKind.ProjectCharacterCreate && name is null)
+        {
+            return Help("Option '--name' is required.");
+        }
+
+        if (name is not null && string.IsNullOrWhiteSpace(name))
+        {
+            return Help("Option '--name' cannot be empty.");
+        }
+
+        if (kind == CommandKind.ProjectCharacterUpdate
+            && name is null
+            && appearance is null
+            && voice is null
+            && personality is null
+            && background is null
+            && motivations is null
+            && knowledge is null)
+        {
+            return Help(
+                "One of '--name', '--appearance', '--voice', '--personality', "
+                + "'--background', '--motivation' or '--knowledge' is required.");
+        }
+
+        return new CommandArguments(
+            kind.Value, null, null, null, null, null, false, null, null,
+            projectId, null, null, projectsPath, false, null,
+            ProjectNodeId: characterId,
+            CharacterName: name,
+            CharacterAppearance: appearance,
+            CharacterVoice: voice,
+            CharacterPersonality: personality,
+            CharacterBackground: background,
+            Motivations: motivations,
+            Knowledge: knowledge);
     }
 
     private static CommandArguments ParseProjectGraph(IReadOnlyList<string> args)
@@ -628,6 +782,28 @@ public sealed record CommandArguments(
             or "--id" or "--series" or "--before" or "--after",
         CommandKind.ProjectEpisodeMove => argument is "--project" or "--projects"
             or "--id" or "--before" or "--after",
+        _ => false,
+    };
+
+    private static readonly string[] CharacterDetailOptions =
+    {
+        "--name",
+        "--appearance",
+        "--voice",
+        "--personality",
+        "--background",
+        "--motivation",
+        "--knowledge",
+    };
+
+    private static bool IsAllowedCharacter(CommandKind kind, string argument) => kind switch
+    {
+        CommandKind.ProjectCharacterCreate or CommandKind.ProjectCharacterUpdate =>
+            argument is "--project" or "--projects" or "--id"
+            || CharacterDetailOptions.Contains(argument),
+        CommandKind.ProjectCharacterList => argument is "--project" or "--projects",
+        CommandKind.ProjectCharacterShow or CommandKind.ProjectCharacterDelete => argument is
+            "--project" or "--projects" or "--id",
         _ => false,
     };
 

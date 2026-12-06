@@ -251,6 +251,16 @@ dotnet run --project src/StoryForge.App -- project import --id demo --drafts dra
 # Repair legacy records and graph/record identity gaps.
 dotnet run --project src/StoryForge.App -- project graph backfill --project demo --dry-run
 dotnet run --project src/StoryForge.App -- project graph backfill --project demo
+
+# Add characters to the story bible and inspect them.
+dotnet run --project src/StoryForge.App -- project character create --project demo \
+    --id mara --name "Mara Vance" --appearance "Tall, tired eyes." \
+    --motivation "Find the caller" --knowledge "The routing table"
+dotnet run --project src/StoryForge.App -- project character list --project demo
+dotnet run --project src/StoryForge.App -- project character show --project demo --id mara
+dotnet run --project src/StoryForge.App -- project character update --project demo \
+    --id mara --voice "Low and measured."
+dotnet run --project src/StoryForge.App -- project character delete --project demo --id mara
 ```
 
 ### Projects
@@ -350,8 +360,20 @@ relationships); clothing, injuries and temporary knowledge live in separate
 must be unique in the bible, names compare case-insensitively, relationships must
 point at another character, and permanent text or list fields are length-bounded.
 `SqliteProjectStore.SaveStoryBibleAsync` replaces the bible in one transaction;
-`LoadStoryBibleAsync` reads it without migrating. The character model is available to
-the application layer; a character-management CLI is a later slice.
+`LoadStoryBibleAsync` reads it without migrating, and
+`LoadStoryBibleForWritingAsync` migrates a schema-4 project before returning it.
+
+`project character create`, `list`, `show`, `update` and `delete` manage those
+characters. `create` appends in story order and `update` replaces the same position,
+keeping the id, creation time, relationships and temporary state; `list` prints one
+row per character with relationship and state counts; `show` prints one character,
+its lists and its relationship and state rows; `delete` removes the character and
+every relationship that names it, so the remaining bible stays valid. Every option is
+trimmed and validated by the same `Character` rules the database enforces. An
+omitted option leaves the stored value alone, an empty text value or an all-blank
+repeatable option clears it, and repeating `--motivation` or `--knowledge` replaces
+the whole list. `--name` is required by the model and cannot be cleared. A character
+id or name already in the bible, or a missing character, exits 3.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import
