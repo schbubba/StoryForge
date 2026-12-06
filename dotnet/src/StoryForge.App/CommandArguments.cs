@@ -54,6 +54,14 @@ public enum CommandKind
     ProjectCharacterUpdate,
 
     ProjectCharacterDelete,
+
+    ProjectCharacterRelate,
+
+    ProjectCharacterUnrelate,
+
+    ProjectCharacterStateSet,
+
+    ProjectCharacterStateClear,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -88,7 +96,14 @@ public sealed record CommandArguments(
     string? CharacterPersonality = null,
     string? CharacterBackground = null,
     IReadOnlyList<string>? Motivations = null,
-    IReadOnlyList<string>? Knowledge = null)
+    IReadOnlyList<string>? Knowledge = null,
+    string? RelationshipTargetId = null,
+    string? RelationshipKind = null,
+    string? RelationshipDescription = null,
+    int? SceneNumber = null,
+    IReadOnlyList<string>? Clothing = null,
+    IReadOnlyList<string>? Injuries = null,
+    IReadOnlyList<string>? TemporaryKnowledge = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -420,6 +435,11 @@ public sealed record CommandArguments(
                 + "update or delete.");
         }
 
+        if (args[2] == "state")
+        {
+            return ParseProjectCharacterState(args);
+        }
+
         var kind = args[2] switch
         {
             "create" => CommandKind.ProjectCharacterCreate,
@@ -427,6 +447,8 @@ public sealed record CommandArguments(
             "show" => CommandKind.ProjectCharacterShow,
             "update" => CommandKind.ProjectCharacterUpdate,
             "delete" => CommandKind.ProjectCharacterDelete,
+            "relate" => CommandKind.ProjectCharacterRelate,
+            "unrelate" => CommandKind.ProjectCharacterUnrelate,
             _ => (CommandKind?)null,
         };
         if (kind is null)
@@ -442,6 +464,9 @@ public sealed record CommandArguments(
         string? personality = null;
         string? background = null;
         string? projectsPath = null;
+        string? targetId = null;
+        string? relationshipKind = null;
+        string? relationshipDescription = null;
         List<string>? motivations = null;
         List<string>? knowledge = null;
 
@@ -493,6 +518,15 @@ public sealed record CommandArguments(
                 case "--knowledge":
                     (knowledge ??= new()).Add(value);
                     break;
+                case "--target":
+                    targetId = value;
+                    break;
+                case "--kind":
+                    relationshipKind = value;
+                    break;
+                case "--description":
+                    relationshipDescription = value;
+                    break;
             }
         }
 
@@ -530,6 +564,19 @@ public sealed record CommandArguments(
                 + "'--background', '--motivation' or '--knowledge' is required.");
         }
 
+        if (kind is CommandKind.ProjectCharacterRelate or CommandKind.ProjectCharacterUnrelate)
+        {
+            if (targetId is null)
+            {
+                return Help("Option '--target' is required.");
+            }
+
+            if (relationshipKind is null)
+            {
+                return Help("Option '--kind' is required.");
+            }
+        }
+
         return new CommandArguments(
             kind.Value, null, null, null, null, null, false, null, null,
             projectId, null, null, projectsPath, false, null,
@@ -540,7 +587,118 @@ public sealed record CommandArguments(
             CharacterPersonality: personality,
             CharacterBackground: background,
             Motivations: motivations,
-            Knowledge: knowledge);
+            Knowledge: knowledge,
+            RelationshipTargetId: targetId,
+            RelationshipKind: relationshipKind,
+            RelationshipDescription: relationshipDescription);
+    }
+
+    private static CommandArguments ParseProjectCharacterState(IReadOnlyList<string> args)
+    {
+        if (args.Count < 4)
+        {
+            return Help("A 'project character state' subcommand is required: set or clear.");
+        }
+
+        var kind = args[3] switch
+        {
+            "set" => CommandKind.ProjectCharacterStateSet,
+            "clear" => CommandKind.ProjectCharacterStateClear,
+            _ => (CommandKind?)null,
+        };
+        if (kind is null)
+        {
+            return Help($"Unknown 'project character state' subcommand '{args[3]}'.");
+        }
+
+        string? projectId = null;
+        string? characterId = null;
+        string? episodeId = null;
+        string? projectsPath = null;
+        int? sceneNumber = null;
+        List<string>? clothing = null;
+        List<string>? injuries = null;
+        List<string>? knowledge = null;
+
+        for (var index = 4; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (!IsAllowedCharacterState(kind.Value, argument))
+            {
+                return Help(
+                    $"Unknown argument '{argument}' for 'project character state {args[3]}'.");
+            }
+
+            if (index + 1 >= args.Count)
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            switch (argument)
+            {
+                case "--project":
+                    projectId = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
+                case "--id":
+                    characterId = value;
+                    break;
+                case "--episode":
+                    episodeId = value;
+                    break;
+                case "--scene" when int.TryParse(
+                    value,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var parsedScene)
+                    && parsedScene >= 1:
+                    sceneNumber = parsedScene;
+                    break;
+                case "--scene":
+                    return Help("Option '--scene' must be a positive integer.");
+                case "--clothing":
+                    (clothing ??= new()).Add(value);
+                    break;
+                case "--injury":
+                    (injuries ??= new()).Add(value);
+                    break;
+                case "--learned":
+                    (knowledge ??= new()).Add(value);
+                    break;
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--project' is required.");
+        }
+
+        if (characterId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (episodeId is null)
+        {
+            return Help("Option '--episode' is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(episodeId))
+        {
+            return Help("Option '--episode' cannot be empty.");
+        }
+
+        return new CommandArguments(
+            kind.Value, null, null, null, null, null, false, null, null,
+            projectId, episodeId, null, projectsPath, false, null,
+            ProjectNodeId: characterId,
+            SceneNumber: sceneNumber,
+            Clothing: clothing,
+            Injuries: injuries,
+            TemporaryKnowledge: knowledge);
     }
 
     private static CommandArguments ParseProjectGraph(IReadOnlyList<string> args)
@@ -804,6 +962,20 @@ public sealed record CommandArguments(
         CommandKind.ProjectCharacterList => argument is "--project" or "--projects",
         CommandKind.ProjectCharacterShow or CommandKind.ProjectCharacterDelete => argument is
             "--project" or "--projects" or "--id",
+        CommandKind.ProjectCharacterRelate => argument is "--project" or "--projects"
+            or "--id" or "--target" or "--kind" or "--description",
+        CommandKind.ProjectCharacterUnrelate => argument is "--project" or "--projects"
+            or "--id" or "--target" or "--kind",
+        _ => false,
+    };
+
+    private static bool IsAllowedCharacterState(CommandKind kind, string argument) => kind switch
+    {
+        CommandKind.ProjectCharacterStateSet => argument is "--project" or "--projects"
+            or "--id" or "--episode" or "--scene" or "--clothing" or "--injury"
+            or "--learned",
+        CommandKind.ProjectCharacterStateClear => argument is "--project" or "--projects"
+            or "--id" or "--episode" or "--scene",
         _ => false,
     };
 

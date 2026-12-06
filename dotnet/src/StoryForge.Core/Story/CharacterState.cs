@@ -44,6 +44,11 @@ public sealed record CharacterState
     /// <summary>Knowledge learned temporarily during this episode or scene.</summary>
     public IReadOnlyList<string> TemporaryKnowledge { get; }
 
+    /// <summary>Validates and trims an episode id used by a state.</summary>
+    /// <exception cref="ArgumentException">The id is not a lowercase slug.</exception>
+    public static string ValidateEpisodeId(string episodeId) =>
+        SlugId.Validate(episodeId, nameof(episodeId), "Episode id");
+
     /// <summary>Creates a temporary state, or throws when a field is unusable.</summary>
     /// <exception cref="ArgumentException">The episode id or an entry is unusable.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The scene number is less than one.</exception>
@@ -63,7 +68,7 @@ public sealed record CharacterState
         }
 
         return new CharacterState(
-            SlugId.Validate(episodeId, nameof(episodeId), "Episode id"),
+            ValidateEpisodeId(episodeId),
             sceneNumber,
             StoryList.Validate(
                 clothing,

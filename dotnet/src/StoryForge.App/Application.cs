@@ -66,6 +66,15 @@ public static class Application
         + "      [--background <text>] [--motivation <text>]... [--knowledge <text>]...\n"
         + "      [--projects <dir>]\n"
         + "  StoryForge.App project character delete --project <slug> --id <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project character relate --project <slug> --id <slug> --target <slug>\n"
+        + "      --kind <kind> [--description <text>] [--projects <dir>]\n"
+        + "  StoryForge.App project character unrelate --project <slug> --id <slug> --target <slug>\n"
+        + "      --kind <kind> [--projects <dir>]\n"
+        + "  StoryForge.App project character state set --project <slug> --id <slug>\n"
+        + "      --episode <slug> [--scene <n>] [--clothing <text>]... [--injury <text>]...\n"
+        + "      [--learned <text>]... [--projects <dir>]\n"
+        + "  StoryForge.App project character state clear --project <slug> --id <slug>\n"
+        + "      --episode <slug> [--scene <n>] [--projects <dir>]\n"
         + "\n"
         + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
@@ -127,7 +136,11 @@ public static class Application
         + "show prints one character with its relationships and temporary state; delete\n"
         + "removes the character and every relationship that names it. Repeat\n"
         + "--motivation or --knowledge to replace a list, and pass an empty value to\n"
-        + "clear a field; an omitted option leaves the stored value alone.\n"
+        + "clear a field; an omitted option leaves the stored value alone. relate and\n"
+        + "unrelate set or remove a relationship by target and kind, so repeating relate\n"
+        + "with the same pair updates its description instead of adding a duplicate.\n"
+        + "state set writes one episode or scene state and keeps the lists whose options\n"
+        + "were omitted; state clear removes that state.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -478,6 +491,46 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
+                    CommandKind.ProjectCharacterRelate => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .RelateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToRelationshipEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterUnrelate => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .UnrelateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToRelationshipEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterStateSet => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .SetStateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToStateEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterStateClear => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .ClearStateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToStateEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
                     _ => throw new InvalidOperationException(
                         $"Unhandled command {parsed.Kind}."),
                 };
@@ -519,6 +572,19 @@ public static class Application
             return 3;
         }
     }
+
+    private static CharacterRelationshipEdit ToRelationshipEdit(CommandArguments parsed) =>
+        new(
+            TargetCharacterId: parsed.RelationshipTargetId!,
+            Kind: parsed.RelationshipKind!,
+            Description: parsed.RelationshipDescription);
+
+    private static CharacterStateEdit ToStateEdit(CommandArguments parsed) => new(
+        EpisodeId: parsed.EpisodeId!,
+        SceneNumber: parsed.SceneNumber,
+        Clothing: parsed.Clothing,
+        Injuries: parsed.Injuries,
+        TemporaryKnowledge: parsed.TemporaryKnowledge);
 
     private static CharacterEdit ToCharacterEdit(CommandArguments parsed) => new(
         Name: parsed.CharacterName,

@@ -17,10 +17,28 @@ public sealed record CharacterEdit(
     IReadOnlyList<string>? Motivations = null,
     IReadOnlyList<string>? Knowledge = null);
 
+/// <summary>A relationship to set, addressed by target id and kind.</summary>
+public sealed record CharacterRelationshipEdit(
+    string TargetCharacterId,
+    string Kind,
+    string? Description = null);
+
 /// <summary>
-/// Creates, lists, shows, updates and deletes story-bible characters. Every
-/// write loads the bible for writing so a schema-4 project migrates first, and
-/// saves it through <see cref="SqliteProjectStore.SaveStoryBibleAsync"/>.
+/// One episode or scene state to set. A null list keeps the stored list for that
+/// scope; an all-blank one clears it.
+/// </summary>
+public sealed record CharacterStateEdit(
+    string EpisodeId,
+    int? SceneNumber = null,
+    IReadOnlyList<string>? Clothing = null,
+    IReadOnlyList<string>? Injuries = null,
+    IReadOnlyList<string>? TemporaryKnowledge = null);
+
+/// <summary>
+/// Creates, lists, shows, updates and deletes story-bible characters, sets and
+/// clears their relationships and temporary state, and prints them. Every write
+/// loads the bible for writing so a schema-4 project migrates first, and saves
+/// it through <see cref="SqliteProjectStore.SaveStoryBibleAsync"/>.
 /// </summary>
 public sealed class ProjectCharacterCommand
 {
@@ -151,8 +169,7 @@ public sealed class ProjectCharacterCommand
                 output,
                 "states",
                 character.States,
-                state => $"{state.EpisodeId}\t"
-                    + (state.SceneNumber is int scene ? $"scene {scene}" : "whole episode")
+                state => $"{state.EpisodeId}\t{SceneLabel(state.SceneNumber)}"
                     + $"\tclothing: {state.Clothing.Count.ToString(CultureInfo.InvariantCulture)}, "
                     + $"injuries: {state.Injuries.Count.ToString(CultureInfo.InvariantCulture)}, "
                     + $"knowledge: "
@@ -233,6 +250,171 @@ public sealed class ProjectCharacterCommand
         return 0;
     }
 
+    /// <summary>
+    /// Adds a relationship, or replaces the description of an existing one with
+    /// the same target and kind.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A character does not exist.</exception>
+    public async Task<int> RelateAsync(
+        string projectId,
+        string characterId,
+        CharacterRelationshipEdit edit,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var bible = await _store
+            .LoadStoryBibleForWritingAsync(projectId, cancellationToken)
+            .ConfigureAwait(false);
+        var character = Require(bible, projectId, characterId);
+        if (bible.FindCharacter(edit.TargetCharacterId) is null)
+        {
+            throw new InvalidDataException(
+                $"Character '{edit.TargetCharacterId}' does not exist in project '{projectId}'.");
+        }
+
+        var relationship = CharacterRelationship.Create(
+            edit.TargetCharacterId, edit.Kind, edit.Description);
+        await _store
+            .SaveStoryBibleAsync(
+                projectId,
+                bible.WithCharacter(character.WithRelationship(relationship)),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"project: {projectId}").ConfigureAwait(false);
+        await output.WriteLineAsync($"character: {character.Id}").ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"relationship: {relationship.TargetCharacterId}\t{relationship.Kind}")
+            .ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Removes a relationship addressed by target id and kind.</summary>
+    /// <exception cref="InvalidDataException">The character or relationship does not exist.</exception>
+    public async Task<int> UnrelateAsync(
+        string projectId,
+        string characterId,
+        CharacterRelationshipEdit edit,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var bible = await _store
+            .LoadStoryBibleForWritingAsync(projectId, cancellationToken)
+            .ConfigureAwait(false);
+        var character = Require(bible, projectId, characterId);
+        var existing = character.FindRelationship(edit.TargetCharacterId, edit.Kind)
+            ?? throw new InvalidDataException(
+                $"Character '{character.Id}' has no '{edit.Kind.Trim()}' relationship to "
+                + $"'{edit.TargetCharacterId.Trim()}' in project '{projectId}'.");
+
+        await _store
+            .SaveStoryBibleAsync(
+                projectId,
+                bible.WithCharacter(
+                    character.WithoutRelationship(existing.TargetCharacterId, existing.Kind)),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"project: {projectId}").ConfigureAwait(false);
+        await output.WriteLineAsync($"character: {character.Id}").ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"removed: {existing.TargetCharacterId}\t{existing.Kind}")
+            .ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>
+    /// Sets the state for one episode or scene, replacing the whole state there
+    /// while keeping the lists whose options were omitted.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The character does not exist.</exception>
+    public async Task<int> SetStateAsync(
+        string projectId,
+        string characterId,
+        CharacterStateEdit edit,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var bible = await _store
+            .LoadStoryBibleForWritingAsync(projectId, cancellationToken)
+            .ConfigureAwait(false);
+        var character = Require(bible, projectId, characterId);
+        var existing = character.FindState(edit.EpisodeId, edit.SceneNumber);
+        var state = CharacterState.Create(
+            existing?.EpisodeId ?? edit.EpisodeId,
+            edit.SceneNumber,
+            Merge(edit.Clothing, existing?.Clothing),
+            Merge(edit.Injuries, existing?.Injuries),
+            Merge(edit.TemporaryKnowledge, existing?.TemporaryKnowledge));
+
+        await _store
+            .SaveStoryBibleAsync(
+                projectId,
+                bible.WithCharacter(character.WithState(state)),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"project: {projectId}").ConfigureAwait(false);
+        await output.WriteLineAsync($"character: {character.Id}").ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"state: {state.EpisodeId}\t{SceneLabel(state.SceneNumber)}")
+            .ConfigureAwait(false);
+        await WriteListAsync(output, "clothing", state.Clothing, entry => entry)
+            .ConfigureAwait(false);
+        await WriteListAsync(output, "injuries", state.Injuries, entry => entry)
+            .ConfigureAwait(false);
+        await WriteListAsync(
+                output, "temporary knowledge", state.TemporaryKnowledge, entry => entry)
+            .ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Removes the state for one episode or scene.</summary>
+    /// <exception cref="InvalidDataException">The character or state does not exist.</exception>
+    public async Task<int> ClearStateAsync(
+        string projectId,
+        string characterId,
+        CharacterStateEdit edit,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var bible = await _store
+            .LoadStoryBibleForWritingAsync(projectId, cancellationToken)
+            .ConfigureAwait(false);
+        var character = Require(bible, projectId, characterId);
+        var existing = character.FindState(edit.EpisodeId, edit.SceneNumber)
+            ?? throw new InvalidDataException(
+                $"Character '{character.Id}' has no state for '{edit.EpisodeId}'"
+                + (edit.SceneNumber is int scene ? $" scene {scene}" : string.Empty)
+                + $" in project '{projectId}'.");
+
+        await _store
+            .SaveStoryBibleAsync(
+                projectId,
+                bible.WithCharacter(character.WithoutState(existing.EpisodeId, existing.SceneNumber)),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"project: {projectId}").ConfigureAwait(false);
+        await output.WriteLineAsync($"character: {character.Id}").ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"removed: {existing.EpisodeId}\t{SceneLabel(existing.SceneNumber)}")
+            .ConfigureAwait(false);
+        return 0;
+    }
+
     private static Character Require(StoryBible bible, string projectId, string characterId) =>
         bible.FindCharacter(characterId)
         ?? throw new InvalidDataException(
@@ -241,6 +423,14 @@ public sealed class ProjectCharacterCommand
     /// <summary>An option holding only blank values clears the list.</summary>
     private static IReadOnlyList<string> ClearIfBlank(IReadOnlyList<string> supplied) =>
         supplied.All(string.IsNullOrWhiteSpace) ? Array.Empty<string>() : supplied;
+
+    private static IReadOnlyList<string> Merge(
+        IReadOnlyList<string>? supplied,
+        IReadOnlyList<string>? current) =>
+        supplied is null ? current ?? Array.Empty<string>() : ClearIfBlank(supplied);
+
+    private static string SceneLabel(int? sceneNumber) =>
+        sceneNumber is int scene ? $"scene {scene}" : "whole episode";
 
     private static async Task WriteCreatedAsync(
         TextWriter output,
