@@ -318,4 +318,86 @@ public sealed class CharacterTests
 
         Assert.Contains("ignoring case", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ResolveState_prefers_the_exact_scene()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            states: new[]
+            {
+                CharacterState.Create("episode-1", clothing: new[] { "Uniform" }),
+                CharacterState.Create("episode-1", 2, clothing: new[] { "Coat" }),
+            });
+
+        var resolved = character.ResolveState("episode-1", 2);
+
+        Assert.NotNull(resolved);
+        Assert.Equal(CharacterStateOrigin.Exact, resolved!.Origin);
+        Assert.Equal("Coat", Assert.Single(resolved.State.Clothing));
+    }
+
+    [Fact]
+    public void ResolveState_inherits_from_the_nearest_earlier_scene()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            states: new[]
+            {
+                CharacterState.Create("episode-1", 1, injuries: new[] { "Sprained wrist" }),
+                CharacterState.Create("episode-1", 3, injuries: new[] { "Bandaged hand" }),
+                CharacterState.Create("episode-1", 5, injuries: new[] { "Healed" }),
+            });
+
+        var resolved = character.ResolveState("episode-1", 4)!;
+
+        Assert.Equal(CharacterStateOrigin.EarlierScene, resolved.Origin);
+        Assert.Equal(3, resolved.State.SceneNumber);
+        Assert.Equal("Bandaged hand", Assert.Single(resolved.State.Injuries));
+        Assert.Equal(5, character.ResolveState("episode-1", 9)!.State.SceneNumber);
+        Assert.Equal(1, character.ResolveState("episode-1", 2)!.State.SceneNumber);
+    }
+
+    [Fact]
+    public void ResolveState_falls_back_to_the_whole_episode()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            states: new[] { CharacterState.Create("episode-1", clothing: new[] { "Uniform" }) });
+
+        var resolved = character.ResolveState("episode-1", 3)!;
+
+        Assert.Equal(CharacterStateOrigin.WholeEpisode, resolved.Origin);
+        Assert.Null(resolved.State.SceneNumber);
+        Assert.Equal("Uniform", Assert.Single(resolved.State.Clothing));
+        Assert.Equal(CharacterStateOrigin.Exact, character.ResolveState("episode-1")!.Origin);
+    }
+
+    [Fact]
+    public void ResolveState_returns_null_when_no_state_applies()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            states: new[] { CharacterState.Create("episode-1", 2) });
+
+        Assert.Null(character.ResolveState("episode-2", 1));
+        Assert.Null(character.ResolveState("episode-1", 1));
+        Assert.NotNull(character.ResolveState("episode-1", 2));
+    }
+
+    [Fact]
+    public void ResolveState_rejects_a_non_positive_scene()
+    {
+        var character = Character.Create("mara", "Mara", SampleData.Now);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => character.ResolveState("episode-1", 0));
+    }
 }
