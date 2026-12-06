@@ -39,6 +39,17 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_validate_with_its_brief_path()
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "validate", "--brief", "briefs/example.json" });
+
+        Assert.Equal(CommandKind.Validate, parsed.Kind);
+        Assert.Equal("briefs/example.json", parsed.BriefPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
     public void Parses_doctor_smoke_with_and_without_a_brief()
     {
         var plain = CommandArguments.Parse(new[] { "doctor", "--smoke" });
@@ -174,6 +185,7 @@ public sealed class CommandArgumentsTests
     [InlineData("draft", "--stream")]
     [InlineData("draft", "--smoke")]
     [InlineData("doctor", "--drafts", "out")]
+    [InlineData("validate", "--model", "m")]
     [InlineData("compare", "--brief", "b.json")]
     [InlineData("compare", "--provider", "colibri")]
     [InlineData("rate", "--id", "rec", "--score", "3", "--model", "m")]
@@ -190,7 +202,8 @@ public sealed class CommandArgumentsTests
     [InlineData("draft")]
     [InlineData("draft", "--brief")]
     [InlineData("draft", "--drafts", "out")]
-    public void Requires_a_brief_path_for_draft(params string[] args)
+    [InlineData("validate")]
+    public void Requires_a_brief_path_for_draft_and_validate(params string[] args)
     {
         var parsed = CommandArguments.Parse(args);
 

@@ -13,8 +13,8 @@ namespace StoryForge.App;
 
 /// <summary>
 /// Console composition root. Host services are built here; the commands
-/// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>
-/// and <see cref="CompareCommand"/>.
+/// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>,
+/// <see cref="ValidateCommand"/> and <see cref="CompareCommand"/>.
 /// </summary>
 public static class Application
 {
@@ -24,6 +24,7 @@ public static class Application
         + "Usage:\n"
         + "  StoryForge.App draft --brief <path> [--provider <id>] [--model <id>] [--drafts <dir>]\n"
         + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App validate --brief <path>\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "\n"
@@ -37,6 +38,10 @@ public static class Application
         + "and --model restrict the check to a selected model. With --smoke it also\n"
         + "sends a tiny request using briefs/smoke.json, verifies a delta and token\n"
         + "usage, and reports load, first-token and total time.\n"
+        + "\n"
+        + "validate checks a brief without contacting the service. It reports every\n"
+        + "bad JSON field by path and rejects an assembled prompt over the character\n"
+        + "limit, so a broken brief never costs engine time.\n"
         + "\n"
         + "compare prints one row per stored record: words against target, lint\n"
         + "verdict, human rating, finish reason, tokens, budget, model, engine\n"
@@ -110,6 +115,8 @@ public static class Application
                 provider => provider.GetRequiredService<EpisodeDraftingService>());
             builder.Services.AddSingleton<DraftCommand>();
             builder.Services.AddSingleton<DoctorCommand>();
+            builder.Services.AddSingleton<BriefValidator>();
+            builder.Services.AddSingleton<ValidateCommand>();
             builder.Services.AddSingleton<CompareCommand>();
             builder.Services.AddSingleton<RateCommand>();
 
@@ -141,6 +148,14 @@ public static class Application
                             target,
                             output,
                             error,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.Validate => await host.Services
+                        .GetRequiredService<ValidateCommand>()
+                        .ExecuteAsync(
+                            parsed.BriefPath!,
+                            output,
                             cancellation.Token)
                         .ConfigureAwait(false),
 

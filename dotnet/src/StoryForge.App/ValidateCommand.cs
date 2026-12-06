@@ -1,0 +1,56 @@
+using StoryForge.Core.Episodes;
+
+namespace StoryForge.App;
+
+/// <summary>
+/// Validates one brief file without contacting the inference service.
+/// </summary>
+/// <remarks>
+/// The command is a preflight: a bad field or an over-limit prompt fails here
+/// instead of after a service request has loaded a model or started generation.
+/// </remarks>
+public sealed class ValidateCommand
+{
+    private readonly BriefValidator _validator;
+
+    public ValidateCommand(BriefValidator validator)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        _validator = validator;
+    }
+
+    /// <returns>0 when the brief is usable; 3 when it is not.</returns>
+    public async Task<int> ExecuteAsync(
+        string briefPath,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var result = await _validator.ValidateFileAsync(briefPath, cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"brief: {briefPath}").ConfigureAwait(false);
+        if (result.IsValid)
+        {
+            await output.WriteLineAsync($"title: {result.Brief!.Title}").ConfigureAwait(false);
+            await output.WriteLineAsync(
+                    $"prompt: {result.PromptCharacters} characters "
+                    + $"(limit {EpisodePromptBuilder.MaxPromptCharacters})")
+                .ConfigureAwait(false);
+            await output.WriteLineAsync("validate: ok").ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var error in result.Errors)
+        {
+            await output.WriteLineAsync($"  {error.Field}: {error.Message}").ConfigureAwait(false);
+        }
+
+        var noun = result.Errors.Count == 1 ? "error" : "errors";
+        await output.WriteLineAsync($"validate: failed ({result.Errors.Count} {noun})")
+            .ConfigureAwait(false);
+        return 3;
+    }
+}

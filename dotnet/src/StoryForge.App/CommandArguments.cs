@@ -13,6 +13,8 @@ public enum CommandKind
 
     Doctor,
 
+    Validate,
+
     Compare,
 
     Rate,
@@ -34,6 +36,7 @@ public sealed record CommandArguments(
     /// <summary>
     /// Parses <c>draft --brief &lt;path&gt; [--provider &lt;id&gt;] [--model &lt;id&gt;] [--drafts &lt;dir&gt;]</c>,
     /// <c>doctor [--brief &lt;path&gt;] [--smoke] [--provider &lt;id&gt;] [--model &lt;id&gt;]</c>,
+    /// <c>validate --brief &lt;path&gt;</c>,
     /// <c>compare [--drafts &lt;dir&gt;]</c>,
     /// <c>rate --id &lt;id&gt; --score &lt;1-5&gt; [--notes &lt;text&gt;] [--drafts &lt;dir&gt;]</c>
     /// and <c>--help</c>. Anything else is a usage error.
@@ -57,6 +60,7 @@ public sealed record CommandArguments(
         {
             "draft" => CommandKind.Draft,
             "doctor" => CommandKind.Doctor,
+            "validate" => CommandKind.Validate,
             "compare" => CommandKind.Compare,
             "rate" => CommandKind.Rate,
             _ => (CommandKind?)null,
@@ -128,7 +132,8 @@ public sealed record CommandArguments(
             }
         }
 
-        if (kind.Value == CommandKind.Draft && briefPath is null)
+        if ((kind.Value == CommandKind.Draft || kind.Value == CommandKind.Validate)
+            && briefPath is null)
         {
             return Help("Option '--brief' is required.");
         }
@@ -152,6 +157,7 @@ public sealed record CommandArguments(
     {
         CommandKind.Draft => argument is "--brief" or "--drafts" or "--provider" or "--model",
         CommandKind.Doctor => argument is "--brief" or "--smoke" or "--provider" or "--model",
+        CommandKind.Validate => argument is "--brief",
         CommandKind.Compare => argument is "--drafts",
         CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
         _ => false,
