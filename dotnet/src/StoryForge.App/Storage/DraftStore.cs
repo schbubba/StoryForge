@@ -58,6 +58,7 @@ public sealed class DraftStore
         EpisodeDraft draft,
         LintReport lint,
         string promptVersion,
+        IReadOnlyList<DraftAttempt>? attempts = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
@@ -82,6 +83,7 @@ public sealed class DraftStore
             Brief = brief,
             Draft = draft,
             Lint = lint,
+            Attempts = attempts ?? Array.Empty<DraftAttempt>(),
         };
 
         await File.WriteAllTextAsync(
@@ -409,16 +411,36 @@ public sealed class DraftStore
                         record.Draft.Device),
             record.Draft.CreatedAt,
             textFile),
-        new StoredLintDocument(
-            record.Lint.Passed,
-            record.Lint.WordCount,
-            record.Lint.TargetWordCount,
-            record.Lint.Findings
-                .Select(finding => new StoredFindingDocument(
-                    finding.Code,
-                    finding.Severity.ToString(),
-                    finding.Message))
-                .ToArray()));
+        record.Attempts.Count == 0
+            ? null
+            : record.Attempts.Select(attempt => new StoredAttemptDocument(
+                attempt.Number,
+                attempt.Kind,
+                attempt.PromptVersion,
+                attempt.RequestId,
+                attempt.ProviderId,
+                attempt.ModelId,
+                attempt.FinishReason.ToString(),
+                attempt.Usage is null
+                    ? null
+                    : new StoredUsageDocument(
+                        attempt.Usage.PromptTokens,
+                        attempt.Usage.CompletionTokens,
+                        attempt.Usage.TotalTokens),
+                attempt.PromptHash,
+                ToLintDocument(attempt.Lint))).ToArray(),
+        ToLintDocument(record.Lint));
+
+    private static StoredLintDocument ToLintDocument(LintReport lint) => new(
+        lint.Passed,
+        lint.WordCount,
+        lint.TargetWordCount,
+        lint.Findings
+            .Select(finding => new StoredFindingDocument(
+                finding.Code,
+                finding.Severity.ToString(),
+                finding.Message))
+            .ToArray());
 }
 
 internal sealed record StoredRecordDocument(
@@ -429,6 +451,7 @@ internal sealed record StoredRecordDocument(
     StoredRequestDocument? Request,
     StoredBriefDocument Brief,
     StoredDraftDocument Draft,
+    IReadOnlyList<StoredAttemptDocument>? Attempts,
     StoredLintDocument Lint);
 
 internal sealed record StoredRequestDocument(
@@ -473,6 +496,18 @@ internal sealed record StoredEngineDocument(
     string? Device);
 
 internal sealed record StoredUsageDocument(int PromptTokens, int CompletionTokens, int TotalTokens);
+
+internal sealed record StoredAttemptDocument(
+    int Number,
+    string Kind,
+    string PromptVersion,
+    string RequestId,
+    string ProviderId,
+    string ModelId,
+    string FinishReason,
+    StoredUsageDocument? Usage,
+    string? PromptHash,
+    StoredLintDocument Lint);
 
 internal sealed record StoredLintDocument(
     bool Passed,

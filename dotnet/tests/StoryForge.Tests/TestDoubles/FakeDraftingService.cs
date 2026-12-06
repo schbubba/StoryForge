@@ -3,20 +3,64 @@ using StoryForge.Core.Episodes;
 
 namespace StoryForge.Tests.TestDoubles;
 
-internal sealed class FakeDraftingService(IEnumerable<EpisodeDraftEvent> events) : IEpisodeDraftingService
+internal sealed class FakeDraftingService : IEpisodeDraftingService
 {
+    private readonly IEnumerable<EpisodeDraftEvent> _events;
+    private readonly IEnumerable<EpisodeDraftEvent> _repairEvents;
+
+    public FakeDraftingService(
+        IEnumerable<EpisodeDraftEvent> events,
+        IEnumerable<EpisodeDraftEvent>? repairEvents = null)
+    {
+        _events = events;
+        _repairEvents = repairEvents ?? Array.Empty<EpisodeDraftEvent>();
+    }
+
+    public int DraftCallCount { get; private set; }
+
+    public int RepairCallCount { get; private set; }
+
     public EpisodeBrief? LastBrief { get; private set; }
 
     public InferenceTarget? LastTarget { get; private set; }
+
+    public EpisodeBrief? LastRepairBrief { get; private set; }
+
+    public EpisodeDraft? LastRepairPreviousDraft { get; private set; }
+
+    public IReadOnlyList<string> LastRepairFindings { get; private set; } = Array.Empty<string>();
+
+    public InferenceTarget? LastRepairTarget { get; private set; }
 
     public async IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        DraftCallCount++;
         LastBrief = brief;
         LastTarget = target;
-        foreach (var draftEvent in events)
+        foreach (var draftEvent in _events)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return draftEvent;
+            await Task.Yield();
+        }
+    }
+
+    public async IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
+        EpisodeBrief brief,
+        EpisodeDraft previousDraft,
+        IReadOnlyList<string> findings,
+        InferenceTarget? target = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        RepairCallCount++;
+        LastRepairBrief = brief;
+        LastRepairPreviousDraft = previousDraft;
+        LastRepairFindings = findings.ToArray();
+        LastRepairTarget = target;
+        foreach (var draftEvent in _repairEvents)
         {
             cancellationToken.ThrowIfCancellationRequested();
             yield return draftEvent;

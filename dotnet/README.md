@@ -243,6 +243,15 @@ are checkable, so lint enforces them. Prose `constraints` stay prose: whether a
 draft honours "no supernatural explanation" remains a judgement call for the
 model judge rather than a string check.
 
+When lint fails with errors from only `banned_term`, `required_mention` or
+`too_many_scenes`, `draft` makes exactly one repair request. The repair prompt
+repeats the brief, the failed draft and those typed findings, and asks for a
+complete replacement. Prose, length, cast, truncation and mixed failures are
+never retried, and a second failure is recorded rather than retried again. For a
+brief with typed constraints the first attempt is buffered so stdout and
+`draft.md` contain only the final attempt; briefs without typed constraints keep
+the normal live stream.
+
 For `draft`, only the episode text goes to stdout; `validate`, `doctor` and `compare`
 write their reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
 lint findings and logs go to stderr, and no prompt or generated text is logged. Exit
@@ -258,22 +267,27 @@ Every completed run writes one directory under `drafts/` (or `--drafts`):
 
 ```text
 drafts/20261206T093000Z-req9/
-    draft.md      # the episode text, exactly as streamed
-    record.json   # brief, provenance, lint and prompt version
+    draft.md      # the final episode text
+    record.json   # brief, provenance, lint, prompt version and attempts
 ```
 
-`record.json` carries `schemaVersion` (currently 3), the directory id, the creation
-time in UTC, `promptVersion`, the full brief (including cast and constraints), a
-`request` object (`maxTokens`, optional `providerId`/`modelId`, `temperature`, `seed`,
-`promptHash`), the draft's actual provider/model/request id, token usage and finish
-reason, a `timing` object (`durationMs`, `firstTokenMs`), an `engine` object
-(`providerVersion`, `backend`, `device`) and the lint report. A `rating` object
-(`score`, `notes`, `ratedAt`) appears once the draft is rated. The text lives in
-`draft.md` so it stays diffable and editable. Same-second runs get a numeric suffix
-rather than overwriting each other. `promptHash` is the SHA-256 of the assembled system
-and user messages, so a draft stays tied to the exact prompt even after the template
-changes. Records written before schema 2 have no `request` object; records before
-schema 3 have no `timing` or `engine` object. Both remain readable by `compare`.
+`record.json` carries `schemaVersion` (currently 4), the directory id, the creation
+time in UTC, `promptVersion` (the final attempt's template), the full brief
+(including cast and constraints), a `request` object (`maxTokens`, optional
+`providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
+provider/model/request id, token usage and finish reason, a `timing` object
+(`durationMs`, `firstTokenMs`), an `engine` object (`providerVersion`, `backend`,
+`device`) and the lint report. When a typed repair ran, an `attempts` array records
+each completed attempt: `number`, `kind` (`initial` or `repair`), its
+`promptVersion`, request/provider/model provenance, finish reason, usage, prompt
+hash and lint report. A `rating` object (`score`, `notes`, `ratedAt`) appears once
+the draft is rated. The text lives in `draft.md` so it stays diffable and editable.
+Same-second runs get a numeric suffix rather than overwriting each other.
+`promptHash` is the SHA-256 of the assembled system and user messages, so a draft
+stays tied to the exact prompt even after the template changes. Records written
+before schema 2 have no `request` object; records before schema 3 have no `timing`
+or `engine` object; records before schema 4 have no `attempts` array. All remain
+readable by `compare`.
 
 Timing starts when the request is sent. `durationMs` ends at the completed frame;
 `firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the

@@ -47,14 +47,41 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
         _clock = clock;
     }
 
-    public async IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
+    public IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
 
-        var messages = _promptBuilder.Build(brief);
+        return StreamAsync(
+            brief, _promptBuilder.Build(brief), target, cancellationToken);
+    }
+
+    public IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
+        EpisodeBrief brief,
+        EpisodeDraft previousDraft,
+        IReadOnlyList<string> findings,
+        InferenceTarget? target = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        ArgumentNullException.ThrowIfNull(previousDraft);
+        ArgumentNullException.ThrowIfNull(findings);
+
+        return StreamAsync(
+            brief,
+            _promptBuilder.BuildRepair(brief, previousDraft.Text, findings),
+            target,
+            cancellationToken);
+    }
+
+    private async IAsyncEnumerable<EpisodeDraftEvent> StreamAsync(
+        EpisodeBrief brief,
+        IReadOnlyList<ChatMessage> messages,
+        InferenceTarget? target,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         var parameters = new GenerationParameters
         {
             MaxTokens = _options.EstimateMaxTokens(brief),

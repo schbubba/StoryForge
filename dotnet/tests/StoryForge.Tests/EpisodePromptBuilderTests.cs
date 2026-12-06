@@ -177,6 +177,42 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
+    public void Builds_a_compact_repair_prompt_with_the_findings_and_previous_draft()
+    {
+        var brief = SampleData.Brief(
+            bannedTerms: new[] { "ghost" },
+            requiredMentions: new[] { "sea salt" });
+
+        var messages = _builder.BuildRepair(
+            brief,
+            "A ghost waits.",
+            new[]
+            {
+                "banned_term: Banned term 'ghost' appears 1 time(s).",
+                "required_mention: Required mention 'sea salt' does not appear.",
+            }).ToArray();
+
+        Assert.Equal(2, messages.Length);
+        var user = messages[1].Content!;
+        Assert.Contains("Title: The Quiet Part", user, StringComparison.Ordinal);
+        Assert.Contains("The previous draft failed these typed constraints:", user, StringComparison.Ordinal);
+        Assert.Contains("- banned_term: Banned term 'ghost' appears 1 time(s).", user, StringComparison.Ordinal);
+        Assert.Contains(
+            "- required_mention: Required mention 'sea salt' does not appear.",
+            user,
+            StringComparison.Ordinal);
+        Assert.Contains("Previous draft:\nA ghost waits.", user, StringComparison.Ordinal);
+        Assert.Contains("Rewrite the complete episode", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_repair_prompt_without_findings()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            _builder.BuildRepair(SampleData.Brief(), "A draft.", Array.Empty<string>()));
+    }
+
+    [Fact]
     public void Rejects_a_null_brief()
     {
         Assert.Throws<ArgumentNullException>(() => _builder.Build(null!));

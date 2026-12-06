@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.Core.Drafts;
@@ -147,6 +148,203 @@ public sealed class DraftCommandTests
             await Assert.ThrowsAsync<ArgumentException>(
                 () => command.ExecuteAsync(briefPath, new StringWriter(), new StringWriter()));
             Assert.Null(drafting.LastBrief);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Repairs_once_when_only_typed_constraints_fail()
+    {
+        const string json = """
+            { "title": "Salt", "premise": "A cook waits.", "bannedTerms": ["ghost"], "requiredMentions": ["sea salt"] }
+            """;
+        var briefPath = await WriteBriefAsync(json);
+        var brief = BriefFile.Parse(json);
+        var initial = SampleData.Draft(brief) with
+        {
+            Text = "A ghost waits.",
+            RequestId = "req_initial",
+        };
+        var repair = SampleData.Draft(brief) with
+        {
+            Text = "The sea salt waits.",
+            RequestId = "req_repair",
+        };
+        var drafting = new FakeDraftingService(
+            new EpisodeDraftEvent[] { new EpisodeDraftCompleted(initial) },
+            new EpisodeDraftEvent[] { new EpisodeDraftCompleted(repair) });
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(briefPath, output, error);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal($"The sea salt waits.{Environment.NewLine}", output.ToString());
+            Assert.Equal(1, drafting.DraftCallCount);
+            Assert.Equal(1, drafting.RepairCallCount);
+            Assert.Same(initial, drafting.LastRepairPreviousDraft);
+            Assert.Collection(
+                drafting.LastRepairFindings,
+                finding => Assert.StartsWith("banned_term:", finding, StringComparison.Ordinal),
+                finding => Assert.StartsWith("required_mention:", finding, StringComparison.Ordinal));
+            Assert.Contains("repair: attempting 2 typed finding(s) once", error.ToString(), StringComparison.Ordinal);
+            Assert.Contains("repair: completed request=req_repair lint=passed", error.ToString(), StringComparison.Ordinal);
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            Assert.Equal(
+                "The sea salt waits.",
+                await File.ReadAllTextAsync(Path.Combine(directory, "draft.md")));
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            var record = document.RootElement;
+            Assert.Equal(EpisodePromptBuilder.RepairVersion, record.GetProperty("promptVersion").GetString());
+            Assert.True(record.GetProperty("lint").GetProperty("passed").GetBoolean());
+
+            var attempts = record.GetProperty("attempts").EnumerateArray().ToArray();
+            Assert.Equal(2, attempts.Length);
+            Assert.Equal("initial", attempts[0].GetProperty("kind").GetString());
+            Assert.Equal("req_initial", attempts[0].GetProperty("requestId").GetString());
+            Assert.Equal(EpisodePromptBuilder.Version, attempts[0].GetProperty("promptVersion").GetString());
+            Assert.False(attempts[0].GetProperty("lint").GetProperty("passed").GetBoolean());
+            Assert.Equal(2, attempts[0].GetProperty("lint").GetProperty("findings").GetArrayLength());
+            Assert.Equal("repair", attempts[1].GetProperty("kind").GetString());
+            Assert.Equal("req_repair", attempts[1].GetProperty("requestId").GetString());
+            Assert.Equal(
+                EpisodePromptBuilder.RepairVersion,
+                attempts[1].GetProperty("promptVersion").GetString());
+            Assert.True(attempts[1].GetProperty("lint").GetProperty("passed").GetBoolean());
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Does_not_repair_when_lint_fails_on_a_prose_rule()
+    {
+        const string json = """
+            { "title": "Short", "premise": "A cook waits.", "targetWords": 100 }
+            """;
+        var briefPath = await WriteBriefAsync(json);
+        var brief = BriefFile.Parse(json);
+        var initial = SampleData.Draft(brief) with { Text = "A cook waits." };
+        var drafting = new FakeDraftingService(new EpisodeDraftEvent[]
+        {
+            new EpisodeDraftDelta(initial.Text),
+            new EpisodeDraftCompleted(initial),
+        });
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(briefPath, output, error);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal($"A cook waits.{Environment.NewLine}", output.ToString());
+            Assert.Equal(0, drafting.RepairCallCount);
+            Assert.Contains("length_too_short", error.ToString(), StringComparison.Ordinal);
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            Assert.False(document.RootElement.TryGetProperty("attempts", out _));
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Does_not_repair_when_typed_and_prose_errors_are_mixed()
+    {
+        const string json = """
+            { "title": "Mixed", "premise": "A cook waits.", "targetWords": 100, "bannedTerms": ["ghost"] }
+            """;
+        var briefPath = await WriteBriefAsync(json);
+        var brief = BriefFile.Parse(json);
+        var initial = SampleData.Draft(brief) with { Text = "A ghost waits." };
+        var drafting = new FakeDraftingService(new EpisodeDraftEvent[]
+        {
+            new EpisodeDraftCompleted(initial),
+        });
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(briefPath, output, error);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(0, drafting.RepairCallCount);
+            Assert.Contains("length_too_short", error.ToString(), StringComparison.Ordinal);
+            Assert.Contains("banned_term", error.ToString(), StringComparison.Ordinal);
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            Assert.False(document.RootElement.TryGetProperty("attempts", out _));
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Caps_repair_at_one_attempt_when_the_repair_also_fails()
+    {
+        const string json = """
+            { "title": "Still Ghostly", "premise": "A cook waits.", "bannedTerms": ["ghost"] }
+            """;
+        var briefPath = await WriteBriefAsync(json);
+        var brief = BriefFile.Parse(json);
+        var initial = SampleData.Draft(brief) with
+        {
+            Text = "A ghost waits.",
+            RequestId = "req_initial",
+        };
+        var repair = SampleData.Draft(brief) with
+        {
+            Text = "A ghost returns.",
+            RequestId = "req_repair",
+        };
+        var drafting = new FakeDraftingService(
+            new EpisodeDraftEvent[] { new EpisodeDraftCompleted(initial) },
+            new EpisodeDraftEvent[] { new EpisodeDraftCompleted(repair) });
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(briefPath, output, error);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(1, drafting.RepairCallCount);
+            Assert.Equal($"A ghost returns.{Environment.NewLine}", output.ToString());
+            Assert.Contains("repair: completed request=req_repair lint=failed", error.ToString(), StringComparison.Ordinal);
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            Assert.Equal(2, document.RootElement.GetProperty("attempts").GetArrayLength());
+            Assert.False(document.RootElement.GetProperty("lint").GetProperty("passed").GetBoolean());
         }
         finally
         {

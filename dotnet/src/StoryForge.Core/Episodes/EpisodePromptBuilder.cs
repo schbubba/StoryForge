@@ -20,10 +20,13 @@ public sealed class EpisodePromptBuilder
     public const int MaxPromptCharacters = 12_000;
 
     /// <summary>
-    /// Identifier recorded with every draft. Bump it whenever the instructions
-    /// or the brief rendering change, so results map to a template.
+    /// Identifier recorded with every initial draft. Bump it whenever the
+    /// instructions or the brief rendering change, so results map to a template.
     /// </summary>
-    public const string Version = "episode-v2";
+    public const string Version = "episode-v3";
+
+    /// <summary>Identifier recorded when a draft was repaired after typed lint failures.</summary>
+    public const string RepairVersion = "episode-repair-v1";
 
     private const string Instructions =
         "You are drafting one episode of an ongoing episodic drama.\n"
@@ -41,6 +44,54 @@ public sealed class EpisodePromptBuilder
     {
         ArgumentNullException.ThrowIfNull(brief);
 
+        return Compose(Instructions, BuildBriefText(brief));
+    }
+
+    /// <summary>
+    /// Builds a compact repair prompt from the original brief, the failed draft
+    /// and the typed findings the next attempt must fix.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// No findings were supplied or the assembled prompt exceeds
+    /// <see cref="MaxPromptCharacters"/>; it is rejected rather than truncated.
+    /// </exception>
+    public IReadOnlyList<ChatMessage> BuildRepair(
+        EpisodeBrief brief,
+        string previousDraft,
+        IReadOnlyList<string> findings)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        ArgumentException.ThrowIfNullOrWhiteSpace(previousDraft);
+        ArgumentNullException.ThrowIfNull(findings);
+
+        if (findings.Count == 0)
+        {
+            throw new ArgumentException("At least one finding is required.", nameof(findings));
+        }
+
+        var user = new StringBuilder()
+            .Append(BuildBriefText(brief))
+            .Append('\n')
+            .Append("The previous draft failed these typed constraints:\n");
+
+        foreach (var finding in findings)
+        {
+            user.Append("- ").Append(finding).Append('\n');
+        }
+
+        user.Append('\n')
+            .Append("Previous draft:\n")
+            .Append(previousDraft).Append('\n')
+            .Append('\n')
+            .Append("Rewrite the complete episode to fix only these failures. ")
+            .Append("Keep every other brief requirement, the requested length and the same tone. ")
+            .Append("Return only the episode text: no title, headings, notes or commentary.");
+
+        return Compose(Instructions, user.ToString());
+    }
+
+    private static string BuildBriefText(EpisodeBrief brief)
+    {
         var user = new StringBuilder()
             .Append("Title: ").Append(brief.Title).Append('\n')
             .Append("Premise: ").Append(brief.Premise).Append('\n');
@@ -104,19 +155,23 @@ public sealed class EpisodePromptBuilder
                 .Append(EpisodeFormat.SceneDivider).Append('\n');
         }
 
-        var text = user.ToString();
-        var total = Instructions.Length + text.Length;
+        return user.ToString();
+    }
+
+    private static IReadOnlyList<ChatMessage> Compose(string system, string user)
+    {
+        var total = system.Length + user.Length;
         if (total > MaxPromptCharacters)
         {
             throw new ArgumentException(
                 $"The assembled prompt is {total} characters; the limit is {MaxPromptCharacters}.",
-                nameof(brief));
+                nameof(user));
         }
 
         return new[]
         {
-            new ChatMessage { Role = MessageRole.System, Content = Instructions },
-            new ChatMessage { Role = MessageRole.User, Content = text },
+            new ChatMessage { Role = MessageRole.System, Content = system },
+            new ChatMessage { Role = MessageRole.User, Content = user },
         };
     }
 

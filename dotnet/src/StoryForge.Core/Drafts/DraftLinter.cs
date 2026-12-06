@@ -92,7 +92,7 @@ public sealed class DraftLinter
             if (occurrences > 0)
             {
                 findings.Add(Error(
-                    "banned_term",
+                    TypedConstraintLint.BannedTerm,
                     $"Banned term '{term}' appears {Number(occurrences)} time(s)."));
             }
         }
@@ -102,7 +102,7 @@ public sealed class DraftLinter
             if (CountTerm(text, mention) == 0)
             {
                 findings.Add(Error(
-                    "required_mention",
+                    TypedConstraintLint.RequiredMention,
                     $"Required mention '{mention}' does not appear."));
             }
         }
@@ -113,7 +113,7 @@ public sealed class DraftLinter
             if (scenes > maxScenes)
             {
                 findings.Add(Error(
-                    "too_many_scenes",
+                    TypedConstraintLint.TooManyScenes,
                     $"Draft has {Number(scenes)} scenes; the maximum is {Number(maxScenes)}."));
             }
         }
