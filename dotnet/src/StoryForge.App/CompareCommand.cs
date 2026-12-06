@@ -6,15 +6,16 @@ namespace StoryForge.App;
 
 /// <summary>
 /// Prints one row per stored draft, oldest first: project/episode scope,
-/// artifact lineage, length against target, lint verdict, finish reason, tokens,
-/// requested budget, model, engine provenance, speed and prompt version.
+/// artifact type, identity and parent lineage, length against target, lint verdict,
+/// finish reason, tokens, requested budget, model, engine provenance, speed and
+/// prompt version.
 /// </summary>
 /// <remarks>Read-only. Reports what records already say; it runs no inference.</remarks>
 public sealed class CompareCommand
 {
     private static readonly string[] Headers =
     {
-        "id", "title", "project", "episode", "artifact", "parent", "words", "lint",
+        "id", "title", "project", "episode", "artifact", "identity", "parent", "words", "lint",
         "rating", "finish", "tokens", "budget", "model", "engine-version", "backend",
         "device", "duration", "first-token", "prompt",
     };
@@ -52,7 +53,8 @@ public sealed class CompareCommand
                 summary.ProjectId ?? "-",
                 summary.EpisodeId ?? "-",
                 summary.ArtifactType ?? "-",
-                Parent(summary),
+                ArtifactReference.Format(summary.ArtifactId, summary.ArtifactVersion),
+                ArtifactReference.Format(summary.ParentArtifactId, summary.ParentArtifactVersion),
                 summary.TargetWordCount is int target
                     ? $"{Number(summary.WordCount)}/{Number(target)}"
                     : Number(summary.WordCount),
@@ -112,13 +114,6 @@ public sealed class CompareCommand
     }
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
-
-    private static string Parent(DraftRecordSummary summary) =>
-        summary.ParentArtifactId is null
-            ? "-"
-            : summary.ParentArtifactVersion is int version
-                ? $"{summary.ParentArtifactId}@v{version.ToString(CultureInfo.InvariantCulture)}"
-                : summary.ParentArtifactId;
 
     private static string Seconds(double? milliseconds) =>
         milliseconds is double value
