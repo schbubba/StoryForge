@@ -157,7 +157,8 @@ public sealed record Character
 
     /// <summary>
     /// Returns a copy with the relationship replaced when the same target and
-    /// kind already exist, or appended otherwise.
+    /// kind already exist, or appended otherwise. Kind is compared ignoring
+    /// case, and a replaced relationship keeps its stored kind spelling.
     /// </summary>
     public Character WithRelationship(CharacterRelationship relationship)
     {
@@ -171,13 +172,16 @@ public sealed record Character
         }
         else
         {
-            relationships[index] = relationship;
+            relationships[index] = CharacterRelationship.Create(
+                relationships[index].TargetCharacterId,
+                relationships[index].Kind,
+                relationship.Description);
         }
 
         return Copy(relationships, States);
     }
 
-    /// <summary>Finds a relationship by target id and kind.</summary>
+    /// <summary>Finds a relationship by target id and kind, ignoring kind case.</summary>
     public CharacterRelationship? FindRelationship(string targetCharacterId, string kind)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetCharacterId);
@@ -187,7 +191,10 @@ public sealed record Character
         var relationshipKind = kind.Trim();
         return Relationships.FirstOrDefault(relationship =>
             string.Equals(relationship.TargetCharacterId, target, StringComparison.Ordinal)
-            && string.Equals(relationship.Kind, relationshipKind, StringComparison.Ordinal));
+            && string.Equals(
+                relationship.Kind,
+                relationshipKind,
+                StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Returns a copy without the relationship to that target and kind.</summary>
@@ -269,7 +276,7 @@ public sealed record Character
         CharacterRelationship left,
         CharacterRelationship right) =>
         string.Equals(left.TargetCharacterId, right.TargetCharacterId, StringComparison.Ordinal)
-        && string.Equals(left.Kind, right.Kind, StringComparison.Ordinal);
+        && string.Equals(left.Kind, right.Kind, StringComparison.OrdinalIgnoreCase);
 
     private static bool SameScope(CharacterState left, CharacterState right) =>
         string.Equals(left.EpisodeId, right.EpisodeId, StringComparison.Ordinal)
@@ -293,9 +300,9 @@ public sealed record Character
                 $"At most {MaxRelationships} relationships are accepted.");
         }
 
-        var seen = new HashSet<(string, string)>();
-        foreach (var relationship in items)
+        for (var index = 0; index < items.Length; index++)
         {
+            var relationship = items[index];
             if (relationship is null)
             {
                 throw new ArgumentException(
@@ -313,11 +320,11 @@ public sealed record Character
                     nameof(relationships));
             }
 
-            if (!seen.Add((relationship.TargetCharacterId, relationship.Kind)))
+            if (items.Take(index).Any(earlier => SameRelationship(earlier, relationship)))
             {
                 throw new ArgumentException(
                     $"Relationship to '{relationship.TargetCharacterId}' "
-                    + $"with kind '{relationship.Kind}' appears more than once.",
+                    + $"with kind '{relationship.Kind}' appears more than once, ignoring case.",
                     nameof(relationships));
             }
         }

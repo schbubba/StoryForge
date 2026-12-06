@@ -254,4 +254,68 @@ public sealed class CharacterTests
 
         Assert.Throws<ArgumentException>(() => character.FindState("Episode 1", null));
     }
+
+    [Fact]
+    public void Finds_a_relationship_ignoring_kind_case()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            relationships: new[] { CharacterRelationship.Create("ellis", "Former Partner") });
+
+        var found = character.FindRelationship("ellis", "former partner");
+
+        Assert.NotNull(found);
+        Assert.Equal("Former Partner", found!.Kind);
+        Assert.Null(character.FindRelationship("ellis", "sister"));
+    }
+
+    [Fact]
+    public void WithRelationship_keeps_the_first_written_kind_spelling()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            relationships: new[] { CharacterRelationship.Create("ellis", "former partner") });
+
+        var updated = character.WithRelationship(
+            CharacterRelationship.Create("ellis", "Former Partner", "They spoke once."));
+
+        var relationship = Assert.Single(updated.Relationships);
+        Assert.Equal("former partner", relationship.Kind);
+        Assert.Equal("They spoke once.", relationship.Description);
+    }
+
+    [Fact]
+    public void WithoutRelationship_matches_kind_case_insensitively()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            relationships: new[] { CharacterRelationship.Create("ellis", "former partner") });
+
+        var reduced = character.WithoutRelationship("ellis", "FORMER PARTNER");
+
+        Assert.Empty(reduced.Relationships);
+        Assert.Single(character.Relationships);
+    }
+
+    [Fact]
+    public void Create_rejects_kinds_that_differ_only_in_case()
+    {
+        var error = Assert.Throws<ArgumentException>(() => Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            relationships: new[]
+            {
+                CharacterRelationship.Create("ellis", "former partner"),
+                CharacterRelationship.Create("ellis", "Former Partner"),
+            }));
+
+        Assert.Contains("ignoring case", error.Message, StringComparison.Ordinal);
+    }
 }

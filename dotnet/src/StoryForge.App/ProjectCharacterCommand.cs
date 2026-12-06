@@ -291,7 +291,8 @@ public sealed class ProjectCharacterCommand
         await output.WriteLineAsync($"project: {projectId}").ConfigureAwait(false);
         await output.WriteLineAsync($"character: {character.Id}").ConfigureAwait(false);
         await output.WriteLineAsync(
-                $"relationship: {relationship.TargetCharacterId}\t{relationship.Kind}")
+                $"relationship: {relationship.TargetCharacterId}\t"
+                + (existing?.Kind ?? relationship.Kind))
             .ConfigureAwait(false);
         return 0;
     }

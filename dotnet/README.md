@@ -378,7 +378,9 @@ id or name already in the bible, or a missing character, exits 3.
 `project character relate` sets a relationship by `--target` and `--kind`, updating
 the description when that pair already exists instead of adding a duplicate; an
 omitted `--description` keeps the stored description and an empty one clears it.
-`unrelate` removes that pair. `project character state set` writes the whole state for
+`unrelate` removes that pair. Kinds are compared ignoring case: relating a pair that
+already exists as `Former Partner` from `former partner` updates it and keeps the
+first-written spelling, and a bible holding both spellings is rejected on load. `project character state set` writes the whole state for
 one `--episode` and optional `--scene` (no scene means the whole episode), keeping the
 lists whose options were omitted, and `state clear` removes that state. Clothing,
 injuries and temporary knowledge are authored with `--clothing`, `--injury` and
