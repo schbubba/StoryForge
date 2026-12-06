@@ -408,6 +408,41 @@ public sealed class ProjectGraphCommandTests
     }
 
     [Fact]
+    public async Task Reports_unlinked_when_identity_attach_fails_after_graph_commit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var (store, projectPath) = await CreateProjectWithEpisodeAsync(root);
+            await WriteRecordAsync(
+                projectPath,
+                "legacy-v7",
+                schemaVersion: 7,
+                episodeId: "episode-1",
+                withIdentity: false);
+            Directory.CreateDirectory(Path.Combine(
+                projectPath, "drafts", "legacy-v7", "record.json.tmp"));
+            var command = NewCommand(store);
+            var output = new StringWriter();
+
+            var code = await command.BackfillAsync("demo", dryRun: false, output);
+
+            Assert.Equal(3, code);
+            Assert.Contains("unlinked: 1", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains(
+                "graph node committed but identity attach failed",
+                output.ToString(),
+                StringComparison.Ordinal);
+            Assert.Single((await Repository(projectPath).LoadAsync()).Nodes);
+            Assert.Null((await ReadIdentityAsync(projectPath, "legacy-v7")).ArtifactId);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reports_a_malformed_record_and_keeps_scanning()
     {
         var root = NewRoot();

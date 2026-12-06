@@ -303,7 +303,7 @@ public sealed class ProjectGraphCommand
                 }
                 catch (Exception exception) when (
                     exception is IOException or InvalidDataException or ArgumentException
-                    or InvalidOperationException)
+                    or InvalidOperationException or UnauthorizedAccessException)
                 {
                     unlinked++;
                     await WriteSkipAsync(
