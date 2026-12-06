@@ -15,11 +15,29 @@ public enum LintSeverity
     Error,
 }
 
+/// <summary>Stable lint codes for constraints that can be repaired deterministically.</summary>
+public static class TypedConstraintLint
+{
+    public const string BannedTerm = "banned_term";
+
+    public const string RequiredMention = "required_mention";
+
+    public const string TooManyScenes = "too_many_scenes";
+
+    /// <summary>Whether a finding can be fixed by rewriting against its typed brief fields.</summary>
+    public static bool IsTypedConstraint(string code) =>
+        code is BannedTerm or RequiredMention or TooManyScenes;
+}
+
 /// <summary>One deterministic finding about a draft.</summary>
 /// <param name="Code">Stable identifier, for example <c>cast_missing</c>.</param>
 /// <param name="Severity">How serious the finding is.</param>
 /// <param name="Message">Human-readable explanation with the numbers behind it.</param>
-public sealed record LintFinding(string Code, LintSeverity Severity, string Message);
+public sealed record LintFinding(string Code, LintSeverity Severity, string Message)
+{
+    /// <summary>Whether this finding is one of the typed brief constraints.</summary>
+    public bool IsTypedConstraint => TypedConstraintLint.IsTypedConstraint(Code);
+}
 
 /// <summary>Deterministic checks of one draft against its brief.</summary>
 /// <remarks>

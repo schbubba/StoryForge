@@ -19,4 +19,23 @@ public interface IEpisodeDraftingService
         EpisodeBrief brief,
         InferenceTarget? target = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Streams one repair attempt for a draft that failed typed lint constraints.
+    /// </summary>
+    /// <param name="previousDraft">The failed draft the repair must replace.</param>
+    /// <param name="findings">Formatted typed findings, one line each, to include in the prompt.</param>
+    /// <param name="target">
+    /// Provider and/or model to request; unset values are chosen by the service.
+    /// </param>
+    /// <remarks>
+    /// This is a separate operation so the service never retries on its own; the
+    /// orchestration layer decides whether a typed failure is repairable.
+    /// </remarks>
+    IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
+        EpisodeBrief brief,
+        EpisodeDraft previousDraft,
+        IReadOnlyList<string> findings,
+        InferenceTarget? target = null,
+        CancellationToken cancellationToken = default);
 }

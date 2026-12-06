@@ -333,6 +333,36 @@ public sealed class EpisodeDraftingServiceTests
     }
 
     [Fact]
+    public async Task Sends_a_repair_prompt_with_the_failed_draft_and_findings()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("repaired"),
+            SampleData.Done());
+        var service = CreateService(client);
+        var brief = SampleData.Brief(
+            bannedTerms: new[] { "ghost" },
+            requiredMentions: new[] { "sea salt" });
+        var previous = SampleData.Draft(brief) with { Text = "A ghost waits." };
+        var findings = new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." };
+
+        var events = await CollectAsync(service.RepairAsync(brief, previous, findings));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        var user = request.Messages[1].Content!;
+        Assert.Contains("Previous draft:\nA ghost waits.", user, StringComparison.Ordinal);
+        Assert.Contains(findings[0], user, StringComparison.Ordinal);
+        Assert.Contains("Must mention: sea salt", user, StringComparison.Ordinal);
+        Assert.Equal(1680, request.Parameters.MaxTokens);
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal("repaired", draft.Text);
+        Assert.Equal(
+            EpisodePromptBuilder.ComputeHash(_promptBuilder.BuildRepair(brief, previous.Text, findings)),
+            draft.PromptHash);
+    }
+
+    [Fact]
     public void Rejects_a_temperature_outside_the_supported_range()
     {
         var client = new FakeInferenceClient();
