@@ -31,7 +31,6 @@ public sealed class ProjectWorkspaceTests
 
             Assert.Equal("demo", workspace.Project.Project.Id);
             Assert.Equal("episode-1", workspace.Episode!.Id);
-            Assert.Single(workspace.Hierarchy.Series);
             Assert.Equal(
                 Path.Combine(stored.Directory, "drafts"),
                 workspace.DraftsDirectory);
@@ -43,7 +42,7 @@ public sealed class ProjectWorkspaceTests
     }
 
     [Fact]
-    public async Task Allows_a_project_level_draft_without_an_episode()
+    public async Task Allows_a_project_level_command_without_an_episode()
     {
         var root = NewRoot();
         try

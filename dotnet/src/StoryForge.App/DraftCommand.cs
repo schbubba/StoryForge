@@ -44,19 +44,25 @@ public sealed class DraftCommand
     /// fails only on typed brief constraints, makes one repair attempt with those
     /// findings and records both attempts, including a repair that failed.
     /// </summary>
-    public Task<int> ExecuteAsync(
+    public async Task<int> ExecuteAsync(
         string briefPath,
         InferenceTarget target,
         TextWriter output,
         TextWriter error,
-        CancellationToken cancellationToken = default) =>
-        ExecuteCoreAsync(
-            briefPath, target, _store, projectId: null, episodeId: null,
-            output, error, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
+
+        var brief = await BriefFile.ReadAsync(briefPath, cancellationToken).ConfigureAwait(false);
+        return await ExecuteAsync(
+                brief, target, _store, projectId: null, episodeId: null,
+                output, error, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     /// <summary>Streams a draft into a selected project or episode scope.</summary>
     public Task<int> ExecuteAsync(
-        string briefPath,
+        EpisodeBrief brief,
         InferenceTarget target,
         DraftStore store,
         string? projectId,
@@ -65,11 +71,11 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken = default) =>
         ExecuteCoreAsync(
-            briefPath, target, store, projectId, episodeId,
+            brief, target, store, projectId, episodeId,
             output, error, cancellationToken);
 
     private async Task<int> ExecuteCoreAsync(
-        string briefPath,
+        EpisodeBrief brief,
         InferenceTarget target,
         DraftStore store,
         string? projectId,
@@ -78,13 +84,12 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(store);
-        ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
 
-        var brief = await BriefFile.ReadAsync(briefPath, cancellationToken).ConfigureAwait(false);
         var typedConstraintsExist = brief.BannedTerms.Count > 0
             || brief.RequiredMentions.Count > 0
             || brief.MaxScenes is not null;

@@ -163,6 +163,13 @@ public static class Application
             var target = new InferenceTarget(parsed.ProviderId, parsed.ModelId);
             try
             {
+                // Read the brief before opening a project for writing. An
+                // unusable brief must not migrate the project database.
+                EpisodeBrief? draftBrief = parsed.Kind == CommandKind.Draft
+                    ? await BriefFile.ReadAsync(parsed.BriefPath!, cancellation.Token)
+                        .ConfigureAwait(false)
+                    : null;
+
                 ProjectWorkspace? workspace = null;
                 if ((parsed.Kind is CommandKind.Draft or CommandKind.Validate)
                     && parsed.ProjectId is not null)
@@ -188,7 +195,7 @@ public static class Application
                     CommandKind.Draft => await host.Services
                         .GetRequiredService<DraftCommand>()
                         .ExecuteAsync(
-                            parsed.BriefPath!,
+                            draftBrief!,
                             target,
                             draftStore,
                             workspace?.Project.Project.Id,

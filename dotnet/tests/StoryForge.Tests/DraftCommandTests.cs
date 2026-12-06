@@ -74,7 +74,7 @@ public sealed class DraftCommandTests
             var error = new StringWriter();
 
             var exitCode = await command.ExecuteAsync(
-                briefPath,
+                await BriefFile.ReadAsync(briefPath),
                 new InferenceTarget(),
                 store,
                 "demo",

@@ -175,8 +175,8 @@ CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_U
 `StoryForge.App` is a thin console host for the first application use case: turn an
 episode brief into a draft, streamed from the inference service. `StoryForge.Core`
 holds the brief, the prompt builder, the drafting service, the lint and the record
-shape; the host writes each run to disk. There is still no project, episode or
-database layer.
+shape; the host writes each run to disk. Flat drafts remain supported, while
+`--project` links a run to a project and optional episode in its SQLite database.
 
 ```bash
 cd dotnet
@@ -190,8 +190,8 @@ STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
 # --drafts <dir> writes records somewhere other than ./drafts
 # --provider <id> and --model <id> pin the service selection for one run
 
-# Project-scoped draft: resolves the project hierarchy and writes under
-# projects/demo/drafts/. --episode is optional.
+# Project-scoped draft: resolves the project and optional episode, then writes
+# under projects/demo/drafts/.
 dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json \
   --project demo --episode episode-1
 
@@ -324,12 +324,17 @@ the draft and its record are still saved, and the findings say why it is weak.
 
 ### Draft records
 
-Every completed run writes one directory under `drafts/` (or `--drafts`):
+Every completed flat run writes one directory under `drafts/` (or `--drafts`).
+A project-scoped run writes the same layout under `projects/<id>/drafts/`:
 
 ```text
 drafts/20261206T093000Z-req9/
     draft.md      # the final episode text
     record.json   # brief, provenance, lint, prompt version and attempts
+
+projects/demo/drafts/20261206T093000Z-req9/
+    draft.md
+    record.json   # also carries projectId and, when selected, episodeId
 ```
 
 `record.json` carries `schemaVersion` (currently 6), the directory id, the creation

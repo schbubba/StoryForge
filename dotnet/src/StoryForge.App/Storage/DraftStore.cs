@@ -313,8 +313,6 @@ public sealed class DraftStore
             Id = RequiredString(record, "id"),
             CreatedAt = record.GetProperty("createdAt").GetDateTimeOffset(),
             Title = RequiredString(record.GetProperty("brief"), "title"),
-            ProjectId = OptionalString(record, "projectId"),
-            EpisodeId = OptionalString(record, "episodeId"),
             ProviderId = OptionalString(draft, "providerId"),
             ModelId = OptionalString(draft, "modelId"),
             WordCount = lint.GetProperty("wordCount").GetInt32(),
