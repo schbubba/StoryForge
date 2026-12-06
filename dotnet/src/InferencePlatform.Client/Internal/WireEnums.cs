@@ -1,0 +1,99 @@
+using Contract = InferencePlatform.Contracts.Models;
+using Wire = InferencePlatform.Generated.Models;
+
+namespace InferencePlatform.Client.Internal;
+
+/// <summary>
+/// Explicit enum bridges between generated wire enums and the published
+/// contract enums. Explicit switches are used rather than name parsing so a
+/// generator rename becomes a compile error instead of a silent remap.
+/// </summary>
+internal static class WireEnums
+{
+    public static Contract.ModelState ToContract(Wire.ModelState? value) => value switch
+    {
+        Wire.ModelState.Not_loaded => Contract.ModelState.NotLoaded,
+        Wire.ModelState.Loading => Contract.ModelState.Loading,
+        Wire.ModelState.Loaded => Contract.ModelState.Loaded,
+        Wire.ModelState.Unloading => Contract.ModelState.Unloading,
+        Wire.ModelState.Unmanaged => Contract.ModelState.Unmanaged,
+        Wire.ModelState.Error => Contract.ModelState.Error,
+        _ => Contract.ModelState.Unknown,
+    };
+
+    public static Contract.ProviderStatus ToContract(Wire.ProviderStatus? value) => value switch
+    {
+        Wire.ProviderStatus.Available => Contract.ProviderStatus.Available,
+        Wire.ProviderStatus.Degraded => Contract.ProviderStatus.Degraded,
+        Wire.ProviderStatus.Unavailable => Contract.ProviderStatus.Unavailable,
+        Wire.ProviderStatus.Error => Contract.ProviderStatus.Error,
+        _ => Contract.ProviderStatus.Unknown,
+    };
+
+    public static Contract.HealthStatus ToContract(Wire.HealthStatus? value) => value switch
+    {
+        Wire.HealthStatus.Healthy => Contract.HealthStatus.Healthy,
+        Wire.HealthStatus.Degraded => Contract.HealthStatus.Degraded,
+        Wire.HealthStatus.Unhealthy => Contract.HealthStatus.Unhealthy,
+        _ => Contract.HealthStatus.Unknown,
+    };
+
+    public static Contract.FinishReason ToContract(Wire.FinishReason? value) => value switch
+    {
+        Wire.FinishReason.Stop => Contract.FinishReason.Stop,
+        Wire.FinishReason.Length => Contract.FinishReason.Length,
+        Wire.FinishReason.Tool_calls => Contract.FinishReason.ToolCalls,
+        Wire.FinishReason.Content_filter => Contract.FinishReason.ContentFilter,
+        Wire.FinishReason.Error => Contract.FinishReason.Error,
+        _ => Contract.FinishReason.Unknown,
+    };
+
+    public static Contract.Modality ToContract(Wire.Modality? value) => value switch
+    {
+        Wire.Modality.Image => Contract.Modality.Image,
+        Wire.Modality.Audio => Contract.Modality.Audio,
+        _ => Contract.Modality.Text,
+    };
+
+    public static Wire.MessageRole ToWire(Contract.MessageRole value) => value switch
+    {
+        Contract.MessageRole.System => Wire.MessageRole.System,
+        Contract.MessageRole.User => Wire.MessageRole.User,
+        Contract.MessageRole.Assistant => Wire.MessageRole.Assistant,
+        Contract.MessageRole.Tool => Wire.MessageRole.Tool,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown message role."),
+    };
+
+    public static Wire.ToolChoice ToWire(Contract.ToolChoice value) => value switch
+    {
+        Contract.ToolChoice.Auto => Wire.ToolChoice.Auto,
+        Contract.ToolChoice.None => Wire.ToolChoice.None,
+        Contract.ToolChoice.Required => Wire.ToolChoice.Required,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown tool choice."),
+    };
+
+    public static Wire.ResponseFormatType ToWire(Contract.ResponseFormatType value) => value switch
+    {
+        Contract.ResponseFormatType.Text => Wire.ResponseFormatType.Text,
+        Contract.ResponseFormatType.JsonObject => Wire.ResponseFormatType.Json_object,
+        Contract.ResponseFormatType.JsonSchema => Wire.ResponseFormatType.Json_schema,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown response format."),
+    };
+
+    public static Wire.Capability ToWire(Contract.Capability value) => value switch
+    {
+        Contract.Capability.TextGeneration => Wire.Capability.Text_generation,
+        Contract.Capability.Chat => Wire.Capability.Chat,
+        Contract.Capability.Streaming => Wire.Capability.Streaming,
+        Contract.Capability.StructuredOutput => Wire.Capability.Structured_output,
+        Contract.Capability.ToolCalling => Wire.Capability.Tool_calling,
+        Contract.Capability.MessageNames => Wire.Capability.Message_names,
+        Contract.Capability.ModelLoading => Wire.Capability.Model_loading,
+        Contract.Capability.Logprobs => Wire.Capability.Logprobs,
+        Contract.Capability.StopSequences => Wire.Capability.Stop_sequences,
+        Contract.Capability.Seed => Wire.Capability.Seed,
+        Contract.Capability.TopK => Wire.Capability.Top_k,
+        Contract.Capability.Penalties => Wire.Capability.Penalties,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown capability."),
+    };
+}

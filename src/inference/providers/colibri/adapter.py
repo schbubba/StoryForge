@@ -1,0 +1,610 @@
+"""Colibri provider adapter.
+
+Colibri owns its model process, its scheduler and its KV cache. This adapter
+therefore never loads or unloads models and never duplicates generation logic; it
+discovers models and capabilities over HTTP and translates between the common
+contracts and Colibri's OpenAI-compatible API.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import time
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
+
+from ...configuration.settings import ColibriSettings, ServiceSettings
+from ...contracts.capabilities import (
+    Capability,
+    ModelCapabilities,
+    ProviderCapabilities,
+)
+from ...contracts.exceptions import (
+    CapabilityNotSupportedError,
+    ProviderExecutionError,
+    ProviderProtocolError,
+    ProviderUnavailableError,
+)
+from ...contracts.models import (
+    FinishReason,
+    HealthReport,
+    HealthStatus,
+    ModelInfo,
+    ModelState,
+    ProviderInfo,
+    ProviderStatus,
+    ToolCall,
+    Usage,
+)
+from ...contracts.requests import InferenceRequest
+from ...contracts.responses import InferenceOutput, InferenceResponse, StreamChunk
+from ...monitoring.logging import get_logger
+from ..base import InferenceProvider, require_request_supported
+from .client import COLIBRI_BASE_URL_ENV, ColibriHTTPClient
+
+logger = get_logger(__name__)
+
+_FINISH_REASONS = {
+    "stop": FinishReason.STOP,
+    "length": FinishReason.LENGTH,
+    "tool_calls": FinishReason.TOOL_CALLS,
+    "content_filter": FinishReason.CONTENT_FILTER,
+}
+
+_NO_TOOL_NOTE = (
+    "Tool calling is enabled per model with INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS; "
+    "the engine must support it (GLM, Kimi K3, Qwen3.x, DeepSeek V4, MiMo)."
+)
+
+
+def _map_finish(reason: str | None) -> FinishReason | None:
+    if reason is None:
+        return None
+    return _FINISH_REASONS.get(reason, FinishReason.UNKNOWN)
+
+
+def _parse_usage(payload: Any) -> Usage | None:
+    if not isinstance(payload, dict):
+        return None
+    try:
+        return Usage(
+            prompt_tokens=int(payload.get("prompt_tokens") or 0),
+            completion_tokens=int(payload.get("completion_tokens") or 0),
+            total_tokens=int(payload.get("total_tokens") or 0),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+class ColibriProvider(InferenceProvider):
+    provider_id = "colibri"
+    description = "HTTP adapter for the external Colibri (coli serve) inference engine."
+    transport = "http"
+
+    def __init__(
+        self,
+        settings: ColibriSettings,
+        client: ColibriHTTPClient | None = None,
+    ) -> None:
+        self._settings = settings
+        self.display_name = settings.display_name
+        self._client = client or ColibriHTTPClient(
+            base_url=settings.base_url,
+            api_key=settings.api_key,
+            timeout=settings.request_timeout_seconds,
+            connect_timeout=settings.connect_timeout_seconds,
+            health_timeout=settings.health_timeout_seconds,
+            discovery_timeout=settings.discovery_timeout_seconds,
+            verify_tls=settings.verify_tls,
+        )
+        self._server_version: str | None = None
+        #: Capabilities from the most recent successful discovery. Nothing is
+        #: claimed before the first model list; an empty list clears them.
+        self._model_capabilities: set[str] = set()
+        super().__init__()
+
+    # -- identity ----------------------------------------------------------
+    @property
+    def version(self) -> str:
+        return self._server_version or "external"
+
+    def capabilities(self) -> ProviderCapabilities:
+        return ProviderCapabilities(
+            values=sorted(self._model_capabilities),
+            discovers_models=True,
+            reports_hardware=False,
+            manages_model_lifecycle=False,
+            max_concurrency=1,
+            notes=[
+                "Colibri serves one model per process; this service cannot load or unload it.",
+                "Structured output, when enabled for a model, covers JSON object responses; "
+                "json_schema is not verified and is rejected with a capability error.",
+                "Token penalties are refused by Colibri and rejected locally.",
+                "Seed control and top_k are not honoured by Colibri and are "
+                "rejected locally instead of being silently dropped.",
+                "Unadvertised capabilities are rejected, never silently ignored.",
+                "Provider-level capability values follow the latest successful "
+                "model discovery, so nothing is claimed before the first list "
+                "and an empty list clears them.",
+                "Provider token log probabilities are not exposed through this adapter.",
+                _NO_TOOL_NOTE,
+            ],
+        )
+
+    # -- health ------------------------------------------------------------
+    async def health(self) -> HealthReport:
+        started = time.perf_counter()
+        if not self._client.configured:
+            return HealthReport(
+                status=HealthStatus.UNHEALTHY,
+                message="Colibri endpoint is not configured",
+                latency_ms=round((time.perf_counter() - started) * 1000, 2),
+                details={"environment_variable": COLIBRI_BASE_URL_ENV},
+            )
+        try:
+            result = await self._client.health()
+        except Exception as exc:  # noqa: BLE001 - health must report, not raise
+            logger.warning(
+                "Colibri health probe failed",
+                extra={
+                    "provider_id": self.provider_id,
+                    "base_url": self._client.base_url,
+                    "error": type(exc).__name__,
+                    "error_message": getattr(exc, "message", str(exc)),
+                },
+            )
+            timed_out = getattr(exc, "code", None) == "provider_timeout"
+            return HealthReport(
+                status=HealthStatus.UNHEALTHY,
+                message=(
+                    "Colibri health check timed out"
+                    if timed_out
+                    else "Colibri health check failed"
+                ),
+                latency_ms=round((time.perf_counter() - started) * 1000, 2),
+                details={},
+            )
+
+        latency = round((time.perf_counter() - started) * 1000, 2)
+        body = result.body if isinstance(result.body, dict) else {}
+        if result.status_code == 200:
+            self._server_version = str(body.get("version")) if body.get("version") else None
+            logger.debug(
+                "Colibri health check succeeded",
+                extra={
+                    "provider_id": self.provider_id,
+                    "base_url": self._client.base_url,
+                    "server": body,
+                },
+            )
+            return HealthReport(
+                status=HealthStatus.HEALTHY,
+                message="Colibri server is responding",
+                latency_ms=latency,
+                details={},
+            )
+        if result.status_code == 503:
+            state = body.get("status") or "unavailable"
+            logger.warning(
+                "Colibri health check reported degraded",
+                extra={
+                    "provider_id": self.provider_id,
+                    "base_url": self._client.base_url,
+                    "server": body,
+                },
+            )
+            public_state = "restarting" if state == "restarting" else "unavailable"
+            return HealthReport(
+                status=HealthStatus.DEGRADED,
+                message=f"Colibri engine is {public_state}",
+                latency_ms=latency,
+                details={},
+            )
+        if result.status_code in (401, 403):
+            logger.warning(
+                "Colibri health check rejected this service's credentials",
+                extra={
+                    "provider_id": self.provider_id,
+                    "base_url": self._client.base_url,
+                    "status_code": result.status_code,
+                },
+            )
+            return HealthReport(
+                status=HealthStatus.UNHEALTHY,
+                message="Colibri rejected this service's credentials",
+                latency_ms=latency,
+                details={"status_code": result.status_code},
+            )
+        logger.warning(
+            "Colibri health check failed",
+            extra={
+                "provider_id": self.provider_id,
+                "base_url": self._client.base_url,
+                "status_code": result.status_code,
+                "server": body,
+            },
+        )
+        return HealthReport(
+            status=HealthStatus.UNHEALTHY,
+            message=f"Colibri health check returned HTTP {result.status_code}",
+            latency_ms=latency,
+            details={},
+        )
+
+    async def is_available(self) -> bool:
+        return (await self.health()).is_available
+
+    # -- models ------------------------------------------------------------
+    async def discover_models(self) -> Sequence[ModelInfo]:
+        # Clear before the request: a failed refresh must not leave capabilities
+        # from an older model set advertised.
+        self._model_capabilities.clear()
+        if not self._client.configured:
+            raise ProviderUnavailableError(
+                "Colibri endpoint is not configured",
+                provider_id=self.provider_id,
+                details={"environment_variable": COLIBRI_BASE_URL_ENV},
+            )
+        entries = await self._client.list_models()
+        models = [self._to_model_info(entry) for entry in entries]
+        # Replace, rather than accumulate: a model disappearing from the server
+        # must also remove its capabilities from the provider description.
+        self._model_capabilities = {
+            value for model in models for value in model.capabilities.values
+        }
+        logger.debug(
+            "Discovered Colibri models",
+            extra={"count": len(models), "models": [model.model_id for model in models]},
+        )
+        return models
+
+    @staticmethod
+    def _enabled(model_id: str, patterns: Sequence[str]) -> bool:
+        """Whether an optional feature was verified for this model."""
+        return any(fnmatch.fnmatch(model_id, pattern) for pattern in patterns)
+
+    def _tools_enabled(self, model_id: str) -> bool:
+        return self._enabled(model_id, self._settings.tool_capable_models)
+
+    def _to_model_info(self, entry: dict[str, Any]) -> ModelInfo:
+        model_id = str(entry.get("id") or "").strip()
+        if not model_id:
+            raise ProviderProtocolError(
+                "Colibri returned a model without an 'id'",
+                provider_id=self.provider_id,
+                details={"entry_keys": sorted(entry)},
+            )
+        tools = self._tools_enabled(model_id)
+        structured_output = self._enabled(
+            model_id, self._settings.structured_output_capable_models
+        )
+        notes = [
+            "Model lifecycle is owned by the Colibri process, not this service.",
+            "Optional engine features are claimed only for models enabled by "
+            "configuration, never for every model.",
+        ]
+        if structured_output:
+            notes.append(
+                "JSON object responses enabled by configuration; json_schema is rejected."
+            )
+        if tools:
+            notes.append("Tool calling enabled by configuration for this model.")
+        # Only what every Colibri model can do is unconditional. Stop sequences,
+        # JSON object output and message names depend on the engine build and the
+        # chat template, so each is opt-in per model.
+        values = {
+            Capability.TEXT_GENERATION.value,
+            Capability.CHAT.value,
+            Capability.STREAMING.value,
+        }
+        if self._enabled(model_id, self._settings.stop_sequence_capable_models):
+            values.add(Capability.STOP_SEQUENCES.value)
+        if structured_output:
+            values.add(Capability.STRUCTURED_OUTPUT.value)
+        if self._enabled(model_id, self._settings.message_name_capable_models):
+            values.add(Capability.MESSAGE_NAMES.value)
+        if tools:
+            values.add(Capability.TOOL_CALLING.value)
+        capabilities = ModelCapabilities(values=sorted(values), notes=notes)
+        context_window = entry.get("context_length") or entry.get("max_model_len")
+        max_output = entry.get("max_tokens")
+        known = {
+            "id",
+            "object",
+            "created",
+            "owned_by",
+            "context_length",
+            "max_model_len",
+            "max_tokens",
+        }
+        return ModelInfo(
+            model_id=model_id,
+            provider_id=self.provider_id,
+            display_name=str(entry.get("name") or model_id),
+            family=str(entry["owned_by"]) if entry.get("owned_by") else None,
+            state=ModelState.UNMANAGED,
+            capabilities=capabilities,
+            context_window=(
+                int(context_window)
+                if isinstance(context_window, (int, float))
+                else None
+            ),
+            max_output_tokens=int(max_output) if isinstance(max_output, (int, float)) else None,
+            format="gguf-or-native",
+            metadata={
+                "engine": "colibri",
+                "owned_by": entry.get("owned_by"),
+                "created": entry.get("created"),
+                "raw": {key: value for key, value in entry.items() if key not in known},
+            },
+        )
+
+    # -- lifecycle ---------------------------------------------------------
+    async def load_model(self, model_id: str, options: Any = None) -> ModelInfo:
+        raise CapabilityNotSupportedError(
+            "Colibri owns its model process; start 'coli serve' with the model you want",
+            provider_id=self.provider_id,
+            model_id=model_id,
+        )
+
+    async def unload_model(self, model_id: str) -> None:
+        raise CapabilityNotSupportedError(
+            "Colibri owns its model process; this service cannot unload it",
+            provider_id=self.provider_id,
+            model_id=model_id,
+        )
+
+    # -- inference ---------------------------------------------------------
+    async def infer(self, request: InferenceRequest, model: ModelInfo) -> InferenceResponse:
+        self._check_request_supported(model, request)
+        payload = self._payload(request, model, stream=False)
+        started = time.perf_counter()
+        body = await self._client.chat_completion(payload)
+        return self._normalise(body, request, model, started)
+
+    async def stream(
+        self, request: InferenceRequest, model: ModelInfo
+    ) -> AsyncIterator[StreamChunk]:
+        if not model.capabilities.supports(Capability.STREAMING):
+            raise CapabilityNotSupportedError(
+                "This Colibri model does not support streaming",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+            )
+        self._check_request_supported(model, request, streaming=True)
+        payload = self._payload(request, model, stream=True)
+
+        index = 0
+        async for frame in self._client.stream_chat_completion(payload):
+            if isinstance(frame.get("error"), dict):
+                error = frame["error"]
+                raise ProviderExecutionError(
+                    f"Colibri reported an in-stream error: {error.get('message') or error}",
+                    provider_id=self.provider_id,
+                    model_id=model.model_id,
+                    details={"upstream_code": error.get("code"), "in_stream": True},
+                )
+            choices = frame.get("choices")
+            usage = _parse_usage(frame.get("usage"))
+            if not isinstance(choices, list) or not choices:
+                if usage is not None:
+                    yield StreamChunk(index=index, usage=usage)
+                continue
+            for choice in choices:
+                if not isinstance(choice, dict):
+                    continue
+                delta = choice.get("delta")
+                content = delta.get("content") if isinstance(delta, dict) else None
+                finish = _map_finish(choice.get("finish_reason"))
+                if isinstance(content, str) and content:
+                    yield StreamChunk(delta=content, index=index)
+                    index += 1
+                if finish is not None or usage is not None:
+                    yield StreamChunk(index=index, finish_reason=finish, usage=usage)
+
+    def _check_request_supported(
+        self, model: ModelInfo, request: InferenceRequest, *, streaming: bool = False
+    ) -> None:
+        require_request_supported(model, request, streaming=streaming)
+        response_format = request.parameters.response_format
+        if response_format is not None and response_format.type.value == "json_schema":
+            raise CapabilityNotSupportedError(
+                "Colibri does not verify json_schema responses; use json_object and validate "
+                "the result yourself",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={"supported_response_formats": ["text", "json_object"]},
+            )
+
+    def _payload(
+        self, request: InferenceRequest, model: ModelInfo, *, stream: bool
+    ) -> dict[str, Any]:
+        parameters = request.parameters
+        payload: dict[str, Any] = {
+            "model": model.model_id,
+            "messages": [self._message_payload(message) for message in request.messages],
+            "stream": stream,
+        }
+        if parameters.temperature is not None:
+            payload["temperature"] = parameters.temperature
+        if parameters.top_p is not None:
+            payload["top_p"] = parameters.top_p
+        if parameters.max_tokens is not None:
+            payload["max_tokens"] = parameters.max_tokens
+        if parameters.stop:
+            payload["stop"] = parameters.stop
+        if parameters.response_format is not None:
+            response_format: dict[str, Any] = {"type": parameters.response_format.type.value}
+            if parameters.response_format.json_schema is not None:
+                response_format["json_schema"] = parameters.response_format.json_schema
+            payload["response_format"] = response_format
+        if parameters.tools:
+            payload["tools"] = [
+                {"type": "function", "function": tool.model_dump(mode="json", exclude_none=True)}
+                for tool in parameters.tools
+            ]
+            payload["tool_choice"] = parameters.tool_choice.value
+        if stream:
+            payload["stream_options"] = {"include_usage": True}
+        return payload
+
+    @staticmethod
+    def _message_payload(message: Any) -> dict[str, Any]:
+        """Build an OpenAI-shaped message without empty optional fields."""
+        payload: dict[str, Any] = {"role": message.role.value}
+        if message.content is not None:
+            payload["content"] = message.content
+        if message.name:
+            payload["name"] = message.name
+        if message.tool_call_id:
+            payload["tool_call_id"] = message.tool_call_id
+        if message.tool_calls:
+            payload["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {
+                        "name": call.name,
+                        "arguments": json.dumps(call.arguments),
+                    },
+                }
+                for call in message.tool_calls
+            ]
+        return payload
+
+    def _normalise(
+        self,
+        body: dict[str, Any],
+        request: InferenceRequest,
+        model: ModelInfo,
+        started: float,
+    ) -> InferenceResponse:
+        choices = body.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise ProviderProtocolError(
+                "Colibri returned no choices",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={"response_keys": sorted(body)},
+            )
+        choice = choices[0] if isinstance(choices[0], dict) else {}
+        message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+        raw_content = message.get("content")
+        text = raw_content if isinstance(raw_content, str) else ""
+        tool_calls = [
+            self._parse_tool_call(item)
+            for item in (message.get("tool_calls") or [])
+            if isinstance(item, dict)
+        ]
+        structured = None
+        wants_json = (
+            request.parameters.response_format is not None
+            and request.parameters.response_format.type.value == "json_object"
+        )
+        if wants_json:
+            structured = self._structured_output(text, model, choice)
+
+        finish = _map_finish(choice.get("finish_reason")) or FinishReason.UNKNOWN
+        usage = _parse_usage(body.get("usage")) or Usage()
+        metadata: dict[str, Any] = {
+            "engine": "colibri",
+            "finish_reason_raw": choice.get("finish_reason"),
+            "usage_reported_by_provider": body.get("usage") is not None,
+        }
+
+        return InferenceResponse(
+            request_id=request.request_id,
+            provider_id=self.provider_id,
+            model_id=model.model_id,
+            output=InferenceOutput(text=text, structured=structured, tool_calls=tool_calls),
+            finish_reason=finish,
+            usage=usage,
+            latency_ms=round((time.perf_counter() - started) * 1000, 2),
+            metadata=metadata,
+        )
+
+    def _structured_output(
+        self, text: str, model: ModelInfo, choice: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return the parsed JSON object, or fail instead of dropping it."""
+        details = {"finish_reason_raw": choice.get("finish_reason")}
+        if not text.strip():
+            raise ProviderProtocolError(
+                "Colibri returned no JSON object for a json_object request",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details=details,
+            )
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ProviderProtocolError(
+                "Colibri returned text that is not valid JSON for a json_object request",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details=details,
+                cause=exc,
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise ProviderProtocolError(
+                "Colibri returned JSON that is not an object for a json_object request",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={**details, "json_type": type(parsed).__name__},
+            )
+        return parsed
+
+    @staticmethod
+    def _parse_tool_call(item: dict[str, Any]) -> ToolCall:
+        function = item.get("function") if isinstance(item.get("function"), dict) else {}
+        raw_arguments = function.get("arguments")
+        arguments: dict[str, Any] = {}
+        unparsed: str | None = None
+        if isinstance(raw_arguments, dict):
+            arguments = raw_arguments
+        elif isinstance(raw_arguments, str) and raw_arguments.strip():
+            try:
+                parsed = json.loads(raw_arguments)
+                arguments = parsed if isinstance(parsed, dict) else {"value": parsed}
+            except json.JSONDecodeError:
+                unparsed = raw_arguments
+        return ToolCall(
+            id=str(item.get("id") or f"call_{uuid.uuid4().hex[:12]}"),
+            name=str(function.get("name") or "unknown"),
+            arguments=arguments,
+            raw_arguments=unparsed,
+        )
+
+    async def describe(self, *, health: HealthReport | None = None) -> ProviderInfo:
+        health = health or await self.health()
+        status = {
+            HealthStatus.HEALTHY: ProviderStatus.AVAILABLE,
+            HealthStatus.DEGRADED: ProviderStatus.DEGRADED,
+            HealthStatus.UNHEALTHY: ProviderStatus.UNAVAILABLE,
+        }.get(health.status, ProviderStatus.UNKNOWN)
+        logger.debug(
+            "Describing Colibri provider",
+            extra={"provider_id": self.provider_id, "base_url": self._client.base_url},
+        )
+        return ProviderInfo(
+            provider_id=self.provider_id,
+            display_name=self.display_name,
+            version=self.version,
+            transport=self.transport,
+            status=status,
+            description=self.description,
+            capabilities=self.capabilities(),
+            health=health,
+        )
+
+    async def shutdown(self) -> None:
+        await self._client.aclose()
+
+
+def create_colibri_provider(settings: ServiceSettings) -> ColibriProvider | None:
+    if not settings.colibri.enabled:
+        logger.info("Colibri provider disabled by configuration")
+        return None
+    return ColibriProvider(settings.colibri)

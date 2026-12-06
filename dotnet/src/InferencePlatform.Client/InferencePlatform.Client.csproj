@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>InferencePlatform.Client</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
+    <ProjectReference Include="..\InferencePlatform.Client.Generated\InferencePlatform.Client.Generated.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>InferencePlatform.Client.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>InferencePlatform.Client.ContractTests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

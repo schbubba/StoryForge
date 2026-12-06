@@ -1,0 +1,167 @@
+"""Environment-driven configuration.
+
+No machine paths, GPU indices or API addresses are hardcoded. Everything that
+differs between machines is read from the environment (or a ``.env`` file):
+
+    INFERENCE_HOST / INFERENCE_PORT / INFERENCE_LOG_LEVEL
+    INFERENCE_AIRLLM_ENABLED / INFERENCE_AIRLLM_MODELS (JSON array) / ...
+    INFERENCE_COLIBRI_ENABLED / INFERENCE_COLIBRI_BASE_URL / INFERENCE_COLIBRI_API_KEY
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class AirLLMModelConfig(BaseModel):
+    """One AirLLM-loadable model.
+
+    AirLLM has no model registry: models are Hugging Face repository ids or
+    local checkpoint paths. The catalogue is therefore explicit configuration,
+    and this service does not pretend to discover models the library cannot
+    enumerate.
+    """
+
+    model_id: str = Field(min_length=1)
+    #: Hugging Face repo id (e.g. ``Qwen/Qwen3-32B``) or a local checkpoint path.
+    reference: str = Field(min_length=1)
+    display_name: str | None = None
+    context_window: int = Field(default=512, ge=1)
+    max_output_tokens: int = Field(default=256, ge=1)
+    parameter_count: int | None = Field(default=None, ge=0)
+    quantization: str | None = None
+    memory_requirement_bytes: int | None = Field(default=None, ge=0)
+    supports_chat: bool = True
+    metadata: dict[str, str] = Field(default_factory=dict)
+
+
+class AirLLMSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_AIRLLM_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enabled: bool = True
+    models: list[AirLLMModelConfig] = Field(default_factory=list)
+    #: Torch device string. Unset lets AirLLM pick the best available device.
+    device: str | None = None
+    #: ``None``, ``4bit`` or ``8bit``.
+    compression: str | None = None
+    #: Directory for layer shards. Unset uses AirLLM's own cache location.
+    layer_shards_path: str | None = None
+    hf_token: str | None = None
+    generation_timeout_seconds: float = Field(default=600.0, gt=0)
+    load_timeout_seconds: float = Field(default=900.0, gt=0)
+
+    @field_validator("compression")
+    @classmethod
+    def _compression(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        normalised = value.strip().lower()
+        if normalised not in {"4bit", "8bit"}:
+            raise ValueError("compression must be '4bit', '8bit' or unset")
+        return normalised
+
+    @model_validator(mode="after")
+    def _unique_models(self) -> AirLLMSettings:
+        seen: set[str] = set()
+        for model in self.models:
+            if model.model_id in seen:
+                raise ValueError(f"duplicate AirLLM model_id: {model.model_id}")
+            seen.add(model.model_id)
+        return self
+
+
+class ColibriSettings(BaseSettings):
+    """Colibri is an external HTTP service started by the operator."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_COLIBRI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enabled: bool = True
+    #: Root URL of ``coli serve``, e.g. http://127.0.0.1:8000 (a trailing /v1 is tolerated).
+    base_url: str | None = None
+    api_key: str | None = None
+    display_name: str = "Colibri"
+    request_timeout_seconds: float = Field(default=300.0, gt=0)
+    #: Health probes must not inherit the long inference timeout.
+    health_timeout_seconds: float = Field(default=2.0, gt=0)
+    #: Model-list/metadata requests (including startup discovery) are bounded too.
+    discovery_timeout_seconds: float = Field(default=5.0, gt=0)
+    connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    #: Optional engine features are claimed per model, never globally: support
+    #: depends on the engine build and the model's chat template, and a wrong
+    #: claim turns into a request the engine silently ignores. Each field holds
+    #: fnmatch patterns for models verified against the running engine.
+    tool_capable_models: list[str] = Field(default_factory=list)
+    stop_sequence_capable_models: list[str] = Field(default_factory=list)
+    structured_output_capable_models: list[str] = Field(default_factory=list)
+    message_name_capable_models: list[str] = Field(default_factory=list)
+    verify_tls: bool = True
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        if value is None or value.strip() == "":
+            return None
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("base_url must start with http:// or https://")
+        return value
+
+
+class ServiceSettings(BaseSettings):
+    """Service-level configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    service_name: str = "python-inference"
+    host: str = "127.0.0.1"
+    port: int = Field(default=8080, ge=1, le=65535)
+    log_level: str = "INFO"
+    log_json: bool = False
+    cors_allowed_origins: list[str] = Field(default_factory=list)
+
+    model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
+    auto_load_models: bool = True
+    #: Cache provider health reports. Concurrent probes share one request; 0
+    #: disables caching but not single-flight coalescing.
+    provider_health_cache_seconds: float = Field(default=2.0, ge=0)
+    expose_metrics: bool = True
+
+    #: Admission control in front of single-generation engines. A provider's
+    #: advertised max_concurrency is enforced; the waiting queue is bounded by
+    #: depth and by how long a waiter may wait before receiving 429.
+    admission_queue_depth: int = Field(default=2, ge=0)
+    admission_wait_seconds: float = Field(default=5.0, gt=0)
+    admission_retry_after_seconds: float = Field(default=5.0, gt=0)
+
+    #: Largest accepted request body in bytes, checked before parsing. Message
+    #: count and content length are fixed contract limits (see contracts/models).
+    max_request_bytes: int = Field(default=1_048_576, ge=1)
+
+    airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
+    colibri: ColibriSettings = Field(default_factory=ColibriSettings)
+
+    @field_validator("log_level")
+    @classmethod
+    def _log_level(cls, value: str) -> str:
+        normalised = value.strip().upper()
+        allowed = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
+        if normalised not in allowed:
+            raise ValueError(f"log_level must be one of {sorted(allowed)}")
+        return normalised
+

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Kiota output for the published OpenAPI document. Every file in this project
+    is produced by `dotnet tool run kiota generate` (see README) and must not be
+    edited by hand: regeneration is checked in CI, so a hand edit shows up as
+    drift and is reverted by the next run.
+  -->
+  <PropertyGroup>
+    <RootNamespace>InferencePlatform.Generated</RootNamespace>
+    <!-- Generated code is not ours to police; warnings here are not actionable. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Kiota.Bundle" Version="2.0.0" />
+  </ItemGroup>
+
+</Project>

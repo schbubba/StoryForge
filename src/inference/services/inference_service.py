@@ -1,0 +1,386 @@
+"""Inference orchestration.
+
+Resolves a model, enforces capability advertisements, optionally loads it, calls
+the provider, and normalises output and errors. It contains no provider-specific
+logic and no business state: this service executes inference requests only.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+from ..configuration.settings import ServiceSettings
+from ..contracts.capabilities import Capability
+from ..contracts.exceptions import (
+    CapabilityNotSupportedError,
+    InferenceError,
+    ModelLoadError,
+    ProviderExecutionError,
+)
+from ..contracts.models import FinishReason, MessageRole, ModelInfo, ModelState, Usage
+from ..contracts.requests import InferenceRequest, ModelSelectionCriteria
+from ..contracts.responses import (
+    InferenceResponse,
+    StreamEvent,
+    StreamEventType,
+)
+from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
+from ..monitoring.metrics import MetricsRegistry
+from ..providers.base import InferenceProvider, require_request_supported
+from ..providers.registry import ProviderRegistry
+from .admission import AdmissionController, AdmissionLease
+from .capability_service import CapabilityService
+from .model_registry import ModelRegistry
+from .model_selection import ModelSelectionService
+
+logger = get_logger(__name__)
+
+_REQUEST_COUNTER = "inference_requests_total"
+_DURATION = "inference_request_duration_seconds"
+_TOKENS = "inference_tokens_total"
+
+
+def _extension_context(request: InferenceRequest) -> dict[str, str]:
+    trace_id = request.extensions.trace_id
+    return {"trace_id": trace_id} if trace_id else {}
+
+
+def required_capabilities(request: InferenceRequest) -> list[Capability]:
+    """Capabilities implied by the request shape and parameters."""
+    required: list[Capability] = [Capability.TEXT_GENERATION]
+    if len(request.messages) > 1 or any(
+        message.role is not MessageRole.USER for message in request.messages
+    ):
+        required.append(Capability.CHAT)
+    parameters = request.parameters
+    if parameters.stop:
+        required.append(Capability.STOP_SEQUENCES)
+    if parameters.response_format is not None and parameters.response_format.type.value != "text":
+        required.append(Capability.STRUCTURED_OUTPUT)
+    if parameters.tools:
+        required.append(Capability.TOOL_CALLING)
+    if parameters.presence_penalty is not None or parameters.frequency_penalty is not None:
+        required.append(Capability.PENALTIES)
+    if parameters.seed is not None:
+        required.append(Capability.SEED)
+    if parameters.top_k is not None:
+        required.append(Capability.TOP_K)
+    if any(message.name for message in request.messages):
+        required.append(Capability.MESSAGE_NAMES)
+    if any(
+        message.role is MessageRole.TOOL
+        or message.tool_calls
+        or message.tool_call_id
+        for message in request.messages
+    ):
+        required.append(Capability.TOOL_CALLING)
+    return list(dict.fromkeys(required))
+
+
+@dataclass(frozen=True, slots=True)
+class StreamPreparation:
+    """Resolved, validated and loaded state for one stream.
+
+    Preparing before the HTTP response starts is what makes a bad stream request
+    a 4xx instead of a 200 followed by an error event.
+    """
+
+    provider: InferenceProvider
+    model: ModelInfo
+    lease: AdmissionLease
+
+    def release(self) -> None:
+        self.lease.release()
+
+
+class InferenceService:
+    def __init__(
+        self,
+        *,
+        providers: ProviderRegistry,
+        models: ModelRegistry,
+        selection: ModelSelectionService,
+        capabilities: CapabilityService,
+        metrics: MetricsRegistry,
+        settings: ServiceSettings,
+    ) -> None:
+        self._providers = providers
+        self._models = models
+        self._selection = selection
+        self._capabilities = capabilities
+        self._metrics = metrics
+        self._settings = settings
+        self._admission = AdmissionController(
+            queue_depth=settings.admission_queue_depth,
+            wait_seconds=settings.admission_wait_seconds,
+            retry_after_seconds=settings.admission_retry_after_seconds,
+        )
+
+    async def infer(self, request: InferenceRequest) -> InferenceResponse:
+        provider, model = await self._resolve(request)
+        self._validate(model, request, streaming=False)
+        lease = await self._admission.acquire(provider)
+        try:
+            return await self._execute_inference(request, provider, model)
+        finally:
+            lease.release()
+
+    async def _execute_inference(
+        self,
+        request: InferenceRequest,
+        provider: InferenceProvider,
+        model: ModelInfo,
+    ) -> InferenceResponse:
+        await self._ensure_loaded(provider, model)
+
+        token = bind_log_context(
+            request_id=request.request_id,
+            provider_id=provider.provider_id,
+            model_id=model.model_id,
+            **_extension_context(request),
+        )
+        started = time.perf_counter()
+        try:
+            response = await provider.infer(request, model)
+        except InferenceError as exc:
+            self._record(provider.provider_id, "infer", "error", started)
+            logger.warning(
+                "Inference request failed: %s",
+                exc.message,
+                extra={
+                    "error": exc.code,
+                    "error_message": exc.message,
+                    "error_details": exc.details,
+                    "retryable": exc.retryable,
+                },
+            )
+            raise
+        except Exception as exc:  # noqa: BLE001 - never leak raw provider errors
+            self._record(provider.provider_id, "infer", "error", started)
+            logger.exception("Unhandled provider failure")
+            raise ProviderExecutionError(
+                f"Provider '{provider.provider_id}' failed unexpectedly",
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+                details={"error": type(exc).__name__},
+                cause=exc,
+            ) from exc
+        finally:
+            clear_log_context(token)
+
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+        self._record(provider.provider_id, "infer", "success", started)
+        self._metrics.increment(
+            _TOKENS,
+            {"provider": provider.provider_id, "kind": "prompt"},
+            response.usage.prompt_tokens,
+            help_text="Tokens processed by the service, as reported or measured per provider.",
+        )
+        self._metrics.increment(
+            _TOKENS,
+            {"provider": provider.provider_id, "kind": "completion"},
+            response.usage.completion_tokens,
+        )
+        update: dict[str, Any] = {
+            "latency_ms": elapsed_ms,
+            "request_id": request.request_id,
+        }
+        trace_id = request.extensions.trace_id
+        if trace_id:
+            update["metadata"] = {**response.metadata, "trace_id": trace_id}
+        return response.model_copy(update=update)
+
+    async def prepare_stream(self, request: InferenceRequest) -> StreamPreparation:
+        """Resolve, validate and load without starting the response."""
+        token = bind_log_context(
+            request_id=request.request_id, **_extension_context(request)
+        )
+        try:
+            provider, model = await self._resolve(request)
+            self._validate(model, request, streaming=True)
+            lease = await self._admission.acquire(provider)
+            try:
+                await self._ensure_loaded(provider, model)
+            except BaseException:
+                lease.release()
+                raise
+        finally:
+            clear_log_context(token)
+        return StreamPreparation(provider=provider, model=model, lease=lease)
+
+    async def stream(
+        self,
+        request: InferenceRequest,
+        preparation: StreamPreparation | None = None,
+    ) -> AsyncIterator[StreamEvent]:
+        prepared = preparation or await self.prepare_stream(request)
+        provider, model = prepared.provider, prepared.model
+
+        token = bind_log_context(
+            request_id=request.request_id,
+            provider_id=provider.provider_id,
+            model_id=model.model_id,
+            **_extension_context(request),
+        )
+        started = time.perf_counter()
+        index = 0
+        finish_reason: FinishReason | None = None
+        usage: Usage | None = None
+        yield StreamEvent(
+            type=StreamEventType.METADATA,
+            request_id=request.request_id,
+            provider_id=provider.provider_id,
+            model_id=model.model_id,
+        )
+        try:
+            async for chunk in provider.stream(request, model):
+                if chunk.finish_reason is not None:
+                    finish_reason = chunk.finish_reason
+                if chunk.usage is not None:
+                    usage = chunk.usage
+                if chunk.delta:
+                    yield StreamEvent(
+                        type=StreamEventType.DELTA,
+                        request_id=request.request_id,
+                        provider_id=provider.provider_id,
+                        model_id=model.model_id,
+                        index=index,
+                        delta=chunk.delta,
+                    )
+                    index += 1
+        except InferenceError as exc:
+            self._record(provider.provider_id, "stream", "error", started)
+            logger.warning(
+                "Streaming inference failed: %s",
+                exc.message,
+                extra={
+                    "error": exc.code,
+                    "error_message": exc.message,
+                    "error_details": exc.details,
+                    "retryable": exc.retryable,
+                },
+            )
+            yield StreamEvent(
+                type=StreamEventType.ERROR,
+                request_id=request.request_id,
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+                index=index,
+                error=exc.to_error_detail(),
+            )
+            return
+        except Exception as exc:  # noqa: BLE001
+            self._record(provider.provider_id, "stream", "error", started)
+            logger.exception("Unhandled streaming provider failure")
+            normalized = ProviderExecutionError(
+                f"Provider '{provider.provider_id}' failed unexpectedly while streaming",
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+                details={"error": type(exc).__name__},
+                cause=exc,
+            )
+            yield StreamEvent(
+                type=StreamEventType.ERROR,
+                request_id=request.request_id,
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+                index=index,
+                error=normalized.to_error_detail(),
+            )
+            return
+        finally:
+            clear_log_context(token)
+            prepared.release()
+
+        self._record(provider.provider_id, "stream", "success", started)
+        if usage is not None:
+            self._metrics.increment(
+                _TOKENS,
+                {"provider": provider.provider_id, "kind": "completion"},
+                usage.completion_tokens,
+            )
+        yield StreamEvent(
+            type=StreamEventType.DONE,
+            request_id=request.request_id,
+            provider_id=provider.provider_id,
+            model_id=model.model_id,
+            index=index,
+            finish_reason=finish_reason,
+            usage=usage,
+        )
+
+    # -- resolution and validation ----------------------------------------
+    async def _resolve(
+        self, request: InferenceRequest
+    ) -> tuple[InferenceProvider, ModelInfo]:
+        if request.model:
+            return await self._models.get(request.model, request.provider)
+
+        criteria = request.selection or ModelSelectionCriteria()
+        # Parameters imply capabilities; merge them so selection never picks a
+        # model that the request would immediately be rejected against.
+        derived = required_capabilities(request)
+        criteria = criteria.model_copy(
+            update={
+                "required_capabilities": list(
+                    dict.fromkeys([*criteria.required_capabilities, *derived])
+                )
+            }
+        )
+        provider, model, _ = await self._selection.select(
+            criteria, provider_id=request.provider
+        )
+        return provider, model
+
+    def _validate(self, model: ModelInfo, request: InferenceRequest, *, streaming: bool) -> None:
+        self._capabilities.ensure(model, required_capabilities(request))
+        require_request_supported(model, request, streaming=streaming)
+        if streaming:
+            if not model.capabilities.supports(Capability.STREAMING):
+                raise CapabilityNotSupportedError(
+                    f"Model '{model.model_id}' does not support streaming",
+                    provider_id=model.provider_id,
+                    model_id=model.model_id,
+                )
+    async def _ensure_loaded(self, provider: InferenceProvider, model: ModelInfo) -> None:
+        if model.state is not ModelState.NOT_LOADED:
+            return
+        if not provider.capabilities().manages_model_lifecycle:
+            raise ModelLoadError(
+                f"Model '{model.model_id}' is not loaded and provider "
+                f"'{provider.provider_id}' does not load models on demand",
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+            )
+        if not self._settings.auto_load_models:
+            raise ModelLoadError(
+                f"Model '{model.model_id}' is not loaded and automatic loading is disabled",
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+                details={"setting": "INFERENCE_AUTO_LOAD_MODELS"},
+            )
+        logger.info(
+            "Loading model for inference",
+            extra={"provider_id": provider.provider_id, "model_id": model.model_id},
+        )
+        await provider.load_model(model.model_id)
+        self._models.invalidate(provider.provider_id)
+
+    # -- metrics -----------------------------------------------------------
+    def _record(
+        self, provider_id: str, operation: str, outcome: str, started: float
+    ) -> None:
+        self._metrics.increment(
+            _REQUEST_COUNTER,
+            {"provider": provider_id, "operation": operation, "outcome": outcome},
+            help_text="Inference requests handled by the service.",
+        )
+        self._metrics.observe(
+            _DURATION,
+            time.perf_counter() - started,
+            {"provider": provider_id, "operation": operation},
+            help_text="Wall-clock duration of inference requests.",
+        )

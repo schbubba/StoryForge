@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      # Exact versions, including transitive dependencies: a new upstream
+      # release must not be able to fail a gate without a change in this repo.
+      - name: Install the pinned dependency set
+        run: python -m pip install -r requirements-ci.txt
+
+      - name: Check the pinned set is internally consistent
+        run: python -m pip check
+
+      # The suite imports the service from ``src`` via pytest's pythonpath
+      # setting, so the package itself is never built or installed here.
+      - name: Run the test suite
+        run: python -m pytest -q
+
+  contract:
+    name: OpenAPI drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - name: Install the pinned dependency set
+        run: python -m pip install -r requirements-ci.txt
+
+      - name: Fail when openapi.json drifts from the app schema
+        run: |
+          python scripts/export_openapi.py
+          if ! git diff --exit-code -- openapi.json; then
+            echo "::error file=openapi.json::openapi.json is stale. Run 'python scripts/export_openapi.py' locally and commit the regenerated document with the contract change."
+            exit 1
+          fi
+
+  client:
+    name: C# client
+    runs-on: ubuntu-latest
+    # A generated client must never be built against a contract the app can no
+    # longer produce, so this runs only once the drift gate has passed.
+    needs: contract
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Kiota and Microsoft.Kiota.Bundle are pinned in dotnet-tools.json and the
+      # project files, so both invalidate this cache when either pin moves.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('dotnet/**/*.csproj', 'dotnet/dotnet-tools.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore the pinned Kiota generator
+        working-directory: dotnet
+        run: dotnet tool restore
+
+      # The generated project is committed. Regenerating it and comparing with
+      # git status catches both edits and newly generated files, so the C#
+      # client can never be built from a stale contract.
+      - name: Fail when the generated client drifts from openapi.json
+        working-directory: dotnet
+        run: |
+          dotnet tool run kiota generate -l CSharp -d ../openapi.json \
+            -o src/InferencePlatform.Client.Generated \
+            -n InferencePlatform.Generated -c InferenceApiClient \
+            --clean-output --ll Warning
+          if [ -n "$(git status --porcelain -- src/InferencePlatform.Client.Generated)" ]; then
+            git --no-pager diff --stat -- src/InferencePlatform.Client.Generated
+            echo "::error::The generated C# client is stale. Regenerate it as described in dotnet/README.md and commit the result."
+            exit 1
+          fi
+
+      - name: Build the solution
+        working-directory: dotnet
+        run: dotnet build InferencePlatform.sln --configuration Release --nologo
+
+      - name: Mock HTTP, stub server and contract tests (no engine required)
+        working-directory: dotnet
+        run: |
+          dotnet test tests/InferencePlatform.Client.Tests --configuration Release --no-build --nologo
+          dotnet test tests/InferencePlatform.Client.StubServerTests --configuration Release --no-build --nologo
+          dotnet test tests/InferencePlatform.Client.ContractTests --configuration Release --no-build --nologo

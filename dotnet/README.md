@@ -1,0 +1,211 @@
+# C# inference client
+
+A reusable .NET client for the Python inference service. It is the first component of
+the production application, so it is deliberately small and boundary-focused: it owns
+transport, typed contracts and streaming, and owns no production state, provider logic
+or scheduling.
+
+## Layout
+
+```text
+dotnet/
+    InferencePlatform.sln
+    global.json                      # SDK baseline (8.0.1xx feature band)
+    dotnet-tools.json                # pinned Kiota generator (1.39.0)
+    src/
+        InferencePlatform.Contracts/ # IInferenceServiceClient, records, enums, errors
+        InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
+        InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
+    tests/
+        InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
+        InferencePlatform.Client.StubServerTests/ # real loopback HTTP server
+        InferencePlatform.Client.ContractTests/  # pinned to ../../openapi.json
+        InferencePlatform.Client.LiveTests/      # opt-in, needs a running service
+```
+
+`InferencePlatform.Contracts` has no dependency on generated code or on HTTP, so future
+Managers depend on the interface and records only. Generated models stay inside
+`InferencePlatform.Client`.
+
+Target framework: `net8.0`. The workspace pins SDK `8.0.100` with `latestFeature`
+roll-forward; .NET 10 SDKs can build the solution but are not the baseline.
+
+## Architectural decisions
+
+### Kiota generation is a checked-in build artifact
+
+The client is generated from the committed `openapi.json` with Kiota 1.39.0 and
+`Microsoft.Kiota.Bundle` 2.0.0. Both are pinned. The output is committed so a contract
+change is reviewable as a diff, and CI regenerates it and fails if the result differs
+(including new files). Do not edit `src/InferencePlatform.Client.Generated` by hand.
+
+Regenerate after any contract change:
+
+```bash
+cd dotnet
+dotnet tool restore
+dotnet tool run kiota generate -l CSharp -d ../openapi.json \
+  -o src/InferencePlatform.Client.Generated \
+  -n InferencePlatform.Generated -c InferenceApiClient \
+  --clean-output --ll Warning
+```
+
+### Requests come from generated builders; execution does not
+
+URLs, query parameters, headers and request bodies are built by the generated
+`RequestInformation` builders, so the wire shape comes from the contract. Execution
+uses a small transport rather than Kiota's `SendAsync` adapter because this client
+promises timing and termination behaviour the adapter does not express:
+
+- a non-streaming call has one budget covering the body read, while a stream has an
+  idle budget between frames; the adapter only knows `HttpClient.Timeout`, which stops
+  at the headers once the body is read incrementally;
+- iteration ends only after a terminal event, so an idle or truncated stream fails
+  instead of looking complete;
+- a malformed success body is reported with its status and a bounded excerpt rather
+  than a generic deserialisation error.
+
+Neither of the reasons often assumed applies: for a `Stream` response Kiota's adapter
+sends with `ResponseHeadersRead` and returns the live stream, and for declared error
+statuses it throws the generated `ErrorResponse`, which carries the normalised
+envelope. Neither is a reason for this transport.
+
+Execution lives in `InferenceServiceClient`: it materialises the builder's
+`RequestInformation` into an `HttpRequestMessage`, always uses `ResponseHeadersRead`,
+maps failures itself, and deserialises success bodies with `KiotaJsonSerializer`.
+Generated models remain the runtime types for every typed field.
+
+Kiota needs one thing its adapter normally supplies: `RequestInformation` requires
+`baseurl` in `PathParameters` before `URI` resolves. The transport injects it per
+request.
+
+### Streaming is a dedicated SSE component
+
+`StreamEvent` is published in the OpenAPI document but is only reachable from
+`text/event-stream`, and Kiota ignores non-JSON success media types. It therefore never
+appears in the generated project, so `SseReader` and `StreamEventParser` implement the
+published format directly:
+
+- `event:` / `data:` fields, multi-line data, comment keep-alives, blank-line framing,
+  CRLF;
+- frame types `metadata`, `delta`, `done`, `error`;
+- the payload `type` must agree with the `event:` field;
+- unknown frame types, malformed JSON, and error frames without `code`/`message` throw.
+
+Iteration semantics are strict on purpose. `StreamAsync` ends normally only after a
+`done` event. A terminal `error` event is yielded and then thrown as
+`InferenceStreamException`. A stream that closes without a terminal event throws. A
+silent stream is abandoned after `StreamIdleTimeout` and throws. A caller can therefore
+never mistake a truncated generation for a completed one.
+
+The hand-written frame mirror is pinned to `openapi.json` by a contract test; if a
+future Kiota version starts generating `StreamEvent`, that test fails on purpose.
+
+### Errors and cancellation
+
+- Service failures become `InferenceServiceException` carrying status, `code`,
+  `provider_id`, `model_id`, `retryable`, `details`, `Retry-After` and `x-request-id`.
+- A non-envelope failure (proxy page, truncated body) keeps the status and a bounded
+  512-character `ResponseSnippet`; it is never logged.
+- A 200 body that does not match the contract raises the same exception type rather
+  than returning a partially-filled result.
+- Cancellation propagates as `OperationCanceledException`.
+- Client-side timeouts raise `TimeoutException`.
+- There is no automatic retry, provider substitution or degradation. Those are
+  production decisions that must be visible to orchestration.
+
+### Timeouts and logging
+
+`InferenceServiceOptions.RequestTimeout` bounds a non-streaming call including body
+read. `StreamIdleTimeout` bounds the gap between stream frames, so a long generation is
+not cut off by a single wall-clock limit. `HttpClient.Timeout` is disabled in the DI
+registration because the client owns both timers.
+
+Logging uses counters and identifiers only: request id, provider id, model id, finish
+reason, token totals, status codes, latency. Prompts, generated text and error bodies
+are never logged.
+
+### Wire-fidelity choices
+
+- The Python schema publishes `format: int64` for byte counts and model sizes. Without
+  it Kiota generates `int?`, and a real 30B model (~17 GB) cannot be represented.
+- Capability identifiers in reports stay an open `IReadOnlyList<string>`; request-side
+  capabilities are a closed enum because the service rejects unknown identifiers.
+- Structured output, tool arguments and per-model metadata are exposed as
+  `JsonElement`, not dictionaries of strings, so nested objects and arrays survive.
+  Kiota represents these as `UntypedNode`/`UntypedArray`; the client converts them
+  losslessly.
+
+## Build and test
+
+```bash
+cd dotnet
+dotnet build InferencePlatform.sln
+dotnet test tests/InferencePlatform.Client.Tests
+dotnet test tests/InferencePlatform.Client.StubServerTests
+dotnet test tests/InferencePlatform.Client.ContractTests
+```
+
+None of these suites needs a GPU, a model, AirLLM, Colibri or a running Python
+service.
+
+`StubServerTests` starts a real `HttpListener` on a loopback port and answers the
+published contract directly. It exercises discovery (health, providers, models,
+capabilities), synchronous inference, Server-Sent Events over a chunked socket, and a
+`404` error envelope. The streaming test deliberately holds the response open after the
+first frames, so a client that buffers the body fails instead of passing.
+
+The contract suite reads the committed `openapi.json` and checks:
+
+- `info.version` matches `InferenceContract.Version`;
+- every published path is reachable through a generated request builder;
+- every object schema and every field exists in the generated model;
+- every enum member matches the published values;
+- the hand-written `StreamEvent` mirror covers the published schema, and confirms Kiota
+  did not generate it.
+
+CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_URL`.
+
+## Live boundary test
+
+`InferencePlatform.Client.LiveTests` is opt-in. With no `INFERENCE_SERVICE_URL` it
+returns without asserting and prints that it was skipped.
+
+Without an engine, run the real service and verify catalog plus the standardised error
+path:
+
+```bash
+PYTHONPATH=src INFERENCE_AIRLLM_ENABLED=false INFERENCE_COLIBRI_ENABLED=false \
+  .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8098
+INFERENCE_SERVICE_URL=http://127.0.0.1:8098 \
+  dotnet test tests/InferencePlatform.Client.LiveTests --logger "console;verbosity=detailed"
+```
+
+For the full success path (sync inference and streaming) without a GPU, serve the
+deterministic mock provider the Python suite already uses:
+
+```bash
+.venv/Scripts/python scripts/serve_mock_inference.py --port 8099
+INFERENCE_SERVICE_URL=http://127.0.0.1:8099 \
+  dotnet test tests/InferencePlatform.Client.LiveTests --logger "console;verbosity=detailed"
+```
+
+The test discovers providers and models, prefers a streaming-capable model, and never
+hardcodes an engine or model id. It exercises health, providers, models, capabilities,
+synchronous inference, streaming through `done`, a `404` envelope, and a clean shutdown.
+
+## Known limitations
+
+- Kiota cannot generate the SSE frame model (see above); it is mirrored and tested but
+  not generated.
+- A model id is sent as one escaped path segment (`org/model` becomes `org%2Fmodel`).
+  This matches the service's `{model_id:path}` route, but a model id containing a slash
+  is not exercised by the live mock, which has a flat id.
+- Token counts are `int`, following the published schema. Only byte counts and model
+  sizes are `int64`.
+- The service has no authentication, so the client has none. Adding auth is a transport
+  concern to add at the same boundary as the `HttpClient` registration.
+- Response enum additions are breaking for an already-deployed client; this is a
+  contract policy documented in the root README, not something the client can absorb.
+- The client does not own metrics collection or health polling loops; both belong to
+  orchestration.

@@ -1,0 +1,2011 @@
+{
+  "components": {
+    "schemas": {
+      "AcceleratorInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "device_index": {
+            "format": "int64",
+            "title": "Device Index",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_available_bytes": {
+            "format": "int64",
+            "title": "Memory Available Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memory_total_bytes": {
+            "format": "int64",
+            "title": "Memory Total Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AcceleratorInfo",
+        "type": "object"
+      },
+      "Capability": {
+        "description": "Capability identifiers this service currently understands.\n\nThis enum is deliberately not exhaustive for the wire: values outside it are\nvalid and are preserved by :class:`CapabilitySet`.",
+        "enum": [
+          "text_generation",
+          "chat",
+          "streaming",
+          "structured_output",
+          "tool_calling",
+          "message_names",
+          "model_loading",
+          "logprobs",
+          "stop_sequences",
+          "seed",
+          "top_k",
+          "penalties"
+        ],
+        "title": "Capability",
+        "type": "string"
+      },
+      "CapabilityReport": {
+        "additionalProperties": false,
+        "description": "Capability identifiers actually available across all registered providers.\n\n``capabilities`` is an open string list, not a closed enum, so a provider\nwith a capability unknown to this service still appears here.",
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelCapabilityEntry"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderCapabilityEntry"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "title": "CapabilityReport",
+        "type": "object"
+      },
+      "ChatMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 100000,
+            "title": "Content",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/MessageRole"
+          },
+          "tool_call_id": {
+            "title": "Tool Call Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCall"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "ChatMessage",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "description": "Normalised error envelope. Provider diagnostics stay in logs.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "description": "Top-level JSON error envelope, versioned with the wire contract.",
+        "properties": {
+          "contract_version": {
+            "default": "1.0.0",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "FinishReason": {
+        "enum": [
+          "stop",
+          "length",
+          "tool_calls",
+          "content_filter",
+          "error",
+          "unknown"
+        ],
+        "title": "FinishReason",
+        "type": "string"
+      },
+      "GenerationParameters": {
+        "additionalProperties": false,
+        "description": "Engine-agnostic generation parameters.\n\nEvery field is optional: providers apply their own defaults. A parameter a\nprovider cannot honour is rejected through its capability advertisement, not\nsilently dropped.",
+        "properties": {
+          "frequency_penalty": {
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Frequency Penalty",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max_tokens": {
+            "minimum": 1.0,
+            "title": "Max Tokens",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "presence_penalty": {
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Presence Penalty",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "response_format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seed": {
+            "title": "Seed",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stop": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Stop",
+            "type": "array"
+          },
+          "temperature": {
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tool_choice": {
+            "$ref": "#/components/schemas/ToolChoice",
+            "default": "auto"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolDefinition"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "top_k": {
+            "minimum": 0.0,
+            "title": "Top K",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "top_p": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Top P",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "title": "GenerationParameters",
+        "type": "object"
+      },
+      "HealthReport": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "message": {
+            "title": "Message",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/HealthStatus",
+            "default": "unknown"
+          }
+        },
+        "title": "HealthReport",
+        "type": "object"
+      },
+      "HealthStatus": {
+        "enum": [
+          "healthy",
+          "degraded",
+          "unhealthy",
+          "unknown"
+        ],
+        "title": "HealthStatus",
+        "type": "string"
+      },
+      "InferenceOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "structured": {
+            "additionalProperties": true,
+            "title": "Structured",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCall"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          }
+        },
+        "title": "InferenceOutput",
+        "type": "object"
+      },
+      "InferenceRequest": {
+        "additionalProperties": false,
+        "description": "One inference request, independent of any provider.",
+        "properties": {
+          "extensions": {
+            "$ref": "#/components/schemas/RequestExtensions"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/GenerationParameters"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelSelectionCriteria"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "InferenceRequest",
+        "type": "object"
+      },
+      "InferenceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "default": "1.0.0",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finish_reason": {
+            "$ref": "#/components/schemas/FinishReason",
+            "default": "stop"
+          },
+          "latency_ms": {
+            "minimum": 0.0,
+            "title": "Latency Ms",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "output": {
+            "$ref": "#/components/schemas/InferenceOutput"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "request_id",
+          "provider_id",
+          "model_id",
+          "output"
+        ],
+        "title": "InferenceResponse",
+        "type": "object"
+      },
+      "MessageRole": {
+        "enum": [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "title": "MessageRole",
+        "type": "string"
+      },
+      "Modality": {
+        "description": "Input or output modalities.",
+        "enum": [
+          "text",
+          "image",
+          "audio"
+        ],
+        "title": "Modality",
+        "type": "string"
+      },
+      "ModelCapabilities": {
+        "additionalProperties": false,
+        "description": "What one specific model can do, plus its input and output modalities.",
+        "properties": {
+          "input_modalities": {
+            "items": {
+              "$ref": "#/components/schemas/Modality"
+            },
+            "title": "Input Modalities",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "output_modalities": {
+            "items": {
+              "$ref": "#/components/schemas/Modality"
+            },
+            "title": "Output Modalities",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "title": "ModelCapabilities",
+        "type": "object"
+      },
+      "ModelCapabilityEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/ModelCapabilities"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "model_id",
+          "capabilities"
+        ],
+        "title": "ModelCapabilityEntry",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "additionalProperties": false,
+        "description": "Metadata and capabilities for one model as exposed by one provider.",
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/ModelCapabilities"
+          },
+          "context_window": {
+            "format": "int64",
+            "minimum": 1.0,
+            "title": "Context Window",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "family": {
+            "title": "Family",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "title": "Format",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_output_tokens": {
+            "format": "int64",
+            "minimum": 1.0,
+            "title": "Max Output Tokens",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memory_requirement_bytes": {
+            "format": "int64",
+            "minimum": 0.0,
+            "title": "Memory Requirement Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "model_id": {
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "parameter_count": {
+            "format": "int64",
+            "minimum": 0.0,
+            "title": "Parameter Count",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "minLength": 1,
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "qualified_id": {
+            "description": "Provider-unique reference: ``provider_id:model_id``.",
+            "readOnly": true,
+            "title": "Qualified Id",
+            "type": "string"
+          },
+          "quantization": {
+            "title": "Quantization",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size_bytes": {
+            "format": "int64",
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ModelState",
+            "default": "unknown"
+          }
+        },
+        "required": [
+          "model_id",
+          "provider_id",
+          "qualified_id"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "ModelListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "title": "ModelListResponse",
+        "type": "object"
+      },
+      "ModelSelectionCriteria": {
+        "additionalProperties": false,
+        "description": "Criteria for the model-selection service.\n\nThis is deliberately a filter-and-rank mechanism, not speculative automatic\noptimisation. Unknown weights are not guessed.",
+        "properties": {
+          "allow_loading": {
+            "default": true,
+            "title": "Allow Loading",
+            "type": "boolean"
+          },
+          "max_model_size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "format": "int64",
+            "title": "Max Model Size Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_context_window": {
+            "format": "int64",
+            "minimum": 1.0,
+            "title": "Min Context Window",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "preferred_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Preferred Models",
+            "type": "array"
+          },
+          "preferred_providers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Preferred Providers",
+            "type": "array"
+          },
+          "require_hardware_fit": {
+            "default": true,
+            "title": "Require Hardware Fit",
+            "type": "boolean"
+          },
+          "require_provider_availability": {
+            "default": true,
+            "title": "Require Provider Availability",
+            "type": "boolean"
+          },
+          "required_capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Required Capabilities",
+            "type": "array"
+          }
+        },
+        "title": "ModelSelectionCriteria",
+        "type": "object"
+      },
+      "ModelState": {
+        "description": "Lifecycle state of a model as seen through this service.",
+        "enum": [
+          "unknown",
+          "not_loaded",
+          "loading",
+          "loaded",
+          "unloading",
+          "unmanaged",
+          "error"
+        ],
+        "title": "ModelState",
+        "type": "string"
+      },
+      "ProviderCapabilities": {
+        "additionalProperties": false,
+        "description": "What a provider can do in principle, plus its integration traits.",
+        "properties": {
+          "discovers_models": {
+            "default": false,
+            "title": "Discovers Models",
+            "type": "boolean"
+          },
+          "manages_model_lifecycle": {
+            "default": false,
+            "title": "Manages Model Lifecycle",
+            "type": "boolean"
+          },
+          "max_concurrency": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "reports_hardware": {
+            "default": false,
+            "title": "Reports Hardware",
+            "type": "boolean"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "title": "ProviderCapabilities",
+        "type": "object"
+      },
+      "ProviderCapabilityEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/ProviderCapabilities"
+          },
+          "model_count": {
+            "default": 0,
+            "title": "Model Count",
+            "type": "integer"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "capabilities"
+        ],
+        "title": "ProviderCapabilityEntry",
+        "type": "object"
+      },
+      "ProviderHealthEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "health": {
+            "$ref": "#/components/schemas/HealthReport"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProviderStatus"
+          }
+        },
+        "required": [
+          "provider_id",
+          "display_name",
+          "status",
+          "health"
+        ],
+        "title": "ProviderHealthEntry",
+        "type": "object"
+      },
+      "ProviderInfo": {
+        "additionalProperties": false,
+        "description": "Descriptor for one registered provider.",
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/ProviderCapabilities"
+          },
+          "description": {
+            "title": "Description",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProviderStatus",
+            "default": "unknown"
+          },
+          "transport": {
+            "default": "unknown",
+            "title": "Transport",
+            "type": "string"
+          },
+          "version": {
+            "default": "unknown",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "display_name"
+        ],
+        "title": "ProviderInfo",
+        "type": "object"
+      },
+      "ProviderListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderInfo"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "title": "ProviderListResponse",
+        "type": "object"
+      },
+      "ProviderStatus": {
+        "enum": [
+          "available",
+          "degraded",
+          "unavailable",
+          "error",
+          "unknown"
+        ],
+        "title": "ProviderStatus",
+        "type": "string"
+      },
+      "RequestExtensions": {
+        "additionalProperties": false,
+        "description": "Explicitly recognized request extensions.\n\nEach field here is honoured by the service; unknown keys are rejected, so a\nclient cannot lose a value silently. Forward compatibility is a new optional\nfield plus the code that honours it, not a free-form bag.",
+        "properties": {
+          "trace_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Trace Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "RequestExtensions",
+        "type": "object"
+      },
+      "ResourceInfo": {
+        "additionalProperties": false,
+        "description": "Hardware information reported by a provider, when it can know it.",
+        "properties": {
+          "accelerators": {
+            "items": {
+              "$ref": "#/components/schemas/AcceleratorInfo"
+            },
+            "title": "Accelerators",
+            "type": "array"
+          },
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "cpu_count": {
+            "format": "int64",
+            "title": "Cpu Count",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "disk_free_bytes": {
+            "format": "int64",
+            "title": "Disk Free Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "system_memory_available_bytes": {
+            "format": "int64",
+            "title": "System Memory Available Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "system_memory_total_bytes": {
+            "format": "int64",
+            "title": "System Memory Total Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "ResourceInfo",
+        "type": "object"
+      },
+      "ResponseFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "json_schema": {
+            "additionalProperties": true,
+            "title": "Json Schema",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/ResponseFormatType",
+            "default": "text"
+          }
+        },
+        "title": "ResponseFormat",
+        "type": "object"
+      },
+      "ResponseFormatType": {
+        "enum": [
+          "text",
+          "json_object",
+          "json_schema"
+        ],
+        "title": "ResponseFormatType",
+        "type": "string"
+      },
+      "ServiceHealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "default": "1.0.0",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderHealthEntry"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/HealthStatus"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "version"
+        ],
+        "title": "ServiceHealthResponse",
+        "type": "object"
+      },
+      "StreamEvent": {
+        "additionalProperties": false,
+        "description": "An API-facing stream event, serialised as one SSE frame.",
+        "properties": {
+          "contract_version": {
+            "default": "1.0.0",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delta": {
+            "default": "",
+            "title": "Delta",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "finish_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FinishReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "index": {
+            "default": 0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "model_id": {
+            "default": null,
+            "title": "Model Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "default": null,
+            "title": "Provider Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/StreamEventType"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "type",
+          "request_id"
+        ],
+        "title": "StreamEvent",
+        "type": "object"
+      },
+      "StreamEventType": {
+        "enum": [
+          "metadata",
+          "delta",
+          "done",
+          "error"
+        ],
+        "title": "StreamEventType",
+        "type": "string"
+      },
+      "ToolCall": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "raw_arguments": {
+            "title": "Raw Arguments",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ToolCall",
+        "type": "object"
+      },
+      "ToolChoice": {
+        "enum": [
+          "auto",
+          "none",
+          "required"
+        ],
+        "title": "ToolChoice",
+        "type": "string"
+      },
+      "ToolDefinition": {
+        "additionalProperties": false,
+        "description": "A tool the model may call, expressed as a JSON Schema function.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ToolDefinition",
+        "type": "object"
+      },
+      "Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "completion_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "Usage",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Provider-independent inference infrastructure. Executes inference requests through pluggable engines; owns no production state.",
+    "title": "Python Inference Service",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "capabilities_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Capabilities"
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "operationId": "health_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealthResponse"
+                }
+              }
+            },
+            "description": "No provider is available"
+          }
+        },
+        "summary": "Aggregate service and provider health"
+      }
+    },
+    "/v1/inference": {
+      "post": {
+        "operationId": "infer_v1_inference_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body exceeds the configured maximum size"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The inference engine is at capacity; retry after the indicated delay"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider timed out"
+          }
+        },
+        "summary": "Infer"
+      }
+    },
+    "/v1/inference/stream": {
+      "post": {
+        "operationId": "infer_stream_v1_inference_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamEvent"
+                }
+              }
+            },
+            "description": "SSE stream. Each `data:` line is a `StreamEvent` JSON frame. Requests are resolved and validated before the stream starts, so request failures are 4xx; failures after the first frame arrive as a terminal `error` event."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body exceeds the configured maximum size"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The inference engine is at capacity; retry after the indicated delay"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider timed out"
+          }
+        },
+        "summary": "Stream inference as Server-Sent Events"
+      }
+    },
+    "/v1/metrics": {
+      "get": {
+        "operationId": "metrics_v1_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Prometheus text exposition"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Prometheus metrics for this service"
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "operationId": "list_models_v1_models_get",
+        "parameters": [
+          {
+            "description": "Restrict to one provider",
+            "in": "query",
+            "name": "provider_id",
+            "required": false,
+            "schema": {
+              "description": "Restrict to one provider",
+              "title": "Provider Id",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Bypass the model cache; concurrent refreshes coalesce unless a cache invalidation supersedes the discovery",
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Bypass the model cache; concurrent refreshes coalesce unless a cache invalidation supersedes the discovery",
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "summary": "List Models"
+      }
+    },
+    "/v1/models/{model_id}": {
+      "get": {
+        "operationId": "get_model_v1_models__model_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Disambiguate the provider",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "description": "Disambiguate the provider",
+              "title": "Provider",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "summary": "Get Model"
+      }
+    },
+    "/v1/providers": {
+      "get": {
+        "operationId": "list_providers_v1_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "List Providers"
+      }
+    },
+    "/v1/providers/{provider_id}": {
+      "get": {
+        "operationId": "get_provider_v1_providers__provider_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Get Provider"
+      }
+    },
+    "/v1/providers/{provider_id}/models": {
+      "get": {
+        "operationId": "list_provider_models_v1_providers__provider_id__models_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bypass the model cache; concurrent refreshes coalesce unless a cache invalidation supersedes the discovery",
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Bypass the model cache; concurrent refreshes coalesce unless a cache invalidation supersedes the discovery",
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "summary": "List Provider Models"
+      }
+    }
+  }
+}
