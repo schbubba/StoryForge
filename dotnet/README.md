@@ -375,8 +375,9 @@ repeatable option clears it, and repeating `--motivation` or `--knowledge` repla
 the whole list. `--name` is required by the model and cannot be cleared. A character
 id or name already in the bible, or a missing character, exits 3.
 
-`project character relate` sets a relationship by `--target` and `--kind`, replacing
-the description when that pair already exists instead of adding a duplicate;
+`project character relate` sets a relationship by `--target` and `--kind`, updating
+the description when that pair already exists instead of adding a duplicate; an
+omitted `--description` keeps the stored description and an empty one clears it.
 `unrelate` removes that pair. `project character state set` writes the whole state for
 one `--episode` and optional `--scene` (no scene means the whole episode), keeping the
 lists whose options were omitted, and `state clear` removes that state. Clothing,

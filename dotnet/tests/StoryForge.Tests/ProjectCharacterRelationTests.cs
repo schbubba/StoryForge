@@ -56,6 +56,33 @@ public sealed class ProjectCharacterRelationTests
                 < text.IndexOf("gil", StringComparison.Ordinal),
                 "replacing a relationship moved it");
 
+            // An omitted description keeps the stored one; an empty one clears it.
+            await command.RelateAsync(
+                "demo",
+                "mara",
+                new CharacterRelationshipEdit("ellis", "former partner"),
+                TextWriter.Null);
+            var kept = new StringWriter();
+            await command.ShowAsync("demo", "mara", kept);
+            Assert.Contains(
+                "  * ellis\tformer partner\tThey spoke once.",
+                kept.ToString(),
+                StringComparison.Ordinal);
+
+            await command.RelateAsync(
+                "demo",
+                "mara",
+                new CharacterRelationshipEdit("ellis", "former partner", string.Empty),
+                TextWriter.Null);
+            var cleared = new StringWriter();
+            await command.ShowAsync("demo", "mara", cleared);
+            Assert.Contains(
+                "  * ellis\tformer partner",
+                cleared.ToString(),
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("They spoke once.", cleared.ToString(), StringComparison.Ordinal);
+            Assert.Contains("relationships: 2", cleared.ToString(), StringComparison.Ordinal);
+
             var unrelate = new StringWriter();
             Assert.Equal(
                 0,
@@ -254,6 +281,32 @@ public sealed class ProjectCharacterRelationTests
             Assert.Contains(
                 "  * episode-1\tscene 2\tclothing: 1, injuries: 1, knowledge: 1",
                 show.Output,
+                StringComparison.Ordinal);
+
+            var reRelate = await RunAsync(
+                "project", "character", "relate", "--project", "demo", "--id", "mara",
+                "--target", "ellis", "--kind", "former partner", "--projects", root);
+            Assert.Equal(0, reRelate.Code);
+            var kept = await RunAsync(
+                "project", "character", "show", "--project", "demo", "--id", "mara",
+                "--projects", root);
+            Assert.Contains(
+                "  * ellis\tformer partner\tEleven years.",
+                kept.Output,
+                StringComparison.Ordinal);
+
+            var clearDescription = await RunAsync(
+                "project", "character", "relate", "--project", "demo", "--id", "mara",
+                "--target", "ellis", "--kind", "former partner", "--description", "",
+                "--projects", root);
+            Assert.Equal(0, clearDescription.Code);
+            var cleared = await RunAsync(
+                "project", "character", "show", "--project", "demo", "--id", "mara",
+                "--projects", root);
+            Assert.DoesNotContain("Eleven years.", cleared.Output, StringComparison.Ordinal);
+            Assert.Contains(
+                "  * ellis\tformer partner",
+                cleared.Output,
                 StringComparison.Ordinal);
 
             var unrelate = await RunAsync(
