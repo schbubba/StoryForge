@@ -5,7 +5,8 @@ namespace StoryForge.App;
 
 /// <summary>
 /// Prints one row per stored draft, oldest first: length against target, lint
-/// verdict, finish reason, tokens, requested budget, model and prompt version.
+/// verdict, finish reason, tokens, requested budget, model, engine provenance,
+/// speed and prompt version.
 /// </summary>
 /// <remarks>Read-only. Reports what records already say; it runs no inference.</remarks>
 public sealed class CompareCommand
@@ -13,7 +14,7 @@ public sealed class CompareCommand
     private static readonly string[] Headers =
     {
         "id", "title", "words", "lint", "rating", "finish", "tokens", "budget", "model",
-        "prompt",
+        "engine-version", "backend", "device", "duration", "first-token", "prompt",
     };
 
     private readonly DraftStore _store;
@@ -59,6 +60,11 @@ public sealed class CompareCommand
                 summary.ModelId is null
                     ? "-"
                     : $"{summary.ProviderId}/{summary.ModelId}",
+                summary.ProviderVersion ?? "-",
+                summary.Backend ?? "-",
+                summary.Device ?? "-",
+                Seconds(summary.DurationMs),
+                Seconds(summary.FirstTokenMs),
                 summary.PromptVersion,
             })
             .ToArray();
@@ -100,6 +106,11 @@ public sealed class CompareCommand
     }
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Seconds(double? milliseconds) =>
+        milliseconds is double value
+            ? (value / 1000).ToString("0.0", CultureInfo.InvariantCulture) + "s"
+            : "-";
 
     private static string Truncate(string value, int length) =>
         value.Length <= length ? value : value[..(length - 3)] + "...";

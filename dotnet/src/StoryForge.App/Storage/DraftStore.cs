@@ -270,6 +270,20 @@ public sealed class DraftStore
             totalTokens = total.GetInt32();
         }
 
+        double? durationMs = null;
+        double? firstTokenMs = null;
+        if (draft.TryGetProperty("timing", out var timing)
+            && timing.ValueKind == JsonValueKind.Object)
+        {
+            durationMs = OptionalDouble(timing, "durationMs");
+            firstTokenMs = OptionalDouble(timing, "firstTokenMs");
+        }
+
+        var engine = draft.TryGetProperty("engine", out var engineElement)
+            && engineElement.ValueKind == JsonValueKind.Object
+                ? engineElement
+                : default;
+
         return new DraftRecordSummary
         {
             Id = RequiredString(record, "id"),
@@ -287,6 +301,11 @@ public sealed class DraftStore
             FinishReason = OptionalString(draft, "finishReason"),
             TotalTokens = totalTokens,
             MaxTokens = maxTokens,
+            DurationMs = durationMs,
+            FirstTokenMs = firstTokenMs,
+            ProviderVersion = OptionalString(engine, "providerVersion"),
+            Backend = OptionalString(engine, "backend"),
+            Device = OptionalString(engine, "device"),
             Rating = rating,
             PromptVersion = RequiredString(record, "promptVersion"),
         };
@@ -297,8 +316,15 @@ public sealed class DraftStore
         ?? throw new InvalidOperationException($"The record has no '{name}'.");
 
     private static string? OptionalString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
             ? value.GetString()
+            : null;
+
+    private static double? OptionalDouble(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetDouble()
             : null;
 
     private string UniqueDirectory(DateTimeOffset now, string requestId)
@@ -336,6 +362,8 @@ public sealed class DraftStore
         record.PromptVersion,
         new StoredRequestDocument(
             record.Draft.RequestedMaxTokens,
+            record.Draft.RequestedProviderId,
+            record.Draft.RequestedModelId,
             record.Draft.Temperature,
             record.Draft.Seed,
             record.Draft.PromptHash),
@@ -366,6 +394,19 @@ public sealed class DraftStore
                     record.Draft.Usage.PromptTokens,
                     record.Draft.Usage.CompletionTokens,
                     record.Draft.Usage.TotalTokens),
+            record.Draft.DurationMs is null && record.Draft.FirstTokenMs is null
+                ? null
+                : new StoredTimingDocument(
+                    record.Draft.DurationMs,
+                    record.Draft.FirstTokenMs),
+            record.Draft.ProviderVersion is null
+                && record.Draft.Backend is null
+                && record.Draft.Device is null
+                    ? null
+                    : new StoredEngineDocument(
+                        record.Draft.ProviderVersion,
+                        record.Draft.Backend,
+                        record.Draft.Device),
             record.Draft.CreatedAt,
             textFile),
         new StoredLintDocument(
@@ -392,6 +433,8 @@ internal sealed record StoredRecordDocument(
 
 internal sealed record StoredRequestDocument(
     int? MaxTokens,
+    string? ProviderId,
+    string? ModelId,
     double? Temperature,
     int? Seed,
     string? PromptHash);
@@ -417,8 +460,17 @@ internal sealed record StoredDraftDocument(
     string RequestId,
     string FinishReason,
     StoredUsageDocument? Usage,
+    StoredTimingDocument? Timing,
+    StoredEngineDocument? Engine,
     DateTimeOffset CreatedAt,
     string TextFile);
+
+internal sealed record StoredTimingDocument(double? DurationMs, double? FirstTokenMs);
+
+internal sealed record StoredEngineDocument(
+    string? ProviderVersion,
+    string? Backend,
+    string? Device);
 
 internal sealed record StoredUsageDocument(int PromptTokens, int CompletionTokens, int TotalTokens);
 

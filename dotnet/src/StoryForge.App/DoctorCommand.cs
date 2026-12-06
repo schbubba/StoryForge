@@ -66,13 +66,25 @@ public sealed class DoctorCommand
     /// 0 when the service is healthy, has models, the budget fits and the smoke
     /// check passes; 5 when a check failed; 4 when the service could not be reached.
     /// </returns>
-    public async Task<int> ExecuteAsync(
+    public Task<int> ExecuteAsync(
         string? briefPath,
         bool smoke,
         TextWriter output,
         TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(
+            briefPath, smoke, new InferenceTarget(), output, error, cancellationToken);
+
+    /// <summary>Reports health and checks an optional provider/model selection.</summary>
+    public async Task<int> ExecuteAsync(
+        string? briefPath,
+        bool smoke,
+        InferenceTarget target,
+        TextWriter output,
+        TextWriter error,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
 
@@ -112,11 +124,22 @@ public sealed class DoctorCommand
 
         await WriteBudgetAsync(output, brief, budget).ConfigureAwait(false);
 
+        var selectedModels = target.IsSpecified
+            ? models.Where(model => Matches(model, target)).ToArray()
+            : models.ToArray();
+
         await output.WriteLineAsync(
-                $"models: {models.Count.ToString(CultureInfo.InvariantCulture)}")
+                $"selection: provider={target.ProviderId ?? "auto"} "
+                + $"model={target.ModelId ?? "auto"}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync(
+                target.IsSpecified
+                    ? $"models: {models.Count.ToString(CultureInfo.InvariantCulture)} "
+                        + $"({selectedModels.Length.ToString(CultureInfo.InvariantCulture)} selected)"
+                    : $"models: {models.Count.ToString(CultureInfo.InvariantCulture)}")
             .ConfigureAwait(false);
 
-        foreach (var model in models.OrderBy(m => m.QualifiedId, StringComparer.Ordinal))
+        foreach (var model in selectedModels.OrderBy(m => m.QualifiedId, StringComparer.Ordinal))
         {
             var cap = model.MaxOutputTokens is long value
                 ? value.ToString(CultureInfo.InvariantCulture)
@@ -143,10 +166,16 @@ public sealed class DoctorCommand
         {
             problems.Add("no models are available");
         }
-
-        if (budget is int budgetTokens && models.Count > 0)
+        else if (target.IsSpecified && selectedModels.Length == 0)
         {
-            var caps = models.Select(model => model.MaxOutputTokens).ToArray();
+            problems.Add(
+                $"no model matches provider={target.ProviderId ?? "any"} "
+                + $"model={target.ModelId ?? "any"}");
+        }
+
+        if (budget is int budgetTokens && selectedModels.Length > 0)
+        {
+            var caps = selectedModels.Select(model => model.MaxOutputTokens).ToArray();
             if (caps.All(cap => cap is long value && value < budgetTokens))
             {
                 problems.Add(
@@ -155,9 +184,9 @@ public sealed class DoctorCommand
             }
         }
 
-        if (smoke && brief is not null)
+        if (smoke && brief is not null && (!target.IsSpecified || selectedModels.Length > 0))
         {
-            var failure = await RunSmokeAsync(brief, output, cancellationToken)
+            var failure = await RunSmokeAsync(brief, target, output, cancellationToken)
                 .ConfigureAwait(false);
             if (failure is not null)
             {
@@ -179,14 +208,35 @@ public sealed class DoctorCommand
         return 5;
     }
 
+    private static bool Matches(ModelDescriptor model, InferenceTarget target)
+    {
+        if (target.ProviderId is string providerId
+            && !string.Equals(model.ProviderId, providerId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (target.ModelId is not string modelId)
+        {
+            return true;
+        }
+
+        return modelId.Contains(':')
+            ? string.Equals(model.QualifiedId, modelId, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(model.ModelId, modelId, StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<string?> RunSmokeAsync(
         EpisodeBrief brief,
+        InferenceTarget target,
         TextWriter output,
         CancellationToken cancellationToken)
     {
         var request = new InferenceRequest
         {
             Messages = _promptBuilder.Build(brief),
+            Model = target.ModelId,
+            Provider = target.ProviderId,
             Parameters = new GenerationParameters { MaxTokens = SmokeMaxTokens },
         };
 

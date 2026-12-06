@@ -57,6 +57,33 @@ public sealed class DraftCommandTests
     }
 
     [Fact]
+    public async Task Passes_provider_and_model_selection_to_the_drafting_service()
+    {
+        var briefPath = await WriteBriefAsync(BriefJson);
+        var drafting = new FakeDraftingService(new EpisodeDraftEvent[]
+        {
+            new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+        });
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var target = new InferenceTarget("colibri", "inkling-2-mini-colibri");
+
+            var exitCode = await command.ExecuteAsync(
+                briefPath, target, new StringWriter(), new StringWriter());
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal("colibri", drafting.LastTarget!.ProviderId);
+            Assert.Equal("inkling-2-mini-colibri", drafting.LastTarget.ModelId);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Saves_a_record_even_when_lint_fails()
     {
         var briefPath = await WriteBriefAsync(

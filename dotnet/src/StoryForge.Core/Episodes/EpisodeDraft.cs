@@ -9,7 +9,8 @@ namespace StoryForge.Core.Episodes;
 /// <remarks>
 /// The brief is carried so a later quality evaluator can grade the draft
 /// without reading application state. Provenance is recorded per draft because
-/// the service chooses the provider and model server-side.
+/// the service chooses the provider and model server-side; the requested
+/// selection is kept separately from the provider and model that actually ran.
 /// </remarks>
 public sealed record EpisodeDraft
 {
@@ -25,9 +26,30 @@ public sealed record EpisodeDraft
     /// <summary>Correlation id assigned by the inference service.</summary>
     public required string RequestId { get; init; }
 
+    /// <summary>Provider requested by the caller, or null for service selection.</summary>
+    public string? RequestedProviderId { get; init; }
+
+    /// <summary>Model requested by the caller, or null for service selection.</summary>
+    public string? RequestedModelId { get; init; }
+
     public required FinishReason FinishReason { get; init; }
 
     public TokenUsage? Usage { get; init; }
+
+    /// <summary>Wall-clock time from request start to the completed frame, in milliseconds.</summary>
+    public double? DurationMs { get; init; }
+
+    /// <summary>Time from request start to the first non-empty text delta, in milliseconds.</summary>
+    public double? FirstTokenMs { get; init; }
+
+    /// <summary>Engine or provider version reported by the service, when known.</summary>
+    public string? ProviderVersion { get; init; }
+
+    /// <summary>Inference backend reported by the provider, when known.</summary>
+    public string? Backend { get; init; }
+
+    /// <summary>Device reported by the provider, when known.</summary>
+    public string? Device { get; init; }
 
     /// <summary>Output budget sent with the request, when the brief implied one.</summary>
     public int? RequestedMaxTokens { get; init; }

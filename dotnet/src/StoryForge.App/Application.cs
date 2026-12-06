@@ -22,22 +22,25 @@ public static class Application
         "StoryForge\n"
         + "\n"
         + "Usage:\n"
-        + "  StoryForge.App draft --brief <path> [--drafts <dir>]\n"
-        + "  StoryForge.App doctor [--brief <path>] [--smoke]\n"
+        + "  StoryForge.App draft --brief <path> [--provider <id>] [--model <id>] [--drafts <dir>]\n"
+        + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "\n"
         + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
-        + "draft.md, record.json (brief, request parameters, provenance, lint) and lint\n"
-        + "findings on stderr.\n"
+        + "draft.md, record.json (brief, request parameters, timing, engine provenance,\n"
+        + "lint) and lint findings on stderr. --provider and --model pin the service\n"
+        + "selection; without them the service chooses what is available.\n"
         + "\n"
         + "doctor reports service health, the available models and their output caps,\n"
-        + "and with --brief whether the derived token budget fits any model. With\n"
-        + "--smoke it also sends a tiny request using briefs/smoke.json, verifies a\n"
-        + "delta and token usage, and reports load, first-token and total time.\n"
+        + "and with --brief whether the derived token budget fits any model. --provider\n"
+        + "and --model restrict the check to a selected model. With --smoke it also\n"
+        + "sends a tiny request using briefs/smoke.json, verifies a delta and token\n"
+        + "usage, and reports load, first-token and total time.\n"
         + "\n"
         + "compare prints one row per stored record: words against target, lint\n"
-        + "verdict, human rating, finish reason, tokens, budget, model and prompt version.\n"
+        + "verdict, human rating, finish reason, tokens, budget, model, engine\n"
+        + "provenance, speed and prompt version.\n"
         + "\n"
         + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
         + "the calibration data a model judge will later be measured against.\n"
@@ -119,6 +122,7 @@ public static class Application
             };
 
             Console.CancelKeyPress += onCancel;
+            var target = new InferenceTarget(parsed.ProviderId, parsed.ModelId);
             try
             {
                 return parsed.Kind switch
@@ -126,13 +130,18 @@ public static class Application
                     CommandKind.Draft => await host.Services
                         .GetRequiredService<DraftCommand>()
                         .ExecuteAsync(
-                            parsed.BriefPath!, output, error, cancellation.Token)
+                            parsed.BriefPath!, target, output, error, cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.Doctor => await host.Services
                         .GetRequiredService<DoctorCommand>()
                         .ExecuteAsync(
-                            parsed.BriefPath, parsed.Smoke, output, error, cancellation.Token)
+                            parsed.BriefPath,
+                            parsed.Smoke,
+                            target,
+                            output,
+                            error,
+                            cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.Compare => await host.Services

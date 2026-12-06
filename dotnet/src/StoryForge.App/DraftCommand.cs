@@ -29,12 +29,23 @@ public sealed class DraftCommand
     /// <returns>
     /// 0 when a complete draft was written; 1 when the stream ended without one.
     /// </returns>
+    public Task<int> ExecuteAsync(
+        string briefPath,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(
+            briefPath, new InferenceTarget(), output, error, cancellationToken);
+
+    /// <summary>Streams one draft using an optional provider/model selection.</summary>
     public async Task<int> ExecuteAsync(
         string briefPath,
+        InferenceTarget target,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
@@ -43,7 +54,7 @@ public sealed class DraftCommand
 
         EpisodeDraft? draft = null;
         await foreach (var draftEvent in _drafting
-            .DraftAsync(brief, cancellationToken)
+            .DraftAsync(brief, target, cancellationToken)
             .ConfigureAwait(false))
         {
             switch (draftEvent)

@@ -185,6 +185,58 @@ public sealed class DoctorCommandTests
     }
 
     [Fact]
+    public async Task Checks_only_the_selected_model_and_smokes_it()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(providerId: "test", modelId: "big"),
+            SampleData.Delta("Ivy opens the return slot."),
+            SampleData.Done(totalTokens: 16))
+        {
+            Health = Health(),
+            Models = new[] { Model("small", 512), Model("big", 4096) },
+        };
+        var output = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(
+                null,
+                smoke: true,
+                target: new InferenceTarget("test", "big"),
+                output,
+                new StringWriter());
+
+        Assert.Equal(0, exitCode);
+        var report = output.ToString();
+        Assert.Contains("selection: provider=test model=big", report, StringComparison.Ordinal);
+        Assert.Contains("models: 2 (1 selected)", report, StringComparison.Ordinal);
+        Assert.Contains("test:big", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("test:small", report, StringComparison.Ordinal);
+        Assert.Equal("test", client.LastRequest!.Provider);
+        Assert.Equal("big", client.LastRequest.Model);
+    }
+
+    [Fact]
+    public async Task Fails_when_the_selection_matches_no_model()
+    {
+        var client = new FakeInferenceClient { Health = Health(), Models = new[] { Model("a", 4096) } };
+        var output = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(
+                null,
+                smoke: false,
+                target: new InferenceTarget("test", "missing"),
+                output,
+                new StringWriter());
+
+        Assert.Equal(5, exitCode);
+        Assert.Contains(
+            "problem: no model matches provider=test model=missing",
+            output.ToString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Smoke_streams_a_tiny_request_and_reports_timings()
     {
         var client = new FakeInferenceClient(

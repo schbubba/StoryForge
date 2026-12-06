@@ -7,11 +7,15 @@ internal sealed class FakeDraftingService(IEnumerable<EpisodeDraftEvent> events)
 {
     public EpisodeBrief? LastBrief { get; private set; }
 
+    public InferenceTarget? LastTarget { get; private set; }
+
     public async IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
+        InferenceTarget? target = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         LastBrief = brief;
+        LastTarget = target;
         foreach (var draftEvent in events)
         {
             cancellationToken.ThrowIfCancellationRequested();

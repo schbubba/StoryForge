@@ -54,6 +54,28 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_provider_and_model_selection_for_draft_and_doctor()
+    {
+        var draft = CommandArguments.Parse(new[]
+        {
+            "draft", "--brief", "b.json", "--provider", "colibri", "--model", "inkling",
+        });
+        var doctor = CommandArguments.Parse(new[]
+        {
+            "doctor", "--model", "inkling", "--provider", "colibri",
+        });
+
+        Assert.Equal(CommandKind.Draft, draft.Kind);
+        Assert.Equal("colibri", draft.ProviderId);
+        Assert.Equal("inkling", draft.ModelId);
+        Assert.Equal(CommandKind.Doctor, doctor.Kind);
+        Assert.Equal("colibri", doctor.ProviderId);
+        Assert.Equal("inkling", doctor.ModelId);
+        Assert.Null(draft.Error);
+        Assert.Null(doctor.Error);
+    }
+
+    [Fact]
     public void Parses_compare_with_an_optional_drafts_directory()
     {
         var plain = CommandArguments.Parse(new[] { "compare" });
@@ -153,6 +175,8 @@ public sealed class CommandArgumentsTests
     [InlineData("draft", "--smoke")]
     [InlineData("doctor", "--drafts", "out")]
     [InlineData("compare", "--brief", "b.json")]
+    [InlineData("compare", "--provider", "colibri")]
+    [InlineData("rate", "--id", "rec", "--score", "3", "--model", "m")]
     [InlineData("rate", "--id", "rec", "--score", "3", "--brief", "b.json")]
     public void Rejects_an_argument_the_command_does_not_take(params string[] args)
     {
@@ -177,7 +201,9 @@ public sealed class CommandArgumentsTests
 
     [Theory]
     [InlineData("draft", "--brief", "b.json", "--drafts")]
+    [InlineData("draft", "--brief", "b.json", "--provider")]
     [InlineData("doctor", "--brief")]
+    [InlineData("doctor", "--model")]
     [InlineData("rate", "--id", "rec", "--score")]
     [InlineData("rate", "--id", "rec", "--score", "3", "--notes")]
     public void Rejects_an_option_without_a_value(params string[] args)
