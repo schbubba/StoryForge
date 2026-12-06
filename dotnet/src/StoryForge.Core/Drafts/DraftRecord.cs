@@ -40,9 +40,14 @@ public sealed record DraftRecord
 /// <summary>
 /// Compact, text-free metadata for one drafting attempt. A completed attempt has
 /// provenance and a lint report; a failed repair has <see cref="Failure"/> instead.
+/// Create one with <see cref="Completed"/> or <see cref="Failed"/>.
 /// </summary>
 public sealed record DraftAttempt
 {
+    private DraftAttempt()
+    {
+    }
+
     /// <summary>One-based attempt number; the repair is attempt two.</summary>
     public required int Number { get; init; }
 
@@ -71,13 +76,121 @@ public sealed record DraftAttempt
     /// a repair request that failed, so the fallback keeps its reason.
     /// </summary>
     public DraftAttemptFailure? Failure { get; init; }
+
+    /// <summary>Metadata for an attempt that produced a draft.</summary>
+    public static DraftAttempt Completed(
+        int number,
+        string kind,
+        string promptVersion,
+        EpisodeDraft draft,
+        LintReport lint)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(lint);
+
+        return new DraftAttempt
+        {
+            Number = number,
+            Kind = kind,
+            PromptVersion = promptVersion,
+            RequestId = draft.RequestId,
+            ProviderId = draft.ProviderId,
+            ModelId = draft.ModelId,
+            FinishReason = draft.FinishReason,
+            Usage = draft.Usage,
+            PromptHash = draft.PromptHash,
+            Lint = lint,
+        };
+    }
+
+    /// <summary>Metadata for a repair request that produced no draft.</summary>
+    public static DraftAttempt Failed(
+        int number,
+        string kind,
+        string promptVersion,
+        DraftAttemptFailure failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+
+        return new DraftAttempt
+        {
+            Number = number,
+            Kind = kind,
+            PromptVersion = promptVersion,
+            Failure = failure,
+        };
+    }
 }
 
-/// <summary>Why one repair request produced no usable draft.</summary>
+/// <summary>
+/// Why one repair request produced no usable draft: a stable classification
+/// code shared with diagnostics, plus the underlying failure and any service
+/// correlation fields.
+/// </summary>
 public sealed record DraftAttemptFailure
 {
+    /// <summary>The service reported an error or unusable response.</summary>
+    public const string InferenceServiceCode = "inference_service";
+
+    /// <summary>The request could not be completed over the network.</summary>
+    public const string TransportCode = "transport";
+
+    /// <summary>The service responded with unreadable JSON.</summary>
+    public const string InvalidResponseCode = "invalid_response";
+
+    /// <summary>The request failed for another reason.</summary>
+    public const string RequestFailedCode = "request_failed";
+
+    /// <summary>The repair stream ended without a completed draft.</summary>
+    public const string IncompleteStreamCode = "incomplete_stream";
+
+    private DraftAttemptFailure()
+    {
+    }
+
+    /// <summary>Stable failure classification, for example <c>transport</c>.</summary>
+    public required string Code { get; init; }
+
     /// <summary>Exception type name, or <c>IncompleteStream</c> when no draft arrived.</summary>
     public required string Type { get; init; }
 
     public required string Message { get; init; }
+
+    /// <summary>Correlation id from the service, when it returned one.</summary>
+    public string? RequestId { get; init; }
+
+    /// <summary>Stable service error code, for example <c>model_not_found</c>.</summary>
+    public string? ErrorCode { get; init; }
+
+    /// <summary>HTTP status of the failed service response, when there was one.</summary>
+    public int? StatusCode { get; init; }
+
+    public static DraftAttemptFailure Create(
+        string code,
+        string type,
+        string message,
+        string? requestId = null,
+        string? errorCode = null,
+        int? statusCode = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
+        ArgumentNullException.ThrowIfNull(message);
+
+        return new DraftAttemptFailure
+        {
+            Code = code,
+            Type = type,
+            Message = message,
+            RequestId = requestId,
+            ErrorCode = errorCode,
+            StatusCode = statusCode,
+        };
+    }
+
+    /// <summary>A repair stream that ended before a completed draft arrived.</summary>
+    public static DraftAttemptFailure IncompleteStream() => Create(
+        IncompleteStreamCode,
+        "IncompleteStream",
+        "The repair stream ended without a completed draft.");
 }

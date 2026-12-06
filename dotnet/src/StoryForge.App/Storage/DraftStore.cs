@@ -432,8 +432,12 @@ public sealed class DraftStore
                 attempt.Failure is null
                     ? null
                     : new StoredAttemptFailureDocument(
+                        attempt.Failure.Code,
                         attempt.Failure.Type,
-                        attempt.Failure.Message))).ToArray(),
+                        attempt.Failure.Message,
+                        attempt.Failure.RequestId,
+                        attempt.Failure.ErrorCode,
+                        attempt.Failure.StatusCode))).ToArray(),
         ToLintDocument(record.Lint));
 
     private static StoredLintDocument ToLintDocument(LintReport lint) => new(
@@ -515,7 +519,13 @@ internal sealed record StoredAttemptDocument(
     StoredLintDocument? Lint,
     StoredAttemptFailureDocument? Failure);
 
-internal sealed record StoredAttemptFailureDocument(string Type, string Message);
+internal sealed record StoredAttemptFailureDocument(
+    string Code,
+    string Type,
+    string Message,
+    string? RequestId,
+    string? ErrorCode,
+    int? StatusCode);
 
 internal sealed record StoredLintDocument(
     bool Passed,

@@ -382,7 +382,7 @@ public sealed class DraftCommandTests
             Assert.Equal(1, drafting.RepairCallCount);
             Assert.Equal($"A ghost waits.{Environment.NewLine}", output.ToString());
             Assert.Contains(
-                "repair: failed (HttpRequestException: connection reset); keeping the initial draft",
+                "repair: failed (transport: connection reset); keeping the initial draft",
                 error.ToString(),
                 StringComparison.Ordinal);
             Assert.Contains("banned_term", error.ToString(), StringComparison.Ordinal);
@@ -417,11 +417,129 @@ public sealed class DraftCommandTests
             Assert.False(attempts[1].TryGetProperty("requestId", out _));
             Assert.False(attempts[1].TryGetProperty("lint", out _));
             Assert.Equal(
+                "transport",
+                attempts[1].GetProperty("failure").GetProperty("code").GetString());
+            Assert.Equal(
                 "HttpRequestException",
                 attempts[1].GetProperty("failure").GetProperty("type").GetString());
             Assert.Equal(
                 "connection reset",
                 attempts[1].GetProperty("failure").GetProperty("message").GetString());
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Preserves_the_initial_draft_when_a_repair_throws_an_IOException()
+    {
+        const string json = """
+            { "title": "Salt", "premise": "A cook waits.", "bannedTerms": ["ghost"] }
+            """;
+        var briefPath = await WriteBriefAsync(json);
+        var brief = BriefFile.Parse(json);
+        var initial = SampleData.Draft(brief) with
+        {
+            Text = "A ghost waits.",
+            RequestId = "req_initial",
+        };
+        var drafting = new FakeDraftingService(
+            new EpisodeDraftEvent[] { new EpisodeDraftCompleted(initial) },
+            repairFailure: new IOException("connection reset by peer"));
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(briefPath, output, error);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(1, drafting.RepairCallCount);
+            Assert.Equal($"A ghost waits.{Environment.NewLine}", output.ToString());
+            Assert.Contains(
+                "repair: failed (transport: connection reset by peer); keeping the initial draft",
+                error.ToString(),
+                StringComparison.Ordinal);
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            Assert.Equal(
+                "A ghost waits.",
+                await File.ReadAllTextAsync(Path.Combine(directory, "draft.md")));
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            var record = document.RootElement;
+            Assert.Equal(EpisodePromptBuilder.Version, record.GetProperty("promptVersion").GetString());
+            Assert.Equal("req_initial", record.GetProperty("draft").GetProperty("requestId").GetString());
+            Assert.False(record.GetProperty("lint").GetProperty("passed").GetBoolean());
+
+            var attempts = record.GetProperty("attempts").EnumerateArray().ToArray();
+            Assert.Equal(2, attempts.Length);
+            Assert.Equal("repair", attempts[1].GetProperty("kind").GetString());
+            Assert.Equal(
+                "transport",
+                attempts[1].GetProperty("failure").GetProperty("code").GetString());
+            Assert.Equal(
+                "IOException",
+                attempts[1].GetProperty("failure").GetProperty("type").GetString());
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Preserves_the_initial_draft_when_the_repair_stream_ends_without_a_draft()
+    {
+        const string json = """
+            { "title": "Salt", "premise": "A cook waits.", "bannedTerms": ["ghost"] }
+            """;
+        var briefPath = await WriteBriefAsync(json);
+        var brief = BriefFile.Parse(json);
+        var initial = SampleData.Draft(brief) with
+        {
+            Text = "A ghost waits.",
+            RequestId = "req_initial",
+        };
+        var drafting = new FakeDraftingService(
+            new EpisodeDraftEvent[] { new EpisodeDraftCompleted(initial) },
+            new EpisodeDraftEvent[] { new EpisodeDraftDelta("Half a scene") });
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(briefPath, output, error);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal($"A ghost waits.{Environment.NewLine}", output.ToString());
+            Assert.Contains("repair: failed (incomplete_stream:", error.ToString(), StringComparison.Ordinal);
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            Assert.Equal(
+                "A ghost waits.",
+                await File.ReadAllTextAsync(Path.Combine(directory, "draft.md")));
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
+            var record = document.RootElement;
+            Assert.Equal(EpisodePromptBuilder.Version, record.GetProperty("promptVersion").GetString());
+
+            var attempts = record.GetProperty("attempts").EnumerateArray().ToArray();
+            Assert.Equal(2, attempts.Length);
+            Assert.Equal(
+                "incomplete_stream",
+                attempts[1].GetProperty("failure").GetProperty("code").GetString());
+            Assert.Equal(
+                "IncompleteStream",
+                attempts[1].GetProperty("failure").GetProperty("type").GetString());
         }
         finally
         {
