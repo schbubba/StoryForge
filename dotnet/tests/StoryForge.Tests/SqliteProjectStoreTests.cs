@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Story;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -76,6 +77,112 @@ public sealed class SqliteProjectStoreTests
             Assert.Equal("s1", Assert.Single(loaded.Series).Id);
             Assert.Equal("season-1", Assert.Single(loaded.Seasons).Id);
             Assert.Equal(2, loaded.Episodes.Count);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Round_trips_a_story_bible_with_relationships_and_temporary_state()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            await store.CreateAsync("demo", "Demo");
+            Assert.Empty((await store.LoadStoryBibleAsync("demo")).Characters);
+
+            var mara = Character.Create(
+                "mara",
+                "Mara Vance",
+                SampleData.Now,
+                appearance: "Tall, tired eyes.",
+                voice: "Low and measured.",
+                personality: "Patient with strangers.",
+                background: "Eleven years on the night desk.",
+                motivations: new[] { "Find the caller", "Keep the tape" },
+                knowledge: new[] { "The switchboard routing table" },
+                relationships: new[]
+                {
+                    CharacterRelationship.Create(
+                        "ellis",
+                        "former partner",
+                        "They have not spoken in eleven years."),
+                },
+                states: new[]
+                {
+                    CharacterState.Create(
+                        "episode-1",
+                        clothing: new[] { "Night-desk uniform" }),
+                    CharacterState.Create(
+                        "episode-1",
+                        sceneNumber: 2,
+                        clothing: new[] { "Rain-soaked coat" },
+                        injuries: new[] { "Bandaged left hand" },
+                        temporaryKnowledge: new[]
+                        {
+                            "The caller knows her old address",
+                        }),
+                });
+            var ellis = Character.Create(
+                "ellis",
+                "Ellis Mori",
+                SampleData.Now,
+                personality: "Careful with silence.",
+                knowledge: new[] { "Mara kept the tape" });
+            var bible = StoryBible.Create(new[] { mara, ellis });
+
+            await store.SaveStoryBibleAsync("demo", bible);
+            var loaded = await store.LoadStoryBibleAsync("demo");
+
+            // Both characters share created_at, so id order would reverse them.
+            Assert.Equal(new[] { "mara", "ellis" }, loaded.Characters.Select(c => c.Id));
+            var loadedMara = loaded.GetCharacter("mara");
+            Assert.Equal("Mara Vance", loadedMara.Name);
+            Assert.Equal("Tall, tired eyes.", loadedMara.Appearance);
+            Assert.Equal("Low and measured.", loadedMara.Voice);
+            Assert.Equal("Patient with strangers.", loadedMara.Personality);
+            Assert.Equal("Eleven years on the night desk.", loadedMara.Background);
+            Assert.Equal(
+                new[] { "Find the caller", "Keep the tape" },
+                loadedMara.Motivations);
+            Assert.Equal(
+                new[] { "The switchboard routing table" },
+                loadedMara.Knowledge);
+            var relationship = Assert.Single(loadedMara.Relationships);
+            Assert.Equal("ellis", relationship.TargetCharacterId);
+            Assert.Equal("former partner", relationship.Kind);
+            Assert.Equal(
+                "They have not spoken in eleven years.",
+                relationship.Description);
+            Assert.Equal(2, loadedMara.States.Count);
+            var sceneState = Assert.Single(
+                loadedMara.States, state => state.SceneNumber == 2);
+            Assert.Equal(new[] { "Rain-soaked coat" }, sceneState.Clothing);
+            Assert.Equal(new[] { "Bandaged left hand" }, sceneState.Injuries);
+            Assert.Equal(
+                new[] { "The caller knows her old address" },
+                sceneState.TemporaryKnowledge);
+            Assert.Equal(
+                new int?[] { null, 2 },
+                loadedMara.States.Select(state => state.SceneNumber));
+            Assert.Contains(
+                loadedMara.States,
+                state => state.SceneNumber is null
+                    && state.Clothing.Single() == "Night-desk uniform");
+            Assert.Equal(
+                new[] { "Mara kept the tape" },
+                loaded.GetCharacter("ellis").Knowledge);
+
+            await store.SaveStoryBibleAsync("demo", StoryBible.Create(new[] { ellis }));
+            var replaced = await store.LoadStoryBibleAsync("demo");
+
+            Assert.Single(replaced.Characters);
+            Assert.Null(replaced.FindCharacter("mara"));
+            Assert.Empty(replaced.GetCharacter("ellis").Relationships);
+            Assert.Empty(replaced.GetCharacter("ellis").States);
         }
         finally
         {

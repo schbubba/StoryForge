@@ -1,0 +1,150 @@
+using StoryForge.Core.Story;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class CharacterTests
+{
+    [Fact]
+    public void Keeps_permanent_traits_separate_from_temporary_state()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara Vance",
+            SampleData.Now,
+            appearance: "Tall, tired eyes.",
+            voice: "Low and measured.",
+            personality: "Patient with strangers.",
+            background: "Eleven years on the night desk.",
+            motivations: new[] { "Find the caller", "Keep the tape" },
+            knowledge: new[] { "The switchboard routing table" },
+            states: new[]
+            {
+                CharacterState.Create(
+                    "episode-1",
+                    sceneNumber: 2,
+                    clothing: new[] { "Rain-soaked coat" },
+                    injuries: new[] { "Bandaged left hand" },
+                    temporaryKnowledge: new[] { "The caller knows her old address" }),
+            });
+
+        Assert.Equal("mara", character.Id);
+        Assert.Equal("Mara Vance", character.Name);
+        Assert.Equal(
+            new[] { "Find the caller", "Keep the tape" },
+            character.Motivations);
+        Assert.Equal(
+            new[] { "The switchboard routing table" },
+            character.Knowledge);
+        var state = Assert.Single(character.States);
+        Assert.Equal("episode-1", state.EpisodeId);
+        Assert.Equal(2, state.SceneNumber);
+        Assert.Equal(new[] { "Rain-soaked coat" }, state.Clothing);
+        Assert.Equal(new[] { "Bandaged left hand" }, state.Injuries);
+        Assert.Equal(
+            new[] { "The caller knows her old address" },
+            state.TemporaryKnowledge);
+    }
+
+    [Fact]
+    public void Rejects_a_blank_or_oversized_name()
+    {
+        Assert.Throws<ArgumentException>(
+            () => Character.Create("mara", " ", SampleData.Now));
+        Assert.Throws<ArgumentException>(
+            () => Character.Create(
+                "mara",
+                new string('x', Character.NameMaxLength + 1),
+                SampleData.Now));
+    }
+
+    [Fact]
+    public void Rejects_an_oversized_permanent_trait()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => Character.Create(
+                "mara",
+                "Mara",
+                SampleData.Now,
+                appearance: new string('x', Character.DescriptionMaxLength + 1)));
+
+        Assert.Contains("Character appearance", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_too_many_motivations()
+    {
+        var motivations = Enumerable
+            .Range(1, Character.MaxMotivations + 1)
+            .Select(index => $"Motivation {index}")
+            .ToArray();
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => Character.Create(
+                "mara",
+                "Mara",
+                SampleData.Now,
+                motivations: motivations));
+    }
+
+    [Fact]
+    public void Rejects_a_self_relationship()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => Character.Create(
+                "mara",
+                "Mara",
+                SampleData.Now,
+                relationships: new[] { CharacterRelationship.Create("mara", "self") }));
+
+        Assert.Contains("relate to itself", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_duplicate_relationship()
+    {
+        Assert.Throws<ArgumentException>(
+            () => Character.Create(
+                "mara",
+                "Mara",
+                SampleData.Now,
+                relationships: new[]
+                {
+                    CharacterRelationship.Create("ellis", "sister"),
+                    CharacterRelationship.Create("ellis", "sister"),
+                }));
+    }
+
+    [Fact]
+    public void Rejects_a_duplicate_state_scope()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => Character.Create(
+                "mara",
+                "Mara",
+                SampleData.Now,
+                states: new[]
+                {
+                    CharacterState.Create("episode-1", 1),
+                    CharacterState.Create("episode-1", 1),
+                }));
+
+        Assert.Contains("appears more than once", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_scene_number_below_one()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => CharacterState.Create("episode-1", sceneNumber: 0));
+    }
+
+    [Fact]
+    public void Rejects_an_oversized_temporary_entry()
+    {
+        Assert.Throws<ArgumentException>(
+            () => CharacterState.Create(
+                "episode-1",
+                clothing: new[] { new string('x', CharacterState.EntryMaxLength + 1) }));
+    }
+}

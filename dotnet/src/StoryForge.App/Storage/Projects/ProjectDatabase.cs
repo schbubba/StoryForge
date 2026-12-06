@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Story;
 
 namespace StoryForge.App.Storage.Projects;
 
@@ -11,11 +13,17 @@ namespace StoryForge.App.Storage.Projects;
 /// </summary>
 public sealed class ProjectDatabase
 {
-    /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = 4;
-
     /// <summary>Schema version that introduced ordered hierarchy rows.</summary>
     private const int HierarchySchemaVersion = 3;
+
+    /// <summary>Schema version that introduced the artifact graph.</summary>
+    private const int ArtifactSchemaVersion = 4;
+
+    /// <summary>Schema version that introduced the story bible.</summary>
+    private const int StoryBibleSchemaVersion = 5;
+
+    /// <summary>The only schema version this build understands.</summary>
+    public const int CurrentSchemaVersion = StoryBibleSchemaVersion;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -189,6 +197,61 @@ public sealed class ProjectDatabase
             ON artifact_edges(project_id, parent_artifact_id, parent_version);
         """;
 
+    private const string CreateStoryBibleMetaV5TableSql = """
+        CREATE TABLE story_bible_meta (
+            id             INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+            schema_version INTEGER NOT NULL CHECK (schema_version >= 1)
+        ) STRICT;
+        """;
+
+    private const string CreateCharactersV5TableSql = """
+        CREATE TABLE characters (
+            id          TEXT PRIMARY KEY NOT NULL,
+            name        TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            appearance  TEXT,
+            voice       TEXT,
+            personality TEXT,
+            background  TEXT,
+            motivations TEXT NOT NULL,
+            knowledge   TEXT NOT NULL,
+            created_at  TEXT NOT NULL,
+            position    INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (position)
+        ) STRICT;
+        """;
+
+    private const string CreateCharacterRelationshipsV5TableSql = """
+        CREATE TABLE character_relationships (
+            character_id        TEXT NOT NULL
+                REFERENCES characters(id) ON DELETE CASCADE,
+            position            INTEGER NOT NULL CHECK (position >= 1),
+            target_character_id TEXT NOT NULL
+                REFERENCES characters(id) ON DELETE CASCADE,
+            kind                TEXT NOT NULL,
+            description         TEXT,
+            PRIMARY KEY (character_id, target_character_id, kind),
+            UNIQUE (character_id, position),
+            CHECK (character_id <> target_character_id)
+        ) STRICT;
+        """;
+
+    private const string CreateCharacterStatesV5TableSql = """
+        CREATE TABLE character_states (
+            character_id        TEXT NOT NULL
+                REFERENCES characters(id) ON DELETE CASCADE,
+            position            INTEGER NOT NULL CHECK (position >= 1),
+            episode_id          TEXT NOT NULL,
+            scene_number        INTEGER,
+            clothing            TEXT NOT NULL,
+            injuries            TEXT NOT NULL,
+            temporary_knowledge TEXT NOT NULL,
+            UNIQUE (character_id, position),
+            CHECK (scene_number IS NULL OR scene_number >= 1)
+        ) STRICT;
+        CREATE UNIQUE INDEX character_states_scope
+            ON character_states(character_id, episode_id, COALESCE(scene_number, 0));
+        """;
+
     private readonly string _directory;
 
     public ProjectDatabase(string directory)
@@ -208,10 +271,11 @@ public sealed class ProjectDatabase
     public string DatabasePath => Path.Combine(_directory, FileName);
 
     /// <summary>
-    /// Opens the database and verifies or creates schema v4. Read-only opens
+    /// Opens the database and verifies or creates schema v5. Read-only opens
     /// never migrate and never write; a read-only v1 open is limited to identity
-    /// reads, a read-only v2 open derives positions in memory, and a read-only
-    /// v3 open has no artifact graph tables.
+    /// reads, a read-only v2 open derives positions in memory, a read-only v3
+    /// open has no artifact graph tables, and a read-only v4 open has no story
+    /// bible tables.
     /// </summary>
     public async Task<SqliteConnection> OpenAsync(
         bool create,
@@ -465,7 +529,7 @@ public sealed class ProjectDatabase
         var project = Project.ValidateId(projectId);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < CurrentSchemaVersion)
+        if (version < ArtifactSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -564,6 +628,246 @@ public sealed class ProjectDatabase
     }
 
     /// <summary>
+    /// Reads the project story bible. A database older than schema 5 must be
+    /// opened for writing to migrate first.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The schema is too old, the story-bible schema is unsupported, or a stored
+    /// character is not valid.
+    /// </exception>
+    public async Task<StoryBible> ReadStoryBibleAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (version < StoryBibleSchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' uses schema {version}; open the project "
+                + "to migrate before reading its story bible.");
+        }
+
+        try
+        {
+            var bibleVersion = await ReadStoryBibleSchemaVersionAsync(connection, cancellationToken)
+                .ConfigureAwait(false);
+            if (bibleVersion != StoryBible.CurrentSchemaVersion)
+            {
+                throw new InvalidDataException(
+                    $"Project database '{DatabasePath}' uses story-bible schema "
+                    + $"{bibleVersion}, but this StoryForge build supports schema "
+                    + $"{StoryBible.CurrentSchemaVersion}. Upgrade StoryForge.");
+            }
+
+            var relationships = new Dictionary<string, List<CharacterRelationship>>(
+                StringComparer.Ordinal);
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT character_id, target_character_id, kind, description
+                    FROM character_relationships
+                    ORDER BY character_id, position;
+                    """;
+                await using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    Add(relationships, reader.GetString(0), CharacterRelationship.Create(
+                        reader.GetString(1),
+                        reader.GetString(2),
+                        NullableString(reader, 3)));
+                }
+            }
+
+            var states = new Dictionary<string, List<CharacterState>>(StringComparer.Ordinal);
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT character_id, episode_id, scene_number,
+                           clothing, injuries, temporary_knowledge
+                    FROM character_states
+                    ORDER BY character_id, position;
+                    """;
+                await using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    Add(states, reader.GetString(0), CharacterState.Create(
+                        reader.GetString(1),
+                        reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                        ReadStringList(reader.GetString(3)),
+                        ReadStringList(reader.GetString(4)),
+                        ReadStringList(reader.GetString(5))));
+                }
+            }
+
+            var characters = new List<Character>();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT id, name, appearance, voice, personality, background,
+                           motivations, knowledge, created_at
+                    FROM characters
+                    ORDER BY position;
+                    """;
+                await using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var id = reader.GetString(0);
+                    characters.Add(Character.Create(
+                        id,
+                        reader.GetString(1),
+                        ReadTimestamp(reader, 8),
+                        NullableString(reader, 2),
+                        NullableString(reader, 3),
+                        NullableString(reader, 4),
+                        NullableString(reader, 5),
+                        ReadStringList(reader.GetString(6)),
+                        ReadStringList(reader.GetString(7)),
+                        relationships.GetValueOrDefault(id),
+                        states.GetValueOrDefault(id)));
+                }
+            }
+
+            return StoryBible.Create(characters);
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is ArgumentException or JsonException)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' contains an invalid story bible: "
+                + exception.Message,
+                exception);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the whole story bible in one transaction. Characters are written
+    /// before relationships and states, so every reference points at a stored row,
+    /// and every list keeps the position it was supplied with.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The database has not been migrated to schema 5.</exception>
+    public async Task ReplaceStoryBibleAsync(
+        SqliteConnection connection,
+        StoryBible bible,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(bible);
+
+        var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (version < StoryBibleSchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' uses schema {version}; open the project "
+                + "to migrate before writing its story bible.");
+        }
+
+        using var transaction = connection.BeginTransaction();
+        await ExecuteAsync(
+                connection, transaction, "DELETE FROM character_states;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection, transaction, "DELETE FROM character_relationships;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection, transaction, "DELETE FROM characters;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                $"""
+                INSERT INTO story_bible_meta (id, schema_version)
+                VALUES (1, {StoryBible.CurrentSchemaVersion})
+                ON CONFLICT(id) DO UPDATE
+                SET schema_version = excluded.schema_version;
+                """,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var characters = bible.Characters;
+        for (var index = 0; index < characters.Count; index++)
+        {
+            await InsertCharacterAsync(
+                    connection, transaction, characters[index], index + 1, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        foreach (var character in characters)
+        {
+            for (var index = 0; index < character.Relationships.Count; index++)
+            {
+                await InsertCharacterRelationshipAsync(
+                        connection,
+                        transaction,
+                        character.Id,
+                        character.Relationships[index],
+                        index + 1,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            for (var index = 0; index < character.States.Count; index++)
+            {
+                await InsertCharacterStateAsync(
+                        connection,
+                        transaction,
+                        character.Id,
+                        character.States[index],
+                        index + 1,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> ReadStoryBibleSchemaVersionAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT schema_version FROM story_bible_meta WHERE id = 1;";
+        var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        if (value is null)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has no story-bible schema version.");
+        }
+
+        return Convert.ToInt32(value, CultureInfo.InvariantCulture);
+    }
+
+    private static void Add<T>(Dictionary<string, List<T>> index, string key, T value)
+    {
+        if (!index.TryGetValue(key, out var list))
+        {
+            list = new List<T>();
+            index[key] = list;
+        }
+
+        list.Add(value);
+    }
+
+    private static IReadOnlyList<string> ReadStringList(string json)
+    {
+        var values = JsonSerializer.Deserialize<string[]>(json);
+        return values is not null
+            ? Array.AsReadOnly(values)
+            : throw new JsonException("A stored story-bible list is null.");
+    }
+
+    /// <summary>
     /// Replaces the whole artifact graph in one transaction. Nodes are written
     /// before edges, so every stored edge points at a stored node.
     /// </summary>
@@ -577,7 +881,7 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(graph);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < CurrentSchemaVersion)
+        if (version < ArtifactSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -784,6 +1088,102 @@ public sealed class ProjectDatabase
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task InsertCharacterAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Character character,
+        int position,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO characters
+                (id, name, appearance, voice, personality, background,
+                 motivations, knowledge, created_at, position)
+            VALUES
+                ($id, $name, $appearance, $voice, $personality, $background,
+                 $motivations, $knowledge, $createdAt, $position);
+            """;
+        command.Parameters.AddWithValue("$id", character.Id);
+        command.Parameters.AddWithValue("$name", character.Name);
+        command.Parameters.AddWithValue(
+            "$appearance", (object?)character.Appearance ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$voice", (object?)character.Voice ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$personality", (object?)character.Personality ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$background", (object?)character.Background ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$motivations", JsonSerializer.Serialize(character.Motivations));
+        command.Parameters.AddWithValue(
+            "$knowledge", JsonSerializer.Serialize(character.Knowledge));
+        command.Parameters.AddWithValue(
+            "$createdAt",
+            character.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$position", position);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task InsertCharacterRelationshipAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string characterId,
+        CharacterRelationship relationship,
+        int position,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO character_relationships
+                (character_id, position, target_character_id, kind, description)
+            VALUES
+                ($characterId, $position, $targetCharacterId, $kind, $description);
+            """;
+        command.Parameters.AddWithValue("$characterId", characterId);
+        command.Parameters.AddWithValue("$position", position);
+        command.Parameters.AddWithValue(
+            "$targetCharacterId", relationship.TargetCharacterId);
+        command.Parameters.AddWithValue("$kind", relationship.Kind);
+        command.Parameters.AddWithValue(
+            "$description", (object?)relationship.Description ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task InsertCharacterStateAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string characterId,
+        CharacterState state,
+        int position,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO character_states
+                (character_id, position, episode_id, scene_number,
+                 clothing, injuries, temporary_knowledge)
+            VALUES
+                ($characterId, $position, $episodeId, $sceneNumber,
+                 $clothing, $injuries, $temporaryKnowledge);
+            """;
+        command.Parameters.AddWithValue("$characterId", characterId);
+        command.Parameters.AddWithValue("$position", position);
+        command.Parameters.AddWithValue("$episodeId", state.EpisodeId);
+        command.Parameters.AddWithValue(
+            "$sceneNumber", (object?)state.SceneNumber ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$clothing", JsonSerializer.Serialize(state.Clothing));
+        command.Parameters.AddWithValue(
+            "$injuries", JsonSerializer.Serialize(state.Injuries));
+        command.Parameters.AddWithValue(
+            "$temporaryKnowledge", JsonSerializer.Serialize(state.TemporaryKnowledge));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task InsertEpisodeAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -835,6 +1235,8 @@ public sealed class ProjectDatabase
             await CreateHierarchyV3TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await CreateArtifactV4TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await CreateStoryBibleV5TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
@@ -897,10 +1299,31 @@ public sealed class ProjectDatabase
             using var transaction = connection.BeginTransaction();
             await CreateArtifactV4TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
-            await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
+            await SetUserVersionAsync(connection, transaction, ArtifactSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            version = CurrentSchemaVersion;
+            version = ArtifactSchemaVersion;
+        }
+
+        if (version == ArtifactSchemaVersion)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await CreateStoryBibleV5TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(
+                    connection, transaction, StoryBibleSchemaVersion, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = StoryBibleSchemaVersion;
         }
 
         if (version < CurrentSchemaVersion)
@@ -914,6 +1337,7 @@ public sealed class ProjectDatabase
         await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+        await VerifyStoryBibleTablesAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateHierarchyV2TablesAsync(
@@ -969,6 +1393,44 @@ public sealed class ProjectDatabase
                 connection,
                 transaction,
                 CreateArtifactIndexesSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task CreateStoryBibleV5TablesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateStoryBibleMetaV5TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                $"INSERT INTO story_bible_meta (id, schema_version) "
+                + $"VALUES (1, {StoryBible.CurrentSchemaVersion});",
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateCharactersV5TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateCharacterRelationshipsV5TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateCharacterStatesV5TableSql,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -1108,6 +1570,28 @@ public sealed class ProjectDatabase
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' has an incomplete artifact schema.");
+        }
+    }
+
+    private async Task VerifyStoryBibleTablesAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name IN (
+                'story_bible_meta', 'characters',
+                'character_relationships', 'character_states');
+            """;
+        var count = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+
+        if (count != 4)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an incomplete story-bible schema.");
         }
     }
 
