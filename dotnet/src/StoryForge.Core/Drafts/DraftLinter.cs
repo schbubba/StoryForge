@@ -86,6 +86,38 @@ public sealed class DraftLinter
             }
         }
 
+        foreach (var term in brief.BannedTerms)
+        {
+            var occurrences = CountTerm(text, term);
+            if (occurrences > 0)
+            {
+                findings.Add(Error(
+                    "banned_term",
+                    $"Banned term '{term}' appears {Number(occurrences)} time(s)."));
+            }
+        }
+
+        foreach (var mention in brief.RequiredMentions)
+        {
+            if (CountTerm(text, mention) == 0)
+            {
+                findings.Add(Error(
+                    "required_mention",
+                    $"Required mention '{mention}' does not appear."));
+            }
+        }
+
+        if (words > 0 && brief.MaxScenes is int maxScenes)
+        {
+            var scenes = CountScenes(text);
+            if (scenes > maxScenes)
+            {
+                findings.Add(Error(
+                    "too_many_scenes",
+                    $"Draft has {Number(scenes)} scenes; the maximum is {Number(maxScenes)}."));
+            }
+        }
+
         if (draft.FinishReason == FinishReason.Length)
         {
             findings.Add(Error(
@@ -131,7 +163,8 @@ public sealed class DraftLinter
                 "The draft contains a markdown heading; the prompt asks for prose only."));
         }
 
-        if (text.Contains("**", StringComparison.Ordinal))
+        if (lines.Any(line => !IsSceneDivider(line)
+            && line.Contains("**", StringComparison.Ordinal)))
         {
             findings.Add(Warning(
                 "markdown_emphasis",
@@ -193,6 +226,20 @@ public sealed class DraftLinter
 
     private static string Collapse(string value) =>
         Regex.Replace(value.Trim(), "\\s+", " ");
+
+    private static int CountTerm(string text, string term)
+    {
+        var pattern = $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(term)}(?![\p{{L}}\p{{N}}])";
+        return Regex.Matches(
+            text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Count;
+    }
+
+    private static int CountScenes(string text) =>
+        text.Split('\n').Count(IsSceneDivider) + 1;
+
+    private static bool IsSceneDivider(string line) =>
+        string.Equals(
+            line.Trim(), EpisodeFormat.SceneDivider, StringComparison.Ordinal);
 
     private static int CountWords(string text) =>
         text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;

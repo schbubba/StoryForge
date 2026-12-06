@@ -23,7 +23,7 @@ public sealed class EpisodePromptBuilder
     /// Identifier recorded with every draft. Bump it whenever the instructions
     /// or the brief rendering change, so results map to a template.
     /// </summary>
-    public const string Version = "episode-v1";
+    public const string Version = "episode-v2";
 
     private const string Instructions =
         "You are drafting one episode of an ongoing episodic drama.\n"
@@ -83,6 +83,25 @@ public sealed class EpisodePromptBuilder
             {
                 user.Append("- ").Append(constraint).Append('\n');
             }
+        }
+
+        if (brief.BannedTerms.Count > 0)
+        {
+            user.Append("Banned terms (never use these): ");
+            user.AppendJoin(", ", brief.BannedTerms).Append('\n');
+        }
+
+        if (brief.RequiredMentions.Count > 0)
+        {
+            user.Append("Must mention: ");
+            user.AppendJoin(", ", brief.RequiredMentions).Append('\n');
+        }
+
+        if (brief.MaxScenes is int maxScenes)
+        {
+            user.Append("Scenes: at most ").Append(Invariant(maxScenes))
+                .Append("; separate scenes with a line containing only ")
+                .Append(EpisodeFormat.SceneDivider).Append('\n');
         }
 
         var text = user.ToString();

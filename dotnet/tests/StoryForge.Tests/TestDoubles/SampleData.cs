@@ -13,14 +13,20 @@ internal static class SampleData
         string? tone = "Grounded and quietly tense.",
         EpisodeLength? length = null,
         IEnumerable<string>? constraints = null,
-        IEnumerable<CastMember>? cast = null) =>
+        IEnumerable<CastMember>? cast = null,
+        IEnumerable<string>? bannedTerms = null,
+        IEnumerable<string>? requiredMentions = null,
+        int? maxScenes = null) =>
         EpisodeBrief.Create(
             title,
             premise,
             tone,
             length ?? new EpisodeLength(targetMinutes: 8),
             constraints ?? new[] { "No supernatural explanation." },
-            cast);
+            cast,
+            bannedTerms,
+            requiredMentions,
+            maxScenes);
 
     public static InferenceStreamEvent Metadata(
         string requestId = "req_9",

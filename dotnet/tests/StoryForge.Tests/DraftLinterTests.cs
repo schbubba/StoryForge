@@ -209,6 +209,100 @@ public sealed class DraftLinterTests
             second.Findings.Select(finding => (finding.Code, finding.Message)));
     }
 
+    [Fact]
+    public void Fails_a_banned_term_case_insensitively()
+    {
+        var brief = SampleData.Brief(
+            length: new EpisodeLength(),
+            bannedTerms: new[] { "ghost" });
+
+        var report = _linter.Lint(brief, Draft(brief, "A GHOST waits by the radio."));
+
+        Assert.False(report.Passed);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("banned_term", finding.Code);
+        Assert.Contains("'ghost'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Does_not_match_a_banned_term_inside_a_longer_word()
+    {
+        var brief = SampleData.Brief(
+            length: new EpisodeLength(),
+            bannedTerms: new[] { "ghost" });
+
+        var report = _linter.Lint(brief, Draft(brief, "Ghosts gather by the radio."));
+
+        Assert.True(report.Passed);
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
+    public void Fails_a_banned_phrase()
+    {
+        var brief = SampleData.Brief(
+            length: new EpisodeLength(),
+            bannedTerms: new[] { "cell phone" });
+
+        var report = _linter.Lint(brief, Draft(brief, "Her cell phone rings twice."));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("banned_term", finding.Code);
+    }
+
+    [Fact]
+    public void Fails_a_missing_required_mention()
+    {
+        var brief = SampleData.Brief(
+            length: new EpisodeLength(),
+            requiredMentions: new[] { "sea salt" });
+
+        var report = _linter.Lint(brief, Draft(brief, "The jar sits on the table."));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("required_mention", finding.Code);
+        Assert.Contains("sea salt", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Matches_required_mentions_ignoring_case()
+    {
+        var brief = SampleData.Brief(
+            length: new EpisodeLength(),
+            requiredMentions: new[] { "sea salt" });
+
+        var report = _linter.Lint(brief, Draft(brief, "She labels the SEA SALT jar."));
+
+        Assert.True(report.Passed);
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
+    public void Fails_when_the_draft_has_too_many_scenes()
+    {
+        var brief = SampleData.Brief(length: new EpisodeLength(), maxScenes: 2);
+        var text = "One.\n***\nTwo.\n***\nThree.";
+
+        var report = _linter.Lint(brief, Draft(brief, text));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("too_many_scenes", finding.Code);
+        Assert.Contains("3 scenes", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("maximum is 2", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Accepts_a_scene_count_at_the_limit_and_ignores_the_divider_as_markdown()
+    {
+        var brief = SampleData.Brief(length: new EpisodeLength(), maxScenes: 2);
+        var text = "The switchboard hums.\n***\nNobody answers it.";
+
+        var report = _linter.Lint(brief, Draft(brief, text));
+
+        Assert.True(report.Passed);
+        Assert.Empty(report.Findings);
+    }
+
     private static EpisodeDraft Draft(
         EpisodeBrief brief,
         string text,

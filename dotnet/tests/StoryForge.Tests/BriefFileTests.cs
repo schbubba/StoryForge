@@ -89,6 +89,27 @@ public sealed class BriefFileTests
     }
 
     [Fact]
+    public void Reads_typed_constraints()
+    {
+        const string Json =
+            """
+            {
+              "title": "Salt",
+              "premise": "Two sisters and a jar.",
+              "bannedTerms": ["ghost", "afterlife"],
+              "requiredMentions": ["sea salt"],
+              "maxScenes": 8
+            }
+            """;
+
+        var brief = BriefFile.Parse(Json);
+
+        Assert.Equal(new[] { "ghost", "afterlife" }, brief.BannedTerms.ToArray());
+        Assert.Equal(new[] { "sea salt" }, brief.RequiredMentions.ToArray());
+        Assert.Equal(8, brief.MaxScenes);
+    }
+
+    [Fact]
     public void Leaves_cast_empty_when_the_file_has_none()
     {
         Assert.Empty(BriefFile.Parse("""{ "title": "Solo", "premise": "One room." }""").Cast);

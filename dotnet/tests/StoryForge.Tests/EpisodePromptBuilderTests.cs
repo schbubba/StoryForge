@@ -112,6 +112,35 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
+    public void Renders_typed_constraints_and_the_scene_convention()
+    {
+        var brief = SampleData.Brief(
+            bannedTerms: new[] { "ghost", "cell phone" },
+            requiredMentions: new[] { "sea salt" },
+            maxScenes: 8);
+
+        var user = _builder.Build(brief)[1].Content!;
+
+        Assert.Contains(
+            "Banned terms (never use these): ghost, cell phone",
+            user,
+            StringComparison.Ordinal);
+        Assert.Contains("Must mention: sea salt", user, StringComparison.Ordinal);
+        Assert.Contains(
+            "Scenes: at most 8; separate scenes with a line containing only ***",
+            user,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Omits_the_scene_convention_when_there_is_no_limit()
+    {
+        var user = _builder.Build(SampleData.Brief())[1].Content!;
+
+        Assert.DoesNotContain("Scenes:", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Is_deterministic_for_the_same_brief()
     {
         var brief = SampleData.Brief();

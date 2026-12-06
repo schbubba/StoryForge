@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using StoryForge.Core.Common;
 
 namespace StoryForge.Core.Episodes;
@@ -30,13 +31,28 @@ public sealed record EpisodeBrief
     /// <summary>Most cast members one brief may carry.</summary>
     public const int MaxCastMembers = 24;
 
+    /// <summary>Longest accepted banned term or required mention.</summary>
+    public const int TermMaxLength = 100;
+
+    /// <summary>Most banned terms one brief may carry.</summary>
+    public const int MaxBannedTerms = 50;
+
+    /// <summary>Most required mentions one brief may carry.</summary>
+    public const int MaxRequiredMentions = 50;
+
+    /// <summary>Largest accepted scene limit; a typo guard, not a target.</summary>
+    public const int MaxScenesLimit = 200;
+
     private EpisodeBrief(
         string title,
         string premise,
         string? tone,
         EpisodeLength? length,
         IReadOnlyList<string> constraints,
-        IReadOnlyList<CastMember> cast)
+        IReadOnlyList<CastMember> cast,
+        IReadOnlyList<string> bannedTerms,
+        IReadOnlyList<string> requiredMentions,
+        int? maxScenes)
     {
         Title = title;
         Premise = premise;
@@ -44,6 +60,9 @@ public sealed record EpisodeBrief
         Length = length;
         Constraints = constraints;
         Cast = cast;
+        BannedTerms = bannedTerms;
+        RequiredMentions = requiredMentions;
+        MaxScenes = maxScenes;
     }
 
     /// <summary>Episode title, trimmed.</summary>
@@ -64,24 +83,96 @@ public sealed record EpisodeBrief
     /// <summary>Cast in billing order; never <see langword="null"/>.</summary>
     public IReadOnlyList<CastMember> Cast { get; }
 
+    /// <summary>Words and phrases the draft must not contain; linted.</summary>
+    public IReadOnlyList<string> BannedTerms { get; }
+
+    /// <summary>Words and phrases the draft must contain; linted.</summary>
+    public IReadOnlyList<string> RequiredMentions { get; }
+
+    /// <summary>Most scenes the draft may use, counted by <see cref="EpisodeFormat.SceneDivider"/>.</summary>
+    public int? MaxScenes { get; }
+
     /// <summary>Creates a brief, or throws when any field is unusable.</summary>
-    /// <exception cref="ArgumentException">A required field is blank or too long, or a constraint is unusable.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">Too many constraints or cast members were supplied.</exception>
+    /// <exception cref="ArgumentException">A required field is blank or too long, a constraint is unusable, or a term is both banned and required.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Too many constraints, cast members or terms were supplied, or the scene limit is out of range.</exception>
     public static EpisodeBrief Create(
         string title,
         string premise,
         string? tone = null,
         EpisodeLength? length = null,
         IEnumerable<string>? constraints = null,
-        IEnumerable<CastMember>? cast = null)
+        IEnumerable<CastMember>? cast = null,
+        IEnumerable<string>? bannedTerms = null,
+        IEnumerable<string>? requiredMentions = null,
+        int? maxScenes = null)
     {
+        var banned = ValidateTerms(
+            bannedTerms, nameof(bannedTerms), "Banned term", MaxBannedTerms);
+        var required = ValidateTerms(
+            requiredMentions, nameof(requiredMentions), "Required mention", MaxRequiredMentions);
+
+        var overlap = required.FirstOrDefault(
+            term => banned.Contains(term, StringComparer.OrdinalIgnoreCase));
+        if (overlap is not null)
+        {
+            throw new ArgumentException(
+                $"'{overlap}' cannot be both banned and required.", nameof(requiredMentions));
+        }
+
+        if (maxScenes is int scenes && (scenes < 1 || scenes > MaxScenesLimit))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxScenes),
+                scenes,
+                $"MaxScenes must be between 1 and {MaxScenesLimit} when set.");
+        }
+
         return new EpisodeBrief(
             TextValue.Required(title, nameof(title), "Title", TitleMaxLength),
             TextValue.Required(premise, nameof(premise), "Premise", PremiseMaxLength),
             TextValue.Optional(tone, nameof(tone), "Tone", ToneMaxLength),
             length,
             ValidateConstraints(constraints),
-            ValidateCast(cast));
+            ValidateCast(cast),
+            banned,
+            required,
+            maxScenes);
+    }
+
+    private static IReadOnlyList<string> ValidateTerms(
+        IEnumerable<string>? terms,
+        string parameter,
+        string label,
+        int maxCount)
+    {
+        if (terms is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var items = terms.ToArray();
+        if (items.Length > maxCount)
+        {
+            throw new ArgumentOutOfRangeException(
+                parameter, items.Length, $"At most {maxCount} {label.ToLowerInvariant()} entries are accepted.");
+        }
+
+        var values = new List<string>(items.Length);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var index = 0; index < items.Length; index++)
+        {
+            var term = TextValue.Required(
+                items[index], parameter, $"{label} {index + 1}", TermMaxLength);
+            term = Regex.Replace(term, "\\s+", " ");
+
+            if (seen.Add(term))
+            {
+                values.Add(term);
+            }
+        }
+
+        return values.AsReadOnly();
     }
 
     private static IReadOnlyList<string> ValidateConstraints(IEnumerable<string>? constraints)

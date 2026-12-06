@@ -213,7 +213,10 @@ The brief is a JSON object:
     { "name": "Mara Vance", "role": "Dispatcher", "description": "Patient with strangers." },
     { "name": "Ellis" }
   ],
-  "constraints": ["No supernatural explanation."]
+  "constraints": ["No supernatural explanation."],
+  "bannedTerms": ["ghost"],
+  "requiredMentions": ["switchboard"],
+  "maxScenes": 8
 }
 ```
 
@@ -223,6 +226,16 @@ neither may be set; up to 50 constraints of 200 characters each are accepted. `c
 accepts up to 24 members in billing order: `name` is required (1–100 characters), and
 `role` (100) and `description` (500) are optional. A brief whose assembled prompt would
 exceed 12,000 characters is rejected rather than truncated.
+
+Typed constraints sit alongside the prose ones. `bannedTerms` and
+`requiredMentions` accept up to 50 entries each of 1–100 characters; they are
+trimmed, internal whitespace is collapsed, duplicates are dropped
+case-insensitively, and the same term cannot be both banned and required.
+`maxScenes` (1–200) counts scene breaks, which are lines containing only `***`;
+when it is set, the prompt tells the model to separate scenes that way. These
+are checkable, so lint enforces them. Prose `constraints` stay prose: whether a
+draft honours "no supernatural explanation" remains a judgement call for the
+model judge rather than a string check.
 
 For `draft`, only the episode text goes to stdout; `doctor` and `compare` write their
 reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
@@ -262,6 +275,9 @@ readable by `compare`.
 | `empty_draft` | error | no words at all |
 | `length_too_short` / `length_too_long` | error / warning | outside ±25% of the target |
 | `cast_missing` | error | a cast member's name never appears (case-insensitive) |
+| `banned_term` | error | a banned word or phrase appears (whole-word, case-insensitive) |
+| `required_mention` | error | a required word or phrase does not appear |
+| `too_many_scenes` | error | more scenes than `maxScenes`, counted by `***` dividers |
 | `truncated` | error | finish reason `Length` |
 | `finish_reason` | warning | finished some other way than `Stop` |
 | `markdown_heading`, `markdown_emphasis`, `code_fence` | warning | markdown leaked into prose |
@@ -271,8 +287,10 @@ readable by `compare`.
 The word target is `targetWords` when set, otherwise `targetMinutes × 140` words per
 minute. That rate is an explicit assumption (`LintOptions.WordsPerMinute`), not a
 measured property of the model, and ±25% is the tolerance (`LengthTolerance`).
-Constraints are not linted: whether a draft honours "no supernatural explanation" is a
-judgement call, not a string check, and it belongs to the later evaluation milestone.
+Prose constraints are not linted: whether a draft honours "no supernatural explanation"
+is a judgement call, not a string check, and it belongs to the later evaluation
+milestone. Typed constraints are linted because they can be checked exactly; a scene
+divider is not treated as markdown emphasis.
 
 ### Preflight and comparison
 
