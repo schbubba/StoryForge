@@ -259,7 +259,7 @@ dotnet run --project src/StoryForge.App -- project character create --project de
 dotnet run --project src/StoryForge.App -- project character list --project demo
 dotnet run --project src/StoryForge.App -- project character show --project demo --id mara
 dotnet run --project src/StoryForge.App -- project character show --project demo \
-    --id mara --episode episode-one --scene 2
+    --id mara --episode episode-1 --scene 2
 dotnet run --project src/StoryForge.App -- project character update --project demo \
     --id mara --voice "Low and measured."
 dotnet run --project src/StoryForge.App -- project character delete --project demo --id mara
@@ -382,14 +382,15 @@ the description when that pair already exists instead of adding a duplicate; an
 omitted `--description` keeps the stored description and an empty one clears it.
 `unrelate` removes that pair. Kinds are compared ignoring case: relating a pair that
 already exists as `Former Partner` from `former partner` updates it and keeps the
-first-written spelling, and a bible holding both spellings is rejected on load. `project character state set` writes the whole state for
-one `--episode` and optional `--scene` (no scene means the whole episode), keeping the
-lists whose options were omitted, and `state clear` removes that state. Clothing,
-injuries and temporary knowledge are authored with `--clothing`, `--injury` and
-`--learned`, which repeat and follow the same empty-value rule. Stored states stay
-independent, so `show --episode <slug> [--scene <n>]` prints the state in effect
-there and its `origin`: `exact`, `inherited from scene N` (the nearest lower scene
-state) or `whole episode`, without rewriting any stored row.
+first-written spelling, and a bible holding both spellings is rejected on load.
+`project character state set` writes the whole state for one `--episode` and
+optional `--scene` (no scene means the whole episode), keeping the lists whose
+options were omitted, and `state clear` removes that state. Clothing, injuries and
+temporary knowledge are authored with `--clothing`, `--injury` and `--learned`,
+which repeat and follow the same empty-value rule. Stored states stay independent,
+so `show --episode <slug> [--scene <n>]` prints the state in effect there and its
+`origin`: `exact`, `inherited from scene N` (the nearest lower scene state) or
+`whole episode`, without rewriting any stored row.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import
