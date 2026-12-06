@@ -1,8 +1,10 @@
+using StoryForge.Core.Common;
+
 namespace StoryForge.Core.Episodes;
 
 /// <summary>
 /// Everything one episode draft is written from: what the episode is, how it
-/// should feel, how long it should be and what it must not break.
+/// should feel, how long it should be, who is in it and what it must not break.
 /// </summary>
 /// <remarks>
 /// Instances are validated on creation, so one that exists is always usable by
@@ -25,18 +27,23 @@ public sealed record EpisodeBrief
     /// <summary>Most constraints one brief may carry.</summary>
     public const int MaxConstraints = 50;
 
+    /// <summary>Most cast members one brief may carry.</summary>
+    public const int MaxCastMembers = 24;
+
     private EpisodeBrief(
         string title,
         string premise,
         string? tone,
         EpisodeLength? length,
-        IReadOnlyList<string> constraints)
+        IReadOnlyList<string> constraints,
+        IReadOnlyList<CastMember> cast)
     {
         Title = title;
         Premise = premise;
         Tone = tone;
         Length = length;
         Constraints = constraints;
+        Cast = cast;
     }
 
     /// <summary>Episode title, trimmed.</summary>
@@ -54,58 +61,27 @@ public sealed record EpisodeBrief
     /// <summary>Constraints in the order the author wrote them; never <see langword="null"/>.</summary>
     public IReadOnlyList<string> Constraints { get; }
 
+    /// <summary>Cast in billing order; never <see langword="null"/>.</summary>
+    public IReadOnlyList<CastMember> Cast { get; }
+
     /// <summary>Creates a brief, or throws when any field is unusable.</summary>
     /// <exception cref="ArgumentException">A required field is blank or too long, or a constraint is unusable.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">Too many constraints were supplied.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Too many constraints or cast members were supplied.</exception>
     public static EpisodeBrief Create(
         string title,
         string premise,
         string? tone = null,
         EpisodeLength? length = null,
-        IEnumerable<string>? constraints = null)
+        IEnumerable<string>? constraints = null,
+        IEnumerable<CastMember>? cast = null)
     {
         return new EpisodeBrief(
-            Required(title, nameof(title), "Title", TitleMaxLength),
-            Required(premise, nameof(premise), "Premise", PremiseMaxLength),
-            Optional(tone, nameof(tone), "Tone", ToneMaxLength),
+            TextValue.Required(title, nameof(title), "Title", TitleMaxLength),
+            TextValue.Required(premise, nameof(premise), "Premise", PremiseMaxLength),
+            TextValue.Optional(tone, nameof(tone), "Tone", ToneMaxLength),
             length,
-            ValidateConstraints(constraints));
-    }
-
-    private static string Required(string? value, string parameter, string name, int maxLength)
-    {
-        var trimmed = value?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            throw new ArgumentException($"{name} is required.", parameter);
-        }
-
-        if (trimmed.Length > maxLength)
-        {
-            throw new ArgumentException(
-                $"{name} must be at most {maxLength} characters; it is {trimmed.Length}.",
-                parameter);
-        }
-
-        return trimmed;
-    }
-
-    private static string? Optional(string? value, string parameter, string name, int maxLength)
-    {
-        var trimmed = value?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return null;
-        }
-
-        if (trimmed.Length > maxLength)
-        {
-            throw new ArgumentException(
-                $"{name} must be at most {maxLength} characters; it is {trimmed.Length}.",
-                parameter);
-        }
-
-        return trimmed;
+            ValidateConstraints(constraints),
+            ValidateCast(cast));
     }
 
     private static IReadOnlyList<string> ValidateConstraints(IEnumerable<string>? constraints)
@@ -139,6 +115,28 @@ public sealed record EpisodeBrief
             }
 
             items[index] = trimmed;
+        }
+
+        return Array.AsReadOnly(items);
+    }
+
+    private static IReadOnlyList<CastMember> ValidateCast(IEnumerable<CastMember>? cast)
+    {
+        if (cast is null)
+        {
+            return Array.Empty<CastMember>();
+        }
+
+        var items = cast.ToArray();
+        if (items.Length > MaxCastMembers)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(cast), items.Length, $"At most {MaxCastMembers} cast members are accepted.");
+        }
+
+        if (items.Any(member => member is null))
+        {
+            throw new ArgumentException("Cast members cannot be null.", nameof(cast));
         }
 
         return Array.AsReadOnly(items);

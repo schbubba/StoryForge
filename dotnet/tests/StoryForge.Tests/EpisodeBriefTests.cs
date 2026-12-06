@@ -130,4 +130,58 @@ public sealed class EpisodeBriefTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new EpisodeLength(minutes, words));
     }
+
+    [Fact]
+    public void Has_no_cast_by_default()
+    {
+        Assert.Empty(EpisodeBrief.Create("Title", "Premise").Cast);
+    }
+
+    [Fact]
+    public void Keeps_cast_in_billing_order_and_copies_it()
+    {
+        var cast = new List<CastMember>
+        {
+            CastMember.Create("Mara Vance"),
+            CastMember.Create("Ellis"),
+        };
+
+        var brief = EpisodeBrief.Create("Title", "Premise", cast: cast);
+
+        cast.Add(CastMember.Create("Third"));
+        cast[0] = CastMember.Create("Changed");
+
+        Assert.Equal(new[] { "Mara Vance", "Ellis" }, brief.Cast.Select(member => member.Name).ToArray());
+    }
+
+    [Fact]
+    public void Rejects_more_cast_members_than_the_limit()
+    {
+        var cast = Enumerable
+            .Range(0, EpisodeBrief.MaxCastMembers + 1)
+            .Select(index => CastMember.Create($"Member {index}"));
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => EpisodeBrief.Create("Title", "Premise", cast: cast));
+    }
+
+    [Fact]
+    public void Accepts_cast_at_the_limit()
+    {
+        var cast = Enumerable
+            .Range(0, EpisodeBrief.MaxCastMembers)
+            .Select(index => CastMember.Create($"Member {index}"))
+            .ToArray();
+
+        Assert.Equal(
+            EpisodeBrief.MaxCastMembers,
+            EpisodeBrief.Create("Title", "Premise", cast: cast).Cast.ToArray().Length);
+    }
+
+    [Fact]
+    public void Rejects_a_null_cast_member()
+    {
+        Assert.Throws<ArgumentException>(
+            () => EpisodeBrief.Create("Title", "Premise", cast: new CastMember[] { null! }));
+    }
 }

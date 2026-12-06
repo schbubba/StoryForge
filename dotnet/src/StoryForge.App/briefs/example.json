@@ -3,6 +3,18 @@
   "premise": "A night-shift dispatcher takes a call from a voice she has not heard in eleven years, and has forty minutes to decide whether to believe it.",
   "tone": "Grounded, wry, quietly tense. No melodrama.",
   "targetMinutes": 8,
+  "cast": [
+    {
+      "name": "Mara Vance",
+      "role": "Dispatcher",
+      "description": "Patient with strangers, impatient with herself."
+    },
+    {
+      "name": "Ellis",
+      "role": "Caller",
+      "description": "Speaks only in short, careful sentences; never gives a surname."
+    }
+  ],
   "constraints": [
     "No supernatural explanation.",
     "Her daughter is mentioned but never appears.",

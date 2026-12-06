@@ -44,7 +44,29 @@ public static class BriefFile
             document.Premise ?? string.Empty,
             document.Tone,
             length,
-            document.Constraints);
+            document.Constraints,
+            ParseCast(document.Cast));
+    }
+
+    private static CastMember[]? ParseCast(IReadOnlyList<CastDocument?>? cast)
+    {
+        if (cast is null)
+        {
+            return null;
+        }
+
+        var members = new CastMember[cast.Count];
+        for (var index = 0; index < cast.Count; index++)
+        {
+            var member = cast[index]
+                ?? throw new ArgumentException($"Cast member {index + 1} must be an object.", "json");
+            members[index] = CastMember.Create(
+                member.Name ?? string.Empty,
+                member.Role,
+                member.Description);
+        }
+
+        return members;
     }
 }
 
@@ -55,4 +77,11 @@ internal sealed record BriefDocument(
     string? Tone,
     int? TargetMinutes,
     int? TargetWords,
-    IReadOnlyList<string>? Constraints);
+    IReadOnlyList<string>? Constraints,
+    IReadOnlyList<CastDocument?>? Cast);
+
+/// <summary>JSON shape of one cast entry.</summary>
+internal sealed record CastDocument(
+    string? Name,
+    string? Role,
+    string? Description);

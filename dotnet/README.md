@@ -196,14 +196,20 @@ The brief is a JSON object:
   "premise": "A night-shift dispatcher takes a call from a voice she has not heard in eleven years.",
   "tone": "Grounded, wry, quietly tense.",
   "targetMinutes": 8,
+  "cast": [
+    { "name": "Mara Vance", "role": "Dispatcher", "description": "Patient with strangers." },
+    { "name": "Ellis" }
+  ],
   "constraints": ["No supernatural explanation."]
 }
 ```
 
 `title` and `premise` are required. `tone` is at most 500 characters and is trimmed;
 `targetMinutes` and `targetWords` must be positive when given, and either, both or
-neither may be set; up to 50 constraints of 200 characters each are accepted. A brief
-whose assembled prompt would exceed 12,000 characters is rejected rather than truncated.
+neither may be set; up to 50 constraints of 200 characters each are accepted. `cast`
+accepts up to 24 members in billing order: `name` is required (1–100 characters), and
+`role` (100) and `description` (500) are optional. A brief whose assembled prompt would
+exceed 12,000 characters is rejected rather than truncated.
 
 Only the episode text goes to stdout. Provenance (`request`, `provider`, `model`,
 `finish`, `tokens`) and logs go to stderr, and no prompt or generated text is logged.

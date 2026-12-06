@@ -12,13 +12,15 @@ internal static class SampleData
         string premise = "A night-shift dispatcher takes a call from a voice she has not heard in eleven years.",
         string? tone = "Grounded and quietly tense.",
         EpisodeLength? length = null,
-        IEnumerable<string>? constraints = null) =>
+        IEnumerable<string>? constraints = null,
+        IEnumerable<CastMember>? cast = null) =>
         EpisodeBrief.Create(
             title,
             premise,
             tone,
             length ?? new EpisodeLength(targetMinutes: 8),
-            constraints ?? new[] { "No supernatural explanation." });
+            constraints ?? new[] { "No supernatural explanation." },
+            cast);
 
     public static InferenceStreamEvent Metadata(
         string requestId = "req_9",
