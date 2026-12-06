@@ -41,7 +41,9 @@ public sealed class RateCommand
             .ConfigureAwait(false);
         await output.WriteLineAsync(
                 $"scope: project={summary.ProjectId ?? "-"} episode={summary.EpisodeId ?? "-"} "
-                + $"artifact={summary.ArtifactType ?? "-"} parent={Parent(summary)}")
+                + $"artifact={summary.ArtifactType ?? "-"} "
+                + $"identity={ArtifactReference.Format(summary.ArtifactId, summary.ArtifactVersion)} "
+                + $"parent={ArtifactReference.Format(summary.ParentArtifactId, summary.ParentArtifactVersion)}")
             .ConfigureAwait(false);
 
         if (stored.Rating.Notes is not null)
@@ -51,11 +53,4 @@ public sealed class RateCommand
 
         return 0;
     }
-
-    private static string Parent(DraftRecordSummary summary) =>
-        summary.ParentArtifactId is null
-            ? "-"
-            : summary.ParentArtifactVersion is int version
-                ? $"{summary.ParentArtifactId}@v{version.ToString(CultureInfo.InvariantCulture)}"
-                : summary.ParentArtifactId;
 }

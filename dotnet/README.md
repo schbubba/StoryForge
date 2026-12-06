@@ -503,14 +503,15 @@ missing usage, stream error or transport failure is a doctor problem and exits `
 the smoke check is skipped unless `--smoke` is passed.
 
 `compare` reads every `record.json` under the drafts directory and prints a table ordered
-by creation time: project and episode scope, artifact type, parent artifact/version,
-words against target, lint verdict (`fail 2e/1w` counts errors and warnings), human
-rating, finish reason, total tokens, requested budget, provider/model, engine version,
-backend, device, duration, first-token time and prompt version. Records from before
-request parameters existed show `-` for budget and tokens; records from before schema 3
-show `-` for timing and engine fields; records from before schema 7 show `-` for
-artifact type and lineage. A malformed record fails the command with its path instead
-of being skipped silently.
+by creation time: project and episode scope, artifact type, artifact identity,
+parent artifact/version, words against target, lint verdict (`fail 2e/1w` counts errors
+and warnings), human rating, finish reason, total tokens, requested budget,
+provider/model, engine version, backend, device, duration, first-token time and prompt
+version. Records from before request parameters existed show `-` for budget and tokens;
+records from before schema 3 show `-` for timing and engine fields; records from before
+schema 7 show `-` for artifact type and lineage; flat drafts and records from before
+schema 8 show `-` for artifact identity. A malformed record fails the command with its
+path instead of being skipped silently.
 
 ### Ratings
 
@@ -518,10 +519,10 @@ of being skipped silently.
 existing record, atomically and without touching any other field. The id is the
 directory name shown by `compare`. Notes are trimmed, capped at 2,000 characters and
 stored with the score and a UTC `ratedAt`; rating the same record again replaces the
-rating rather than appending. It prints the record's project/episode scope and artifact
-lineage, using `-` for fields an older record does not have. An unknown id fails
-instead of creating a record, and an id that is not a single directory name (`..`, a
-nested path) is rejected.
+rating rather than appending. It prints the record's project/episode scope, artifact
+type, artifact identity and parent lineage, using `-` for fields a flat draft or older
+record does not have. An unknown id fails instead of creating a record, and an id that
+is not a single directory name (`..`, a nested path) is rejected.
 
 The point is calibration: these ratings are the human signal a model judge must agree
 with later, so they live with the drafts from the first batch instead of being

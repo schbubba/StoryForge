@@ -84,7 +84,7 @@ public sealed class CompareCommandTests
     }
 
     [Fact]
-    public async Task Compares_mixed_old_and_new_records_with_scope_and_lineage()
+    public async Task Compares_schema_6_v7_and_8_records_with_scope_identity_and_lineage()
     {
         var root = NewRoot();
         try
@@ -96,16 +96,43 @@ public sealed class CompareCommandTests
                 Path.Combine(newDirectory, "record.json"),
                 """
                 {
-                  "schemaVersion": 7,
+                  "schemaVersion": 8,
                   "id": "new",
                   "createdAt": "2026-12-06T09:30:00+00:00",
                   "promptVersion": "episode-v1",
                   "projectId": "demo",
                   "episodeId": "episode-1",
                   "artifactType": "episodeDraft",
+                  "artifactId": "episode-1:episodeDraft",
+                  "artifactVersion": 3,
                   "parentArtifactId": "outline-1",
                   "parentArtifactVersion": 2,
                   "brief": { "title": "New Scoped" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+
+            var v7Directory = Path.Combine(root, "v7");
+            Directory.CreateDirectory(v7Directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(v7Directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 7,
+                  "id": "v7",
+                  "createdAt": "2026-12-05T00:00:00+00:00",
+                  "promptVersion": "episode-v3",
+                  "projectId": "demo",
+                  "episodeId": "episode-7",
+                  "artifactType": "episodeDraft",
+                  "parentArtifactId": "outline-7",
+                  "parentArtifactVersion": 1,
+                  "brief": { "title": "Schema 7" },
                   "draft": {
                     "providerId": "mock",
                     "modelId": "mock-7b",
@@ -148,17 +175,25 @@ public sealed class CompareCommandTests
                 .ToArray();
             var headers = Cells(lines.Single(line => line.StartsWith("id ", StringComparison.Ordinal)));
             var oldCells = Cells(lines.Single(line => line.Contains("Legacy", StringComparison.Ordinal)));
+            var v7Cells = Cells(lines.Single(line => line.Contains("Schema 7", StringComparison.Ordinal)));
             var newCells = Cells(lines.Single(line => line.Contains("New Scoped", StringComparison.Ordinal)));
 
             Assert.Equal("demo", oldCells[Column(headers, "project")]);
             Assert.Equal("old-episode", oldCells[Column(headers, "episode")]);
             Assert.Equal("-", oldCells[Column(headers, "artifact")]);
+            Assert.Equal("-", oldCells[Column(headers, "identity")]);
             Assert.Equal("-", oldCells[Column(headers, "parent")]);
+            Assert.Equal(
+                DraftRecord.EpisodeDraftArtifactType,
+                v7Cells[Column(headers, "artifact")]);
+            Assert.Equal("-", v7Cells[Column(headers, "identity")]);
+            Assert.Equal("outline-7@v1", v7Cells[Column(headers, "parent")]);
             Assert.Equal("demo", newCells[Column(headers, "project")]);
             Assert.Equal("episode-1", newCells[Column(headers, "episode")]);
             Assert.Equal(
                 DraftRecord.EpisodeDraftArtifactType,
                 newCells[Column(headers, "artifact")]);
+            Assert.Equal("episode-1:episodeDraft@v3", newCells[Column(headers, "identity")]);
             Assert.Equal("outline-1@v2", newCells[Column(headers, "parent")]);
         }
         finally

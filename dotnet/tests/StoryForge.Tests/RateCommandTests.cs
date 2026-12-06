@@ -27,7 +27,7 @@ public sealed class RateCommandTests
             Assert.Contains(stored.RecordPath, report, StringComparison.Ordinal);
             Assert.Contains("scope: project=- episode=-", report, StringComparison.Ordinal);
             Assert.Contains(
-                $"artifact={DraftRecord.EpisodeDraftArtifactType} parent=-",
+                $"artifact={DraftRecord.EpisodeDraftArtifactType} identity=- parent=-",
                 report,
                 StringComparison.Ordinal);
             Assert.Contains("notes: Tight middle.", report, StringComparison.Ordinal);
@@ -54,13 +54,15 @@ public sealed class RateCommandTests
                 Path.Combine(directory, "record.json"),
                 """
                 {
-                  "schemaVersion": 7,
+                  "schemaVersion": 8,
                   "id": "scoped",
                   "createdAt": "2026-12-06T09:30:00+00:00",
                   "promptVersion": "episode-v1",
                   "projectId": "demo",
                   "episodeId": "episode-1",
                   "artifactType": "episodeDraft",
+                  "artifactId": "episode-1:episodeDraft",
+                  "artifactVersion": 3,
                   "parentArtifactId": "outline-1",
                   "parentArtifactVersion": 2,
                   "brief": { "title": "Scoped" },
@@ -79,7 +81,57 @@ public sealed class RateCommandTests
 
             Assert.Equal(0, exitCode);
             Assert.Contains(
-                "scope: project=demo episode=episode-1 artifact=episodeDraft parent=outline-1@v2",
+                "scope: project=demo episode=episode-1 artifact=episodeDraft "
+                + "identity=episode-1:episodeDraft@v3 parent=outline-1@v2",
+                output.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reports_parent_lineage_without_identity_when_rating_a_v7_draft()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = Store(root);
+            var directory = Path.Combine(root, "v7");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 7,
+                  "id": "v7",
+                  "createdAt": "2026-12-05T00:00:00+00:00",
+                  "promptVersion": "episode-v3",
+                  "projectId": "demo",
+                  "episodeId": "episode-1",
+                  "artifactType": "episodeDraft",
+                  "parentArtifactId": "outline-1",
+                  "parentArtifactVersion": 2,
+                  "brief": { "title": "Legacy v7" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+            var output = new StringWriter();
+
+            var exitCode = await new RateCommand(store)
+                .ExecuteAsync("v7", 4, null, output);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(
+                "scope: project=demo episode=episode-1 artifact=episodeDraft "
+                + "identity=- parent=outline-1@v2",
                 output.ToString(),
                 StringComparison.Ordinal);
         }
@@ -122,7 +174,7 @@ public sealed class RateCommandTests
 
             Assert.Equal(0, exitCode);
             Assert.Contains(
-                "scope: project=- episode=- artifact=- parent=-",
+                "scope: project=- episode=- artifact=- identity=- parent=-",
                 output.ToString(),
                 StringComparison.Ordinal);
             var summary = Assert.Single(await store.ReadSummariesAsync());
