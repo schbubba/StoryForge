@@ -62,6 +62,18 @@ public enum CommandKind
     ProjectCharacterStateSet,
 
     ProjectCharacterStateClear,
+
+    ProjectLocationCreate,
+
+    ProjectLocationList,
+
+    ProjectLocationShow,
+
+    ProjectLocationUpdate,
+
+    ProjectLocationDelete,
+
+    ProjectLocationChange,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -103,7 +115,15 @@ public sealed record CommandArguments(
     int? SceneNumber = null,
     IReadOnlyList<string>? Clothing = null,
     IReadOnlyList<string>? Injuries = null,
-    IReadOnlyList<string>? TemporaryKnowledge = null)
+    IReadOnlyList<string>? TemporaryKnowledge = null,
+    string? LocationName = null,
+    string? LocationDescription = null,
+    string? LocationLayout = null,
+    string? LocationAtmosphere = null,
+    IReadOnlyList<string>? Props = null,
+    IReadOnlyList<string>? Conditions = null,
+    IReadOnlyList<string>? LocationCharacterIds = null,
+    string? ChangeSummary = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -322,7 +342,7 @@ public sealed record CommandArguments(
         {
             return Help(
                 "A project subcommand is required: create, open, list, show, import, "
-                + "graph, character, series, season, episode or tree.");
+                + "graph, character, location, series, season, episode or tree.");
         }
 
         if (args[1] is "series" or "season" or "episode" or "tree")
@@ -333,6 +353,11 @@ public sealed record CommandArguments(
         if (args[1] == "character")
         {
             return ParseProjectCharacter(args);
+        }
+
+        if (args[1] == "location")
+        {
+            return ParseProjectLocation(args);
         }
 
         if (args[1] == "graph")
@@ -727,6 +752,154 @@ public sealed record CommandArguments(
             TemporaryKnowledge: knowledge);
     }
 
+    private static CommandArguments ParseProjectLocation(IReadOnlyList<string> args)
+    {
+        if (args.Count < 3)
+        {
+            return Help(
+                "A 'project location' subcommand is required: create, list, show, "
+                + "update, delete or change.");
+        }
+
+        var kind = args[2] switch
+        {
+            "create" => CommandKind.ProjectLocationCreate,
+            "list" => CommandKind.ProjectLocationList,
+            "show" => CommandKind.ProjectLocationShow,
+            "update" => CommandKind.ProjectLocationUpdate,
+            "delete" => CommandKind.ProjectLocationDelete,
+            "change" => CommandKind.ProjectLocationChange,
+            _ => (CommandKind?)null,
+        };
+        if (kind is null)
+        {
+            return Help($"Unknown 'project location' subcommand '{args[2]}'.");
+        }
+
+        string? projectId = null;
+        string? locationId = null;
+        string? name = null;
+        string? description = null;
+        string? layout = null;
+        string? atmosphere = null;
+        string? projectsPath = null;
+        string? summary = null;
+        List<string>? props = null;
+        List<string>? conditions = null;
+        List<string>? characterIds = null;
+
+        for (var index = 3; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (!IsAllowedLocation(kind.Value, argument))
+            {
+                return Help(
+                    $"Unknown argument '{argument}' for 'project location {args[2]}'.");
+            }
+
+            // An empty value is meaningful here: it clears a field or a list.
+            if (index + 1 >= args.Count)
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            switch (argument)
+            {
+                case "--project":
+                    projectId = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
+                case "--id":
+                    locationId = value;
+                    break;
+                case "--name":
+                    name = value;
+                    break;
+                case "--description":
+                    description = value;
+                    break;
+                case "--layout":
+                    layout = value;
+                    break;
+                case "--atmosphere":
+                    atmosphere = value;
+                    break;
+                case "--prop":
+                    (props ??= new()).Add(value);
+                    break;
+                case "--condition":
+                    (conditions ??= new()).Add(value);
+                    break;
+                case "--character":
+                    (characterIds ??= new()).Add(value);
+                    break;
+                case "--summary":
+                    summary = value;
+                    break;
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--project' is required.");
+        }
+
+        if (kind != CommandKind.ProjectLocationList && locationId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (kind == CommandKind.ProjectLocationCreate && name is null)
+        {
+            return Help("Option '--name' is required.");
+        }
+
+        if (name is not null && string.IsNullOrWhiteSpace(name))
+        {
+            return Help("Option '--name' cannot be empty.");
+        }
+
+        if (kind == CommandKind.ProjectLocationUpdate
+            && name is null
+            && description is null
+            && layout is null
+            && atmosphere is null
+            && props is null
+            && conditions is null
+            && characterIds is null)
+        {
+            return Help(
+                "One of '--name', '--description', '--layout', '--atmosphere', "
+                + "'--prop', '--condition' or '--character' is required.");
+        }
+
+        if (kind == CommandKind.ProjectLocationChange && summary is null)
+        {
+            return Help("Option '--summary' is required.");
+        }
+
+        if (summary is not null && string.IsNullOrWhiteSpace(summary))
+        {
+            return Help("Option '--summary' cannot be empty.");
+        }
+
+        return new CommandArguments(
+            kind.Value, null, null, null, null, null, false, null, null,
+            projectId, null, null, projectsPath, false, null,
+            ProjectNodeId: locationId,
+            LocationName: name,
+            LocationDescription: description,
+            LocationLayout: layout,
+            LocationAtmosphere: atmosphere,
+            Props: props,
+            Conditions: conditions,
+            LocationCharacterIds: characterIds,
+            ChangeSummary: summary);
+    }
+
     private static CommandArguments ParseProjectGraph(IReadOnlyList<string> args)
     {
         if (args.Count < 3 || args[2] != "backfill")
@@ -994,6 +1167,30 @@ public sealed record CommandArguments(
             or "--id" or "--target" or "--kind" or "--description",
         CommandKind.ProjectCharacterUnrelate => argument is "--project" or "--projects"
             or "--id" or "--target" or "--kind",
+        _ => false,
+    };
+
+    private static readonly string[] LocationDetailOptions =
+    {
+        "--name",
+        "--description",
+        "--layout",
+        "--atmosphere",
+        "--prop",
+        "--condition",
+        "--character",
+    };
+
+    private static bool IsAllowedLocation(CommandKind kind, string argument) => kind switch
+    {
+        CommandKind.ProjectLocationCreate or CommandKind.ProjectLocationUpdate =>
+            argument is "--project" or "--projects" or "--id"
+            || LocationDetailOptions.Contains(argument),
+        CommandKind.ProjectLocationList => argument is "--project" or "--projects",
+        CommandKind.ProjectLocationShow or CommandKind.ProjectLocationDelete => argument is
+            "--project" or "--projects" or "--id",
+        CommandKind.ProjectLocationChange => argument is "--project" or "--projects"
+            or "--id" or "--summary",
         _ => false,
     };
 

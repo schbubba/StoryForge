@@ -460,6 +460,8 @@ public sealed class ProjectCharacterCommandTests
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
+            DROP TABLE location_changes;
+            DROP TABLE locations;
             DROP TABLE character_states;
             DROP TABLE character_relationships;
             DROP TABLE characters;

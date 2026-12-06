@@ -50,7 +50,7 @@ public sealed class SqliteProjectStore
     /// <summary>Absolute projects root.</summary>
     public string Directory => _root;
 
-    /// <summary>Creates a project directory and initializes schema v5.</summary>
+    /// <summary>Creates a project directory and initializes the current schema.</summary>
     public async Task<StoredProject> CreateAsync(
         string id,
         string title,
@@ -251,8 +251,8 @@ public sealed class SqliteProjectStore
     }
 
     /// <summary>
-    /// Loads the project story bible without writing or migrating. A schema-4
-    /// project must be opened for writing first.
+    /// Loads the project story bible without writing or migrating. A project
+    /// behind the current schema must be opened for writing first.
     /// </summary>
     public Task<StoryBible> LoadStoryBibleAsync(
         string id,

@@ -262,6 +262,17 @@ dotnet run --project src/StoryForge.App -- project character show --project demo
     --id mara --episode episode-1 --scene 2
 dotnet run --project src/StoryForge.App -- project character update --project demo \
     --id mara --voice "Low and measured."
+
+# Add locations to the story bible, record a change and inspect them.
+dotnet run --project src/StoryForge.App -- project location create --project demo \
+    --id mill --name "The Mill" --description "A stone mill on the river." \
+    --prop Rope --prop Lantern --condition "Flooded cellar" --character mara
+dotnet run --project src/StoryForge.App -- project location change --project demo \
+    --id mill --summary "The east window was broken"
+dotnet run --project src/StoryForge.App -- project location list --project demo
+dotnet run --project src/StoryForge.App -- project location show --project demo --id mill
+
+# Deleting a character also unlinks it from every location.
 dotnet run --project src/StoryForge.App -- project character delete --project demo --id mara
 ```
 
@@ -278,14 +289,17 @@ projects/demo/
     drafts/
 ```
 
-`project.db` uses `PRAGMA user_version = 5`; there is no migration-history table yet.
+`project.db` uses `PRAGMA user_version = 6`; there is no migration-history table yet.
 Schema v3 adds optional `series`, `seasons` and `episodes` tables with a 1-based
 contiguous `position` within each sibling scope to the original `projects` table.
 Schema v4 adds `artifact_nodes` and `artifact_edges`: one row per immutable artifact
 version and one row per child-to-parent input edge. Schema v5 adds the story bible:
 `story_bible_meta`, `characters`, `character_relationships` and `character_states`.
+Schema v6 adds `locations` and `location_changes`; a location's props, conditions and
+character ids are JSON lists on its row, and its change history is ordered rows.
 Characters, relationships and states carry a 1-based `position`, so the order a story
-bible was saved with is the order it is read back in. The story-bible content schema
+bible was saved with is the order it is read back in; locations and their changes
+carry a `position` the same way. The story-bible content schema
 is versioned separately; this build reads version 1.
 Hierarchy ids are lowercase slugs unique within the project; each project database
 is its own boundary, so the hierarchy tables have no project id.
@@ -294,11 +308,12 @@ or to a season, and an episode with a season must also name its series. Series
 positions are scoped to the project, season positions to their series, and episode
 positions to their season, series or the project when no parent is set.
 Titles are trimmed, non-empty and at most 200 characters. A v1 database is migrated
-through v2, v3 and v4 to v5 when opened for writing; a v2 database migrates through
-v3 to v5. v2 positions are assigned from the existing `created_at, id` order. Read-only
-opens of v1 report identity only and refuse hierarchy reads; a read-only v2 open
-derives positions in memory without migrating, a read-only v3 open has no artifact
-graph tables, and a read-only v4 open has no story-bible tables.
+through v2, v3, v4 and v5 to v6 when opened for writing; a v2 database migrates
+through v3 to v6. v2 positions are assigned from the existing `created_at, id` order.
+Read-only opens of v1 report identity only and refuse hierarchy reads; a read-only v2
+open derives positions in memory without migrating, a read-only v3 open has no
+artifact graph tables, a read-only v4 open has no story-bible tables, and a read-only
+v5 open has no location tables.
 Commands accept `--projects <dir>`; the default is `projects`
 (`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
 temporary directory and renames it into place, so a failed create leaves no
@@ -358,12 +373,15 @@ The story bible lives in the same project database. `StoryBible` contains valida
 `Character` entities addressed by stable slug id. A character keeps permanent traits
 (appearance, voice, personality, background, motivations, knowledge and
 relationships); clothing, injuries and temporary knowledge live in separate
-`CharacterState` rows scoped to an episode and optional scene. Character ids and names
-must be unique in the bible, names compare case-insensitively, relationships must
-point at another character, and permanent text or list fields are length-bounded.
-`SqliteProjectStore.SaveStoryBibleAsync` replaces the bible in one transaction;
-`LoadStoryBibleAsync` reads it without migrating, and
-`LoadStoryBibleForWritingAsync` migrates a schema-4 project before returning it.
+`CharacterState` rows scoped to an episode and optional scene. A `Location` keeps a
+name, description, layout, atmosphere, props and conditions, the characters tied to
+it and an append-only change history. Character and location ids and names must be
+unique in the bible, names compare case-insensitively, relationships must point at
+another character, every character a location names must exist, and permanent text or
+list fields are length-bounded. Removing a character also unlinks it from every
+location. `SqliteProjectStore.SaveStoryBibleAsync` replaces the bible in one
+transaction; `LoadStoryBibleAsync` reads it without migrating, and
+`LoadStoryBibleForWritingAsync` migrates an older project before returning it.
 
 `project character create`, `list`, `show`, `update` and `delete` manage those
 characters. `create` appends in story order and `update` replaces the same position,
@@ -391,6 +409,20 @@ which repeat and follow the same empty-value rule. Stored states stay independen
 so `show --episode <slug> [--scene <n>]` prints the state in effect there and its
 `origin`: `exact`, `inherited from scene N` (the nearest lower scene state) or
 `whole episode`, without rewriting any stored row.
+
+`project location create`, `list`, `show`, `update` and `delete` manage persistent
+places. `create` appends in story order and `update` replaces the same position,
+keeping the id, creation time and change history; `list` prints one row per location
+with prop, condition, character and change counts; `show` prints one location with
+its details, lists and history. Description, layout and atmosphere are authored with
+`--description`, `--layout` and `--atmosphere`, and props, conditions and tied
+characters with repeatable `--prop`, `--condition` and `--character` options. Every
+option follows the same omitted/empty rule as `project character`, and naming a
+character that is not in the bible exits 3. Props and conditions are free-text
+labels owned by the location, so only character references can be missing and are
+validated. `project location change --summary`
+appends one entry with the current time, so a story event changes the record without
+rewriting the original description.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

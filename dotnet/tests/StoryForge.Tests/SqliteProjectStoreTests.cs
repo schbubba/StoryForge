@@ -191,6 +191,60 @@ public sealed class SqliteProjectStoreTests
     }
 
     [Fact]
+    public async Task Round_trips_a_location_with_props_and_a_change_history()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            await store.CreateAsync("demo", "Demo");
+            var mara = Character.Create("mara", "Mara", SampleData.Now);
+            var mill = Location.Create(
+                "mill",
+                "The Mill",
+                SampleData.Now,
+                description: "A stone mill on the river.",
+                layout: "Two floors and a loft.",
+                atmosphere: "Damp and quiet.",
+                props: new[] { "Rope", "Lantern" },
+                conditions: new[] { "Flooded cellar" },
+                characterIds: new[] { "mara" },
+                changes: new[]
+                {
+                    LocationChange.Create(
+                        SampleData.Now.AddHours(1),
+                        "The east window was broken"),
+                    LocationChange.Create(SampleData.Now.AddHours(2), "The rope was replaced"),
+                });
+
+            await store.SaveStoryBibleAsync(
+                "demo",
+                StoryBible.Create(new[] { mara }, new[] { mill }));
+            var loaded = await store.LoadStoryBibleAsync("demo");
+
+            var place = loaded.GetLocation("mill");
+            Assert.Equal("The Mill", place.Name);
+            Assert.Equal("A stone mill on the river.", place.Description);
+            Assert.Equal("Two floors and a loft.", place.Layout);
+            Assert.Equal("Damp and quiet.", place.Atmosphere);
+            Assert.Equal(new[] { "Rope", "Lantern" }, place.Props);
+            Assert.Equal(new[] { "Flooded cellar" }, place.Conditions);
+            Assert.Equal(new[] { "mara" }, place.CharacterIds);
+            Assert.Equal(
+                new[] { "The east window was broken", "The rope was replaced" },
+                place.Changes.Select(change => change.Summary));
+            Assert.Equal(SampleData.Now.AddHours(2), place.Changes[1].ChangedAt);
+
+            await store.SaveStoryBibleAsync("demo", StoryBible.Create(new[] { mara }));
+            Assert.Empty((await store.LoadStoryBibleAsync("demo")).Locations);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reports_v1_and_migrates_it_when_opened_for_writing()
     {
         var root = NewRoot();
@@ -356,6 +410,8 @@ public sealed class SqliteProjectStoreTests
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
                 command.CommandText = """
+                    DROP TABLE location_changes;
+                    DROP TABLE locations;
                     DROP TABLE character_states;
                     DROP TABLE character_relationships;
                     DROP TABLE characters;

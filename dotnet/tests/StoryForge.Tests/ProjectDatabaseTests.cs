@@ -8,7 +8,7 @@ namespace StoryForge.Tests;
 public sealed class ProjectDatabaseTests
 {
     [Fact]
-    public async Task Creates_schema_v5_and_stores_the_project_row()
+    public async Task Creates_the_current_schema_and_stores_the_project_row()
     {
         var root = NewRoot();
         try
@@ -19,7 +19,7 @@ public sealed class ProjectDatabaseTests
             {
                 await database.InsertProjectAsync(connection, project);
 
-                Assert.Equal(5, ProjectDatabase.CurrentSchemaVersion);
+                Assert.Equal(6, ProjectDatabase.CurrentSchemaVersion);
                 Assert.Equal(ProjectDatabase.CurrentSchemaVersion, await UserVersionAsync(connection));
                 Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
                 Assert.Equal(
@@ -59,6 +59,12 @@ public sealed class ProjectDatabaseTests
                     await ScalarAsync(
                         connection,
                         "SELECT schema_version FROM story_bible_meta WHERE id = 1;"));
+                Assert.Equal(
+                    "2",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('locations', 'location_changes');"));
             }
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
@@ -87,7 +93,9 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(5, await UserVersionAsync(connection));
+                Assert.Equal(
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
                 Assert.Equal("demo", (await database.ReadProjectAsync(connection)).Id);
                 Assert.Equal(
                     "3",
@@ -279,7 +287,9 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(5, await UserVersionAsync(connection));
+                Assert.Equal(
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
                 var loaded = await database.ReadHierarchyAsync(connection, project);
 
                 Assert.Equal(new[] { "s2", "s1" },
@@ -335,7 +345,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v3_to_v5_and_preserves_the_hierarchy()
+    public async Task Migrates_schema_v3_to_current_and_preserves_the_hierarchy()
     {
         var root = NewRoot();
         try
@@ -346,7 +356,9 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(5, await UserVersionAsync(connection));
+                Assert.Equal(
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
                 Assert.Equal(
                     "2",
                     await ScalarAsync(
@@ -370,7 +382,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v4_to_v5_and_creates_story_bible_tables()
+    public async Task Migrates_schema_v4_to_current_and_creates_story_bible_tables()
     {
         var root = NewRoot();
         try
@@ -381,15 +393,50 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(5, await UserVersionAsync(connection));
                 Assert.Equal(
-                    "4",
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
+                Assert.Equal(
+                    "6",
                     await ScalarAsync(
                         connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
                         + "AND name IN ('story_bible_meta', 'characters', "
-                        + "'character_relationships', 'character_states');"));
-                Assert.Empty((await database.ReadStoryBibleAsync(connection)).Characters);
+                        + "'character_relationships', 'character_states', "
+                        + "'locations', 'location_changes');"));
+                var bible = await database.ReadStoryBibleAsync(connection);
+                Assert.Empty(bible.Characters);
+                Assert.Empty(bible.Locations);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Migrates_schema_v5_to_v6_and_creates_location_tables()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV5DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                Assert.Equal(
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
+                Assert.Equal(
+                    "2",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('locations', 'location_changes');"));
+                Assert.Empty((await database.ReadStoryBibleAsync(connection)).Locations);
             }
         }
         finally
@@ -1008,11 +1055,25 @@ public sealed class ProjectDatabaseTests
         await using var connection = await database.OpenAsync(create: true, readOnly: false);
         await database.InsertProjectAsync(connection, project);
         await ExecuteAsync(connection, """
+            DROP TABLE location_changes;
+            DROP TABLE locations;
             DROP TABLE character_states;
             DROP TABLE character_relationships;
             DROP TABLE characters;
             DROP TABLE story_bible_meta;
             PRAGMA user_version = 4;
+            """);
+    }
+
+    private static async Task CreateV5DatabaseAsync(string root, Project project)
+    {
+        var database = new ProjectDatabase(root);
+        await using var connection = await database.OpenAsync(create: true, readOnly: false);
+        await database.InsertProjectAsync(connection, project);
+        await ExecuteAsync(connection, """
+            DROP TABLE location_changes;
+            DROP TABLE locations;
+            PRAGMA user_version = 5;
             """);
     }
 
