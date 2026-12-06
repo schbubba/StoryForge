@@ -272,6 +272,14 @@ dotnet run --project src/StoryForge.App -- project location change --project dem
 dotnet run --project src/StoryForge.App -- project location list --project demo
 dotnet run --project src/StoryForge.App -- project location show --project demo --id mill
 
+# Record canon facts, approve them and inspect the register.
+dotnet run --project src/StoryForge.App -- project canon propose --project demo \
+    --id mara-night-desk --statement "Mara worked eleven years on the night desk." \
+    --subject "Mara Vance" --source "episode-1:draft@2"
+dotnet run --project src/StoryForge.App -- project canon approve --project demo \
+    --id mara-night-desk --note "Matches the outline."
+dotnet run --project src/StoryForge.App -- project canon list --project demo
+
 # Deleting a character also unlinks it from every location.
 dotnet run --project src/StoryForge.App -- project character delete --project demo --id mara
 ```
@@ -289,7 +297,7 @@ projects/demo/
     drafts/
 ```
 
-`project.db` uses `PRAGMA user_version = 6`; there is no migration-history table yet.
+`project.db` uses `PRAGMA user_version = 7`; there is no migration-history table yet.
 Schema v3 adds optional `series`, `seasons` and `episodes` tables with a 1-based
 contiguous `position` within each sibling scope to the original `projects` table.
 Schema v4 adds `artifact_nodes` and `artifact_edges`: one row per immutable artifact
@@ -297,9 +305,11 @@ version and one row per child-to-parent input edge. Schema v5 adds the story bib
 `story_bible_meta`, `characters`, `character_relationships` and `character_states`.
 Schema v6 adds `locations` and `location_changes`; a location's props, conditions and
 character ids are JSON lists on its row, and its change history is ordered rows.
+Schema v7 adds `canon_facts`: one ordered row per fact with its statement, subject,
+source, approval state, decision time, optional note and supersede link.
 Characters, relationships and states carry a 1-based `position`, so the order a story
-bible was saved with is the order it is read back in; locations and their changes
-carry a `position` the same way. The story-bible content schema
+bible was saved with is the order it is read back in; locations, their changes and
+canon facts carry a `position` the same way. The story-bible content schema
 is versioned separately; this build reads version 1.
 Hierarchy ids are lowercase slugs unique within the project; each project database
 is its own boundary, so the hierarchy tables have no project id.
@@ -308,12 +318,12 @@ or to a season, and an episode with a season must also name its series. Series
 positions are scoped to the project, season positions to their series, and episode
 positions to their season, series or the project when no parent is set.
 Titles are trimmed, non-empty and at most 200 characters. A v1 database is migrated
-through v2, v3, v4 and v5 to v6 when opened for writing; a v2 database migrates
-through v3 to v6. v2 positions are assigned from the existing `created_at, id` order.
+through v2, v3, v4, v5 and v6 to v7 when opened for writing; a v2 database migrates
+through v3 to v7. v2 positions are assigned from the existing `created_at, id` order.
 Read-only opens of v1 report identity only and refuse hierarchy reads; a read-only v2
 open derives positions in memory without migrating, a read-only v3 open has no
-artifact graph tables, a read-only v4 open has no story-bible tables, and a read-only
-v5 open has no location tables.
+artifact graph tables, a read-only v4 open has no story-bible tables, a read-only
+v5 open has no location tables, and a read-only v6 open has no canon facts.
 Commands accept `--projects <dir>`; the default is `projects`
 (`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
 temporary directory and renames it into place, so a failed create leaves no
@@ -379,7 +389,13 @@ it and an append-only change history. Character and location ids and names must 
 unique in the bible, names compare case-insensitively, relationships must point at
 another character, every character a location names must exist, and permanent text or
 list fields are length-bounded. Removing a character also unlinks it from every
-location. `SqliteProjectStore.SaveStoryBibleAsync` replaces the bible in one
+location. A `CanonFact` keeps a statement, its subject, the artifact or run it came
+from, an approval state and an optional supersede link; a proposed fact is not canon
+until it is approved, and supersede links must name an existing fact and stay
+acyclic. An approved fact that supersedes another marks the earlier fact superseded
+in reads without rewriting its stored status. The source is a free-text label for
+the artifact, version or run that produced the fact.
+`SqliteProjectStore.SaveStoryBibleAsync` replaces the bible in one
 transaction; `LoadStoryBibleAsync` reads it without migrating, and
 `LoadStoryBibleForWritingAsync` migrates an older project before returning it.
 
@@ -423,6 +439,16 @@ labels owned by the location, so only character references can be missing and ar
 validated. `project location change --summary`
 appends one entry with the current time, so a story event changes the record without
 rewriting the original description.
+
+`project canon propose`, `list`, `show`, `approve` and `reject` manage canon facts.
+`propose` stores the statement, subject and source as a proposal and may link the
+fact it supersedes with `--supersedes`; `list` prints one row per fact with its
+status, subject, supersede link and the approved fact that supersedes it; `show`
+prints one fact with its provenance, decision time and note. `approve` and `reject`
+record the decision time and an optional `--note` and are the only way a fact becomes
+authoritative or closed. A fact that was already decided, an unknown fact, a
+decision time before the fact or a supersede link to a missing fact exits 3;
+proposed and rejected facts are never treated as canon.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

@@ -236,4 +236,161 @@ public sealed class StoryBibleTests
         Assert.Single(bible.Locations);
         Assert.Throws<KeyNotFoundException>(() => bible.WithoutLocation("missing"));
     }
+
+    [Fact]
+    public void Accepts_canon_facts_and_addresses_them_by_id()
+    {
+        var fact = CanonFact.Create(
+            "mara-desk",
+            "Mara worked the night desk.",
+            "Mara",
+            "outline",
+            SampleData.Now);
+
+        var bible = StoryBible.Create(canonFacts: new[] { fact });
+
+        Assert.Same(fact, bible.GetCanonFact("mara-desk"));
+        Assert.Null(bible.FindCanonFact("missing"));
+        Assert.Throws<KeyNotFoundException>(() => StoryBible.Empty.GetCanonFact("mara-desk"));
+    }
+
+    [Fact]
+    public void Rejects_duplicate_canon_fact_ids()
+    {
+        var first = CanonFact.Create(
+            "mara-desk", "Mara worked the night desk.", "Mara", "outline", SampleData.Now);
+        var second = CanonFact.Create(
+            "mara-desk", "Mara worked the day desk.", "Mara", "outline", SampleData.Now);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(canonFacts: new[] { first, second }));
+
+        Assert.Contains("Canon fact id", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_supersede_link_to_a_missing_fact()
+    {
+        var fact = CanonFact.Create(
+            "mara-desk-v2",
+            "Mara worked eleven years.",
+            "Mara",
+            "draft",
+            SampleData.Now,
+            supersedesId: "missing");
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(canonFacts: new[] { fact }));
+
+        Assert.Contains("missing fact", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_fact_that_supersedes_itself()
+    {
+        var fact = CanonFact.Create(
+            "mara-desk",
+            "Mara worked the night desk.",
+            "Mara",
+            "outline",
+            SampleData.Now,
+            supersedesId: "mara-desk");
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(canonFacts: new[] { fact }));
+
+        Assert.Contains("cannot supersede itself", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_supersede_cycle()
+    {
+        var first = CanonFact.Create(
+            "fact-a", "Mara worked nights.", "Mara", "draft", SampleData.Now, "fact-b");
+        var second = CanonFact.Create(
+            "fact-b", "Mara worked days.", "Mara", "draft", SampleData.Now, "fact-a");
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(canonFacts: new[] { first, second }));
+
+        Assert.Contains("cycle", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithCanonFact_appends_and_replaces_in_place()
+    {
+        var bible = StoryBible.Create(
+            canonFacts: new[]
+            {
+                CanonFact.Create(
+                    "mara-desk", "Mara worked nights.", "Mara", "draft", SampleData.Now),
+            });
+        var addedFact = CanonFact.Create(
+            "mara-knew", "Mara knew the caller.", "Mara", "draft", SampleData.Now);
+        var decided = bible.GetCanonFact("mara-desk").Decide(
+            CanonFactStatus.Approved, SampleData.Now.AddHours(1));
+
+        var added = bible.WithCanonFact(addedFact);
+        var replaced = bible.WithCanonFact(decided);
+
+        Assert.Equal(new[] { "mara-desk", "mara-knew" }, added.CanonFacts.Select(f => f.Id));
+        Assert.Equal(CanonFactStatus.Approved, replaced.GetCanonFact("mara-desk").Status);
+        Assert.Single(replaced.CanonFacts);
+        Assert.Equal(CanonFactStatus.Proposed, bible.GetCanonFact("mara-desk").Status);
+    }
+
+    [Fact]
+    public void Only_an_approved_successor_supersedes_an_earlier_fact()
+    {
+        var earlier = CanonFact
+            .Create(
+                "mara-desk",
+                "Mara worked the night desk.",
+                "Mara",
+                "outline",
+                SampleData.Now)
+            .Decide(CanonFactStatus.Approved, SampleData.Now.AddHours(1));
+        var successor = CanonFact.Create(
+            "mara-desk-v2",
+            "Mara worked eleven years on the night desk.",
+            "Mara",
+            "draft",
+            SampleData.Now.AddHours(2),
+            "mara-desk");
+
+        var proposed = StoryBible.Create(canonFacts: new[] { earlier, successor });
+        var rejected = StoryBible.Create(
+            canonFacts: new[]
+            {
+                earlier,
+                successor.Decide(CanonFactStatus.Rejected, SampleData.Now.AddHours(3)),
+            });
+        var approvedSuccessor = successor.Decide(
+            CanonFactStatus.Approved,
+            SampleData.Now.AddHours(4));
+        var approved = StoryBible.Create(canonFacts: new[] { earlier, approvedSuccessor });
+
+        Assert.Null(proposed.FindSuperseding("mara-desk"));
+        Assert.Null(rejected.FindSuperseding("mara-desk"));
+        Assert.Same(approvedSuccessor, approved.FindSuperseding("mara-desk"));
+        Assert.Null(approved.FindSuperseding("mara-desk-v2"));
+        Assert.Equal(CanonFactStatus.Approved, approved.GetCanonFact("mara-desk").Status);
+    }
+
+    [Fact]
+    public void Canon_facts_survive_removing_a_character_and_a_location()
+    {
+        var mara = Character.Create("mara", "Mara", SampleData.Now);
+        var mill = Location.Create(
+            "mill", "The Mill", SampleData.Now, characterIds: new[] { "mara" });
+        var fact = CanonFact.Create(
+            "mara-mill", "Mara avoided the mill.", "Mara", "draft", SampleData.Now);
+        var bible = StoryBible.Create(new[] { mara }, new[] { mill }, new[] { fact });
+
+        var withoutCharacter = bible.WithoutCharacter("mara");
+        var withoutLocation = bible.WithoutLocation("mill");
+
+        Assert.Same(fact, Assert.Single(withoutCharacter.CanonFacts));
+        Assert.Same(fact, Assert.Single(withoutLocation.CanonFacts));
+    }
 }

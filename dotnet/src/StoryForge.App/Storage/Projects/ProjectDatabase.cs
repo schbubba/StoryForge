@@ -25,8 +25,11 @@ public sealed class ProjectDatabase
     /// <summary>Schema version that introduced persistent locations.</summary>
     private const int LocationsSchemaVersion = 6;
 
+    /// <summary>Schema version that introduced canon facts.</summary>
+    private const int CanonSchemaVersion = 7;
+
     /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = LocationsSchemaVersion;
+    public const int CurrentSchemaVersion = CanonSchemaVersion;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -279,6 +282,22 @@ public sealed class ProjectDatabase
             changed_at  TEXT NOT NULL,
             summary     TEXT NOT NULL,
             PRIMARY KEY (location_id, position)
+        ) STRICT;
+        """;
+
+    private const string CreateCanonFactsV7TableSql = """
+        CREATE TABLE canon_facts (
+            id            TEXT PRIMARY KEY NOT NULL,
+            statement     TEXT NOT NULL,
+            subject       TEXT NOT NULL,
+            source        TEXT NOT NULL,
+            status        TEXT NOT NULL,
+            supersedes_id TEXT,
+            created_at    TEXT NOT NULL,
+            decided_at    TEXT,
+            decision_note TEXT,
+            position      INTEGER NOT NULL CHECK (position >= 1),
+            UNIQUE (position)
         ) STRICT;
         """;
 
@@ -672,7 +691,7 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(connection);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < LocationsSchemaVersion)
+        if (version < CanonSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -813,7 +832,47 @@ public sealed class ProjectDatabase
                 }
             }
 
-            return StoryBible.Create(characters, locations);
+            var facts = new List<CanonFact>();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT id, statement, subject, source, status,
+                           supersedes_id, created_at, decided_at, decision_note
+                    FROM canon_facts
+                    ORDER BY position;
+                    """;
+                await using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var status = ParseCanonStatus(reader.GetString(4));
+                    var fact = CanonFact.Create(
+                        reader.GetString(0),
+                        reader.GetString(1),
+                        reader.GetString(2),
+                        reader.GetString(3),
+                        ReadTimestamp(reader, 6),
+                        NullableString(reader, 5));
+                    if (status != CanonFactStatus.Proposed)
+                    {
+                        if (reader.IsDBNull(7))
+                        {
+                            throw new InvalidDataException(
+                                $"Stored canon fact '{fact.Id}' has no decision time.");
+                        }
+
+                        fact = fact.Decide(
+                            status,
+                            ReadTimestamp(reader, 7),
+                            NullableString(reader, 8));
+                    }
+
+                    facts.Add(fact);
+                }
+            }
+
+            return StoryBible.Create(characters, locations, facts);
         }
         catch (InvalidDataException)
         {
@@ -843,7 +902,7 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(bible);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < LocationsSchemaVersion)
+        if (version < CanonSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -851,6 +910,9 @@ public sealed class ProjectDatabase
         }
 
         using var transaction = connection.BeginTransaction();
+        await ExecuteAsync(
+                connection, transaction, "DELETE FROM canon_facts;", cancellationToken)
+            .ConfigureAwait(false);
         await ExecuteAsync(
                 connection, transaction, "DELETE FROM location_changes;", cancellationToken)
             .ConfigureAwait(false);
@@ -930,6 +992,13 @@ public sealed class ProjectDatabase
                         cancellationToken)
                     .ConfigureAwait(false);
             }
+        }
+
+        for (var index = 0; index < bible.CanonFacts.Count; index++)
+        {
+            await InsertCanonFactAsync(
+                    connection, transaction, bible.CanonFacts[index], index + 1, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -1287,6 +1356,41 @@ public sealed class ProjectDatabase
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task InsertCanonFactAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CanonFact fact,
+        int position,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO canon_facts
+                (id, statement, subject, source, status, supersedes_id,
+                 created_at, decided_at, decision_note, position)
+            VALUES
+                ($id, $statement, $subject, $source, $status, $supersedesId,
+                 $createdAt, $decidedAt, $decisionNote, $position);
+            """;
+        command.Parameters.AddWithValue("$id", fact.Id);
+        command.Parameters.AddWithValue("$statement", fact.Statement);
+        command.Parameters.AddWithValue("$subject", fact.Subject);
+        command.Parameters.AddWithValue("$source", fact.Source);
+        command.Parameters.AddWithValue("$status", fact.Status.ToString());
+        command.Parameters.AddWithValue(
+            "$supersedesId", (object?)fact.SupersedesId ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$createdAt", fact.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue(
+            "$decidedAt",
+            (object?)fact.DecidedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$decisionNote", (object?)fact.DecisionNote ?? DBNull.Value);
+        command.Parameters.AddWithValue("$position", position);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task InsertLocationAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -1403,6 +1507,8 @@ public sealed class ProjectDatabase
                 .ConfigureAwait(false);
             await CreateLocationV6TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
+            await CreateCanonV7TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
             await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -1513,6 +1619,28 @@ public sealed class ProjectDatabase
             version = LocationsSchemaVersion;
         }
 
+        if (version == LocationsSchemaVersion)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyStoryBibleTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyLocationTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await CreateCanonV7TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(connection, transaction, CanonSchemaVersion, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = CanonSchemaVersion;
+        }
+
         if (version < CurrentSchemaVersion)
         {
             throw new InvalidDataException(
@@ -1526,6 +1654,7 @@ public sealed class ProjectDatabase
         await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyStoryBibleTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyLocationTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+        await VerifyCanonTablesAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateHierarchyV2TablesAsync(
@@ -1621,6 +1750,32 @@ public sealed class ProjectDatabase
                 CreateCharacterStatesV5TableSql,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private static async Task CreateCanonV7TablesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateCanonFactsV7TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static CanonFactStatus ParseCanonStatus(string value)
+    {
+        foreach (var status in Enum.GetValues<CanonFactStatus>())
+        {
+            if (string.Equals(status.ToString(), value, StringComparison.OrdinalIgnoreCase))
+            {
+                return status;
+            }
+        }
+
+        throw new InvalidDataException($"Stored canon status '{value}' is not known.");
     }
 
     private static async Task CreateLocationV6TablesAsync(
@@ -1819,6 +1974,26 @@ public sealed class ProjectDatabase
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' has an incomplete location schema.");
+        }
+    }
+
+    private async Task VerifyCanonTablesAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name = 'canon_facts';
+            """;
+        var count = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+
+        if (count != 1)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an incomplete canon schema.");
         }
     }
 

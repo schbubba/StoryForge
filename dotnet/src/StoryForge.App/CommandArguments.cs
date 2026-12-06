@@ -74,6 +74,16 @@ public enum CommandKind
     ProjectLocationDelete,
 
     ProjectLocationChange,
+
+    ProjectCanonPropose,
+
+    ProjectCanonList,
+
+    ProjectCanonShow,
+
+    ProjectCanonApprove,
+
+    ProjectCanonReject,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -123,7 +133,12 @@ public sealed record CommandArguments(
     IReadOnlyList<string>? Props = null,
     IReadOnlyList<string>? Conditions = null,
     IReadOnlyList<string>? LocationCharacterIds = null,
-    string? ChangeSummary = null)
+    string? ChangeSummary = null,
+    string? CanonStatement = null,
+    string? CanonSubject = null,
+    string? CanonSource = null,
+    string? CanonSupersedesId = null,
+    string? CanonDecisionNote = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -342,7 +357,7 @@ public sealed record CommandArguments(
         {
             return Help(
                 "A project subcommand is required: create, open, list, show, import, "
-                + "graph, character, location, series, season, episode or tree.");
+                + "graph, character, location, canon, series, season, episode or tree.");
         }
 
         if (args[1] is "series" or "season" or "episode" or "tree")
@@ -358,6 +373,11 @@ public sealed record CommandArguments(
         if (args[1] == "location")
         {
             return ParseProjectLocation(args);
+        }
+
+        if (args[1] == "canon")
+        {
+            return ParseProjectCanon(args);
         }
 
         if (args[1] == "graph")
@@ -900,6 +920,121 @@ public sealed record CommandArguments(
             ChangeSummary: summary);
     }
 
+    private static CommandArguments ParseProjectCanon(IReadOnlyList<string> args)
+    {
+        if (args.Count < 3)
+        {
+            return Help(
+                "A 'project canon' subcommand is required: propose, list, show, "
+                + "approve or reject.");
+        }
+
+        var kind = args[2] switch
+        {
+            "propose" => CommandKind.ProjectCanonPropose,
+            "list" => CommandKind.ProjectCanonList,
+            "show" => CommandKind.ProjectCanonShow,
+            "approve" => CommandKind.ProjectCanonApprove,
+            "reject" => CommandKind.ProjectCanonReject,
+            _ => (CommandKind?)null,
+        };
+        if (kind is null)
+        {
+            return Help($"Unknown 'project canon' subcommand '{args[2]}'.");
+        }
+
+        string? projectId = null;
+        string? factId = null;
+        string? statement = null;
+        string? subject = null;
+        string? source = null;
+        string? supersedesId = null;
+        string? note = null;
+        string? projectsPath = null;
+
+        for (var index = 3; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (!IsAllowedCanon(kind.Value, argument))
+            {
+                return Help(
+                    $"Unknown argument '{argument}' for 'project canon {args[2]}'.");
+            }
+
+            if (index + 1 >= args.Count)
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            switch (argument)
+            {
+                case "--project":
+                    projectId = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
+                case "--id":
+                    factId = value;
+                    break;
+                case "--statement":
+                    statement = value;
+                    break;
+                case "--subject":
+                    subject = value;
+                    break;
+                case "--source":
+                    source = value;
+                    break;
+                case "--supersedes":
+                    supersedesId = value;
+                    break;
+                case "--note":
+                    note = value;
+                    break;
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--project' is required.");
+        }
+
+        if (kind != CommandKind.ProjectCanonList && factId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (kind == CommandKind.ProjectCanonPropose)
+        {
+            if (statement is null)
+            {
+                return Help("Option '--statement' is required.");
+            }
+
+            if (subject is null)
+            {
+                return Help("Option '--subject' is required.");
+            }
+
+            if (source is null)
+            {
+                return Help("Option '--source' is required.");
+            }
+        }
+
+        return new CommandArguments(
+            kind.Value, null, null, null, null, null, false, null, null,
+            projectId, null, null, projectsPath, false, null,
+            ProjectNodeId: factId,
+            CanonStatement: statement,
+            CanonSubject: subject,
+            CanonSource: source,
+            CanonSupersedesId: supersedesId,
+            CanonDecisionNote: note);
+    }
+
     private static CommandArguments ParseProjectGraph(IReadOnlyList<string> args)
     {
         if (args.Count < 3 || args[2] != "backfill")
@@ -1191,6 +1326,17 @@ public sealed record CommandArguments(
             "--project" or "--projects" or "--id",
         CommandKind.ProjectLocationChange => argument is "--project" or "--projects"
             or "--id" or "--summary",
+        _ => false,
+    };
+
+    private static bool IsAllowedCanon(CommandKind kind, string argument) => kind switch
+    {
+        CommandKind.ProjectCanonPropose => argument is "--project" or "--projects"
+            or "--id" or "--statement" or "--subject" or "--source" or "--supersedes",
+        CommandKind.ProjectCanonList => argument is "--project" or "--projects",
+        CommandKind.ProjectCanonShow => argument is "--project" or "--projects" or "--id",
+        CommandKind.ProjectCanonApprove or CommandKind.ProjectCanonReject =>
+            argument is "--project" or "--projects" or "--id" or "--note",
         _ => false,
     };
 

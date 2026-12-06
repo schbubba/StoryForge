@@ -18,8 +18,8 @@ namespace StoryForge.App;
 /// themselves live in <see cref="DraftCommand"/>, <see cref="DoctorCommand"/>,
 /// <see cref="ValidateCommand"/>, <see cref="CompareCommand"/>,
 /// <see cref="ArtifactGraphCommand"/>, <see cref="ProjectCommand"/>,
-/// <see cref="ProjectHierarchyCommand"/>, <see cref="ProjectCharacterCommand"/> and
-/// <see cref="ProjectLocationCommand"/>.
+/// <see cref="ProjectHierarchyCommand"/>, <see cref="ProjectCharacterCommand"/>,
+/// <see cref="ProjectLocationCommand"/> and <see cref="ProjectCanonCommand"/>.
 /// </summary>
 public static class Application
 {
@@ -92,6 +92,16 @@ public static class Application
         + "      [--projects <dir>]\n"
         + "  StoryForge.App project location change --project <slug> --id <slug>\n"
         + "      --summary <text> [--projects <dir>]\n"
+        + "  StoryForge.App project canon propose --project <slug> --id <slug>\n"
+        + "      --statement <text> --subject <text> --source <text>\n"
+        + "      [--supersedes <slug>] [--projects <dir>]\n"
+        + "  StoryForge.App project canon list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project canon show --project <slug> --id <slug>\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project canon approve --project <slug> --id <slug>\n"
+        + "      [--note <text>] [--projects <dir>]\n"
+        + "  StoryForge.App project canon reject --project <slug> --id <slug>\n"
+        + "      [--note <text>] [--projects <dir>]\n"
         + "\n"
         + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
@@ -130,11 +140,12 @@ public static class Application
         + "scene versions when present.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
-        + "at projects/<id>/project.db. The database is schema version 6: project\n"
+        + "at projects/<id>/project.db. The database is schema version 7: project\n"
         + "identity, optional series, seasons and episodes hierarchy tables, the\n"
         + "artifact version graph, and the story bible with characters,\n"
-        + "relationships, temporary character state and locations with their props,\n"
-        + "conditions, characters and change history. Local\n"
+        + "relationships, temporary character state, locations with their props,\n"
+        + "conditions, characters and change history, and canon facts with\n"
+        + "provenance and approval state. Local\n"
         + "hierarchy ids are lowercase slugs scoped to the project and have 1-based\n"
         + "contiguous positions within their sibling scope. A read-only v1 database\n"
         + "reports identity only until opened for writing and migrated. project\n"
@@ -170,6 +181,14 @@ public static class Application
         + "leaves the description and layout alone, so a story event does not rewrite\n"
         + "what the place was. A location may name only characters that exist in the\n"
         + "project.\n"
+        + "project canon records canon facts with provenance. propose stores a statement,\n"
+        + "its subject and the artifact or run label it came from as a proposal,\n"
+        + "optionally linking the fact it supersedes; list prints one row per fact with\n"
+        + "its status, supersede link and approving successor; show prints one fact in\n"
+        + "full. approve and reject record the decision time and an optional note and are\n"
+        + "the only way a fact becomes authoritative or closed; a repeated decision exits\n"
+        + "3, and a supersede link must name an existing fact. An approved successor\n"
+        + "marks the earlier fact superseded without rewriting its status.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -255,6 +274,7 @@ public static class Application
             builder.Services.AddSingleton<ProjectHierarchyCommand>();
             builder.Services.AddSingleton<ProjectCharacterCommand>();
             builder.Services.AddSingleton<ProjectLocationCommand>();
+            builder.Services.AddSingleton<ProjectCanonCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -616,6 +636,50 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
+                    CommandKind.ProjectCanonPropose => await host.Services
+                        .GetRequiredService<ProjectCanonCommand>()
+                        .ProposeAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToCanonFactEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCanonList => await host.Services
+                        .GetRequiredService<ProjectCanonCommand>()
+                        .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCanonShow => await host.Services
+                        .GetRequiredService<ProjectCanonCommand>()
+                        .ShowAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCanonApprove => await host.Services
+                        .GetRequiredService<ProjectCanonCommand>()
+                        .ApproveAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.CanonDecisionNote,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCanonReject => await host.Services
+                        .GetRequiredService<ProjectCanonCommand>()
+                        .RejectAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            parsed.CanonDecisionNote,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
                     _ => throw new InvalidOperationException(
                         $"Unhandled command {parsed.Kind}."),
                 };
@@ -670,6 +734,12 @@ public static class Application
         Clothing: parsed.Clothing,
         Injuries: parsed.Injuries,
         TemporaryKnowledge: parsed.TemporaryKnowledge);
+
+    private static CanonFactEdit ToCanonFactEdit(CommandArguments parsed) => new(
+        Statement: parsed.CanonStatement!,
+        Subject: parsed.CanonSubject!,
+        Source: parsed.CanonSource!,
+        SupersedesId: parsed.CanonSupersedesId);
 
     private static LocationEdit ToLocationEdit(CommandArguments parsed) => new(
         Name: parsed.LocationName,
