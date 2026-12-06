@@ -136,7 +136,16 @@ public sealed class LegacyDraftImportPlanner
             return LegacyDraftReadResult.Skip("record is not a JSON object");
         }
 
-        var schemaVersion = OptionalInt(root, "schemaVersion") ?? MinimumRecordSchemaVersion;
+        var schemaVersion = MinimumRecordSchemaVersion;
+        if (root.TryGetProperty("schemaVersion", out var schemaVersionElement))
+        {
+            if (schemaVersionElement.ValueKind != JsonValueKind.Number
+                || !schemaVersionElement.TryGetInt32(out schemaVersion))
+            {
+                return LegacyDraftReadResult.Skip("record schemaVersion must be an integer");
+            }
+        }
+
         if (schemaVersion < MinimumRecordSchemaVersion
             || schemaVersion > DraftRecord.CurrentSchemaVersion)
         {

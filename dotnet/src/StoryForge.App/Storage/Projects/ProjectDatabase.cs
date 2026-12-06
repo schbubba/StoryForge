@@ -140,13 +140,22 @@ public sealed class ProjectDatabase
                 $"Project database '{DatabasePath}' contains no project row.");
         }
 
+        var createdAtText = reader.GetString(2);
+        if (!DateTimeOffset.TryParse(
+            createdAtText,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var createdAt))
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an invalid created_at value "
+                + $"'{createdAtText}'.");
+        }
+
         var project = Project.Create(
             reader.GetString(0),
             reader.GetString(1),
-            DateTimeOffset.Parse(
-                reader.GetString(2),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind));
+            createdAt);
 
         if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {

@@ -38,6 +38,31 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
+    public async Task Rejects_an_invalid_created_at_with_a_data_error()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(
+                connection, Project.Create("demo", "Demo", SampleData.Now));
+            await ExecuteAsync(
+                connection,
+                "UPDATE projects SET created_at = 'not-a-date' WHERE id = 'demo';");
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => database.ReadProjectAsync(connection));
+
+            Assert.Contains("invalid created_at", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Applies_foreign_keys_and_a_busy_timeout()
     {
         var root = NewRoot();

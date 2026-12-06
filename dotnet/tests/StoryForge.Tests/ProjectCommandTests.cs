@@ -130,6 +130,40 @@ public sealed class ProjectCommandTests
     }
 
     [Fact]
+    public async Task Application_reports_an_invalid_created_at_as_configuration_failure()
+    {
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            await command.CreateAsync("demo", "Demo", TextWriter.Null);
+            var databasePath = Path.Combine(root, "demo", "project.db");
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                $"Data Source={databasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var update = connection.CreateCommand();
+                update.CommandText = "UPDATE projects SET created_at = 'not-a-date';";
+                await update.ExecuteNonQueryAsync();
+            }
+
+            var output = new StringWriter();
+            var error = new StringWriter();
+            var code = await Application.RunAsync(
+                new[] { "project", "open", "--id", "demo", "--projects", root },
+                output,
+                error);
+
+            Assert.Equal(3, code);
+            Assert.Contains("invalid created_at", error.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Application_runs_project_create_end_to_end()
     {
         var root = NewRoot();
