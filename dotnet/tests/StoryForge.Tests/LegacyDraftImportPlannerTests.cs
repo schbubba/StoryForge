@@ -101,6 +101,59 @@ public sealed class LegacyDraftImportPlannerTests
     }
 
     [Fact]
+    public async Task Treats_a_missing_schema_version_as_legacy_schema_one()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(Path.Combine(directory, "draft.md"), "Legacy text.");
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "id": "legacy",
+                  "createdAt": "2026-12-06T09:30:00+00:00",
+                  "brief": { "title": "Legacy" },
+                  "draft": { "textFile": "draft.md" }
+                }
+                """);
+            var planner = new LegacyDraftImportPlanner();
+
+            var plan = await planner.PlanAsync(root);
+
+            Assert.Single(plan.Importable);
+            Assert.Empty(plan.Skipped);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Skips_a_non_numeric_schema_version()
+    {
+        var root = NewRoot();
+        try
+        {
+            await WriteRecordAsync(root, "one", schemaVersion: "five");
+            var planner = new LegacyDraftImportPlanner();
+
+            var plan = await planner.PlanAsync(root);
+
+            Assert.Empty(plan.Importable);
+            var skip = Assert.Single(plan.Skipped);
+            Assert.Contains("schemaVersion must be an integer", skip.Reason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Skips_an_absolute_or_traversing_text_file()
     {
         var root = NewRoot();
@@ -225,7 +278,7 @@ public sealed class LegacyDraftImportPlannerTests
         string root,
         string directoryName,
         string text = "A scene.",
-        int schemaVersion = 5,
+        object? schemaVersion = null,
         string? recordId = null,
         string? textFile = "draft.md",
         bool writeText = true)
@@ -241,7 +294,7 @@ public sealed class LegacyDraftImportPlannerTests
 
         var record = new
         {
-            schemaVersion,
+            schemaVersion = schemaVersion ?? 5,
             id = recordId ?? directoryName,
             createdAt = "2026-12-06T09:30:00+00:00",
             promptVersion = "episode-v1",
