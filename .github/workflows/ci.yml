@@ -15,6 +15,9 @@ env:
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Pinned standalone Kiota used by the generated-client drift gate.
+  KIOTA_VERSION: "1.39.0"
+  KIOTA_SHA256: "1b8fd9de072113772788328bff9f60a2b4a736e799b88dcda6f0b52fc9c5f07a"
 
 jobs:
   tests:
@@ -87,9 +90,18 @@ jobs:
           restore-keys: |
             nuget-${{ runner.os }}-
 
-      - name: Restore the pinned Kiota generator
-        working-directory: dotnet
-        run: dotnet tool restore
+      # Kiota's .NET tool assets cannot run on the runner's .NET 8 runtime
+      # (their OpenTelemetry tracing needs a newer DiagnosticSource), so the gate
+      # uses the standalone build of the same pinned generator version. The .NET
+      # tool remains pinned in dotnet-tools.json for local use.
+      - name: Fetch the pinned Kiota generator
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/kiota.zip" \
+            "https://github.com/microsoft/kiota/releases/download/v${{ env.KIOTA_VERSION }}/linux-x64.zip"
+          echo "${{ env.KIOTA_SHA256 }}  $RUNNER_TEMP/kiota.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/kiota.zip" -d "$RUNNER_TEMP/kiota"
+          chmod +x "$RUNNER_TEMP/kiota/kiota"
+          "$RUNNER_TEMP/kiota/kiota" --version
 
       # The generated project is committed. Regenerating it and comparing with
       # git status catches both edits and newly generated files, so the C#
@@ -97,7 +109,7 @@ jobs:
       - name: Fail when the generated client drifts from openapi.json
         working-directory: dotnet
         run: |
-          dotnet tool run kiota generate -l CSharp -d ../openapi.json \
+          "$RUNNER_TEMP/kiota/kiota" generate -l CSharp -d ../openapi.json \
             -o src/InferencePlatform.Client.Generated \
             -n InferencePlatform.Generated -c InferenceApiClient \
             --clean-output --ll Warning
