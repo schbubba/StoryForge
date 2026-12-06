@@ -48,14 +48,14 @@ public sealed class ProjectArgumentsTests
     }
 
     [Fact]
-    public void Parses_project_show()
+    public void Parses_project_show_as_the_open_alias()
     {
         var parsed = CommandArguments.Parse(new[]
         {
             "project", "show", "--id", "demo", "--projects", "out",
         });
 
-        Assert.Equal(CommandKind.ProjectShow, parsed.Kind);
+        Assert.Equal(CommandKind.ProjectOpen, parsed.Kind);
         Assert.Equal("demo", parsed.ProjectId);
         Assert.Equal("out", parsed.ProjectsPath);
         Assert.Null(parsed.Error);

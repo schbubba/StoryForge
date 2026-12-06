@@ -115,9 +115,7 @@ public sealed class SqliteProjectStore
         }
 
         var projects = new List<StoredProject>();
-        foreach (var directory in System.IO.Directory
-            .EnumerateDirectories(_root)
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        foreach (var directory in System.IO.Directory.EnumerateDirectories(_root))
         {
             if (!File.Exists(Path.Combine(directory, ProjectDatabase.FileName)))
             {
@@ -128,7 +126,9 @@ public sealed class SqliteProjectStore
             projects.Add(await OpenReadOnlyAsync(id, cancellationToken).ConfigureAwait(false));
         }
 
-        return projects;
+        return projects
+            .OrderBy(project => project.Project.Id, StringComparer.Ordinal)
+            .ToArray();
     }
 
     private async Task<StoredProject> OpenCoreAsync(

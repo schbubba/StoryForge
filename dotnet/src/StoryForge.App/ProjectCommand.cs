@@ -74,19 +74,6 @@ public sealed class ProjectCommand
         return 0;
     }
 
-    /// <summary>Reads one project without changing its database.</summary>
-    public async Task<int> ShowAsync(
-        string id,
-        TextWriter output,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(output);
-
-        var stored = await _store.OpenReadOnlyAsync(id, cancellationToken).ConfigureAwait(false);
-        await WriteSummaryAsync(stored, output).ConfigureAwait(false);
-        return 0;
-    }
-
     /// <summary>
     /// Scans legacy drafts and prints what a future import would accept. It
     /// returns 3 when any record is skipped or conflicting.

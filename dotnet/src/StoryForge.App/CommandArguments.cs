@@ -25,8 +25,6 @@ public enum CommandKind
 
     ProjectList,
 
-    ProjectShow,
-
     ProjectImport,
 }
 
@@ -179,9 +177,8 @@ public sealed record CommandArguments(
         var kind = args[1] switch
         {
             "create" => CommandKind.ProjectCreate,
-            "open" => CommandKind.ProjectOpen,
+            "open" or "show" => CommandKind.ProjectOpen,
             "list" => CommandKind.ProjectList,
-            "show" => CommandKind.ProjectShow,
             "import" => CommandKind.ProjectImport,
             _ => (CommandKind?)null,
         };
@@ -278,7 +275,6 @@ public sealed record CommandArguments(
         CommandKind.ProjectCreate => argument is "--id" or "--title" or "--projects",
         CommandKind.ProjectOpen => argument is "--id" or "--projects",
         CommandKind.ProjectList => argument is "--projects",
-        CommandKind.ProjectShow => argument is "--id" or "--projects",
         CommandKind.ProjectImport => argument is "--id" or "--drafts" or "--dry-run" or "--projects",
         _ => false,
     };

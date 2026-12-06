@@ -61,10 +61,10 @@ public static class Application
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
         + "at projects/<id>/project.db. The database is schema version 1 and currently\n"
-        + "stores only the project identity. project list scans the workspace and\n"
-        + "project show reads one project; both are read-only. project import --dry-run\n"
-        + "reads existing drafts/*/record.json files and reports what a future import\n"
-        + "would accept; it writes nothing, and actual import is not implemented yet.\n"
+        + "stores only the project identity. project list scans the workspace read-only;\n"
+        + "project show is an alias for project open. project import --dry-run reads\n"
+        + "existing drafts/*/record.json files and reports what a future import would\n"
+        + "accept; it writes nothing, and actual import is not implemented yet.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -216,14 +216,6 @@ public static class Application
                     CommandKind.ProjectList => await host.Services
                         .GetRequiredService<ProjectCommand>()
                         .ListAsync(output, cancellation.Token)
-                        .ConfigureAwait(false),
-
-                    CommandKind.ProjectShow => await host.Services
-                        .GetRequiredService<ProjectCommand>()
-                        .ShowAsync(
-                            parsed.ProjectId!,
-                            output,
-                            cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.ProjectImport => await host.Services

@@ -95,33 +95,6 @@ public sealed class ProjectCommandTests
     }
 
     [Fact]
-    public async Task Shows_a_project_read_only()
-    {
-        var root = NewRoot();
-        try
-        {
-            var command = NewCommand(root);
-            await command.CreateAsync("demo", "Demo", TextWriter.Null);
-            var databasePath = Path.Combine(root, "demo", "project.db");
-            var before = SHA256.HashData(await File.ReadAllBytesAsync(databasePath));
-
-            var output = new StringWriter();
-            var code = await command.ShowAsync("demo", output);
-
-            var after = SHA256.HashData(await File.ReadAllBytesAsync(databasePath));
-            Assert.Equal(0, code);
-            Assert.Equal(before, after);
-            Assert.Contains("project: demo", output.ToString(), StringComparison.Ordinal);
-            Assert.Contains("title: Demo", output.ToString(), StringComparison.Ordinal);
-            Assert.Contains("created: ", output.ToString(), StringComparison.Ordinal);
-        }
-        finally
-        {
-            DeleteRoot(root);
-        }
-    }
-
-    [Fact]
     public async Task Application_runs_project_list_and_show_end_to_end()
     {
         var root = NewRoot();
