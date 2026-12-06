@@ -84,6 +84,30 @@ public sealed class ProjectWorkspaceTests
         }
     }
 
+    [Fact]
+    public async Task Unknown_project_or_episode_never_creates_a_draft_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            await store.CreateAsync("demo", "Demo");
+            var resolver = new ProjectWorkspaceResolver(store);
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => resolver.ResolveAsync("demo", "missing", forWriting: true));
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => resolver.ResolveAsync("missing", null, forWriting: true));
+
+            Assert.Empty(Directory.EnumerateFiles(
+                root, "record.json", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static SqliteProjectStore NewStore(string root) =>
         new(new ProjectStoreOptions { Directory = root }, new FixedTimeProvider(SampleData.Now));
 

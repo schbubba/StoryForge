@@ -69,12 +69,14 @@ public static class Application
         + "bad JSON field by path and rejects an assembled prompt over the character\n"
         + "limit, so a broken brief never costs engine time.\n"
         + "\n"
-        + "compare prints one row per stored record: words against target, lint\n"
-        + "verdict, human rating, finish reason, tokens, budget, model, engine\n"
-        + "provenance, speed and prompt version.\n"
+        + "compare prints one row per stored record: project/episode scope, artifact\n"
+        + "type, parent artifact version, words against target, lint verdict, human\n"
+        + "rating, finish reason, tokens, budget, model, engine provenance, speed and\n"
+        + "prompt version.\n"
         + "\n"
         + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
-        + "the calibration data a model judge will later be measured against.\n"
+        + "the calibration data a model judge will later be measured against, and prints\n"
+        + "the record's scope and artifact lineage.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
         + "at projects/<id>/project.db. The database is schema version 3: project\n"
@@ -208,6 +210,7 @@ public static class Application
                     : new DraftStore(
                         new DraftStoreOptions { Directory = workspace.DraftsDirectory },
                         host.Services.GetRequiredService<TimeProvider>());
+                var draftScope = workspace?.DraftScope() ?? DraftRecordScope.Flat;
 
                 return parsed.Kind switch
                 {
@@ -217,8 +220,7 @@ public static class Application
                             draftBrief!,
                             target,
                             draftStore,
-                            workspace?.Project.Project.Id,
-                            workspace?.Episode?.Id,
+                            draftScope,
                             output,
                             error,
                             cancellation.Token)

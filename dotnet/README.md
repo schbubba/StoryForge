@@ -364,9 +364,11 @@ projects/demo/drafts/20261206T093000Z-req9/
     record.json   # also carries projectId and, when selected, episodeId
 ```
 
-`record.json` carries `schemaVersion` (currently 6), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 7), the directory id, the creation
 time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
-`episodeId` scope fields for project-scoped runs, the full brief
+`episodeId` scope fields for project-scoped runs, `artifactType` (currently
+`episodeDraft`), and optional `parentArtifactId`/`parentArtifactVersion` lineage
+fields, the full brief
 (including cast and constraints), a `request` object (`maxTokens`, optional
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
@@ -387,7 +389,8 @@ stays tied to the exact prompt even after the template changes. Records written
 before schema 2 have no `request` object; records before schema 3 have no `timing`
 or `engine` object; records before schema 4 have no `attempts` array; records
 before schema 5 only list completed attempts; records before schema 6 have no
-project scope fields. All remain readable by `compare`.
+project scope fields; records before schema 7 have no `artifactType` or parent
+artifact fields. All remain readable by `compare` and `rate`.
 
 Timing starts when the request is sent. `durationMs` ends at the completed frame;
 `firstTokenMs` ends at the first non-empty delta. Engine provenance is read from the
@@ -447,12 +450,14 @@ missing usage, stream error or transport failure is a doctor problem and exits `
 the smoke check is skipped unless `--smoke` is passed.
 
 `compare` reads every `record.json` under the drafts directory and prints a table ordered
-by creation time: words against target, lint verdict (`fail 2e/1w` counts errors and
-warnings), human rating, finish reason, total tokens, requested budget, provider/model,
-engine version, backend, device, duration, first-token time and prompt version. Records
-from before request parameters existed show `-` for budget and tokens; records from
-before schema 3 show `-` for timing and engine fields. A malformed record fails the
-command with its path instead of being skipped silently.
+by creation time: project and episode scope, artifact type, parent artifact/version,
+words against target, lint verdict (`fail 2e/1w` counts errors and warnings), human
+rating, finish reason, total tokens, requested budget, provider/model, engine version,
+backend, device, duration, first-token time and prompt version. Records from before
+request parameters existed show `-` for budget and tokens; records from before schema 3
+show `-` for timing and engine fields; records from before schema 7 show `-` for
+artifact type and lineage. A malformed record fails the command with its path instead
+of being skipped silently.
 
 ### Ratings
 
@@ -460,8 +465,10 @@ command with its path instead of being skipped silently.
 existing record, atomically and without touching any other field. The id is the
 directory name shown by `compare`. Notes are trimmed, capped at 2,000 characters and
 stored with the score and a UTC `ratedAt`; rating the same record again replaces the
-rating rather than appending. An unknown id fails instead of creating a record, and an
-id that is not a single directory name (`..`, a nested path) is rejected.
+rating rather than appending. It prints the record's project/episode scope and artifact
+lineage, using `-` for fields an older record does not have. An unknown id fails
+instead of creating a record, and an id that is not a single directory name (`..`, a
+nested path) is rejected.
 
 The point is calibration: these ratings are the human signal a model judge must agree
 with later, so they live with the drafts from the first batch instead of being

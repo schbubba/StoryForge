@@ -1,12 +1,43 @@
+using StoryForge.Core.Drafts;
 using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Storage.Projects;
 
-/// <summary>A resolved project, its optional episode, and its draft directory.</summary>
-public sealed record ProjectWorkspace(StoredProject Project, Episode? Episode)
+/// <summary>
+/// A resolved project, its optional episode, and its draft directory. Construct
+/// it through <see cref="ProjectWorkspaceResolver"/> so its draft scope cannot
+/// name a project or episode that was not read from the project database.
+/// </summary>
+public sealed record ProjectWorkspace
 {
+    internal ProjectWorkspace(StoredProject project, Episode? episode)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        Project = project;
+        Episode = episode;
+    }
+
+    public StoredProject Project { get; }
+
+    public Episode? Episode { get; }
+
     /// <summary>Project-scoped draft records live beside the project database.</summary>
     public string DraftsDirectory => Path.Combine(Project.Directory, "drafts");
+
+    /// <summary>
+    /// Creates the validated scope a draft record can safely persist. The project
+    /// and episode values come from the resolver, not from caller-supplied text.
+    /// </summary>
+    public DraftRecordScope DraftScope(
+        string artifactType = DraftRecord.EpisodeDraftArtifactType,
+        string? parentArtifactId = null,
+        int? parentArtifactVersion = null) =>
+        new(
+            Project.Project.Id,
+            Episode?.Id,
+            artifactType,
+            parentArtifactId,
+            parentArtifactVersion);
 }
 
 /// <summary>

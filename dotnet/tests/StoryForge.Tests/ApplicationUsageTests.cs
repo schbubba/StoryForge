@@ -7,6 +7,45 @@ namespace StoryForge.Tests;
 public sealed class ApplicationUsageTests
 {
     [Fact]
+    public async Task Draft_with_an_unknown_project_fails_without_writing_a_record()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-app-{Guid.NewGuid():N}");
+        var briefPath = Path.Combine(Path.GetTempPath(), $"storyforge-app-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(
+                briefPath,
+                """{ "title": "Test", "premise": "A dispatcher waits." }""");
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            var code = await Application.RunAsync(
+                new[]
+                {
+                    "draft", "--brief", briefPath, "--project", "missing", "--projects", root,
+                },
+                output,
+                error);
+
+            Assert.Equal(3, code);
+            Assert.Contains("does not exist", error.ToString(), StringComparison.Ordinal);
+            if (Directory.Exists(root))
+            {
+                Assert.Empty(Directory.EnumerateFiles(
+                    root, "record.json", SearchOption.AllDirectories));
+            }
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Help_describes_the_current_schema_and_hierarchy()
     {
         var output = new StringWriter();

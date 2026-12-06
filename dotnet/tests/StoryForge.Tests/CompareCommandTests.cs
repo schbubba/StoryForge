@@ -84,6 +84,90 @@ public sealed class CompareCommandTests
     }
 
     [Fact]
+    public async Task Compares_mixed_old_and_new_records_with_scope_and_lineage()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = Store(root);
+            var newDirectory = Path.Combine(root, "new");
+            Directory.CreateDirectory(newDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(newDirectory, "record.json"),
+                """
+                {
+                  "schemaVersion": 7,
+                  "id": "new",
+                  "createdAt": "2026-12-06T09:30:00+00:00",
+                  "promptVersion": "episode-v1",
+                  "projectId": "demo",
+                  "episodeId": "episode-1",
+                  "artifactType": "episodeDraft",
+                  "parentArtifactId": "outline-1",
+                  "parentArtifactVersion": 2,
+                  "brief": { "title": "New Scoped" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+
+            var legacyDirectory = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(legacyDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(legacyDirectory, "record.json"),
+                """
+                {
+                  "schemaVersion": 6,
+                  "id": "legacy",
+                  "createdAt": "2026-12-01T00:00:00+00:00",
+                  "promptVersion": "episode-v0",
+                  "projectId": "demo",
+                  "episodeId": "old-episode",
+                  "brief": { "title": "Legacy" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+
+            var output = new StringWriter();
+
+            var exitCode = await new CompareCommand(store).ExecuteAsync(output);
+
+            Assert.Equal(0, exitCode);
+            var lines = output.ToString()
+                .Split('\n')
+                .Select(line => line.TrimEnd('\r'))
+                .ToArray();
+            var headers = Cells(lines.Single(line => line.StartsWith("id ", StringComparison.Ordinal)));
+            var oldCells = Cells(lines.Single(line => line.Contains("Legacy", StringComparison.Ordinal)));
+            var newCells = Cells(lines.Single(line => line.Contains("New Scoped", StringComparison.Ordinal)));
+
+            Assert.Equal("demo", oldCells[Column(headers, "project")]);
+            Assert.Equal("old-episode", oldCells[Column(headers, "episode")]);
+            Assert.Equal("-", oldCells[Column(headers, "artifact")]);
+            Assert.Equal("-", oldCells[Column(headers, "parent")]);
+            Assert.Equal("demo", newCells[Column(headers, "project")]);
+            Assert.Equal("episode-1", newCells[Column(headers, "episode")]);
+            Assert.Equal(
+                DraftRecord.EpisodeDraftArtifactType,
+                newCells[Column(headers, "artifact")]);
+            Assert.Equal("outline-1@v2", newCells[Column(headers, "parent")]);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reports_an_empty_directory_without_failing()
     {
         var root = NewRoot();
@@ -166,6 +250,16 @@ public sealed class CompareCommandTests
         new(
             new DraftStoreOptions { Directory = root },
             new FixedTimeProvider(now ?? SampleData.Now));
+
+    private static string[] Cells(string line) =>
+        line.Split("  ", StringSplitOptions.RemoveEmptyEntries)
+            .Select(cell => cell.Trim())
+            .ToArray();
+
+    private static int Column(string[] headers, string name) =>
+        Array.IndexOf(headers, name) is int index && index >= 0
+            ? index
+            : throw new InvalidOperationException($"The report has no '{name}' column.");
 
     private static string NewRoot() =>
         Path.Combine(Path.GetTempPath(), $"storyforge-compare-{Guid.NewGuid():N}");

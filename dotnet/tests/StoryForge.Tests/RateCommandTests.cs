@@ -25,10 +25,108 @@ public sealed class RateCommandTests
             var report = output.ToString();
             Assert.Contains("rated 4: ", report, StringComparison.Ordinal);
             Assert.Contains(stored.RecordPath, report, StringComparison.Ordinal);
+            Assert.Contains("scope: project=- episode=-", report, StringComparison.Ordinal);
+            Assert.Contains(
+                $"artifact={DraftRecord.EpisodeDraftArtifactType} parent=-",
+                report,
+                StringComparison.Ordinal);
             Assert.Contains("notes: Tight middle.", report, StringComparison.Ordinal);
 
             var summary = Assert.Single(await store.ReadSummariesAsync());
             Assert.Equal(4, summary.Rating);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reports_scope_and_lineage_when_rating_a_project_draft()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = Store(root);
+            var directory = Path.Combine(root, "scoped");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 7,
+                  "id": "scoped",
+                  "createdAt": "2026-12-06T09:30:00+00:00",
+                  "promptVersion": "episode-v1",
+                  "projectId": "demo",
+                  "episodeId": "episode-1",
+                  "artifactType": "episodeDraft",
+                  "parentArtifactId": "outline-1",
+                  "parentArtifactVersion": 2,
+                  "brief": { "title": "Scoped" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+            var output = new StringWriter();
+
+            var exitCode = await new RateCommand(store)
+                .ExecuteAsync("scoped", 5, null, output);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(
+                "scope: project=demo episode=episode-1 artifact=episodeDraft parent=outline-1@v2",
+                output.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rates_a_legacy_record_without_lineage_fields()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = Store(root);
+            var directory = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 1,
+                  "id": "legacy",
+                  "createdAt": "2026-12-01T00:00:00+00:00",
+                  "promptVersion": "episode-v0",
+                  "brief": { "title": "Legacy" },
+                  "draft": {
+                    "providerId": "mock",
+                    "modelId": "mock-7b",
+                    "finishReason": "Stop"
+                  },
+                  "lint": { "passed": true, "wordCount": 10, "findings": [] }
+                }
+                """);
+            var output = new StringWriter();
+
+            var exitCode = await new RateCommand(store)
+                .ExecuteAsync("legacy", 3, null, output);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(
+                "scope: project=- episode=- artifact=- parent=-",
+                output.ToString(),
+                StringComparison.Ordinal);
+            var summary = Assert.Single(await store.ReadSummariesAsync());
+            Assert.Equal(3, summary.Rating);
         }
         finally
         {

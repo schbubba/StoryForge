@@ -52,7 +52,7 @@ public sealed class DraftStore
         _clock = clock;
     }
 
-    /// <summary>Writes the draft and its record, returning where they landed.</summary>
+    /// <summary>Writes a flat draft and its record, returning where they landed.</summary>
     public Task<StoredDraft> SaveAsync(
         EpisodeBrief brief,
         EpisodeDraft draft,
@@ -66,25 +66,27 @@ public sealed class DraftStore
             lint,
             promptVersion,
             attempts,
-            projectId: null,
-            episodeId: null,
-            cancellationToken: cancellationToken);
+            DraftRecordScope.Flat,
+            cancellationToken);
 
-    /// <summary>Writes a draft record with its optional project and episode scope.</summary>
+    /// <summary>
+    /// Writes a draft record with its validated artifact scope, which carries the
+    /// project/episode identity and optional parent artifact version.
+    /// </summary>
     public async Task<StoredDraft> SaveAsync(
         EpisodeBrief brief,
         EpisodeDraft draft,
         LintReport lint,
         string promptVersion,
         IReadOnlyList<DraftAttempt>? attempts,
-        string? projectId,
-        string? episodeId,
+        DraftRecordScope scope,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(lint);
         ArgumentException.ThrowIfNullOrWhiteSpace(promptVersion);
+        ArgumentNullException.ThrowIfNull(scope);
 
         var now = _clock.GetUtcNow();
         var directory = UniqueDirectory(now, draft.RequestId);
@@ -100,8 +102,11 @@ public sealed class DraftStore
             Id = Path.GetFileName(directory),
             CreatedAt = now,
             PromptVersion = promptVersion,
-            ProjectId = projectId,
-            EpisodeId = episodeId,
+            ProjectId = scope.ProjectId,
+            EpisodeId = scope.EpisodeId,
+            ArtifactType = scope.ArtifactType,
+            ParentArtifactId = scope.ParentArtifactId,
+            ParentArtifactVersion = scope.ParentArtifactVersion,
             Brief = brief,
             Draft = draft,
             Lint = lint,
@@ -219,26 +224,49 @@ public sealed class DraftStore
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            try
-            {
-                using var document = JsonDocument.Parse(
-                    await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false));
-                summaries.Add(ReadSummary(document.RootElement));
-            }
-            catch (Exception exception) when (
-                exception is JsonException or InvalidOperationException or KeyNotFoundException
-                or FormatException)
-            {
-                throw new InvalidDataException(
-                    $"Cannot read draft record '{file}': {exception.Message}", exception);
-            }
+            summaries.Add(await ReadSummaryFileAsync(file, cancellationToken).ConfigureAwait(false));
         }
 
         return summaries
             .OrderBy(summary => summary.CreatedAt)
             .ThenBy(summary => summary.Id, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>Reads one record as a comparison row, without requiring schema 7 fields.</summary>
+    /// <exception cref="FileNotFoundException">No record has that id.</exception>
+    /// <exception cref="InvalidDataException">The record cannot be read.</exception>
+    public async Task<DraftRecordSummary> ReadSummaryAsync(
+        string recordId,
+        CancellationToken cancellationToken = default)
+    {
+        var recordPath = RecordPath(recordId);
+        if (!File.Exists(recordPath))
+        {
+            throw new FileNotFoundException(
+                $"No draft record '{recordId}' under '{_root}'.", recordPath);
+        }
+
+        return await ReadSummaryFileAsync(recordPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<DraftRecordSummary> ReadSummaryFileAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+            return ReadSummary(document.RootElement);
+        }
+        catch (Exception exception) when (
+            exception is JsonException or InvalidOperationException or KeyNotFoundException
+            or FormatException)
+        {
+            throw new InvalidDataException(
+                $"Cannot read draft record '{path}': {exception.Message}", exception);
+        }
     }
 
     private static DraftRecordSummary ReadSummary(JsonElement record)
@@ -313,6 +341,11 @@ public sealed class DraftStore
             Id = RequiredString(record, "id"),
             CreatedAt = record.GetProperty("createdAt").GetDateTimeOffset(),
             Title = RequiredString(record.GetProperty("brief"), "title"),
+            ProjectId = OptionalString(record, "projectId"),
+            EpisodeId = OptionalString(record, "episodeId"),
+            ArtifactType = OptionalString(record, "artifactType"),
+            ParentArtifactId = OptionalString(record, "parentArtifactId"),
+            ParentArtifactVersion = OptionalInt(record, "parentArtifactVersion"),
             ProviderId = OptionalString(draft, "providerId"),
             ModelId = OptionalString(draft, "modelId"),
             WordCount = lint.GetProperty("wordCount").GetInt32(),
@@ -351,6 +384,13 @@ public sealed class DraftStore
             ? value.GetDouble()
             : null;
 
+    private static int? OptionalInt(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+            ? value.GetInt32()
+            : null;
+
     private string UniqueDirectory(DateTimeOffset now, string requestId)
     {
         var stamp = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
@@ -386,6 +426,9 @@ public sealed class DraftStore
         record.PromptVersion,
         record.ProjectId,
         record.EpisodeId,
+        record.ArtifactType,
+        record.ParentArtifactId,
+        record.ParentArtifactVersion,
         new StoredRequestDocument(
             record.Draft.RequestedMaxTokens,
             record.Draft.RequestedProviderId,
@@ -483,6 +526,9 @@ internal sealed record StoredRecordDocument(
     string PromptVersion,
     string? ProjectId,
     string? EpisodeId,
+    string ArtifactType,
+    string? ParentArtifactId,
+    int? ParentArtifactVersion,
     StoredRequestDocument? Request,
     StoredBriefDocument Brief,
     StoredDraftDocument Draft,

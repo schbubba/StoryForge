@@ -52,8 +52,7 @@ public sealed class DraftCommandTests
                 BriefFile.Parse(BriefJson),
                 new InferenceTarget(),
                 draftStore,
-                workspace.Project.Project.Id,
-                workspace.Episode.Id,
+                workspace.DraftScope(),
                 output,
                 error);
 
@@ -65,6 +64,9 @@ public sealed class DraftCommandTests
             var record = document.RootElement;
             Assert.Equal("demo", record.GetProperty("projectId").GetString());
             Assert.Equal("episode-1", record.GetProperty("episodeId").GetString());
+            Assert.Equal(
+                DraftRecord.EpisodeDraftArtifactType,
+                record.GetProperty("artifactType").GetString());
             Assert.Contains("record=", error.ToString(), StringComparison.Ordinal);
             Assert.Contains(
                 workspace.DraftsDirectory,
@@ -130,15 +132,19 @@ public sealed class DraftCommandTests
     public async Task Writes_project_and_episode_scope_into_the_saved_record()
     {
         var briefPath = await WriteBriefAsync(BriefJson);
-        var (command, root) = CreateCommand(new FakeDraftingService(new EpisodeDraftEvent[]
-        {
-            new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
-        }));
+        var (workspace, projectRoot) = await CreateWorkspaceAsync();
         try
         {
             var store = new DraftStore(
-                new DraftStoreOptions { Directory = root },
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory },
                 new FixedTimeProvider(SampleData.Now));
+            var command = new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+                }),
+                new DraftLinter(),
+                store);
             var output = new StringWriter();
             var error = new StringWriter();
 
@@ -146,24 +152,26 @@ public sealed class DraftCommandTests
                 await BriefFile.ReadAsync(briefPath),
                 new InferenceTarget(),
                 store,
-                "demo",
-                "episode-1",
+                workspace.DraftScope(),
                 output,
                 error);
 
             Assert.Equal(0, exitCode);
-            var directory = Assert.Single(Directory.GetDirectories(root));
+            var directory = Assert.Single(Directory.GetDirectories(workspace.DraftsDirectory));
             using var document = JsonDocument.Parse(
                 await File.ReadAllTextAsync(Path.Combine(directory, "record.json")));
             var record = document.RootElement;
-            Assert.Equal(6, record.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(DraftRecord.CurrentSchemaVersion, record.GetProperty("schemaVersion").GetInt32());
             Assert.Equal("demo", record.GetProperty("projectId").GetString());
             Assert.Equal("episode-1", record.GetProperty("episodeId").GetString());
+            Assert.Equal(
+                DraftRecord.EpisodeDraftArtifactType,
+                record.GetProperty("artifactType").GetString());
         }
         finally
         {
             File.Delete(briefPath);
-            DeleteRoot(root);
+            DeleteRoot(projectRoot);
         }
     }
 
@@ -656,6 +664,25 @@ public sealed class DraftCommandTests
             File.Delete(briefPath);
             DeleteRoot(root);
         }
+    }
+
+    private static async Task<(ProjectWorkspace Workspace, string Root)> CreateWorkspaceAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-project-{Guid.NewGuid():N}");
+        var clock = new FixedTimeProvider(SampleData.Now);
+        var store = new SqliteProjectStore(new ProjectStoreOptions { Directory = root }, clock);
+        await store.CreateAsync("demo", "Demo");
+
+        var hierarchy = new ProjectHierarchyCommand(store, clock);
+        await hierarchy.CreateSeriesAsync("demo", "series-1", "Series One", TextWriter.Null);
+        await hierarchy.CreateSeasonAsync(
+            "demo", "series-1", "season-1", "Season One", TextWriter.Null);
+        await hierarchy.CreateEpisodeAsync(
+            "demo", "episode-1", "Episode One", "series-1", "season-1", TextWriter.Null);
+
+        var workspace = await new ProjectWorkspaceResolver(store)
+            .ResolveAsync("demo", "episode-1", forWriting: true);
+        return (workspace, root);
     }
 
     private static (DraftCommand Command, string Root) CreateCommand(
