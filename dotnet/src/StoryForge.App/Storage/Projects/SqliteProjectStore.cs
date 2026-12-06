@@ -1,0 +1,161 @@
+using StoryForge.Core.Projects;
+
+namespace StoryForge.App.Storage.Projects;
+
+/// <summary>Where project directories live.</summary>
+public sealed record ProjectStoreOptions
+{
+    /// <summary>Default projects directory, relative to the working directory.</summary>
+    public const string DefaultDirectory = "projects";
+
+    /// <summary>Absolute or relative projects root; relative paths resolve from the process directory.</summary>
+    public string Directory { get; init; } = DefaultDirectory;
+}
+
+/// <summary>A project and where its database lives.</summary>
+public sealed record StoredProject(
+    Project Project,
+    string Directory,
+    string DatabasePath,
+    int SchemaVersion);
+
+/// <summary>
+/// Creates and opens project directories. Creation is staged in a temporary
+/// directory and renamed into place so a failure cannot leave a half-project.
+/// </summary>
+public sealed class SqliteProjectStore
+{
+    private readonly string _root;
+    private readonly TimeProvider _clock;
+
+    public SqliteProjectStore(ProjectStoreOptions options, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        if (string.IsNullOrWhiteSpace(options.Directory))
+        {
+            throw new ArgumentException("A projects directory is required.", nameof(options));
+        }
+
+        _root = Path.GetFullPath(options.Directory);
+        _clock = clock;
+    }
+
+    /// <summary>Absolute projects root.</summary>
+    public string Directory => _root;
+
+    /// <summary>Creates a project directory and initializes schema v1.</summary>
+    public async Task<StoredProject> CreateAsync(
+        string id,
+        string title,
+        CancellationToken cancellationToken = default)
+    {
+        var project = Project.Create(id, title, _clock.GetUtcNow());
+        System.IO.Directory.CreateDirectory(_root);
+
+        var target = ProjectPath(project.Id);
+        if (System.IO.Directory.Exists(target) || File.Exists(target))
+        {
+            throw new InvalidDataException(
+                $"Project '{project.Id}' already exists at '{target}'.");
+        }
+
+        var temporary = Path.Combine(_root, $".tmp-{Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(temporary);
+        try
+        {
+            var database = new ProjectDatabase(temporary);
+            await using (var connection = await database
+                .OpenAsync(create: true, readOnly: false, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                await database
+                    .InsertProjectAsync(connection, project, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            System.IO.Directory.Move(temporary, target);
+            return new StoredProject(
+                project,
+                target,
+                Path.Combine(target, ProjectDatabase.FileName),
+                ProjectDatabase.CurrentSchemaVersion);
+        }
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>Opens an existing project, migrating it if this build supports the migration.</summary>
+    public async Task<StoredProject> OpenAsync(
+        string id,
+        CancellationToken cancellationToken = default) =>
+        await OpenCoreAsync(id, readOnly: false, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Opens an existing project without allowing schema or data writes.</summary>
+    public async Task<StoredProject> OpenReadOnlyAsync(
+        string id,
+        CancellationToken cancellationToken = default) =>
+        await OpenCoreAsync(id, readOnly: true, cancellationToken).ConfigureAwait(false);
+
+    private async Task<StoredProject> OpenCoreAsync(
+        string id,
+        bool readOnly,
+        CancellationToken cancellationToken)
+    {
+        var directory = ProjectPath(id);
+        if (!System.IO.Directory.Exists(directory))
+        {
+            throw new InvalidDataException(
+                $"Project '{id}' does not exist at '{directory}'.");
+        }
+
+        var database = new ProjectDatabase(directory);
+        await using var connection = await database
+            .OpenAsync(create: false, readOnly: readOnly, cancellationToken)
+            .ConfigureAwait(false);
+        var project = await database
+            .ReadProjectAsync(connection, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new StoredProject(
+            project,
+            directory,
+            database.DatabasePath,
+            ProjectDatabase.CurrentSchemaVersion);
+    }
+
+    private string ProjectPath(string id)
+    {
+        var safe = Project.ValidateId(id);
+        var path = Path.GetFullPath(Path.Combine(_root, safe));
+        var prefix = _root.EndsWith(Path.DirectorySeparatorChar)
+            ? _root
+            : _root + Path.DirectorySeparatorChar;
+
+        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? path
+            : throw new ArgumentException(
+                $"Project id '{id}' resolves outside the projects directory.",
+                nameof(id));
+    }
+
+    private static void TryDelete(string directory)
+    {
+        try
+        {
+            if (System.IO.Directory.Exists(directory))
+            {
+                System.IO.Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup; the original failure is more useful.
+        }
+    }
+}

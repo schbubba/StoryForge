@@ -3,9 +3,11 @@ using System.Text.Json;
 using InferencePlatform.Client;
 using InferencePlatform.Contracts;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
@@ -27,6 +29,9 @@ public static class Application
         + "  StoryForge.App validate --brief <path>\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
+        + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
+        + "  StoryForge.App project open --id <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
         + "\n"
         + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
         + "draft.md, record.json (brief, request parameters, timing, engine provenance,\n"
@@ -51,6 +56,12 @@ public static class Application
         + "\n"
         + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
         + "the calibration data a model judge will later be measured against.\n"
+        + "\n"
+        + "project create and project open manage a per-project SQLite database at\n"
+        + "projects/<id>/project.db. The database is schema version 1 and currently\n"
+        + "stores only the project identity. project import --dry-run reads existing\n"
+        + "drafts/*/record.json files and reports what a future import would accept;\n"
+        + "it writes nothing, and actual import is not implemented yet.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -105,6 +116,8 @@ public static class Application
 
             var draftsDirectory = parsed.DraftsPath
                 ?? AppSetup.BindDraftDirectory(builder.Configuration);
+            var projectsDirectory = parsed.ProjectsPath
+                ?? AppSetup.BindProjectsDirectory(builder.Configuration);
 
             builder.Services.AddSingleton(AppSetup.BindDraftingOptions(builder.Configuration));
             builder.Services.AddSingleton(TimeProvider.System);
@@ -121,6 +134,10 @@ public static class Application
             builder.Services.AddSingleton<ValidateCommand>();
             builder.Services.AddSingleton<CompareCommand>();
             builder.Services.AddSingleton<RateCommand>();
+            builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
+            builder.Services.AddSingleton<SqliteProjectStore>();
+            builder.Services.AddSingleton<LegacyDraftImportPlanner>();
+            builder.Services.AddSingleton<ProjectCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -176,6 +193,32 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
+                    CommandKind.ProjectCreate => await host.Services
+                        .GetRequiredService<ProjectCommand>()
+                        .CreateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectTitle!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectOpen => await host.Services
+                        .GetRequiredService<ProjectCommand>()
+                        .OpenAsync(
+                            parsed.ProjectId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectImport => await host.Services
+                        .GetRequiredService<ProjectCommand>()
+                        .ImportAsync(
+                            parsed.ProjectId!,
+                            parsed.DraftsPath!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
                     _ => throw new InvalidOperationException(
                         $"Unhandled command {parsed.Kind}."),
                 };
@@ -209,7 +252,7 @@ public static class Application
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException
-            or JsonException)
+            or JsonException or InvalidDataException or SqliteException)
         {
             await error.WriteLineAsync(
                     $"Cannot run '{args[0]}': {exception.Message}")
