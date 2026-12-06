@@ -3,6 +3,8 @@ using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Drafts;
+using StoryForge.Core.Episodes;
 using StoryForge.Core.Projects;
 using StoryForge.Tests.TestDoubles;
 
@@ -177,6 +179,91 @@ public sealed class ProjectGraphCommandTests
                 .Where(edge => edge.Parent.ArtifactId.StartsWith("episode-1:scene-", StringComparison.Ordinal))
                 .ToArray();
             Assert.Equal(2, scenes.Length);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Backfills_a_schema_9_record_saved_through_the_draft_store()
+    {
+        var root = NewRoot();
+        try
+        {
+            var (store, projectPath) = await CreateProjectWithEpisodeAsync(root);
+            var brief = SampleData.Brief(
+                title: "The Quiet Part",
+                premise: "A dispatcher waits for a call she has not heard in years.",
+                tone: "Grounded and quietly tense.",
+                length: new EpisodeLength(targetMinutes: 8, targetWords: 1100),
+                constraints: new[] { "No supernatural explanation." },
+                cast: new[] { CastMember.Create("Mara", "Dispatcher", "Night shift.") },
+                bannedTerms: new[] { "ghost" },
+                requiredMentions: new[] { "dispatch" },
+                maxScenes: 4);
+            var artifacts = SampleData.Plan();
+            var draft = SampleData.Draft(brief) with { Text = "Draft text." };
+            var lint = new LintReport
+            {
+                Passed = true,
+                WordCount = 2,
+                TargetWordCount = 1100,
+            };
+            var workspace = await new ProjectWorkspaceResolver(store)
+                .ResolveAsync("demo", "episode-1", forWriting: true);
+            var draftStore = new DraftStore(
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+                new FixedTimeProvider(SampleData.Now));
+            var stored = await draftStore.SaveAsync(
+                brief,
+                draft,
+                lint,
+                "episode-v1",
+                attempts: null,
+                scope: workspace.DraftScope(),
+                artifacts: artifacts);
+            Assert.Null((await ReadIdentityAsync(projectPath, stored.Record.Id)).ArtifactId);
+            var command = NewCommand(store);
+            var output = new StringWriter();
+
+            var code = await command.BackfillAsync("demo", dryRun: false, output);
+
+            Assert.Equal(0, code);
+            Assert.Contains("backfilled: 1", output.ToString(), StringComparison.Ordinal);
+            var graph = await Repository(projectPath).LoadAsync();
+            Assert.Equal(5, graph.Nodes.Count);
+            var briefNode = Assert.Single(
+                graph.Nodes, node => node.ArtifactType == ArtifactTypes.Brief);
+            Assert.Equal(BriefCanonicalizer.ComputeHash(brief), briefNode.ContentHash);
+            Assert.Equal("episode-1", briefNode.EpisodeId);
+            Assert.Equal(stored.Record.Id, briefNode.RecordId);
+            var outlineNode = Assert.Single(
+                graph.Nodes, node => node.ArtifactType == ArtifactTypes.Outline);
+            Assert.Equal(ArtifactContentHash.OfText(artifacts.Outline), outlineNode.ContentHash);
+            var sceneNodes = graph.Nodes
+                .Where(node => node.ArtifactType == ArtifactTypes.Scene)
+                .OrderBy(node => node.Ref.ArtifactId, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(2, sceneNodes.Length);
+            Assert.Equal(
+                ArtifactContentHash.OfText(artifacts.Scenes[0]), sceneNodes[0].ContentHash);
+            Assert.Equal(
+                ArtifactContentHash.OfText(artifacts.Scenes[1]), sceneNodes[1].ContentHash);
+            var draftNode = Assert.Single(
+                graph.Nodes, node => node.ArtifactType == "episodeDraft");
+            Assert.Equal(ArtifactContentHash.OfText(draft.Text), draftNode.ContentHash);
+            var traceTypes = graph.Trace(draftNode.Ref)
+                .Select(node => node.ArtifactType)
+                .ToArray();
+            Assert.Contains("brief", traceTypes);
+            Assert.Contains("outline", traceTypes);
+            Assert.Contains("scene", traceTypes);
+            Assert.Contains("episodeDraft", traceTypes);
+            Assert.Equal(
+                "episode-1:episodeDraft",
+                (await ReadIdentityAsync(projectPath, stored.Record.Id)).ArtifactId);
         }
         finally
         {
