@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Storage.Projects;
@@ -11,7 +12,10 @@ namespace StoryForge.App.Storage.Projects;
 public sealed class ProjectDatabase
 {
     /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
+
+    /// <summary>Schema version that introduced ordered hierarchy rows.</summary>
+    private const int HierarchySchemaVersion = 3;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -142,6 +146,49 @@ public sealed class ProjectDatabase
             WHERE season_id IS NOT NULL;
         """;
 
+    private const string CreateArtifactNodesV4TableSql = """
+        CREATE TABLE artifact_nodes (
+            project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            artifact_id   TEXT NOT NULL,
+            version       INTEGER NOT NULL CHECK (version >= 1),
+            artifact_type TEXT NOT NULL,
+            episode_id    TEXT,
+            status        TEXT NOT NULL,
+            record_id     TEXT,
+            content_hash  TEXT,
+            created_at    TEXT NOT NULL,
+            PRIMARY KEY (project_id, artifact_id, version)
+        ) STRICT;
+        """;
+
+    private const string CreateArtifactEdgesV4TableSql = """
+        CREATE TABLE artifact_edges (
+            project_id         TEXT NOT NULL,
+            child_artifact_id  TEXT NOT NULL,
+            child_version      INTEGER NOT NULL CHECK (child_version >= 1),
+            parent_artifact_id TEXT NOT NULL,
+            parent_version     INTEGER NOT NULL CHECK (parent_version >= 1),
+            role               TEXT NOT NULL,
+            PRIMARY KEY (
+                project_id, child_artifact_id, child_version,
+                parent_artifact_id, parent_version),
+            FOREIGN KEY (project_id, child_artifact_id, child_version)
+                REFERENCES artifact_nodes(project_id, artifact_id, version)
+                ON DELETE CASCADE,
+            FOREIGN KEY (project_id, parent_artifact_id, parent_version)
+                REFERENCES artifact_nodes(project_id, artifact_id, version)
+                ON DELETE CASCADE
+        ) STRICT;
+        """;
+
+    private const string CreateArtifactIndexesSql = """
+        CREATE INDEX artifact_nodes_episode
+            ON artifact_nodes(project_id, episode_id)
+            WHERE episode_id IS NOT NULL;
+        CREATE INDEX artifact_edges_parent
+            ON artifact_edges(project_id, parent_artifact_id, parent_version);
+        """;
+
     private readonly string _directory;
 
     public ProjectDatabase(string directory)
@@ -161,9 +208,10 @@ public sealed class ProjectDatabase
     public string DatabasePath => Path.Combine(_directory, FileName);
 
     /// <summary>
-    /// Opens the database and verifies or creates schema v3. Read-only opens
-    /// never migrate and never write; a read-only v1 open is limited to
-    /// identity reads, while a read-only v2 open derives positions in memory.
+    /// Opens the database and verifies or creates schema v4. Read-only opens
+    /// never migrate and never write; a read-only v1 open is limited to identity
+    /// reads, a read-only v2 open derives positions in memory, and a read-only
+    /// v3 open has no artifact graph tables.
     /// </summary>
     public async Task<SqliteConnection> OpenAsync(
         bool create,
@@ -401,6 +449,162 @@ public sealed class ProjectDatabase
         }
     }
 
+    /// <summary>
+    /// Reads the artifact lineage graph for one project. A database older than
+    /// schema 4 must be opened for writing to migrate first.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The schema is too old, or a stored node or edge is not a valid graph row.
+    /// </exception>
+    public async Task<ArtifactGraph> ReadArtifactGraphAsync(
+        SqliteConnection connection,
+        string projectId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var project = Project.ValidateId(projectId);
+
+        var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (version < CurrentSchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' uses schema {version}; open the project "
+                + "to migrate before reading its artifact graph.");
+        }
+
+        var nodes = new List<ArtifactNode>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT artifact_id, version, artifact_type, episode_id, status,
+                       record_id, content_hash, created_at
+                FROM artifact_nodes
+                WHERE project_id = $projectId
+                ORDER BY artifact_id, version;
+                """;
+            command.Parameters.AddWithValue("$projectId", project);
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    nodes.Add(ArtifactNode.Create(
+                        project,
+                        new ArtifactRef(reader.GetString(0), reader.GetInt32(1)),
+                        reader.GetString(2),
+                        reader.GetString(4),
+                        ReadTimestamp(reader, 7),
+                        NullableString(reader, 3),
+                        NullableString(reader, 5),
+                        NullableString(reader, 6)));
+                }
+                catch (ArgumentException exception)
+                {
+                    throw new InvalidDataException(
+                        $"Project database '{DatabasePath}' contains an invalid artifact node: "
+                        + exception.Message,
+                        exception);
+                }
+            }
+        }
+
+        var graph = new ArtifactGraph(project);
+        try
+        {
+            foreach (var node in nodes)
+            {
+                graph.AddNode(node);
+            }
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' contains an invalid artifact graph: "
+                + exception.Message,
+                exception);
+        }
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT child_artifact_id, child_version,
+                       parent_artifact_id, parent_version, role
+                FROM artifact_edges
+                WHERE project_id = $projectId
+                ORDER BY child_artifact_id, child_version,
+                         parent_artifact_id, parent_version;
+                """;
+            command.Parameters.AddWithValue("$projectId", project);
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    graph.AddEdge(ArtifactEdge.Create(
+                        project,
+                        new ArtifactRef(reader.GetString(0), reader.GetInt32(1)),
+                        new ArtifactRef(reader.GetString(2), reader.GetInt32(3)),
+                        reader.GetString(4)));
+                }
+                catch (ArgumentException exception)
+                {
+                    throw new InvalidDataException(
+                        $"Project database '{DatabasePath}' contains an invalid artifact edge: "
+                        + exception.Message,
+                        exception);
+                }
+            }
+        }
+
+        return graph;
+    }
+
+    /// <summary>
+    /// Replaces the whole artifact graph in one transaction. Nodes are written
+    /// before edges, so every stored edge points at a stored node.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The database has not been migrated to schema 4.</exception>
+    public async Task ReplaceArtifactGraphAsync(
+        SqliteConnection connection,
+        ArtifactGraph graph,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(graph);
+
+        var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (version < CurrentSchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' uses schema {version}; open the project "
+                + "to migrate before writing its artifact graph.");
+        }
+
+        using var transaction = connection.BeginTransaction();
+        await ExecuteAsync(connection, transaction, "DELETE FROM artifact_edges;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "DELETE FROM artifact_nodes;", cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var node in graph.Nodes)
+        {
+            await InsertArtifactNodeAsync(connection, transaction, node, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        foreach (var edge in graph.Edges)
+        {
+            await InsertArtifactEdgeAsync(connection, transaction, edge, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Replaces the hierarchy rows in one transaction.</summary>
     public async Task ReplaceHierarchyAsync(
         SqliteConnection connection,
@@ -411,7 +615,7 @@ public sealed class ProjectDatabase
         ArgumentNullException.ThrowIfNull(hierarchy);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < CurrentSchemaVersion)
+        if (version < HierarchySchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -457,11 +661,71 @@ public sealed class ProjectDatabase
             out var value))
         {
             throw new InvalidDataException(
-                $"Project database '{DatabasePath}' has an invalid hierarchy timestamp "
-                + $"'{text}'.");
+                $"Project database '{DatabasePath}' has an invalid timestamp '{text}'.");
         }
 
         return value;
+    }
+
+    private static string? NullableString(SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
+    private static async Task InsertArtifactNodeAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        ArtifactNode node,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO artifact_nodes
+                (project_id, artifact_id, version, artifact_type, episode_id,
+                 status, record_id, content_hash, created_at)
+            VALUES
+                ($projectId, $artifactId, $version, $artifactType, $episodeId,
+                 $status, $recordId, $contentHash, $createdAt);
+            """;
+        command.Parameters.AddWithValue("$projectId", node.ProjectId);
+        command.Parameters.AddWithValue("$artifactId", node.Ref.ArtifactId);
+        command.Parameters.AddWithValue("$version", node.Ref.Version);
+        command.Parameters.AddWithValue("$artifactType", node.ArtifactType);
+        command.Parameters.AddWithValue(
+            "$episodeId", (object?)node.EpisodeId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$status", node.Status);
+        command.Parameters.AddWithValue(
+            "$recordId", (object?)node.RecordId ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$contentHash", (object?)node.ContentHash ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$createdAt",
+            node.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task InsertArtifactEdgeAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        ArtifactEdge edge,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO artifact_edges
+                (project_id, child_artifact_id, child_version,
+                 parent_artifact_id, parent_version, role)
+            VALUES
+                ($projectId, $childArtifactId, $childVersion,
+                 $parentArtifactId, $parentVersion, $role);
+            """;
+        command.Parameters.AddWithValue("$projectId", edge.ProjectId);
+        command.Parameters.AddWithValue("$childArtifactId", edge.Child.ArtifactId);
+        command.Parameters.AddWithValue("$childVersion", edge.Child.Version);
+        command.Parameters.AddWithValue("$parentArtifactId", edge.Parent.ArtifactId);
+        command.Parameters.AddWithValue("$parentVersion", edge.Parent.Version);
+        command.Parameters.AddWithValue("$role", edge.Role);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task InsertSeriesAsync(
@@ -557,6 +821,8 @@ public sealed class ProjectDatabase
                 .ConfigureAwait(false);
             await CreateHierarchyV3TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
+            await CreateArtifactV4TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
             await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -586,7 +852,7 @@ public sealed class ProjectDatabase
             await MigrateV2ToV3Async(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            version = CurrentSchemaVersion;
+            version = HierarchySchemaVersion;
         }
 
         if (version == 2)
@@ -602,6 +868,25 @@ public sealed class ProjectDatabase
             await MigrateV2ToV3Async(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = HierarchySchemaVersion;
+        }
+
+        if (version == HierarchySchemaVersion)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await CreateArtifactV4TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             version = CurrentSchemaVersion;
         }
 
@@ -615,6 +900,7 @@ public sealed class ProjectDatabase
         await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+        await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateHierarchyV2TablesAsync(
@@ -645,6 +931,31 @@ public sealed class ProjectDatabase
                 connection,
                 transaction,
                 CreateEpisodePositionIndexesSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task CreateArtifactV4TablesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateArtifactNodesV4TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateArtifactEdgesV4TableSql,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(
+                connection,
+                transaction,
+                CreateArtifactIndexesSql,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -729,7 +1040,7 @@ public sealed class ProjectDatabase
                 CreateEpisodePositionIndexesSql,
                 cancellationToken)
             .ConfigureAwait(false);
-        await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
+        await SetUserVersionAsync(connection, transaction, HierarchySchemaVersion, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -764,6 +1075,26 @@ public sealed class ProjectDatabase
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' has an incomplete hierarchy schema.");
+        }
+    }
+
+    private async Task VerifyArtifactTablesAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name IN ('artifact_nodes', 'artifact_edges');
+            """;
+        var count = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+
+        if (count != 2)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an incomplete artifact schema.");
         }
     }
 
