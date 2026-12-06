@@ -79,6 +79,39 @@ internal static class SampleData
         }
     }
 
+    public static EpisodeArtifacts Plan() => new()
+    {
+        Outline = "Mara takes the call, follows the voice, and chooses what to say.",
+        Scenes = new[]
+        {
+            "The switchboard hums while Mara watches the empty street.",
+            "A voice from eleven years ago asks whether she kept the tape.",
+        },
+    };
+
+    public static string PlanJson() =>
+        "{\"outline\":"
+        + System.Text.Json.JsonSerializer.Serialize(Plan().Outline)
+        + ",\"scenes\":"
+        + System.Text.Json.JsonSerializer.Serialize(Plan().Scenes)
+        + "}";
+
+    public static InferenceResult PlanResult(string? text = null) => new()
+    {
+        RequestId = "req_plan",
+        ProviderId = "mock",
+        ModelId = "mock-7b",
+        Output = new InferenceOutput { Text = text ?? PlanJson() },
+        FinishReason = FinishReason.Stop,
+        Usage = new TokenUsage
+        {
+            PromptTokens = 40,
+            CompletionTokens = 30,
+            TotalTokens = 70,
+        },
+        ContractVersion = "1.0.0",
+    };
+
     public static EpisodeDraft Draft(EpisodeBrief brief) => new()
     {
         Brief = brief,

@@ -8,8 +8,8 @@ namespace StoryForge.App;
 
 /// <summary>
 /// Reports what the configured inference service can actually do: health, the
-/// models it exposes, their output caps, and whether the token budget for a
-/// brief fits any of them.
+/// models it exposes, their output caps, and whether the planning token budget
+/// for a brief fits any of them.
 /// </summary>
 /// <remarks>
 /// Read-only unless <c>--smoke</c> is passed, in which case it sends one tiny
@@ -120,7 +120,9 @@ public sealed class DoctorCommand
             await output.WriteLineAsync($"brief: {brief.Title}").ConfigureAwait(false);
         }
 
-        var budget = brief is null ? null : _options.EstimateMaxTokens(brief);
+        // Planning is the first request and carries the outline allowance, so
+        // its budget is the one every selected model must cover.
+        var budget = brief is null ? null : _options.EstimatePlanMaxTokens(brief);
 
         await WriteBudgetAsync(output, brief, budget).ConfigureAwait(false);
 
@@ -396,7 +398,8 @@ public sealed class DoctorCommand
         await output.WriteLineAsync(
                 words is int target
                     ? $"budget: {tokens.ToString(CultureInfo.InvariantCulture)} tokens "
-                        + $"({target.ToString(CultureInfo.InvariantCulture)} words at {ratio} tokens/word)"
+                        + $"({target.ToString(CultureInfo.InvariantCulture)} words at {ratio} tokens/word "
+                        + $"+ {DraftingOptions.PlanOutlineTokens.ToString(CultureInfo.InvariantCulture)} outline)"
                     : $"budget: {tokens.ToString(CultureInfo.InvariantCulture)} tokens")
             .ConfigureAwait(false);
     }

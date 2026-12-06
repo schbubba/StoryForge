@@ -55,21 +55,23 @@ public static class Application
         + "      (--before <slug> | --after <slug>) [--projects <dir>]\n"
         + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
         + "\n"
-        + "draft streams one episode to stdout and writes drafts/<timestamp>-<id>/ with\n"
-        + "draft.md, record.json (brief, request parameters, timing, engine provenance,\n"
-        + "lint, attempts) and lint findings on stderr. If lint fails only on typed\n"
-        + "constraints, one repair attempt is made and recorded; a failed repair keeps\n"
-        + "the initial draft and records its reason. --provider and --model\n"
+        + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
+        + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
+        + "parameters, timing, engine provenance, lint, attempts) and lint findings on\n"
+        + "stderr. Project drafts also write the planned outline.md and scene-NN.md and\n"
+        + "record them in the project graph. If lint fails only on typed constraints,\n"
+        + "one repair attempt is made and recorded; a failed repair keeps the initial\n"
+        + "draft and records its reason. --provider and --model\n"
         + "pin the service selection; without them the service chooses what is available.\n"
         + "\n"
         + "doctor reports service health, the available models and their output caps,\n"
-        + "and with --brief whether the derived token budget fits any model. --provider\n"
+        + "and with --brief whether the derived planning token budget fits any model. --provider\n"
         + "and --model restrict the check to a selected model. With --smoke it also\n"
         + "sends a tiny request using briefs/smoke.json, verifies a delta and token\n"
         + "usage, and reports load, first-token and total time.\n"
         + "\n"
         + "validate checks a brief without contacting the service. It reports every\n"
-        + "bad JSON field by path and rejects an assembled prompt over the character\n"
+        + "bad JSON field by path and rejects a planning prompt over the character\n"
         + "limit, so a broken brief never costs engine time.\n"
         + "\n"
         + "compare prints one row per stored record: project/episode scope, artifact\n"
@@ -84,7 +86,8 @@ public static class Application
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only and lists every stored version and\n"
         + "the head; --version prints one node, and --trace walks that version (or the\n"
-        + "head when no version is given) back through the stored parent edges.\n"
+        + "head when no version is given) back through the stored parent edges;\n"
+        + "a draft trace includes its outline and scene versions when present.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
         + "at projects/<id>/project.db. The database is schema version 4: project\n"
@@ -165,6 +168,9 @@ public static class Application
             builder.Services.AddSingleton(new DraftLinter());
             builder.Services.AddSingleton<DraftStore>();
             builder.Services.AddSingleton<EpisodePromptBuilder>();
+            builder.Services.AddSingleton<EpisodePlanningService>();
+            builder.Services.AddSingleton<IEpisodePlanningService>(
+                provider => provider.GetRequiredService<EpisodePlanningService>());
             builder.Services.AddSingleton<EpisodeDraftingService>();
             builder.Services.AddSingleton<IEpisodeDraftingService>(
                 provider => provider.GetRequiredService<EpisodeDraftingService>());

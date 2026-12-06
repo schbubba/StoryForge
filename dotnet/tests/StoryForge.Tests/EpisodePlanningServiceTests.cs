@@ -1,0 +1,156 @@
+using System.Net.Http;
+using System.Text.Json;
+using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Episodes;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class EpisodePlanningServiceTests
+{
+    private readonly EpisodePromptBuilder _promptBuilder = new();
+
+    [Fact]
+    public async Task Sends_the_planning_prompt_and_parses_the_outline_and_scenes()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult(),
+        };
+        var service = CreateService(client);
+
+        var plan = await service.PlanAsync(
+            SampleData.Brief(), new InferenceTarget("colibri", "inkling-2-mini-colibri"));
+
+        Assert.Equal(SampleData.Plan().Outline, plan.Outline);
+        Assert.Equal(SampleData.Plan().Scenes, plan.Scenes);
+        Assert.Equal(1, client.InferCallCount);
+        var request = Assert.IsType<InferenceRequest>(client.LastInferenceRequest);
+        Assert.Equal("colibri", request.Provider);
+        Assert.Equal("inkling-2-mini-colibri", request.Model);
+        Assert.Equal(
+            1680 + DraftingOptions.PlanOutlineTokens,
+            request.Parameters.MaxTokens);
+        Assert.Contains("Title: The Quiet Part", request.Messages[1].Content!, StringComparison.Ordinal);
+        Assert.Contains("Create the episode plan now.", request.Messages[1].Content!, StringComparison.Ordinal);
+        Assert.Contains("\"outline\"", request.Messages[0].Content!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Uses_structured_output_when_the_service_returns_it()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult() with
+            {
+                Output = new InferenceOutput
+                {
+                    Structured = JsonSerializer.SerializeToElement(new
+                    {
+                        outline = "A structured outline.",
+                        scenes = new[] { "A structured scene." },
+                    }),
+                },
+            },
+        };
+        var service = CreateService(client);
+
+        var plan = await service.PlanAsync(SampleData.Brief());
+
+        Assert.Equal("A structured outline.", plan.Outline);
+        Assert.Equal(new[] { "A structured scene." }, plan.Scenes);
+    }
+
+    [Theory]
+    [InlineData(FinishReason.ContentFilter)]
+    [InlineData(FinishReason.Error)]
+    [InlineData(FinishReason.ToolCalls)]
+    public async Task Rejects_a_plan_that_did_not_finish_normally(FinishReason finishReason)
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult() with { FinishReason = finishReason },
+        };
+        var service = CreateService(client);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            () => service.PlanAsync(SampleData.Brief()));
+
+        Assert.Contains(finishReason.ToString(), exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rejects_a_plan_that_stopped_at_the_token_limit()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult() with
+            {
+                FinishReason = FinishReason.Length,
+            },
+        };
+        var service = CreateService(client);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            () => service.PlanAsync(SampleData.Brief()));
+
+        Assert.Contains("token limit", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rejects_a_plan_with_more_scenes_than_the_brief_allows()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult(),
+        };
+        var service = CreateService(client);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            () => service.PlanAsync(SampleData.Brief(maxScenes: 1)));
+
+        Assert.Contains("allows 1", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rejects_a_plan_that_does_not_fit_the_drafting_prompt()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult() with
+            {
+                Output = new InferenceOutput
+                {
+                    Text = JsonSerializer.Serialize(new
+                    {
+                        outline = new string('o', EpisodePromptBuilder.MaxPromptCharacters),
+                        scenes = new[] { "A scene." },
+                    }),
+                },
+            },
+        };
+        var service = CreateService(client);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            () => service.PlanAsync(SampleData.Brief()));
+
+        Assert.Contains("cannot be drafted", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Propagates_a_planning_request_failure()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferHandler = (_, _) =>
+                Task.FromException<InferenceResult>(new HttpRequestException("planning failed")),
+        };
+        var service = CreateService(client);
+
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => service.PlanAsync(SampleData.Brief()));
+    }
+
+    private EpisodePlanningService CreateService(FakeInferenceClient client) =>
+        new(client, _promptBuilder, new DraftingOptions());
+}

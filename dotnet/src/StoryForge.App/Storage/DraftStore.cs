@@ -9,8 +9,9 @@ using StoryForge.Core.Episodes;
 namespace StoryForge.App.Storage;
 
 /// <summary>
-/// Writes one directory per drafting run: <c>draft.md</c> for the text and
-/// <c>record.json</c> for the brief, provenance, lint result and prompt version.
+/// Writes one directory per drafting run: <c>draft.md</c> for the text,
+/// <c>record.json</c> for the brief, provenance, lint result and prompt version,
+/// and, for project drafts, <c>outline.md</c> plus one <c>scene-NN.md</c> per scene.
 /// </summary>
 /// <remarks>
 /// Files are deliberate for now. History, diffing and comparison need no schema,
@@ -19,6 +20,8 @@ namespace StoryForge.App.Storage;
 public sealed class DraftStore
 {
     private const string TextFileName = "draft.md";
+    private const string OutlineFileName = "outline.md";
+    private const string SceneFilePrefix = "scene-";
     private const string RecordFileName = "record.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -74,6 +77,23 @@ public sealed class DraftStore
     /// Writes a draft record with its validated scope. Identity is attached
     /// separately, after the artifact graph has accepted the node.
     /// </summary>
+    public Task<StoredDraft> SaveAsync(
+        EpisodeBrief brief,
+        EpisodeDraft draft,
+        LintReport lint,
+        string promptVersion,
+        IReadOnlyList<DraftAttempt>? attempts,
+        DraftRecordScope scope,
+        CancellationToken cancellationToken = default) =>
+        SaveAsync(
+            brief, draft, lint, promptVersion, attempts, scope,
+            artifacts: null, cancellationToken);
+
+    /// <summary>
+    /// Writes a draft record with its validated scope and, when supplied, the
+    /// planned outline and scene files. The artifacts are written before the
+    /// record so a failed artifact write does not leave a record without them.
+    /// </summary>
     public async Task<StoredDraft> SaveAsync(
         EpisodeBrief brief,
         EpisodeDraft draft,
@@ -81,6 +101,7 @@ public sealed class DraftStore
         string promptVersion,
         IReadOnlyList<DraftAttempt>? attempts,
         DraftRecordScope scope,
+        EpisodeArtifacts? artifacts,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
@@ -88,6 +109,12 @@ public sealed class DraftStore
         ArgumentNullException.ThrowIfNull(lint);
         ArgumentException.ThrowIfNullOrWhiteSpace(promptVersion);
         ArgumentNullException.ThrowIfNull(scope);
+
+        if (artifacts is not null && artifacts.Scenes.Count == 0)
+        {
+            throw new ArgumentException(
+                "Episode artifacts require at least one scene.", nameof(artifacts));
+        }
 
         var now = _clock.GetUtcNow();
         var directory = UniqueDirectory(now, draft.RequestId);
@@ -97,6 +124,12 @@ public sealed class DraftStore
         var recordPath = Path.Combine(directory, RecordFileName);
 
         await File.WriteAllTextAsync(textPath, draft.Text, cancellationToken).ConfigureAwait(false);
+
+        if (artifacts is not null)
+        {
+            await WriteEpisodeArtifactsAsync(directory, artifacts, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var record = new DraftRecord
         {
@@ -121,6 +154,28 @@ public sealed class DraftStore
             .ConfigureAwait(false);
 
         return new StoredDraft(directory, recordPath, textPath, record);
+    }
+
+    private static async Task WriteEpisodeArtifactsAsync(
+        string directory,
+        EpisodeArtifacts artifacts,
+        CancellationToken cancellationToken)
+    {
+        await File.WriteAllTextAsync(
+                Path.Combine(directory, OutlineFileName),
+                artifacts.Outline,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        for (var index = 0; index < artifacts.Scenes.Count; index++)
+        {
+            var sceneNumber = (index + 1).ToString("00", CultureInfo.InvariantCulture);
+            await File.WriteAllTextAsync(
+                    Path.Combine(directory, $"{SceneFilePrefix}{sceneNumber}.md"),
+                    artifacts.Scenes[index],
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>

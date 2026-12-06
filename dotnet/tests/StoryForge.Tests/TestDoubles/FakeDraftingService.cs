@@ -25,9 +25,13 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 
     public EpisodeBrief? LastBrief { get; private set; }
 
+    public EpisodeArtifacts? LastPlan { get; private set; }
+
     public InferenceTarget? LastTarget { get; private set; }
 
     public EpisodeBrief? LastRepairBrief { get; private set; }
+
+    public EpisodeArtifacts? LastRepairPlan { get; private set; }
 
     public EpisodeDraft? LastRepairPreviousDraft { get; private set; }
 
@@ -37,11 +41,13 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 
     public async IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         InferenceTarget? target = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         DraftCallCount++;
         LastBrief = brief;
+        LastPlan = plan;
         LastTarget = target;
         foreach (var draftEvent in _events)
         {
@@ -53,6 +59,7 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 
     public async IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         EpisodeDraft previousDraft,
         IReadOnlyList<string> findings,
         InferenceTarget? target = null,
@@ -60,6 +67,7 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
     {
         RepairCallCount++;
         LastRepairBrief = brief;
+        LastRepairPlan = plan;
         LastRepairPreviousDraft = previousDraft;
         LastRepairFindings = findings.ToArray();
         LastRepairTarget = target;

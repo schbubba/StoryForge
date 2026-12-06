@@ -42,11 +42,22 @@ public sealed class DraftingOptionsTests
     }
 
     [Fact]
+    public void Adds_an_outline_allowance_to_the_planning_budget()
+    {
+        var brief = SampleData.Brief(length: new EpisodeLength(targetMinutes: 8));
+
+        Assert.Equal(
+            1680 + DraftingOptions.PlanOutlineTokens,
+            new DraftingOptions().EstimatePlanMaxTokens(brief));
+    }
+
+    [Fact]
     public void Returns_null_when_the_brief_has_no_length()
     {
         var brief = EpisodeBrief.Create("Solo", "One room.");
 
         Assert.Null(new DraftingOptions().EstimateMaxTokens(brief));
+        Assert.Null(new DraftingOptions().EstimatePlanMaxTokens(brief));
     }
 
     [Fact]
@@ -55,6 +66,7 @@ public sealed class DraftingOptionsTests
         var brief = SampleData.Brief(length: new EpisodeLength());
 
         Assert.Null(new DraftingOptions().EstimateMaxTokens(brief));
+        Assert.Null(new DraftingOptions().EstimatePlanMaxTokens(brief));
     }
 
     [Theory]

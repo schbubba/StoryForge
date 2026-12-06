@@ -17,7 +17,11 @@ public sealed class DraftArtifactPlan
         string artifactType,
         string? episodeId,
         ArtifactRef? previousDraft,
-        ArtifactRef? parent)
+        ArtifactRef? parent,
+        ArtifactRef outlineRef,
+        string outlineHash,
+        ArtifactRef? previousOutline,
+        IReadOnlyList<PlannedSceneArtifact> scenes)
     {
         Graph = graph;
         Brief = brief;
@@ -27,6 +31,10 @@ public sealed class DraftArtifactPlan
         EpisodeId = episodeId;
         PreviousDraft = previousDraft;
         Parent = parent;
+        OutlineRef = outlineRef;
+        OutlineHash = outlineHash;
+        PreviousOutline = previousOutline;
+        Scenes = scenes;
     }
 
     /// <summary>Version this draft will occupy in its artifact family.</summary>
@@ -46,4 +54,21 @@ public sealed class DraftArtifactPlan
     internal ArtifactRef? PreviousDraft { get; }
 
     internal ArtifactRef? Parent { get; }
+
+    /// <summary>Outline version that seeded this draft.</summary>
+    internal ArtifactRef OutlineRef { get; }
+
+    /// <summary>SHA-256 of the outline text, lowercase hex.</summary>
+    internal string OutlineHash { get; }
+
+    internal ArtifactRef? PreviousOutline { get; }
+
+    /// <summary>Scene versions that seeded this draft, in planned order.</summary>
+    internal IReadOnlyList<PlannedSceneArtifact> Scenes { get; }
 }
+
+/// <summary>One scene version and the version it replaces, if any.</summary>
+internal sealed record PlannedSceneArtifact(
+    ArtifactRef Ref,
+    string ContentHash,
+    ArtifactRef? Previous);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Episodes;
 
@@ -5,8 +6,9 @@ namespace StoryForge.App.Storage.Projects;
 
 /// <summary>
 /// Records a saved draft in its project's artifact graph: the brief version it
-/// used, the draft's own version, and the input edges between them and any
-/// earlier draft or explicit parent. Every version is appended, never replaced.
+/// used, the planned outline and scenes that seeded drafting, the draft's own
+/// version, and the input edges between them and any earlier versions or explicit
+/// parent. Every version is appended, never replaced.
 /// </summary>
 public sealed class DraftArtifactRecorder
 {
@@ -19,8 +21,9 @@ public sealed class DraftArtifactRecorder
     }
 
     /// <summary>
-    /// Resolves the brief and draft versions to write. The brief head is reused
-    /// when its content is unchanged; the draft always appends to its family.
+    /// Resolves the brief, outline, scene and draft versions to write. The brief
+    /// head is reused when its content is unchanged; every planned or drafted
+    /// artifact appends a new version to its family.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The scope has no project, or a scope family or artifact is unusable.
@@ -29,11 +32,19 @@ public sealed class DraftArtifactRecorder
         DraftRecordScope scope,
         EpisodeBrief brief,
         string draftText,
+        EpisodeArtifacts artifacts,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(draftText);
+        ArgumentNullException.ThrowIfNull(artifacts);
+
+        if (artifacts.Scenes.Count == 0)
+        {
+            throw new ArgumentException(
+                "A draft artifact requires at least one scene.", nameof(artifacts));
+        }
 
         if (scope.ProjectId is null)
         {
@@ -52,6 +63,24 @@ public sealed class DraftArtifactRecorder
         var head = graph.Head(draftFamily);
         var draftRef = new ArtifactRef(draftFamily, (head?.Ref.Version ?? 0) + 1);
 
+        var outlineFamily = DraftArtifactFamily.For(scope.EpisodeId, ArtifactTypes.Outline);
+        var outlineHead = graph.Head(outlineFamily);
+        var outlineRef = new ArtifactRef(
+            outlineFamily, (outlineHead?.Ref.Version ?? 0) + 1);
+
+        var scenes = new List<PlannedSceneArtifact>(artifacts.Scenes.Count);
+        for (var index = 0; index < artifacts.Scenes.Count; index++)
+        {
+            var sceneNumber = (index + 1).ToString(CultureInfo.InvariantCulture);
+            var family = DraftArtifactFamily.For(
+                scope.EpisodeId, $"{ArtifactTypes.Scene}-{sceneNumber}");
+            var sceneHead = graph.Head(family);
+            scenes.Add(new PlannedSceneArtifact(
+                new ArtifactRef(family, (sceneHead?.Ref.Version ?? 0) + 1),
+                ArtifactContentHash.OfText(artifacts.Scenes[index]),
+                sceneHead?.Ref));
+        }
+
         ArtifactRef? parent = null;
         if (scope.ParentArtifactId is string parentId
             && scope.ParentArtifactVersion is int parentVersion)
@@ -67,7 +96,11 @@ public sealed class DraftArtifactRecorder
             scope.ArtifactType,
             scope.EpisodeId,
             head?.Ref,
-            parent);
+            parent,
+            outlineRef,
+            ArtifactContentHash.OfText(artifacts.Outline),
+            outlineHead?.Ref,
+            scenes);
     }
 
     /// <summary>
@@ -76,7 +109,7 @@ public sealed class DraftArtifactRecorder
     /// </summary>
     /// <param name="plan">Plan returned by <see cref="PlanAsync"/>.</param>
     /// <param name="recordId">Directory id of the record holding the content.</param>
-    /// <param name="createdAt">Record creation time used for both nodes.</param>
+    /// <param name="createdAt">Record creation time used for every node.</param>
     public async Task RecordAsync(
         DraftArtifactPlan plan,
         string recordId,
@@ -110,6 +143,43 @@ public sealed class DraftArtifactRecorder
 
         graph.AddNode(ArtifactNode.Create(
             graph.ProjectId,
+            plan.OutlineRef,
+            ArtifactTypes.Outline,
+            ArtifactStatus.Draft,
+            createdAt,
+            plan.EpisodeId,
+            recordId,
+            plan.OutlineHash));
+
+        graph.AddEdge(ArtifactEdge.Create(
+            graph.ProjectId,
+            plan.OutlineRef,
+            plan.Brief.Ref,
+            ArtifactEdgeRole.Primary));
+        AddInput(plan.OutlineRef, plan.PreviousOutline);
+
+        foreach (var scene in plan.Scenes)
+        {
+            graph.AddNode(ArtifactNode.Create(
+                graph.ProjectId,
+                scene.Ref,
+                ArtifactTypes.Scene,
+                ArtifactStatus.Draft,
+                createdAt,
+                plan.EpisodeId,
+                recordId,
+                scene.ContentHash));
+
+            graph.AddEdge(ArtifactEdge.Create(
+                graph.ProjectId,
+                scene.Ref,
+                plan.OutlineRef,
+                ArtifactEdgeRole.Primary));
+            AddInput(scene.Ref, scene.Previous);
+        }
+
+        graph.AddNode(ArtifactNode.Create(
+            graph.ProjectId,
             plan.Ref,
             plan.ArtifactType,
             ArtifactStatus.Draft,
@@ -124,23 +194,26 @@ public sealed class DraftArtifactRecorder
             plan.Brief.Ref,
             ArtifactEdgeRole.Primary));
 
-        AddInput(plan.PreviousDraft);
-        AddInput(plan.Parent);
+        foreach (var scene in plan.Scenes)
+        {
+            AddInput(plan.Ref, scene.Ref);
+        }
+
+        AddInput(plan.Ref, plan.PreviousDraft);
+        AddInput(plan.Ref, plan.Parent);
 
         await _repository.SaveAsync(graph, cancellationToken).ConfigureAwait(false);
 
-        void AddInput(ArtifactRef? input)
+        void AddInput(ArtifactRef child, ArtifactRef? input)
         {
-            if (input is not ArtifactRef parent || !graph.TryGetNode(parent, out _))
+            if (input is ArtifactRef parent && graph.TryGetNode(parent, out _))
             {
-                return;
+                graph.AddEdge(ArtifactEdge.Create(
+                    graph.ProjectId,
+                    child,
+                    parent,
+                    ArtifactEdgeRole.Primary));
             }
-
-            graph.AddEdge(ArtifactEdge.Create(
-                graph.ProjectId,
-                plan.Ref,
-                parent,
-                ArtifactEdgeRole.Primary));
         }
     }
 }

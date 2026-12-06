@@ -13,7 +13,7 @@ public sealed record BriefValidationResult(
     int PromptCharacters,
     IReadOnlyList<BriefValidationError> Errors)
 {
-    /// <summary>Whether the brief parsed and its prompt fits the builder's ceiling.</summary>
+    /// <summary>Whether the brief parsed and its planning prompt fits the builder's ceiling.</summary>
     public bool IsValid => Errors.Count == 0 && Brief is not null;
 }
 
@@ -23,8 +23,9 @@ public sealed record BriefValidationResult(
 /// <remarks>
 /// JSON shape errors are collected per property so one run reports every bad
 /// field, not just the first. The raw values are then handed to
-/// <see cref="EpisodeBrief.Create"/> for the authoritative domain checks, and
-/// the prompt is assembled to verify <see cref="EpisodePromptBuilder.MaxPromptCharacters"/>.
+/// <see cref="EpisodeBrief.Create"/> for the authoritative domain checks, and the
+/// planning prompt that `draft` sends first is assembled to verify
+/// <see cref="EpisodePromptBuilder.MaxPromptCharacters"/>.
 /// </remarks>
 public sealed class BriefValidator
 {
@@ -161,7 +162,7 @@ public sealed class BriefValidator
 
         try
         {
-            var messages = _promptBuilder.Build(brief);
+            var messages = _promptBuilder.BuildPlan(brief);
             var characters = messages.Sum(message => message.Content?.Length ?? 0);
             return new BriefValidationResult(brief, characters, Array.Empty<BriefValidationError>());
         }

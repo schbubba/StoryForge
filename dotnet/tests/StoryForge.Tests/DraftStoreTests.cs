@@ -97,6 +97,41 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task Rejects_unusable_episode_artifacts_before_creating_a_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var artifacts = new EpisodeArtifacts
+            {
+                Outline = "An outline.",
+                Scenes = Array.Empty<string>(),
+            };
+
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SaveAsync(
+                brief,
+                draft,
+                lint,
+                EpisodePromptBuilder.Version,
+                attempts: null,
+                DraftRecordScope.Flat,
+                artifacts));
+
+            Assert.False(Directory.Exists(root));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Writes_project_and_episode_scope_into_the_record()
     {
         var root = NewRoot();

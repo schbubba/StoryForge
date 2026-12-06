@@ -18,7 +18,7 @@ public sealed class SampleBriefTests
         foreach (var path in paths.Order(StringComparer.Ordinal))
         {
             var brief = await BriefFile.ReadAsync(path);
-            var messages = promptBuilder.Build(brief);
+            var messages = promptBuilder.BuildPlan(brief);
             var characters = messages.Sum(message => message.Content?.Length ?? 0);
 
             Assert.True(

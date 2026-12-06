@@ -9,6 +9,7 @@ namespace StoryForge.Tests;
 public sealed class EpisodeDraftingServiceTests
 {
     private readonly EpisodePromptBuilder _promptBuilder = new();
+    private readonly EpisodeArtifacts _plan = SampleData.Plan();
 
     [Fact]
     public async Task Streams_deltas_and_then_one_completed_draft()
@@ -21,7 +22,7 @@ public sealed class EpisodeDraftingServiceTests
         var service = CreateService(client);
         var brief = SampleData.Brief();
 
-        var events = await CollectAsync(service.DraftAsync(brief));
+        var events = await CollectAsync(service.DraftAsync(brief, _plan));
 
         Assert.Equal(2, events.OfType<EpisodeDraftDelta>().ToArray().Length);
         Assert.Equal("Hello ", events[0].AsDelta().Text);
@@ -47,7 +48,7 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done());
         var service = CreateService(client);
 
-        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Null(request.Provider);
@@ -56,6 +57,9 @@ public sealed class EpisodeDraftingServiceTests
         var messages = request.Messages.ToArray();
         Assert.Equal(2, messages.Length);
         Assert.Contains("Title: The Quiet Part", messages[1].Content!, StringComparison.Ordinal);
+        Assert.Contains("Outline:\n" + _plan.Outline, messages[1].Content!, StringComparison.Ordinal);
+        Assert.Contains("Scene 1:\n" + _plan.Scenes[0], messages[1].Content!, StringComparison.Ordinal);
+        Assert.Contains("Scene 2:\n" + _plan.Scenes[1], messages[1].Content!, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -68,7 +72,7 @@ public sealed class EpisodeDraftingServiceTests
         var service = CreateService(client);
         var target = new InferenceTarget("colibri", "inkling-2-mini-colibri");
 
-        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), target));
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan, target));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Equal("colibri", request.Provider);
@@ -87,7 +91,7 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done());
         var service = CreateService(client);
 
-        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Equal(1680, request.Parameters.MaxTokens);
@@ -102,7 +106,8 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done());
         var service = CreateService(client);
 
-        await CollectAsync(service.DraftAsync(EpisodeBrief.Create("Solo", "One room.")));
+        await CollectAsync(service.DraftAsync(
+            EpisodeBrief.Create("Solo", "One room."), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Null(request.Parameters.MaxTokens);
@@ -117,10 +122,24 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done());
         var service = CreateService(client, new DraftingOptions { TokensPerWord = 2.0 });
 
-        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Equal(2240, request.Parameters.MaxTokens);
+    }
+
+    [Fact]
+    public void Rejects_a_plan_inclusive_prompt_before_streaming()
+    {
+        var client = new FakeInferenceClient();
+        var service = CreateService(client);
+        var plan = new EpisodeArtifacts
+        {
+            Outline = new string('o', EpisodePromptBuilder.MaxPromptCharacters),
+            Scenes = new[] { "A scene." },
+        };
+
+        Assert.Throws<ArgumentException>(() => service.DraftAsync(SampleData.Brief(), plan));
     }
 
     [Fact]
@@ -145,7 +164,7 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done());
         var service = CreateService(client);
 
-        var events = await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal("airllm", draft.ProviderId);
@@ -160,7 +179,7 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done(finishReason: FinishReason.Length));
         var service = CreateService(client);
 
-        var events = await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal(string.Empty, draft.Text);
@@ -178,7 +197,7 @@ public sealed class EpisodeDraftingServiceTests
 
         await Assert.ThrowsAsync<HttpRequestException>(async () =>
         {
-            await foreach (var draftEvent in service.DraftAsync(SampleData.Brief()))
+            await foreach (var draftEvent in service.DraftAsync(SampleData.Brief(), _plan))
             {
                 received.Add(draftEvent);
             }
@@ -197,7 +216,7 @@ public sealed class EpisodeDraftingServiceTests
         var service = CreateService(client);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => CollectAsync(service.DraftAsync(SampleData.Brief())));
+            () => CollectAsync(service.DraftAsync(SampleData.Brief(), _plan)));
 
         Assert.Contains("without a completed draft", exception.Message, StringComparison.Ordinal);
     }
@@ -213,7 +232,7 @@ public sealed class EpisodeDraftingServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
             await foreach (var draftEvent in service.DraftAsync(
-                SampleData.Brief(), cancellationToken: cancellation.Token))
+                SampleData.Brief(), _plan, cancellationToken: cancellation.Token))
             {
                 received.Add(draftEvent);
                 cancellation.Cancel();
@@ -235,7 +254,7 @@ public sealed class EpisodeDraftingServiceTests
             client,
             new DraftingOptions { Temperature = 0.7, Seed = 42 });
 
-        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Equal(0.7, request.Parameters.Temperature);
@@ -251,7 +270,7 @@ public sealed class EpisodeDraftingServiceTests
             SampleData.Done());
         var service = CreateService(client);
 
-        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         Assert.Null(request.Parameters.Temperature);
@@ -298,7 +317,7 @@ public sealed class EpisodeDraftingServiceTests
         };
         var service = CreateService(client);
 
-        var events = await CollectAsync(service.DraftAsync(SampleData.Brief()));
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal("2.3.0", draft.ProviderVersion);
@@ -321,14 +340,14 @@ public sealed class EpisodeDraftingServiceTests
             new DraftingOptions { Temperature = 0.7, Seed = 42 });
         var brief = SampleData.Brief();
 
-        var events = await CollectAsync(service.DraftAsync(brief));
+        var events = await CollectAsync(service.DraftAsync(brief, _plan));
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal(1680, draft.RequestedMaxTokens);
         Assert.Equal(0.7, draft.Temperature);
         Assert.Equal(42, draft.Seed);
         Assert.Equal(
-            EpisodePromptBuilder.ComputeHash(_promptBuilder.Build(brief)),
+            EpisodePromptBuilder.ComputeHash(_promptBuilder.Build(brief, _plan)),
             draft.PromptHash);
     }
 
@@ -346,7 +365,8 @@ public sealed class EpisodeDraftingServiceTests
         var previous = SampleData.Draft(brief) with { Text = "A ghost waits." };
         var findings = new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." };
 
-        var events = await CollectAsync(service.RepairAsync(brief, previous, findings));
+        var events = await CollectAsync(
+            service.RepairAsync(brief, _plan, previous, findings));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
         var user = request.Messages[1].Content!;
@@ -358,7 +378,8 @@ public sealed class EpisodeDraftingServiceTests
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal("repaired", draft.Text);
         Assert.Equal(
-            EpisodePromptBuilder.ComputeHash(_promptBuilder.BuildRepair(brief, previous.Text, findings)),
+            EpisodePromptBuilder.ComputeHash(
+                _promptBuilder.BuildRepair(brief, _plan, previous.Text, findings)),
             draft.PromptHash);
     }
 

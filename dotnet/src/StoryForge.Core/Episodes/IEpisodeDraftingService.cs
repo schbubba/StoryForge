@@ -1,10 +1,11 @@
 namespace StoryForge.Core.Episodes;
 
-/// <summary>Drafts one episode from a validated brief.</summary>
+/// <summary>Drafts one episode from a validated brief and its generated plan.</summary>
 public interface IEpisodeDraftingService
 {
     /// <summary>
-    /// Streams one draft, optionally pinning the provider and model.
+    /// Streams one draft from the brief, outline and scene drafts, optionally
+    /// pinning the provider and model.
     /// </summary>
     /// <param name="target">
     /// Provider and/or model to request; unset values are chosen by the service.
@@ -17,12 +18,14 @@ public interface IEpisodeDraftingService
     /// </remarks>
     IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         InferenceTarget? target = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Streams one repair attempt for a draft that failed typed lint constraints.
     /// </summary>
+    /// <param name="plan">The same outline and scenes used for the failed draft.</param>
     /// <param name="previousDraft">The failed draft the repair must replace.</param>
     /// <param name="findings">Formatted typed findings, one line each, to include in the prompt.</param>
     /// <param name="target">
@@ -34,6 +37,7 @@ public interface IEpisodeDraftingService
     /// </remarks>
     IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
         EpisodeBrief brief,
+        EpisodeArtifacts plan,
         EpisodeDraft previousDraft,
         IReadOnlyList<string> findings,
         InferenceTarget? target = null,

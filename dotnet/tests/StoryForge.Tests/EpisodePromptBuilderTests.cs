@@ -177,7 +177,61 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
-    public void Builds_a_compact_repair_prompt_with_the_findings_and_previous_draft()
+    public void Builds_a_draft_prompt_from_the_outline_and_scene_drafts()
+    {
+        var plan = new EpisodeArtifacts
+        {
+            Outline = "Mara follows the call to the old switchboard.",
+            Scenes = new[]
+            {
+                "The switchboard hums while Mara watches the street.",
+                "The voice asks whether she kept the tape.",
+            },
+        };
+
+        var user = _builder.Build(SampleData.Brief(), plan)[1].Content!;
+
+        Assert.Contains("Outline:\nMara follows the call", user, StringComparison.Ordinal);
+        Assert.Contains("Scene 1:\nThe switchboard hums", user, StringComparison.Ordinal);
+        Assert.Contains("Scene 2:\nThe voice asks", user, StringComparison.Ordinal);
+        Assert.Contains(
+            "Draft the complete episode from this outline and these scene drafts.",
+            user,
+            StringComparison.Ordinal);
+        Assert.True(
+            user.IndexOf("Outline:", StringComparison.Ordinal)
+            < user.IndexOf("Scene 1:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Builds_a_planning_prompt_that_requests_json_outline_and_scenes()
+    {
+        var messages = _builder.BuildPlan(SampleData.Brief());
+
+        Assert.Equal(2, messages.Count);
+        var system = messages[0].Content!;
+        var user = messages[1].Content!;
+        Assert.Contains("\"outline\"", system, StringComparison.Ordinal);
+        Assert.Contains("\"scenes\"", system, StringComparison.Ordinal);
+        Assert.Contains("Return only one JSON object", system, StringComparison.Ordinal);
+        Assert.Contains("Title: The Quiet Part", user, StringComparison.Ordinal);
+        Assert.Contains("Create the episode plan now.", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_plan_with_no_scenes()
+    {
+        var plan = new EpisodeArtifacts
+        {
+            Outline = "An outline.",
+            Scenes = Array.Empty<string>(),
+        };
+
+        Assert.Throws<ArgumentException>(() => _builder.Build(SampleData.Brief(), plan));
+    }
+
+    [Fact]
+    public void Builds_a_repair_prompt_with_the_findings_and_previous_draft()
     {
         var brief = SampleData.Brief(
             bannedTerms: new[] { "ghost" },
@@ -185,6 +239,7 @@ public sealed class EpisodePromptBuilderTests
 
         var messages = _builder.BuildRepair(
             brief,
+            SampleData.Plan(),
             "A ghost waits.",
             new[]
             {
@@ -206,10 +261,45 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
+    public void Carries_the_plan_into_the_repair_prompt()
+    {
+        var plan = SampleData.Plan();
+
+        var user = _builder.BuildRepair(
+            SampleData.Brief(),
+            plan,
+            "A ghost waits.",
+            new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." })[1].Content!;
+
+        Assert.Contains("Outline:\n" + plan.Outline, user, StringComparison.Ordinal);
+        Assert.Contains("Scene 1:\n" + plan.Scenes[0], user, StringComparison.Ordinal);
+        Assert.Contains("Previous draft:\nA ghost waits.", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_a_repair_prompt_without_findings()
     {
         Assert.Throws<ArgumentException>(() =>
-            _builder.BuildRepair(SampleData.Brief(), "A draft.", Array.Empty<string>()));
+            _builder.BuildRepair(
+                SampleData.Brief(), SampleData.Plan(), "A draft.", Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Rejects_a_plan_inclusive_prompt_that_exceeds_the_ceiling()
+    {
+        var plan = new EpisodeArtifacts
+        {
+            Outline = new string('o', EpisodePromptBuilder.MaxPromptCharacters),
+            Scenes = new[] { "A scene." },
+        };
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => _builder.Build(SampleData.Brief(), plan));
+
+        Assert.Contains(
+            EpisodePromptBuilder.MaxPromptCharacters.ToString(),
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     [Fact]

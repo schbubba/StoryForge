@@ -29,9 +29,12 @@ public sealed class DoctorCommandTests
             Assert.Contains("service: inference 1.0", report, StringComparison.Ordinal);
             Assert.Contains("status: Healthy", report, StringComparison.Ordinal);
             Assert.Contains("models: 2", report, StringComparison.Ordinal);
-            Assert.Contains("budget: 1680 tokens (1120 words at 1.5 tokens/word)", report, StringComparison.Ordinal);
+            Assert.Contains(
+                "budget: 2192 tokens (1120 words at 1.5 tokens/word + 512 outline)",
+                report,
+                StringComparison.Ordinal);
             Assert.Contains("test:big [Loaded] max_output=4096 fits", report, StringComparison.Ordinal);
-            Assert.Contains("test:small [Loaded] max_output=1024 over by 656", report, StringComparison.Ordinal);
+            Assert.Contains("test:small [Loaded] max_output=1024 over by 1168", report, StringComparison.Ordinal);
             Assert.Contains("doctor: ok", report, StringComparison.Ordinal);
         }
         finally
@@ -58,7 +61,7 @@ public sealed class DoctorCommandTests
 
             Assert.Equal(5, exitCode);
             Assert.Contains(
-                "no model's output cap covers the 1680-token budget",
+                "no model's output cap covers the 2192-token budget",
                 output.ToString(),
                 StringComparison.Ordinal);
         }
