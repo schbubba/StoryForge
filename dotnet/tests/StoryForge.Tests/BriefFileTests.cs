@@ -63,6 +63,58 @@ public sealed class BriefFileTests
     }
 
     [Fact]
+    public void Reads_cast_members_in_order_with_optional_parts()
+    {
+        const string Json =
+            """
+            {
+              "title": "The Quiet Part",
+              "premise": "A dispatcher takes a call.",
+              "cast": [
+                { "name": "Mara Vance", "role": "Dispatcher", "description": "Patient with strangers." },
+                { "name": "Ellis" },
+                { "name": "Ruth", "role": "Supervisor" }
+              ]
+            }
+            """;
+
+        var cast = BriefFile.Parse(Json).Cast;
+
+        Assert.Equal(new[] { "Mara Vance", "Ellis", "Ruth" }, cast.Select(member => member.Name).ToArray());
+        Assert.Equal("Dispatcher", cast[0].Role);
+        Assert.Equal("Patient with strangers.", cast[0].Description);
+        Assert.Null(cast[1].Role);
+        Assert.Null(cast[1].Description);
+        Assert.Equal("Supervisor", cast[2].Role);
+    }
+
+    [Fact]
+    public void Leaves_cast_empty_when_the_file_has_none()
+    {
+        Assert.Empty(BriefFile.Parse("""{ "title": "Solo", "premise": "One room." }""").Cast);
+    }
+
+    [Fact]
+    public void Rejects_a_cast_entry_without_a_name()
+    {
+        const string Json =
+            """{ "title": "Solo", "premise": "One room.", "cast": [ { "role": "Lead" } ] }""";
+
+        var exception = Assert.Throws<ArgumentException>(() => BriefFile.Parse(Json));
+        Assert.Contains("Cast member name is required", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_null_cast_entry()
+    {
+        const string Json =
+            """{ "title": "Solo", "premise": "One room.", "cast": [ null ] }""";
+
+        var exception = Assert.Throws<ArgumentException>(() => BriefFile.Parse(Json));
+        Assert.Contains("must be an object", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Leaves_length_null_when_neither_form_is_given()
     {
         var brief = BriefFile.Parse("""{ "title": "Solo", "premise": "One room." }""");

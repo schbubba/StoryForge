@@ -49,6 +49,26 @@ public sealed class EpisodePromptBuilder
             user.Append("Target length: ").Append(length).Append('\n');
         }
 
+        if (brief.Cast.Count > 0)
+        {
+            user.Append("Cast:\n");
+            foreach (var member in brief.Cast)
+            {
+                user.Append("- ").Append(member.Name);
+                if (member.Role is not null)
+                {
+                    user.Append(" (").Append(member.Role).Append(')');
+                }
+
+                if (member.Description is not null)
+                {
+                    user.Append(": ").Append(member.Description);
+                }
+
+                user.Append('\n');
+            }
+        }
+
         if (brief.Constraints.Count > 0)
         {
             user.Append("Constraints:\n");

@@ -58,6 +58,37 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
+    public void Renders_the_cast_in_billing_order_with_optional_parts()
+    {
+        var brief = SampleData.Brief(cast: new[]
+        {
+            CastMember.Create("Mara Vance", "Dispatcher", "Patient with strangers."),
+            CastMember.Create("Ellis", description: "Speaks only in short sentences."),
+            CastMember.Create("Ruth"),
+        });
+
+        var user = _builder.Build(brief)[1].Content!;
+
+        Assert.Contains("- Mara Vance (Dispatcher): Patient with strangers.", user, StringComparison.Ordinal);
+        Assert.Contains("- Ellis: Speaks only in short sentences.", user, StringComparison.Ordinal);
+        Assert.Contains("- Ruth\n", user, StringComparison.Ordinal);
+        Assert.True(
+            user.IndexOf("Mara Vance", StringComparison.Ordinal)
+            < user.IndexOf("Ellis", StringComparison.Ordinal));
+        Assert.True(
+            user.IndexOf("Cast:", StringComparison.Ordinal)
+            < user.IndexOf("Constraints:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Omits_the_cast_section_when_there_is_no_cast()
+    {
+        var user = _builder.Build(EpisodeBrief.Create("Solo", "One room."))[1].Content!;
+
+        Assert.DoesNotContain("Cast:", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Formats_a_word_only_target_length()
     {
         var brief = EpisodeBrief.Create("Title", "Premise", length: new EpisodeLength(targetWords: 900));
