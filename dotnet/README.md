@@ -17,7 +17,7 @@ dotnet/
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
         StoryForge.Core/             # episode brief, prompt builder, drafting service
-        StoryForge.App/              # console host: draft, validate, doctor, compare, rate
+        StoryForge.App/              # console host: draft, validate, doctor, compare, rate, project
     tests/
         InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
         InferencePlatform.Client.StubServerTests/ # real loopback HTTP server
@@ -205,7 +205,38 @@ dotnet run --project src/StoryForge.App -- compare
 # Score an existing record; the id is the compare row's id.
 dotnet run --project src/StoryForge.App -- rate --id 20261206T093000Z-req9 \
   --score 4 --notes "Tight middle, weak ending."
+
+# Project lifecycle: a per-project SQLite database.
+dotnet run --project src/StoryForge.App -- project create --id demo --title "Demo"
+dotnet run --project src/StoryForge.App -- project open --id demo
+
+# Validate existing draft records without importing them.
+dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
 ```
+
+### Projects
+
+`project` manages the per-project SQLite database. It is the future home for the
+story bible and artifact lineage; this first slice stores only project identity
+and the schema version.
+
+```text
+projects/demo/
+    project.db
+```
+
+`project.db` uses `PRAGMA user_version = 1`; there is no migration-history table yet,
+and schema v1 contains one `projects` table. Commands accept `--projects <dir>`; the
+default is `projects` (`StoryForge:Projects:Directory`). Project ids are lowercase
+slugs. Creation stages a temporary directory and renames it into place, so a failed
+create leaves no half-project. `project open` rejects a missing project, a database
+with no `projects` table, or a schema newer than this build.
+
+`project import --dry-run` reads existing `drafts/*/record.json` files, checks their
+record schema versions, ids, text paths and text, and reports what a future import
+would accept, skip or conflict on. It opens the project read-only and writes nothing.
+`--dry-run` is required; actual import is not implemented yet. A clean scan exits 0;
+any skipped or conflicting record exits 3 after the complete report.
 
 The brief is a JSON object:
 

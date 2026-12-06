@@ -18,6 +18,12 @@ public enum CommandKind
     Compare,
 
     Rate,
+
+    ProjectCreate,
+
+    ProjectOpen,
+
+    ProjectImport,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -31,15 +37,15 @@ public sealed record CommandArguments(
     bool Smoke,
     string? ProviderId,
     string? ModelId,
+    string? ProjectId,
+    string? ProjectTitle,
+    string? ProjectsPath,
+    bool DryRun,
     string? Error)
 {
     /// <summary>
-    /// Parses <c>draft --brief &lt;path&gt; [--provider &lt;id&gt;] [--model &lt;id&gt;] [--drafts &lt;dir&gt;]</c>,
-    /// <c>doctor [--brief &lt;path&gt;] [--smoke] [--provider &lt;id&gt;] [--model &lt;id&gt;]</c>,
-    /// <c>validate --brief &lt;path&gt;</c>,
-    /// <c>compare [--drafts &lt;dir&gt;]</c>,
-    /// <c>rate --id &lt;id&gt; --score &lt;1-5&gt; [--notes &lt;text&gt;] [--drafts &lt;dir&gt;]</c>
-    /// and <c>--help</c>. Anything else is a usage error.
+    /// Parses the drafting commands, the project commands and <c>--help</c>.
+    /// Anything else is a usage error.
     /// </summary>
     public static CommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -53,7 +59,13 @@ public sealed record CommandArguments(
         if (args[0] is "--help" or "-h")
         {
             return new CommandArguments(
-                CommandKind.Help, null, null, null, null, null, false, null, null, null);
+                CommandKind.Help, null, null, null, null, null, false, null, null,
+                null, null, null, false, null);
+        }
+
+        if (args[0] == "project")
+        {
+            return ParseProject(args);
         }
 
         var kind = args[0] switch
@@ -150,7 +162,99 @@ public sealed record CommandArguments(
 
         return new CommandArguments(
             kind.Value, briefPath, draftsPath, recordId, score, notes, smoke,
-            providerId, modelId, null);
+            providerId, modelId, null, null, null, false, null);
+    }
+
+    private static CommandArguments ParseProject(IReadOnlyList<string> args)
+    {
+        if (args.Count < 2)
+        {
+            return Help("A project subcommand is required: create, open or import.");
+        }
+
+        var kind = args[1] switch
+        {
+            "create" => CommandKind.ProjectCreate,
+            "open" => CommandKind.ProjectOpen,
+            "import" => CommandKind.ProjectImport,
+            _ => (CommandKind?)null,
+        };
+
+        if (kind is null)
+        {
+            return Help($"Unknown project subcommand '{args[1]}'.");
+        }
+
+        string? projectId = null;
+        string? projectTitle = null;
+        string? draftsPath = null;
+        string? projectsPath = null;
+        var dryRun = false;
+
+        for (var index = 2; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (!IsAllowedProject(kind.Value, argument))
+            {
+                return Help($"Unknown argument '{argument}' for 'project {args[1]}'.");
+            }
+
+            if (argument == "--dry-run")
+            {
+                dryRun = true;
+                continue;
+            }
+
+            if (index + 1 >= args.Count || string.IsNullOrWhiteSpace(args[index + 1]))
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            switch (argument)
+            {
+                case "--id":
+                    projectId = value;
+                    break;
+                case "--title":
+                    projectTitle = value;
+                    break;
+                case "--drafts":
+                    draftsPath = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--id' is required.");
+        }
+
+        if (kind.Value == CommandKind.ProjectCreate && projectTitle is null)
+        {
+            return Help("Option '--title' is required.");
+        }
+
+        if (kind.Value == CommandKind.ProjectImport)
+        {
+            if (draftsPath is null)
+            {
+                return Help("Option '--drafts' is required.");
+            }
+
+            if (!dryRun)
+            {
+                return Help(
+                    "Option '--dry-run' is required; actual import is not implemented yet.");
+            }
+        }
+
+        return new CommandArguments(
+            kind.Value, null, draftsPath, null, null, null, false, null, null,
+            projectId, projectTitle, projectsPath, dryRun, null);
     }
 
     private static bool IsAllowed(CommandKind kind, string argument) => kind switch
@@ -163,6 +267,15 @@ public sealed record CommandArguments(
         _ => false,
     };
 
+    private static bool IsAllowedProject(CommandKind kind, string argument) => kind switch
+    {
+        CommandKind.ProjectCreate => argument is "--id" or "--title" or "--projects",
+        CommandKind.ProjectOpen => argument is "--id" or "--projects",
+        CommandKind.ProjectImport => argument is "--id" or "--drafts" or "--dry-run" or "--projects",
+        _ => false,
+    };
+
     private static CommandArguments Help(string error) =>
-        new(CommandKind.Help, null, null, null, null, null, false, null, null, error);
+        new(CommandKind.Help, null, null, null, null, null, false, null, null,
+            null, null, null, false, error);
 }

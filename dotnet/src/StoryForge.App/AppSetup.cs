@@ -13,11 +13,17 @@ public static class AppSetup
     /// <summary>Configuration section that decides where draft records go.</summary>
     public const string DraftsSection = "StoryForge:Drafts";
 
+    /// <summary>Configuration section that decides where project databases go.</summary>
+    public const string ProjectsSection = "StoryForge:Projects";
+
     /// <summary>Configuration section that decides the output-token budget.</summary>
     public const string DraftingSection = "StoryForge:Drafting";
 
     /// <summary>Default directory for durable draft records.</summary>
     public const string DefaultDraftsDirectory = "drafts";
+
+    /// <summary>Default directory for project databases.</summary>
+    public const string DefaultProjectsDirectory = "projects";
 
     /// <summary>
     /// Binds the inference connection settings and validates them, so a bad
@@ -55,6 +61,17 @@ public static class AppSetup
         var directory = configuration[$"{DraftsSection}:Directory"];
         return string.IsNullOrWhiteSpace(directory)
             ? DefaultDraftsDirectory
+            : directory.Trim();
+    }
+
+    /// <summary>Resolves where project databases are written.</summary>
+    public static string BindProjectsDirectory(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var directory = configuration[$"{ProjectsSection}:Directory"];
+        return string.IsNullOrWhiteSpace(directory)
+            ? DefaultProjectsDirectory
             : directory.Trim();
     }
 }
