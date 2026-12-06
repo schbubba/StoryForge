@@ -3,6 +3,9 @@
 /drafts/
 dotnet/drafts/
 
+# Local engine script state and logs (scripts/engines.py)
+.engine-state/
+
 # Python
 .venv/
 __pycache__/
