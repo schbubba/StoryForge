@@ -231,7 +231,24 @@ public sealed class DraftCommandTests
 
             var draftDirectory = Assert.Single(Directory.GetDirectories(root));
             Assert.True(File.Exists(Path.Combine(draftDirectory, "draft.md")));
+            Assert.True(File.Exists(Path.Combine(draftDirectory, "outline.md")));
+            Assert.True(File.Exists(Path.Combine(draftDirectory, "scene-01.md")));
+            Assert.True(File.Exists(Path.Combine(draftDirectory, "scene-02.md")));
             Assert.True(File.Exists(Path.Combine(draftDirectory, "record.json")));
+            using var recordDocument = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(draftDirectory, "record.json")));
+            Assert.Contains(
+                "outline.md",
+                recordDocument.RootElement
+                    .GetProperty("files")
+                    .EnumerateArray()
+                    .Select(file => file.GetProperty("fileName").GetString()));
+            Assert.Contains(
+                "scene-02.md",
+                recordDocument.RootElement
+                    .GetProperty("files")
+                    .EnumerateArray()
+                    .Select(file => file.GetProperty("fileName").GetString()));
             Assert.Contains(
                 draftDirectory,
                 diagnostics,

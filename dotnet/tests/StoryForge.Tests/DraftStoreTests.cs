@@ -97,6 +97,159 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task Writes_a_manifest_and_reads_planned_artifacts()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var artifacts = new EpisodeArtifacts
+            {
+                Outline = "An outline.",
+                Scenes = new[] { "First scene.", "Second scene." },
+            };
+
+            var stored = await store.SaveAsync(
+                brief,
+                draft,
+                lint,
+                EpisodePromptBuilder.Version,
+                attempts: null,
+                DraftRecordScope.Flat,
+                artifacts);
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var files = document.RootElement
+                .GetProperty("files")
+                .EnumerateArray()
+                .ToArray();
+
+            Assert.Equal(4, files.Length);
+            Assert.Equal("episodeDraft", files[0].GetProperty("artifactType").GetString());
+            Assert.Equal("draft.md", files[0].GetProperty("fileName").GetString());
+            Assert.False(files[0].TryGetProperty("scene", out _));
+            Assert.Equal("outline", files[1].GetProperty("artifactType").GetString());
+            Assert.Equal("outline.md", files[1].GetProperty("fileName").GetString());
+            Assert.Equal("scene", files[2].GetProperty("artifactType").GetString());
+            Assert.Equal("scene-01.md", files[2].GetProperty("fileName").GetString());
+            Assert.Equal(1, files[2].GetProperty("scene").GetInt32());
+            Assert.Equal("scene-02.md", files[3].GetProperty("fileName").GetString());
+            Assert.Equal(2, files[3].GetProperty("scene").GetInt32());
+
+            var manifest = await store.ReadManifestAsync(stored.Record.Id);
+            Assert.Equal(4, manifest.Count);
+            Assert.Equal("outline.md", manifest[1].FileName);
+            Assert.Equal(2, manifest[3].Scene);
+
+            Assert.Equal(
+                artifacts.Outline,
+                await store.ReadArtifactFileAsync(
+                    stored.Record.Id,
+                    new DraftRecordFile("outline", "outline.md")));
+            Assert.Equal(
+                "Second scene.",
+                await store.ReadArtifactFileAsync(
+                    stored.Record.Id,
+                    new DraftRecordFile("scene", "scene-02.md", 2)));
+
+            var unlisted = await Assert.ThrowsAsync<ArgumentException>(
+                () => store.ReadArtifactFileAsync(
+                    stored.Record.Id,
+                    new DraftRecordFile("outline", "record.json")));
+            Assert.Contains("not listed", unlisted.Message, StringComparison.Ordinal);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => store.ReadArtifactFileAsync(
+                stored.Record.Id,
+                new DraftRecordFile("outline", "../outside.md")));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_a_legacy_draft_through_the_text_file_fallback()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "legacy-v8");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(Path.Combine(directory, "draft.md"), "Legacy text.");
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "schemaVersion": 8,
+                  "id": "legacy-v8",
+                  "createdAt": "2026-12-01T00:00:00+00:00",
+                  "promptVersion": "episode-v1",
+                  "artifactType": "episodeDraft",
+                  "brief": { "title": "Legacy" },
+                  "draft": { "textFile": "draft.md" },
+                  "lint": { "passed": true, "wordCount": 2, "findings": [] }
+                }
+                """);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var file = Assert.Single(await store.ReadManifestAsync("legacy-v8"));
+
+            Assert.Equal("episodeDraft", file.ArtifactType);
+            Assert.Equal("draft.md", file.FileName);
+            Assert.Null(file.Scene);
+            Assert.Equal(
+                "Legacy text.",
+                await store.ReadArtifactFileAsync("legacy-v8", file));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_a_listed_manifest_entry_that_escapes_the_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "bad");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "record.json"),
+                """
+                {
+                  "files": [
+                    { "artifactType": "outline", "fileName": "../outside.md" }
+                  ]
+                }
+                """);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => store.ReadArtifactFileAsync(
+                    "bad", new DraftRecordFile("outline", "../outside.md")));
+
+            Assert.Contains("not inside", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_unusable_episode_artifacts_before_creating_a_record()
     {
         var root = NewRoot();

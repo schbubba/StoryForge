@@ -156,8 +156,8 @@ public sealed class DraftCommand
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
-        // Project drafts persist the same outline and scene text that seeded the
-        // drafting prompt; flat drafts keep their single draft.md layout.
+        // Every draft persists the same outline and scene text that seeded the
+        // drafting prompt, including flat drafts; the record manifest names them.
         var stored = await store
             .SaveAsync(
                 brief,
@@ -166,7 +166,7 @@ public sealed class DraftCommand
                 outcome.PromptVersion,
                 outcome.Attempts,
                 scope,
-                artifacts is null ? null : plan,
+                plan,
                 cancellationToken)
             .ConfigureAwait(false);
 
