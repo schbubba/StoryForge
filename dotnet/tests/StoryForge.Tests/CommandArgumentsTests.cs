@@ -39,6 +39,21 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_doctor_smoke_with_and_without_a_brief()
+    {
+        var plain = CommandArguments.Parse(new[] { "doctor", "--smoke" });
+        var withBrief = CommandArguments.Parse(
+            new[] { "doctor", "--smoke", "--brief", "briefs/smoke.json" });
+
+        Assert.Equal(CommandKind.Doctor, plain.Kind);
+        Assert.True(plain.Smoke);
+        Assert.Null(plain.BriefPath);
+        Assert.True(withBrief.Smoke);
+        Assert.Equal("briefs/smoke.json", withBrief.BriefPath);
+        Assert.Null(withBrief.Error);
+    }
+
+    [Fact]
     public void Parses_compare_with_an_optional_drafts_directory()
     {
         var plain = CommandArguments.Parse(new[] { "compare" });
@@ -135,6 +150,7 @@ public sealed class CommandArgumentsTests
 
     [Theory]
     [InlineData("draft", "--stream")]
+    [InlineData("draft", "--smoke")]
     [InlineData("doctor", "--drafts", "out")]
     [InlineData("compare", "--brief", "b.json")]
     [InlineData("rate", "--id", "rec", "--score", "3", "--brief", "b.json")]

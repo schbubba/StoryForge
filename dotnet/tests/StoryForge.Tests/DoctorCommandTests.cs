@@ -184,6 +184,126 @@ public sealed class DoctorCommandTests
         }
     }
 
+    [Fact]
+    public async Task Smoke_streams_a_tiny_request_and_reports_timings()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("Ivy opens the return slot."),
+            SampleData.Done(totalTokens: 16)) { Health = Health(), Models = new[] { Model("a", 4096) } };
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(null, smoke: true, output, error);
+
+        Assert.Equal(0, exitCode);
+        var report = output.ToString();
+        Assert.Contains("brief: The Late Return", report, StringComparison.Ordinal);
+        Assert.Contains(
+            "smoke: ok provider=mock model=mock-7b finish=Stop tokens=16",
+            report,
+            StringComparison.Ordinal);
+        Assert.Contains("smoke: load=", report, StringComparison.Ordinal);
+        Assert.Contains("first-token=", report, StringComparison.Ordinal);
+        Assert.Contains("total=", report, StringComparison.Ordinal);
+        Assert.Contains("doctor: ok", report, StringComparison.Ordinal);
+        Assert.Equal(DoctorCommand.SmokeMaxTokens, client.LastRequest!.Parameters.MaxTokens);
+        Assert.NotEmpty(client.LastRequest.Messages);
+        Assert.Equal(string.Empty, error.ToString());
+    }
+
+    [Fact]
+    public async Task Smoke_fails_without_token_usage()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("Ivy opens the return slot."),
+            SampleData.Done() with { Usage = null }) { Health = Health(), Models = new[] { Model("a", 4096) } };
+        var output = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(null, smoke: true, output, new StringWriter());
+
+        Assert.Equal(5, exitCode);
+        Assert.Contains(
+            "problem: smoke generation failed: the completed frame reported no token usage",
+            output.ToString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Smoke_fails_without_a_text_delta()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Done(totalTokens: 16)) { Health = Health(), Models = new[] { Model("a", 4096) } };
+        var output = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(null, smoke: true, output, new StringWriter());
+
+        Assert.Equal(5, exitCode);
+        Assert.Contains(
+            "problem: smoke generation failed: no text delta was streamed",
+            output.ToString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Smoke_fails_when_the_stream_reports_an_error()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            new InferenceStreamEvent
+            {
+                Kind = StreamEventKind.Error,
+                RequestId = "req_9",
+                Error = new ServiceError { Code = "engine_failed", Message = "engine crashed" },
+                ContractVersion = "1.0.0",
+            }) { Health = Health(), Models = new[] { Model("a", 4096) } };
+        var output = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(null, smoke: true, output, new StringWriter());
+
+        Assert.Equal(5, exitCode);
+        Assert.Contains(
+            "problem: smoke generation failed: engine crashed",
+            output.ToString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Smoke_fails_when_the_stream_throws()
+    {
+        var client = new FakeInferenceClient(
+            _ => throw new TimeoutException("stream timed out"))
+        { Health = Health(), Models = new[] { Model("a", 4096) } };
+        var output = new StringWriter();
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(null, smoke: true, output, new StringWriter());
+
+        Assert.Equal(5, exitCode);
+        Assert.Contains(
+            "problem: smoke generation failed: stream timed out",
+            output.ToString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Doctor_without_smoke_does_not_generate()
+    {
+        var client = new FakeInferenceClient { Health = Health(), Models = new[] { Model("a", 4096) } };
+
+        var exitCode = await new DoctorCommand(client, new DraftingOptions())
+            .ExecuteAsync(null, new StringWriter(), new StringWriter());
+
+        Assert.Equal(0, exitCode);
+        Assert.Null(client.LastRequest);
+    }
+
     private static ServiceHealth Health(HealthStatus status = HealthStatus.Healthy) => new()
     {
         Status = status,

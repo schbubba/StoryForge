@@ -23,7 +23,7 @@ public static class Application
         + "\n"
         + "Usage:\n"
         + "  StoryForge.App draft --brief <path> [--drafts <dir>]\n"
-        + "  StoryForge.App doctor [--brief <path>]\n"
+        + "  StoryForge.App doctor [--brief <path>] [--smoke]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "\n"
@@ -32,7 +32,9 @@ public static class Application
         + "findings on stderr.\n"
         + "\n"
         + "doctor reports service health, the available models and their output caps,\n"
-        + "and with --brief whether the derived token budget fits any model.\n"
+        + "and with --brief whether the derived token budget fits any model. With\n"
+        + "--smoke it also sends a tiny request using briefs/smoke.json, verifies a\n"
+        + "delta and token usage, and reports load, first-token and total time.\n"
         + "\n"
         + "compare prints one row per stored record: words against target, lint\n"
         + "verdict, human rating, finish reason, tokens, budget, model and prompt version.\n"
@@ -130,7 +132,7 @@ public static class Application
                     CommandKind.Doctor => await host.Services
                         .GetRequiredService<DoctorCommand>()
                         .ExecuteAsync(
-                            parsed.BriefPath, output, error, cancellation.Token)
+                            parsed.BriefPath, parsed.Smoke, output, error, cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.Compare => await host.Services
