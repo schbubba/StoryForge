@@ -134,6 +134,132 @@ public sealed class ProjectCharacterArgumentsTests
     }
 
     [Fact]
+    public void Parses_character_relate()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "relate", "--project", "demo", "--id", "mara",
+            "--target", "ellis", "--kind", "former partner",
+            "--description", "They have not spoken.",
+        });
+
+        Assert.Equal(CommandKind.ProjectCharacterRelate, parsed.Kind);
+        Assert.Equal("mara", parsed.ProjectNodeId);
+        Assert.Equal("ellis", parsed.RelationshipTargetId);
+        Assert.Equal("former partner", parsed.RelationshipKind);
+        Assert.Equal("They have not spoken.", parsed.RelationshipDescription);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Requires_a_target_and_kind_for_character_relate()
+    {
+        var noTarget = CommandArguments.Parse(new[]
+        {
+            "project", "character", "relate", "--project", "demo", "--id", "mara",
+            "--kind", "rival",
+        });
+        var noKind = CommandArguments.Parse(new[]
+        {
+            "project", "character", "relate", "--project", "demo", "--id", "mara",
+            "--target", "ellis",
+        });
+
+        Assert.Contains("'--target' is required", noTarget.Error, StringComparison.Ordinal);
+        Assert.Contains("'--kind' is required", noKind.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_description_on_character_unrelate()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "unrelate", "--project", "demo", "--id", "mara",
+            "--target", "ellis", "--kind", "rival", "--description", "gone",
+        });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("Unknown argument", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Parses_character_state_set()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "state", "set", "--project", "demo", "--id", "mara",
+            "--episode", "episode-1", "--scene", "2", "--clothing", "Rain-soaked coat",
+            "--injury", "Bandaged left hand", "--learned", "The caller knows her address",
+            "--projects", "out",
+        });
+
+        Assert.Equal(CommandKind.ProjectCharacterStateSet, parsed.Kind);
+        Assert.Equal("mara", parsed.ProjectNodeId);
+        Assert.Equal("episode-1", parsed.EpisodeId);
+        Assert.Equal(2, parsed.SceneNumber);
+        Assert.Equal(new[] { "Rain-soaked coat" }, parsed.Clothing);
+        Assert.Equal(new[] { "Bandaged left hand" }, parsed.Injuries);
+        Assert.Equal(
+            new[] { "The caller knows her address" },
+            parsed.TemporaryKnowledge);
+        Assert.Equal("out", parsed.ProjectsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parses_character_state_clear_for_a_whole_episode()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "state", "clear", "--project", "demo", "--id", "mara",
+            "--episode", "episode-1",
+        });
+
+        Assert.Equal(CommandKind.ProjectCharacterStateClear, parsed.Kind);
+        Assert.Equal("episode-1", parsed.EpisodeId);
+        Assert.Null(parsed.SceneNumber);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Requires_an_episode_for_character_state()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "state", "set", "--project", "demo", "--id", "mara",
+        });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("'--episode' is required", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_non_positive_scene()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "character", "state", "set", "--project", "demo", "--id", "mara",
+            "--episode", "episode-1", "--scene", "0",
+        });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("positive integer", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_an_unknown_state_subcommand()
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "project", "character", "state", "merge" });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains(
+            "Unknown 'project character state' subcommand",
+            parsed.Error,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_an_unknown_character_subcommand()
     {
         var parsed = CommandArguments.Parse(new[] { "project", "character", "rename" });

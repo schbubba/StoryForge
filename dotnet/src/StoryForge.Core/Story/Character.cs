@@ -153,6 +153,105 @@ public sealed record Character
     /// traits and states are preserved.
     /// </summary>
     public Character WithRelationships(IEnumerable<CharacterRelationship>? relationships) =>
+        Copy(relationships, States);
+
+    /// <summary>
+    /// Returns a copy with the relationship replaced when the same target and
+    /// kind already exist, or appended otherwise.
+    /// </summary>
+    public Character WithRelationship(CharacterRelationship relationship)
+    {
+        ArgumentNullException.ThrowIfNull(relationship);
+
+        var relationships = Relationships.ToList();
+        var index = relationships.FindIndex(existing => SameRelationship(existing, relationship));
+        if (index < 0)
+        {
+            relationships.Add(relationship);
+        }
+        else
+        {
+            relationships[index] = relationship;
+        }
+
+        return Copy(relationships, States);
+    }
+
+    /// <summary>Finds a relationship by target id and kind.</summary>
+    public CharacterRelationship? FindRelationship(string targetCharacterId, string kind)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetCharacterId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+
+        var target = targetCharacterId.Trim();
+        var relationshipKind = kind.Trim();
+        return Relationships.FirstOrDefault(relationship =>
+            string.Equals(relationship.TargetCharacterId, target, StringComparison.Ordinal)
+            && string.Equals(relationship.Kind, relationshipKind, StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns a copy without the relationship to that target and kind.</summary>
+    /// <exception cref="KeyNotFoundException">No such relationship.</exception>
+    public Character WithoutRelationship(string targetCharacterId, string kind)
+    {
+        var existing = FindRelationship(targetCharacterId, kind)
+            ?? throw new KeyNotFoundException(
+                $"Character '{Id}' has no '{kind.Trim()}' relationship to "
+                + $"'{targetCharacterId.Trim()}'.");
+
+        return Copy(
+            Relationships.Where(relationship => !SameRelationship(relationship, existing)),
+            States);
+    }
+
+    /// <summary>
+    /// Returns a copy with the state for the same episode and scene replaced, or
+    /// appended when that scope has no state yet.
+    /// </summary>
+    public Character WithState(CharacterState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        var states = States.ToList();
+        var index = states.FindIndex(existing => SameScope(existing, state));
+        if (index < 0)
+        {
+            states.Add(state);
+        }
+        else
+        {
+            states[index] = state;
+        }
+
+        return Copy(Relationships, states);
+    }
+
+    /// <summary>Finds the state for an episode and optional scene.</summary>
+    public CharacterState? FindState(string episodeId, int? sceneNumber)
+    {
+        var episode = CharacterState.ValidateEpisodeId(episodeId);
+        return States.FirstOrDefault(state =>
+            string.Equals(state.EpisodeId, episode, StringComparison.Ordinal)
+            && state.SceneNumber == sceneNumber);
+    }
+
+    /// <summary>Returns a copy without the state for that episode and scene.</summary>
+    /// <exception cref="KeyNotFoundException">No such state.</exception>
+    public Character WithoutState(string episodeId, int? sceneNumber)
+    {
+        var existing = FindState(episodeId, sceneNumber)
+            ?? throw new KeyNotFoundException(
+                $"Character '{Id}' has no state for '{episodeId.Trim()}'"
+                + (sceneNumber is int scene ? $" scene {scene}." : "."));
+
+        return Copy(
+            Relationships,
+            States.Where(state => !SameScope(state, existing)));
+    }
+
+    private Character Copy(
+        IEnumerable<CharacterRelationship>? relationships,
+        IEnumerable<CharacterState>? states) =>
         Create(
             Id,
             Name,
@@ -164,7 +263,17 @@ public sealed record Character
             Motivations,
             Knowledge,
             relationships,
-            States);
+            states);
+
+    private static bool SameRelationship(
+        CharacterRelationship left,
+        CharacterRelationship right) =>
+        string.Equals(left.TargetCharacterId, right.TargetCharacterId, StringComparison.Ordinal)
+        && string.Equals(left.Kind, right.Kind, StringComparison.Ordinal);
+
+    private static bool SameScope(CharacterState left, CharacterState right) =>
+        string.Equals(left.EpisodeId, right.EpisodeId, StringComparison.Ordinal)
+        && left.SceneNumber == right.SceneNumber;
 
     private static IReadOnlyList<CharacterRelationship> ValidateRelationships(
         string characterId,

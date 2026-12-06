@@ -172,4 +172,86 @@ public sealed class CharacterTests
         Assert.Equal("gil", Assert.Single(updated.Relationships).TargetCharacterId);
         Assert.Equal("ellis", Assert.Single(character.Relationships).TargetCharacterId);
     }
+
+    [Fact]
+    public void WithRelationship_replaces_the_same_target_and_kind_in_place()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            relationships: new[]
+            {
+                CharacterRelationship.Create("ellis", "sister", "Older sister."),
+                CharacterRelationship.Create("gil", "rival"),
+            });
+
+        var updated = character.WithRelationship(
+            CharacterRelationship.Create("ellis", "sister", "They drifted apart."));
+
+        Assert.Equal(2, updated.Relationships.Count);
+        Assert.Equal("They drifted apart.", updated.Relationships[0].Description);
+        Assert.Equal("gil", updated.Relationships[1].TargetCharacterId);
+        Assert.Equal("Older sister.", character.Relationships[0].Description);
+    }
+
+    [Fact]
+    public void WithoutRelationship_removes_only_the_addressed_relationship()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            relationships: new[]
+            {
+                CharacterRelationship.Create("ellis", "sister"),
+                CharacterRelationship.Create("gil", "rival"),
+            });
+
+        var reduced = character.WithoutRelationship("ellis", "sister");
+
+        Assert.Equal("gil", Assert.Single(reduced.Relationships).TargetCharacterId);
+        Assert.Throws<KeyNotFoundException>(
+            () => reduced.WithoutRelationship("ellis", "sister"));
+    }
+
+    [Fact]
+    public void WithState_replaces_the_same_scope_and_WithoutState_removes_it()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara",
+            SampleData.Now,
+            states: new[]
+            {
+                CharacterState.Create("episode-1", clothing: new[] { "Night-desk uniform" }),
+                CharacterState.Create("episode-1", 2, clothing: new[] { "Rain-soaked coat" }),
+            });
+
+        var updated = character.WithState(
+            CharacterState.Create("episode-1", 2, injuries: new[] { "Bandaged left hand" }));
+
+        Assert.Equal(2, updated.States.Count);
+        Assert.Empty(updated.FindState("episode-1", 2)!.Clothing);
+        Assert.Equal(
+            new[] { "Bandaged left hand" },
+            updated.FindState("episode-1", 2)!.Injuries);
+        Assert.Equal(
+            "Night-desk uniform",
+            Assert.Single(character.FindState("episode-1", null)!.Clothing));
+
+        var cleared = updated.WithoutState("episode-1", 2);
+
+        Assert.Single(cleared.States);
+        Assert.Null(cleared.FindState("episode-1", 2));
+        Assert.Throws<KeyNotFoundException>(() => cleared.WithoutState("episode-1", 2));
+    }
+
+    [Fact]
+    public void FindState_rejects_an_invalid_episode_id()
+    {
+        var character = Character.Create("mara", "Mara", SampleData.Now);
+
+        Assert.Throws<ArgumentException>(() => character.FindState("Episode 1", null));
+    }
 }
