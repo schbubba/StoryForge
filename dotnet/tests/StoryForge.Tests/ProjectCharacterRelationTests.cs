@@ -143,6 +143,55 @@ public sealed class ProjectCharacterRelationTests
     }
 
     [Fact]
+    public async Task Compares_relationship_kinds_ignoring_case()
+    {
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            await NewProjectAsync(root);
+            await CreateAsync(command, "mara", "Mara");
+            await CreateAsync(command, "ellis", "Ellis");
+
+            await command.RelateAsync(
+                "demo",
+                "mara",
+                new CharacterRelationshipEdit("ellis", "former partner", "They spoke once."),
+                TextWriter.Null);
+            await command.RelateAsync(
+                "demo",
+                "mara",
+                new CharacterRelationshipEdit("ellis", "Former Partner"),
+                TextWriter.Null);
+
+            var show = new StringWriter();
+            await command.ShowAsync("demo", "mara", show);
+            Assert.Contains("relationships: 1", show.ToString(), StringComparison.Ordinal);
+            Assert.Contains(
+                "  * ellis\tformer partner\tThey spoke once.",
+                show.ToString(),
+                StringComparison.Ordinal);
+
+            var unrelate = new StringWriter();
+            Assert.Equal(
+                0,
+                await command.UnrelateAsync(
+                    "demo",
+                    "mara",
+                    new CharacterRelationshipEdit("ellis", "FORMER PARTNER"),
+                    unrelate));
+            Assert.Contains(
+                "removed: ellis\tformer partner",
+                unrelate.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Sets_replaces_and_clears_episode_and_scene_state()
     {
         var root = NewRoot();
