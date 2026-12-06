@@ -518,6 +518,25 @@ Covered without a GPU or any inference engine:
 - the CI dependency lock against `pyproject.toml`'s version ranges, offline
 - two-provider integration flows and a Colibri end-to-end flow
 
+## Branch and pull request workflow
+
+`main` is protected by the ruleset **Protect main**. Every change lands through a pull
+request:
+
+1. Branch from an up-to-date `main` and push the branch.
+2. Open a pull request. Three required checks must pass: `Python tests`,
+   `OpenAPI drift` and `C# client` (the last also builds the solution and runs the
+   stub-server and contract tests).
+3. Keep the branch current with `main`; the ruleset requires a pull request to be
+   tested against the latest `main` before it can merge.
+4. Merge once the run is green. No approving review is required (solo repository), and
+   deletions and force pushes to `main` are blocked.
+
+A push to a feature branch does not start CI: the pull request does, and a merge to
+`main` builds the merged commit once. Repository admins are on the ruleset's bypass
+list, so they are exempt from all of these rules and can push to `main` directly; every
+other account must use a pull request.
+
 ## Adding a provider
 
 1. Create `providers/<id>/` with `client.py` (the only engine-specific code) and
