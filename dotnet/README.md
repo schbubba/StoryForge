@@ -328,7 +328,8 @@ then the identity is attached to `record.json`. A graph node that names a record
 whose identity attach never completed is adopted instead, so a crash between the
 graph commit and the record write does not create a duplicate version. A manifest
 record whose outline, scenes or brief cannot be read still gets a draft-only node, so
-the draft is never dropped. The graph is
+the draft is never dropped. The full build runs on a copy of the graph, so a failure
+partway through cannot save partial brief, outline or scene nodes. The graph is
 committed before identities are attached; if an attach still fails, rerunning the
 command reconciles the node. `--dry-run` opens the project read-only and reports the
 same work without writing. Records whose identity has no matching graph node, or

@@ -28,6 +28,26 @@ public sealed class ArtifactGraph
 
     public string ProjectId { get; }
 
+    /// <summary>
+    /// A detached copy with the same nodes, edges and revision. A caller can
+    /// mutate the copy and keep the original unchanged when the build fails.
+    /// </summary>
+    public ArtifactGraph Clone()
+    {
+        var clone = new ArtifactGraph(ProjectId);
+        foreach (var node in _nodes.Values)
+        {
+            clone.AddNode(node);
+        }
+
+        foreach (var edge in _edges)
+        {
+            clone.AddEdge(edge);
+        }
+
+        return clone;
+    }
+
     /// <summary>Every node, in insertion order.</summary>
     public IReadOnlyCollection<ArtifactNode> Nodes => _nodes.Values;
 
