@@ -1,5 +1,6 @@
 using InferencePlatform.Contracts;
 using Microsoft.Extensions.Configuration;
+using StoryForge.Core.Episodes;
 
 namespace StoryForge.App;
 
@@ -11,6 +12,9 @@ public static class AppSetup
 
     /// <summary>Configuration section that decides where draft records go.</summary>
     public const string DraftsSection = "StoryForge:Drafts";
+
+    /// <summary>Configuration section that decides the output-token budget.</summary>
+    public const string DraftingSection = "StoryForge:Drafting";
 
     /// <summary>Default directory for durable draft records.</summary>
     public const string DefaultDraftsDirectory = "drafts";
@@ -25,6 +29,20 @@ public static class AppSetup
 
         var options = new InferenceServiceOptions();
         configuration.GetSection(InferenceSection).Bind(options);
+        options.Validate();
+        return options;
+    }
+
+    /// <summary>
+    /// Binds the drafting settings and validates them, so a bad ratio fails at
+    /// startup instead of producing a nonsense budget.
+    /// </summary>
+    public static DraftingOptions BindDraftingOptions(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var options = new DraftingOptions();
+        configuration.GetSection(DraftingSection).Bind(options);
         options.Validate();
         return options;
     }

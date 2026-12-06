@@ -58,6 +58,64 @@ public sealed class EpisodeDraftingServiceTests
     }
 
     [Fact]
+    public async Task Sends_an_output_budget_derived_from_the_target_runtime()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+
+        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Equal(1680, request.Parameters.MaxTokens);
+    }
+
+    [Fact]
+    public async Task Sends_no_budget_when_the_brief_asks_for_no_length()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+
+        await CollectAsync(service.DraftAsync(EpisodeBrief.Create("Solo", "One room.")));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Null(request.Parameters.MaxTokens);
+    }
+
+    [Fact]
+    public async Task Applies_the_configured_ratio()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client, new DraftingOptions { TokensPerWord = 2.0 });
+
+        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Equal(2240, request.Parameters.MaxTokens);
+    }
+
+    [Fact]
+    public void Rejects_an_unusable_ratio_before_streaming()
+    {
+        var client = new FakeInferenceClient();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new EpisodeDraftingService(
+                client,
+                _promptBuilder,
+                new DraftingOptions { TokensPerWord = 0 },
+                new FixedTimeProvider(SampleData.Now)));
+    }
+
+    [Fact]
     public async Task Keeps_the_provider_and_model_reported_by_metadata()
     {
         var client = new FakeInferenceClient(
@@ -142,8 +200,14 @@ public sealed class EpisodeDraftingServiceTests
         Assert.Empty(received.OfType<EpisodeDraftCompleted>());
     }
 
-    private EpisodeDraftingService CreateService(FakeInferenceClient client) =>
-        new(client, _promptBuilder, new FixedTimeProvider(SampleData.Now));
+    private EpisodeDraftingService CreateService(
+        FakeInferenceClient client,
+        DraftingOptions? options = null) =>
+        new(
+            client,
+            _promptBuilder,
+            options ?? new DraftingOptions(),
+            new FixedTimeProvider(SampleData.Now));
 
     private static async Task<List<EpisodeDraftEvent>> CollectAsync(
         IAsyncEnumerable<EpisodeDraftEvent> source)

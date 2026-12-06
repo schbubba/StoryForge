@@ -266,10 +266,20 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Inference:BaseAddress` | `http://127.0.0.1:8080` |
 | `StoryForge:Inference:RequestTimeout` | `00:10:00` |
 | `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
+| `StoryForge:Drafting:TokensPerWord` | `1.5` |
 | `StoryForge:Drafts:Directory` | `drafts` |
 
 The provider and model are not chosen here: the request leaves them unset so the
 service selects from what is available, and the record captures which model answered.
+
+The request's `max_tokens` is derived from the brief so a draft can reach the requested
+runtime instead of stopping at the provider's default: `targetWords` when given,
+otherwise `targetMinutes × 140`, multiplied by `TokensPerWord` (default 1.5) and
+rounded up. A brief that asks for no length sends no budget. The estimate is not
+clamped to the selected model's own output limit — the service rejects a request above
+it, and that failure is better than a budget silently cut to the point that lint
+reports a truncated draft.
+
 Records are files, not a database; projects, revisions and model evaluation are later
 milestones.
 
