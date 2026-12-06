@@ -311,6 +311,12 @@ outline and `scene-N` versions, so
 `graph --project demo --artifact episode-one:episodeDraft --trace` prints the full
 `brief -> outline -> scenes -> draft` path. `--projects <dir>` selects the workspace.
 
+Draft graph writes compare a canonical graph revision inside an immediate SQLite
+write transaction. If another writer committed first, the stale write is rejected
+before any rows change; the recorder reloads the graph, re-plans versions, and
+retries up to three times. A terminal conflict is reported like any other storage
+error and the already-written record remains readable without an artifact identity.
+
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import
 would accept, skip or conflict on. It opens the project read-only and writes nothing.

@@ -12,9 +12,9 @@ namespace StoryForge.App.Storage.Projects;
 /// </summary>
 public sealed class DraftArtifactRecorder
 {
-    private readonly ArtifactGraphRepository _repository;
+    private readonly IArtifactGraphStore _repository;
 
-    public DraftArtifactRecorder(ArtifactGraphRepository repository)
+    public DraftArtifactRecorder(IArtifactGraphStore repository)
     {
         ArgumentNullException.ThrowIfNull(repository);
         _repository = repository;
@@ -52,7 +52,10 @@ public sealed class DraftArtifactRecorder
                 "A draft artifact requires a project scope.", nameof(scope));
         }
 
-        var graph = await _repository.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await _repository
+            .LoadSnapshotAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var graph = snapshot.Graph;
 
         var briefFamily = scope.EpisodeId is null
             ? BriefArtifactFamily.Project
@@ -90,6 +93,7 @@ public sealed class DraftArtifactRecorder
 
         return new DraftArtifactPlan(
             graph,
+            snapshot.Revision,
             briefDecision,
             draftRef,
             ArtifactContentHash.OfText(draftText),
@@ -101,6 +105,44 @@ public sealed class DraftArtifactRecorder
             ArtifactContentHash.OfText(artifacts.Outline),
             outlineHead?.Ref,
             scenes);
+    }
+
+    /// <summary>
+    /// Plans and commits a draft, re-planning when another writer changed the
+    /// graph first. Each retry reloads the graph, so versions cannot be reused.
+    /// </summary>
+    /// <param name="maxAttempts">Total plan-and-record attempts; at least one.</param>
+    /// <exception cref="ArtifactGraphConflictException">
+    /// Every attempt lost a race with another graph writer.
+    /// </exception>
+    public async Task<DraftArtifactPlan> RecordWithRetryAsync(
+        DraftRecordScope scope,
+        EpisodeBrief brief,
+        string draftText,
+        EpisodeArtifacts artifacts,
+        string recordId,
+        DateTimeOffset createdAt,
+        int maxAttempts = 3,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var plan = await PlanAsync(
+                    scope, brief, draftText, artifacts, cancellationToken)
+                .ConfigureAwait(false);
+            try
+            {
+                await RecordAsync(plan, recordId, createdAt, cancellationToken)
+                    .ConfigureAwait(false);
+                return plan;
+            }
+            catch (ArtifactGraphConflictException) when (attempt < maxAttempts)
+            {
+                // Another writer committed after this plan loaded the graph.
+            }
+        }
     }
 
     /// <summary>
@@ -202,7 +244,9 @@ public sealed class DraftArtifactRecorder
         AddInput(plan.Ref, plan.PreviousDraft);
         AddInput(plan.Ref, plan.Parent);
 
-        await _repository.SaveAsync(graph, cancellationToken).ConfigureAwait(false);
+        await _repository
+            .SaveAsync(graph, plan.GraphRevision, cancellationToken)
+            .ConfigureAwait(false);
 
         void AddInput(ArtifactRef child, ArtifactRef? input)
         {

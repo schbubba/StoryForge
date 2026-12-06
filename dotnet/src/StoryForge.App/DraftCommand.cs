@@ -177,16 +177,14 @@ public sealed class DraftCommand
         if (artifacts is not null)
         {
             var artifactPlan = await artifacts
-                .PlanAsync(
-                    scope, brief, outcome.Draft.Text, plan, cancellationToken)
-                .ConfigureAwait(false);
-
-            await artifacts
-                .RecordAsync(
-                    artifactPlan,
+                .RecordWithRetryAsync(
+                    scope,
+                    brief,
+                    outcome.Draft.Text,
+                    plan,
                     stored.Record.Id,
                     stored.Record.CreatedAt,
-                    cancellationToken)
+                    cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
             await store

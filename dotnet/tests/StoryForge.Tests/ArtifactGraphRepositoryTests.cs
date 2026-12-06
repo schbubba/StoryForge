@@ -75,6 +75,33 @@ public sealed class ArtifactGraphRepositoryTests
     }
 
     [Fact]
+    public async Task Rejects_a_save_when_the_graph_revision_is_stale()
+    {
+        var root = NewRoot();
+        try
+        {
+            var (repository, _) = await CreateRepositoryAsync(root);
+            var stale = await repository.LoadSnapshotAsync();
+            await repository.SaveAsync(NewGraph());
+
+            var exception = await Assert.ThrowsAsync<ArtifactGraphConflictException>(
+                () => repository.SaveAsync(stale.Graph, stale.Revision));
+
+            Assert.Contains("expected revision", exception.Message, StringComparison.Ordinal);
+            Assert.Equal(3, (await repository.LoadAsync()).Nodes.Count);
+
+            var fresh = await repository.LoadSnapshotAsync();
+            await repository.SaveAsync(stale.Graph, fresh.Revision);
+
+            Assert.Empty((await repository.LoadAsync()).Nodes);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_a_graph_from_another_project()
     {
         var root = NewRoot();

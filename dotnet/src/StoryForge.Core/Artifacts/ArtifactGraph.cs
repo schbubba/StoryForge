@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using StoryForge.Core.Common;
 
 namespace StoryForge.Core.Artifacts;
@@ -180,6 +182,49 @@ public sealed class ArtifactGraph
             })
             .OrderBy(family => family.ArtifactId, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>
+    /// A canonical hash of every stored node and edge. Two graphs with the same
+    /// persisted rows have the same revision, regardless of insertion order.
+    /// </summary>
+    public string Revision()
+    {
+        var builder = new StringBuilder();
+        builder.Append("project\t").Append(ProjectId).Append('\n');
+
+        foreach (var node in _nodes.Values
+            .OrderBy(node => node.Ref.ArtifactId, StringComparer.Ordinal)
+            .ThenBy(node => node.Ref.Version))
+        {
+            builder.Append("node\t")
+                .Append(node.Ref.ArtifactId).Append('\t')
+                .Append(node.Ref.Version.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                .Append(node.ArtifactType).Append('\t')
+                .Append(node.Status).Append('\t')
+                .Append(node.EpisodeId ?? string.Empty).Append('\t')
+                .Append(node.RecordId ?? string.Empty).Append('\t')
+                .Append(node.ContentHash ?? string.Empty).Append('\t')
+                .Append(node.CreatedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))
+                .Append('\n');
+        }
+
+        foreach (var edge in _edges
+            .OrderBy(edge => edge.Child.ArtifactId, StringComparer.Ordinal)
+            .ThenBy(edge => edge.Child.Version)
+            .ThenBy(edge => edge.Parent.ArtifactId, StringComparer.Ordinal)
+            .ThenBy(edge => edge.Parent.Version)
+            .ThenBy(edge => edge.Role, StringComparer.Ordinal))
+        {
+            builder.Append("edge\t")
+                .Append(edge.Child.ArtifactId).Append('\t')
+                .Append(edge.Child.Version.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                .Append(edge.Parent.ArtifactId).Append('\t')
+                .Append(edge.Parent.Version.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                .Append(edge.Role).Append('\n');
+        }
+
+        return ArtifactContentHash.OfText(builder.ToString());
     }
 
     /// <summary>Direct inputs of one artifact, in insertion order.</summary>
