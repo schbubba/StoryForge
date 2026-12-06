@@ -10,8 +10,8 @@ namespace StoryForge.App.Storage;
 
 /// <summary>
 /// Writes one directory per drafting run: <c>draft.md</c> for the text,
-/// <c>record.json</c> for the brief, provenance, lint result and prompt version,
-/// and, for project drafts, <c>outline.md</c> plus one <c>scene-NN.md</c> per scene.
+/// <c>record.json</c> for the brief, provenance, lint result, prompt version and
+/// content manifest, and <c>outline.md</c> plus one <c>scene-NN.md</c> per scene.
 /// </summary>
 /// <remarks>
 /// Files are deliberate for now. History, diffing and comparison need no schema,
@@ -141,6 +141,7 @@ public sealed class DraftStore
             ArtifactType = scope.ArtifactType,
             ParentArtifactId = scope.ParentArtifactId,
             ParentArtifactVersion = scope.ParentArtifactVersion,
+            Files = BuildManifest(scope.ArtifactType, artifacts),
             Brief = brief,
             Draft = draft,
             Lint = lint,
@@ -156,6 +157,29 @@ public sealed class DraftStore
         return new StoredDraft(directory, recordPath, textPath, record);
     }
 
+    private static IReadOnlyList<DraftRecordFile> BuildManifest(
+        string draftArtifactType,
+        EpisodeArtifacts? artifacts)
+    {
+        var files = new List<DraftRecordFile>
+        {
+            new(draftArtifactType, TextFileName),
+        };
+
+        if (artifacts is null)
+        {
+            return files;
+        }
+
+        files.Add(new(ArtifactTypes.Outline, OutlineFileName));
+        for (var index = 0; index < artifacts.Scenes.Count; index++)
+        {
+            files.Add(new(ArtifactTypes.Scene, SceneFileName(index), index + 1));
+        }
+
+        return files;
+    }
+
     private static async Task WriteEpisodeArtifactsAsync(
         string directory,
         EpisodeArtifacts artifacts,
@@ -169,14 +193,16 @@ public sealed class DraftStore
 
         for (var index = 0; index < artifacts.Scenes.Count; index++)
         {
-            var sceneNumber = (index + 1).ToString("00", CultureInfo.InvariantCulture);
             await File.WriteAllTextAsync(
-                    Path.Combine(directory, $"{SceneFilePrefix}{sceneNumber}.md"),
+                    Path.Combine(directory, SceneFileName(index)),
                     artifacts.Scenes[index],
                     cancellationToken)
                 .ConfigureAwait(false);
         }
     }
+
+    private static string SceneFileName(int index) =>
+        $"{SceneFilePrefix}{(index + 1).ToString("00", CultureInfo.InvariantCulture)}.md";
 
     /// <summary>
     /// Attaches a draft's own graph identity to a record after its graph node and
@@ -245,6 +271,126 @@ public sealed class DraftStore
                 ArtifactVersion = artifact.Version,
             },
         };
+    }
+
+    /// <summary>Reads a record's content manifest; older records have an empty one.</summary>
+    /// <exception cref="FileNotFoundException">No record has that id.</exception>
+    /// <exception cref="InvalidDataException">The record or manifest cannot be read.</exception>
+    public async Task<IReadOnlyList<DraftRecordFile>> ReadManifestAsync(
+        string recordId,
+        CancellationToken cancellationToken = default)
+    {
+        var recordPath = RecordPath(recordId);
+        if (!File.Exists(recordPath))
+        {
+            throw new FileNotFoundException(
+                $"No draft record '{recordId}' under '{_root}'.", recordPath);
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(recordPath, cancellationToken).ConfigureAwait(false));
+            if (!document.RootElement.TryGetProperty("files", out var files)
+                || files.ValueKind != JsonValueKind.Array)
+            {
+                return LegacyManifest(document.RootElement);
+            }
+
+            var manifest = new List<DraftRecordFile>();
+            foreach (var file in files.EnumerateArray())
+            {
+                var artifactType = file.GetProperty("artifactType").GetString();
+                var fileName = file.GetProperty("fileName").GetString();
+                if (string.IsNullOrWhiteSpace(artifactType)
+                    || string.IsNullOrWhiteSpace(fileName))
+                {
+                    throw new InvalidDataException(
+                        $"Draft record '{recordPath}' has an incomplete file entry.");
+                }
+
+                int? scene = null;
+                if (file.TryGetProperty("scene", out var sceneElement))
+                {
+                    if (sceneElement.ValueKind != JsonValueKind.Number)
+                    {
+                        throw new InvalidDataException(
+                            $"Draft record '{recordPath}' has an invalid scene number.");
+                    }
+
+                    scene = sceneElement.GetInt32();
+                }
+
+                manifest.Add(new DraftRecordFile(artifactType, fileName, scene));
+            }
+
+            return manifest;
+        }
+        catch (Exception exception) when (
+            exception is JsonException or InvalidOperationException or KeyNotFoundException
+            or FormatException)
+        {
+            throw new InvalidDataException(
+                $"Cannot read draft record '{recordPath}': {exception.Message}", exception);
+        }
+    }
+
+    private static IReadOnlyList<DraftRecordFile> LegacyManifest(JsonElement record)
+    {
+        if (!record.TryGetProperty("draft", out var draft)
+            || draft.ValueKind != JsonValueKind.Object
+            || !draft.TryGetProperty("textFile", out var textFile)
+            || textFile.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(textFile.GetString()))
+        {
+            return Array.Empty<DraftRecordFile>();
+        }
+
+        var artifactType = record.TryGetProperty("artifactType", out var type)
+            && type.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(type.GetString())
+                ? type.GetString()!
+                : DraftRecord.EpisodeDraftArtifactType;
+
+        return new[] { new DraftRecordFile(artifactType, textFile.GetString()!) };
+    }
+
+    /// <summary>
+    /// Reads one content file listed in a record manifest, rejecting unlisted
+    /// paths and paths that escape the record directory.
+    /// </summary>
+    /// <exception cref="ArgumentException">The file is not listed in the record.</exception>
+    /// <exception cref="FileNotFoundException">The content file does not exist.</exception>
+    public async Task<string> ReadArtifactFileAsync(
+        string recordId,
+        DraftRecordFile file,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentException.ThrowIfNullOrWhiteSpace(file.FileName);
+
+        var manifest = await ReadManifestAsync(recordId, cancellationToken).ConfigureAwait(false);
+        if (!manifest.Contains(file))
+        {
+            throw new ArgumentException(
+                $"'{file.FileName}' is not listed in draft record '{recordId}'.",
+                nameof(file));
+        }
+
+        var recordPath = RecordPath(recordId);
+        var directory = Path.GetDirectoryName(recordPath)
+            ?? throw new InvalidDataException(
+                $"Draft record '{recordId}' has no directory.");
+        var root = directory.EndsWith(Path.DirectorySeparatorChar)
+            ? directory
+            : directory + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(directory, file.FileName));
+
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            ? await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)
+            : throw new ArgumentException(
+                $"'{file.FileName}' is not inside draft record '{recordId}'.",
+                nameof(file));
     }
 
     /// <summary>
@@ -581,6 +727,7 @@ public sealed class DraftStore
             record.Draft.Temperature,
             record.Draft.Seed,
             record.Draft.PromptHash),
+        record.Files.Count == 0 ? null : record.Files.ToArray(),
         new StoredBriefDocument(
             record.Brief.Title,
             record.Brief.Premise,
@@ -677,6 +824,7 @@ internal sealed record StoredRecordDocument(
     string? ParentArtifactId,
     int? ParentArtifactVersion,
     StoredRequestDocument? Request,
+    IReadOnlyList<DraftRecordFile>? Files,
     StoredBriefDocument Brief,
     StoredDraftDocument Draft,
     IReadOnlyList<StoredAttemptDocument>? Attempts,

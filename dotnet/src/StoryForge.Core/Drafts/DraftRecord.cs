@@ -13,7 +13,7 @@ namespace StoryForge.Core.Drafts;
 public sealed record DraftRecord
 {
     /// <summary>Version of this record shape, so old files stay readable.</summary>
-    public const int CurrentSchemaVersion = 8;
+    public const int CurrentSchemaVersion = 9;
 
     /// <summary>Artifact type recorded for an episode draft.</summary>
     public const string EpisodeDraftArtifactType = ArtifactTypes.EpisodeDraft;
@@ -52,6 +52,13 @@ public sealed record DraftRecord
     /// <summary>Version of <see cref="ParentArtifactId"/>; absent without a parent.</summary>
     public int? ParentArtifactVersion { get; init; }
 
+    /// <summary>
+    /// Files written beside <c>record.json</c>, in artifact order. Empty for
+    /// records written before schema 9; their draft text remains in
+    /// <c>draft.textFile</c>.
+    /// </summary>
+    public IReadOnlyList<DraftRecordFile> Files { get; init; } = Array.Empty<DraftRecordFile>();
+
     public required EpisodeBrief Brief { get; init; }
 
     public required EpisodeDraft Draft { get; init; }
@@ -64,6 +71,15 @@ public sealed record DraftRecord
     /// </summary>
     public IReadOnlyList<DraftAttempt> Attempts { get; init; } = Array.Empty<DraftAttempt>();
 }
+
+/// <summary>
+/// One content file named by a draft record. <see cref="ArtifactType"/> matches
+/// the graph artifact type; <see cref="Scene"/> is one-based for scene files.
+/// </summary>
+public sealed record DraftRecordFile(
+    string ArtifactType,
+    string FileName,
+    int? Scene = null);
 
 /// <summary>
 /// Compact, text-free metadata for one drafting attempt. A completed attempt has

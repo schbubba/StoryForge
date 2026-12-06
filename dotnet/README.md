@@ -389,6 +389,9 @@ files under `projects/<id>/drafts/`:
 ```text
 drafts/20261206T093000Z-req9/
     draft.md      # the final episode text
+    outline.md    # the planner's outline, used as a drafting input
+    scene-01.md   # a planned scene draft, used as a drafting input
+    scene-02.md
     record.json   # brief, provenance, lint, prompt version and attempts
 
 projects/demo/drafts/20261206T093000Z-req9/
@@ -403,11 +406,13 @@ projects/demo/drafts/20261206T093000Z-req9/
 request produces a JSON outline and scene drafts; the drafting prompt receives the
 same values, and the files are written unchanged before the episode record.
 
-`record.json` carries `schemaVersion` (currently 8), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 9), the directory id, the creation
 time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
 `episodeId` scope fields for project-scoped runs, `artifactType` (currently
 `episodeDraft`), `artifactId`/`artifactVersion` for the draft's own identity on
-project-scoped schema 8 saves (absent in flat saves and earlier records), and
+project-scoped schema 8 and later saves (absent in flat saves and earlier records), a `files`
+manifest naming the content files (`artifactType`, `fileName`, and one-based `scene`
+for scenes), and
 optional `parentArtifactId`/`parentArtifactVersion` lineage fields, the full brief
 (including cast and constraints), a `request` object (`maxTokens`, optional
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
@@ -430,11 +435,14 @@ before schema 2 have no `request` object; records before schema 3 have no `timin
 or `engine` object; records before schema 4 have no `attempts` array; records
 before schema 5 only list completed attempts; records before schema 6 have no
 project scope fields; records before schema 7 have no `artifactType` or parent
-artifact fields; records before schema 8 have no own artifact identity. All remain
-readable by `compare` and `rate`.
+artifact fields; records before schema 8 have no own artifact identity; records
+before schema 9 have no `files` manifest, and flat drafts from those versions
+omit outline and scene files. All remain readable by `compare` and `rate`.
 
-A project-scoped schema 8 save also records the brief, planned outline, the planned
-scenes, and the draft in the project's artifact graph. The brief is
+Every drafting run writes the planned outline and scenes beside `draft.md` and
+names them in `record.json`. A project-scoped save also records the brief, planned
+outline, the planned scenes, and the draft in the project's artifact graph. The
+brief is
 content-addressed: an unchanged brief reuses its version, while changed content
 appends a new version linked to the one it replaces. Each run appends a version to
 its `<episode>:outline` family, one version to each `<episode>:scene-N` family, and
@@ -443,7 +451,7 @@ selected). The outline links the brief and its previous outline; each scene link
 the outline and its previous scene; the draft links its brief, every scene in that
 draft, the previous draft version and any resolvable explicit parent. A trace from
 the draft therefore reaches the brief through the outline and scenes. Flat drafts
-write no outline, scene or graph files. The record is written before graph work, so
+write the same text files but no graph. The record is written before graph work, so
 a graph failure leaves the draft readable without an artifact identity rather than
 claiming a version that was not stored.
 
