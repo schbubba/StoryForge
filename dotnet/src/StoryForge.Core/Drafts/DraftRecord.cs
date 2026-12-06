@@ -1,4 +1,5 @@
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.Core.Drafts;
@@ -15,7 +16,7 @@ public sealed record DraftRecord
     public const int CurrentSchemaVersion = 7;
 
     /// <summary>Artifact type recorded for an episode draft.</summary>
-    public const string EpisodeDraftArtifactType = "episodeDraft";
+    public const string EpisodeDraftArtifactType = ArtifactTypes.EpisodeDraft;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 

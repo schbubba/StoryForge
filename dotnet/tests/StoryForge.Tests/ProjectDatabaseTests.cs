@@ -8,7 +8,7 @@ namespace StoryForge.Tests;
 public sealed class ProjectDatabaseTests
 {
     [Fact]
-    public async Task Creates_schema_v3_and_stores_the_project_row()
+    public async Task Creates_schema_v4_and_stores_the_project_row()
     {
         var root = NewRoot();
         try
@@ -19,7 +19,7 @@ public sealed class ProjectDatabaseTests
             {
                 await database.InsertProjectAsync(connection, project);
 
-                Assert.Equal(3, ProjectDatabase.CurrentSchemaVersion);
+                Assert.Equal(4, ProjectDatabase.CurrentSchemaVersion);
                 Assert.Equal(ProjectDatabase.CurrentSchemaVersion, await UserVersionAsync(connection));
                 Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
                 Assert.Equal(
@@ -35,6 +35,18 @@ public sealed class ProjectDatabaseTests
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' "
                         + "AND name IN ('episodes_project_position', "
                         + "'episodes_series_position', 'episodes_season_position');"));
+                Assert.Equal(
+                    "2",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('artifact_nodes', 'artifact_edges');"));
+                Assert.Equal(
+                    "2",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' "
+                        + "AND name IN ('artifact_nodes_episode', 'artifact_edges_parent');"));
             }
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
@@ -52,7 +64,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v1_to_v3_and_preserves_the_project()
+    public async Task Migrates_schema_v1_to_v4_and_preserves_the_project()
     {
         var root = NewRoot();
         try
@@ -63,7 +75,7 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(3, await UserVersionAsync(connection));
+                Assert.Equal(4, await UserVersionAsync(connection));
                 Assert.Equal("demo", (await database.ReadProjectAsync(connection)).Id);
                 Assert.Equal(
                     "3",
@@ -71,6 +83,12 @@ public sealed class ProjectDatabaseTests
                         connection,
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
                         + "AND name IN ('series', 'seasons', 'episodes');"));
+                Assert.Equal(
+                    "2",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('artifact_nodes', 'artifact_edges');"));
             }
         }
         finally
@@ -238,7 +256,7 @@ public sealed class ProjectDatabaseTests
     }
 
     [Fact]
-    public async Task Migrates_schema_v2_to_v3_and_preserves_created_at_order()
+    public async Task Migrates_schema_v2_to_v4_and_preserves_created_at_order()
     {
         var root = NewRoot();
         try
@@ -249,7 +267,7 @@ public sealed class ProjectDatabaseTests
 
             await using (var connection = await database.OpenAsync(create: false, readOnly: false))
             {
-                Assert.Equal(3, await UserVersionAsync(connection));
+                Assert.Equal(4, await UserVersionAsync(connection));
                 var loaded = await database.ReadHierarchyAsync(connection, project);
 
                 Assert.Equal(new[] { "s2", "s1" },
@@ -297,6 +315,141 @@ public sealed class ProjectDatabaseTests
                         VALUES ('missing-parent', 'missing', 'Bad', '2026-12-06T09:30:00+00:00', 9);
                         """));
             }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Migrates_schema_v3_to_v4_and_preserves_the_hierarchy()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV3DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                Assert.Equal(4, await UserVersionAsync(connection));
+                Assert.Equal(
+                    "2",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('artifact_nodes', 'artifact_edges');"));
+
+                var loaded = await database.ReadHierarchyAsync(connection, project);
+                Assert.Equal("s1", Assert.Single(loaded.Series).Id);
+                Assert.Equal("season-1", Assert.Single(loaded.Seasons).Id);
+                Assert.Equal(
+                    new[] { "e-project", "e-season" },
+                    loaded.Episodes.Select(item => item.Id));
+                Assert.Equal(new[] { 1, 1 }, loaded.Episodes.Select(item => item.Position));
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task V3_read_only_open_does_not_create_artifact_tables()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await CreateV3DatabaseAsync(root, project);
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: true))
+            {
+                Assert.Equal(3, await UserVersionAsync(connection));
+                Assert.Equal(
+                    "0",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+                        + "AND name IN ('artifact_nodes', 'artifact_edges');"));
+
+                Assert.Equal("s1", Assert.Single(
+                    (await database.ReadHierarchyAsync(connection, project)).Series).Id);
+
+                var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                    () => database.ReadArtifactGraphAsync(connection, "demo"));
+                Assert.Contains("open the project", exception.Message, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_an_empty_artifact_graph_for_a_new_project()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            var project = Project.Create("demo", "Demo", SampleData.Now);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(connection, project);
+
+            var graph = await database.ReadArtifactGraphAsync(connection, "demo");
+
+            Assert.Equal("demo", graph.ProjectId);
+            Assert.Empty(graph.Nodes);
+            Assert.Empty(graph.Edges);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Enforces_artifact_foreign_keys()
+    {
+        var root = NewRoot();
+        try
+        {
+            var database = new ProjectDatabase(root);
+            await using var connection = await database.OpenAsync(create: true, readOnly: false);
+            await database.InsertProjectAsync(
+                connection, Project.Create("demo", "Demo", SampleData.Now));
+            await ExecuteAsync(connection, """
+                INSERT INTO artifact_nodes
+                    (project_id, artifact_id, version, artifact_type, episode_id,
+                     status, record_id, content_hash, created_at)
+                VALUES
+                    ('demo', 'brief', 1, 'brief', NULL, 'draft', NULL, NULL,
+                     '2026-12-06T09:30:00+00:00');
+                """);
+
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO artifact_edges
+                        (project_id, child_artifact_id, child_version,
+                         parent_artifact_id, parent_version, role)
+                    VALUES
+                        ('demo', 'brief', 1, 'missing', 1, 'primary');
+                    """));
+            await Assert.ThrowsAsync<SqliteException>(
+                () => ExecuteAsync(connection, """
+                    INSERT INTO artifact_nodes
+                        (project_id, artifact_id, version, artifact_type, episode_id,
+                         status, record_id, content_hash, created_at)
+                    VALUES
+                        ('missing', 'brief', 1, 'brief', NULL, 'draft', NULL, NULL,
+                         '2026-12-06T09:30:00+00:00');
+                    """));
         }
         finally
         {
@@ -697,6 +850,72 @@ public sealed class ProjectDatabaseTests
             INSERT INTO projects (id, title, created_at)
             VALUES ('{project.Id}', '{project.Title}', '{project.CreatedAt:O}');
             PRAGMA user_version = 1;
+            """);
+    }
+
+    private static async Task CreateV3DatabaseAsync(string root, Project project)
+    {
+        Directory.CreateDirectory(root);
+        var database = new ProjectDatabase(root);
+        await using var connection = new SqliteConnection(
+            $"Data Source={database.DatabasePath};Pooling=False");
+        await connection.OpenAsync();
+        await ExecuteAsync(connection, $"""
+            CREATE TABLE projects (
+                id         TEXT PRIMARY KEY NOT NULL,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            ) STRICT;
+            CREATE TABLE series (
+                id         TEXT PRIMARY KEY NOT NULL,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                position   INTEGER NOT NULL CHECK (position >= 1),
+                UNIQUE (position)
+            ) STRICT;
+            CREATE TABLE seasons (
+                id         TEXT PRIMARY KEY NOT NULL,
+                series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                position   INTEGER NOT NULL CHECK (position >= 1),
+                UNIQUE (series_id, id),
+                UNIQUE (series_id, position)
+            ) STRICT;
+            CREATE TABLE episodes (
+                id         TEXT PRIMARY KEY NOT NULL,
+                series_id  TEXT,
+                season_id  TEXT,
+                title      TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                position   INTEGER NOT NULL CHECK (position >= 1),
+                FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE,
+                FOREIGN KEY (series_id, season_id)
+                    REFERENCES seasons(series_id, id) ON DELETE CASCADE,
+                CHECK (season_id IS NULL OR series_id IS NOT NULL)
+            ) STRICT;
+            CREATE UNIQUE INDEX episodes_project_position
+                ON episodes(position)
+                WHERE series_id IS NULL AND season_id IS NULL;
+            CREATE UNIQUE INDEX episodes_series_position
+                ON episodes(series_id, position)
+                WHERE series_id IS NOT NULL AND season_id IS NULL;
+            CREATE UNIQUE INDEX episodes_season_position
+                ON episodes(season_id, position)
+                WHERE season_id IS NOT NULL;
+            INSERT INTO projects (id, title, created_at)
+            VALUES ('{project.Id}', '{project.Title}', '{project.CreatedAt:O}');
+            INSERT INTO series (id, title, created_at, position)
+            VALUES ('s1', 'Series One', '2026-12-06T09:00:00+00:00', 1);
+            INSERT INTO seasons (id, series_id, title, created_at, position)
+            VALUES ('season-1', 's1', 'Season One', '2026-12-06T09:00:00+00:00', 1);
+            INSERT INTO episodes
+                (id, series_id, season_id, title, created_at, position) VALUES
+                ('e-project', NULL, NULL, 'Project',
+                 '2026-12-06T09:00:00+00:00', 1),
+                ('e-season', 's1', 'season-1', 'Season',
+                 '2026-12-06T09:00:00+00:00', 1);
+            PRAGMA user_version = 3;
             """);
     }
 

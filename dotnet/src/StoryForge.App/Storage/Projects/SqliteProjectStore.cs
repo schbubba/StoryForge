@@ -45,7 +45,7 @@ public sealed class SqliteProjectStore
     /// <summary>Absolute projects root.</summary>
     public string Directory => _root;
 
-    /// <summary>Creates a project directory and initializes schema v3.</summary>
+    /// <summary>Creates a project directory and initializes schema v4.</summary>
     public async Task<StoredProject> CreateAsync(
         string id,
         string title,
