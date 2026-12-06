@@ -209,6 +209,8 @@ dotnet run --project src/StoryForge.App -- rate --id 20261206T093000Z-req9 \
 # Project lifecycle: a per-project SQLite database.
 dotnet run --project src/StoryForge.App -- project create --id demo --title "Demo"
 dotnet run --project src/StoryForge.App -- project open --id demo
+dotnet run --project src/StoryForge.App -- project list
+dotnet run --project src/StoryForge.App -- project show --id demo
 
 # Validate existing draft records without importing them.
 dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
@@ -230,7 +232,10 @@ and schema v1 contains one `projects` table. Commands accept `--projects <dir>`;
 default is `projects` (`StoryForge:Projects:Directory`). Project ids are lowercase
 slugs. Creation stages a temporary directory and renames it into place, so a failed
 create leaves no half-project. `project open` rejects a missing project, a database
-with no `projects` table, or a schema newer than this build.
+with no `projects` table, or a schema newer than this build. `project show` reads one
+project without changing it, and `project list` scans immediate project directories,
+ignores directories without a `project.db`, and reports any unreadable project database
+as an error rather than silently hiding it.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

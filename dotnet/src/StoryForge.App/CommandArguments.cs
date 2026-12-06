@@ -23,6 +23,10 @@ public enum CommandKind
 
     ProjectOpen,
 
+    ProjectList,
+
+    ProjectShow,
+
     ProjectImport,
 }
 
@@ -169,13 +173,15 @@ public sealed record CommandArguments(
     {
         if (args.Count < 2)
         {
-            return Help("A project subcommand is required: create, open or import.");
+            return Help("A project subcommand is required: create, open, list, show or import.");
         }
 
         var kind = args[1] switch
         {
             "create" => CommandKind.ProjectCreate,
             "open" => CommandKind.ProjectOpen,
+            "list" => CommandKind.ProjectList,
+            "show" => CommandKind.ProjectShow,
             "import" => CommandKind.ProjectImport,
             _ => (CommandKind?)null,
         };
@@ -228,7 +234,7 @@ public sealed record CommandArguments(
             }
         }
 
-        if (projectId is null)
+        if (kind.Value != CommandKind.ProjectList && projectId is null)
         {
             return Help("Option '--id' is required.");
         }
@@ -271,6 +277,8 @@ public sealed record CommandArguments(
     {
         CommandKind.ProjectCreate => argument is "--id" or "--title" or "--projects",
         CommandKind.ProjectOpen => argument is "--id" or "--projects",
+        CommandKind.ProjectList => argument is "--projects",
+        CommandKind.ProjectShow => argument is "--id" or "--projects",
         CommandKind.ProjectImport => argument is "--id" or "--drafts" or "--dry-run" or "--projects",
         _ => false,
     };
