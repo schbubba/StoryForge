@@ -130,9 +130,10 @@ jobs:
         working-directory: dotnet
         run: dotnet build InferencePlatform.sln --configuration Release --nologo
 
-      - name: Mock HTTP, stub server and contract tests (no engine required)
+      - name: Offline C# test suites (no engine required)
         working-directory: dotnet
         run: |
           dotnet test tests/InferencePlatform.Client.Tests --configuration Release --no-build --nologo
           dotnet test tests/InferencePlatform.Client.StubServerTests --configuration Release --no-build --nologo
           dotnet test tests/InferencePlatform.Client.ContractTests --configuration Release --no-build --nologo
+          dotnet test tests/StoryForge.Tests --configuration Release --no-build --nologo

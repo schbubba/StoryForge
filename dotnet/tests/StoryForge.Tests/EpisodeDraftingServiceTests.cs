@@ -1,0 +1,181 @@
+using System.Net.Http;
+using System.Runtime.CompilerServices;
+using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Episodes;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class EpisodeDraftingServiceTests
+{
+    private readonly EpisodePromptBuilder _promptBuilder = new();
+
+    [Fact]
+    public async Task Streams_deltas_and_then_one_completed_draft()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("Hello ", 0),
+            SampleData.Delta("world", 1),
+            SampleData.Done(totalTokens: 12));
+        var service = CreateService(client);
+        var brief = SampleData.Brief();
+
+        var events = await CollectAsync(service.DraftAsync(brief));
+
+        Assert.Equal(2, events.OfType<EpisodeDraftDelta>().ToArray().Length);
+        Assert.Equal("Hello ", events[0].AsDelta().Text);
+        Assert.IsType<EpisodeDraftCompleted>(events[^1]);
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Same(brief, draft.Brief);
+        Assert.Equal("Hello world", draft.Text);
+        Assert.Equal("req_9", draft.RequestId);
+        Assert.Equal("mock", draft.ProviderId);
+        Assert.Equal("mock-7b", draft.ModelId);
+        Assert.Equal(FinishReason.Stop, draft.FinishReason);
+        Assert.Equal(12, draft.Usage!.TotalTokens);
+        Assert.Equal(SampleData.Now, draft.CreatedAt);
+    }
+
+    [Fact]
+    public async Task Sends_the_built_prompt_and_leaves_model_selection_to_the_service()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+
+        await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        Assert.Null(request.Model);
+        Assert.Null(request.Selection);
+        var messages = request.Messages.ToArray();
+        Assert.Equal(2, messages.Length);
+        Assert.Contains("Title: The Quiet Part", messages[1].Content!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Keeps_the_provider_and_model_reported_by_metadata()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(providerId: "airllm", modelId: "qwen3-32b"),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal("airllm", draft.ProviderId);
+        Assert.Equal("qwen3-32b", draft.ModelId);
+    }
+
+    [Fact]
+    public async Task Completes_with_empty_text_when_no_delta_arrived()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Done(finishReason: FinishReason.Length));
+        var service = CreateService(client);
+
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief()));
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal(string.Empty, draft.Text);
+        Assert.Equal(FinishReason.Length, draft.FinishReason);
+    }
+
+    [Fact]
+    public async Task Propagates_a_client_failure_and_reports_no_completion()
+    {
+        var client = new FakeInferenceClient(Failing);
+        var service = CreateService(client);
+        var received = new List<EpisodeDraftEvent>();
+
+        await Assert.ThrowsAsync<HttpRequestException>(async () =>
+        {
+            await foreach (var draftEvent in service.DraftAsync(SampleData.Brief()))
+            {
+                received.Add(draftEvent);
+            }
+        });
+
+        Assert.Single(received.OfType<EpisodeDraftDelta>());
+        Assert.Empty(received.OfType<EpisodeDraftCompleted>());
+    }
+
+    [Fact]
+    public async Task Throws_when_the_stream_ends_without_a_completed_event()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("partial"));
+        var service = CreateService(client);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CollectAsync(service.DraftAsync(SampleData.Brief())));
+
+        Assert.Contains("without a completed draft", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Stops_streaming_when_the_caller_cancels()
+    {
+        var client = new FakeInferenceClient(Endless);
+        var service = CreateService(client);
+        using var cancellation = new CancellationTokenSource();
+        var received = new List<EpisodeDraftEvent>();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var draftEvent in service.DraftAsync(SampleData.Brief(), cancellation.Token))
+            {
+                received.Add(draftEvent);
+                cancellation.Cancel();
+            }
+        });
+
+        Assert.Single(received.OfType<EpisodeDraftDelta>());
+        Assert.Empty(received.OfType<EpisodeDraftCompleted>());
+    }
+
+    private EpisodeDraftingService CreateService(FakeInferenceClient client) =>
+        new(client, _promptBuilder, new FixedTimeProvider(SampleData.Now));
+
+    private static async Task<List<EpisodeDraftEvent>> CollectAsync(
+        IAsyncEnumerable<EpisodeDraftEvent> source)
+    {
+        var events = new List<EpisodeDraftEvent>();
+        await foreach (var draftEvent in source)
+        {
+            events.Add(draftEvent);
+        }
+
+        return events;
+    }
+
+    private static async IAsyncEnumerable<InferenceStreamEvent> Failing(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await Task.Yield();
+        yield return SampleData.Delta("partial");
+        throw new HttpRequestException("the service went away");
+    }
+
+    private static async IAsyncEnumerable<InferenceStreamEvent> Endless(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        yield return SampleData.Delta("first");
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+    }
+}
+
+internal static class DraftEventExtensions
+{
+    public static EpisodeDraftDelta AsDelta(this EpisodeDraftEvent draftEvent) =>
+        Assert.IsType<EpisodeDraftDelta>(draftEvent);
+}

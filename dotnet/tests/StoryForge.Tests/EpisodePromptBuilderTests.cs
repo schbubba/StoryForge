@@ -1,0 +1,124 @@
+using StoryForge.Core.Episodes;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class EpisodePromptBuilderTests
+{
+    private readonly EpisodePromptBuilder _builder = new();
+
+    [Fact]
+    public void Sends_a_system_and_a_user_message()
+    {
+        var messages = _builder.Build(SampleData.Brief()).ToArray();
+
+        Assert.Equal(2, messages.Length);
+        Assert.Equal(InferencePlatform.Contracts.Models.MessageRole.System, messages[0].Role);
+        Assert.Equal(InferencePlatform.Contracts.Models.MessageRole.User, messages[1].Role);
+        Assert.False(string.IsNullOrWhiteSpace(messages[0].Content));
+    }
+
+    [Fact]
+    public void Renders_the_brief_fields_in_a_fixed_order()
+    {
+        var messages = _builder.Build(SampleData.Brief(
+            tone: "Wry.",
+            constraints: new[] { "No ghosts.", "Never show the daughter." }));
+
+        var user = messages[1].Content!;
+        Assert.Contains("Title: The Quiet Part", user, StringComparison.Ordinal);
+        Assert.Contains("Premise: A night-shift dispatcher", user, StringComparison.Ordinal);
+        Assert.Contains("Tone: Wry.", user, StringComparison.Ordinal);
+        Assert.Contains("Target length: about 8 minutes", user, StringComparison.Ordinal);
+        Assert.Contains("- No ghosts.", user, StringComparison.Ordinal);
+        Assert.Contains("- Never show the daughter.", user, StringComparison.Ordinal);
+
+        Assert.True(
+            user.IndexOf("Title:", StringComparison.Ordinal)
+            < user.IndexOf("Premise:", StringComparison.Ordinal));
+        Assert.True(
+            user.IndexOf("Tone:", StringComparison.Ordinal)
+            < user.IndexOf("Target length:", StringComparison.Ordinal));
+        Assert.True(
+            user.IndexOf("Target length:", StringComparison.Ordinal)
+            < user.IndexOf("Constraints:", StringComparison.Ordinal));
+        Assert.True(
+            user.IndexOf("- No ghosts.", StringComparison.Ordinal)
+            < user.IndexOf("- Never show the daughter.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Omits_sections_for_fields_the_brief_does_not_carry()
+    {
+        var brief = EpisodeBrief.Create("Solo", "One room, one take.");
+
+        var user = _builder.Build(brief)[1].Content;
+
+        Assert.Equal("Title: Solo\nPremise: One room, one take.\n", user);
+    }
+
+    [Fact]
+    public void Formats_a_word_only_target_length()
+    {
+        var brief = EpisodeBrief.Create("Title", "Premise", length: new EpisodeLength(targetWords: 900));
+
+        Assert.Contains(
+            "Target length: roughly 900 words",
+            _builder.Build(brief)[1].Content!,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Formats_a_minute_and_word_target_length_together()
+    {
+        var brief = EpisodeBrief.Create(
+            "Title", "Premise", length: new EpisodeLength(targetMinutes: 12, targetWords: 1500));
+
+        Assert.Contains(
+            "Target length: about 12 minutes (roughly 1500 words)",
+            _builder.Build(brief)[1].Content!,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Is_deterministic_for_the_same_brief()
+    {
+        var brief = SampleData.Brief();
+
+        var first = _builder.Build(brief).ToArray();
+        var second = _builder.Build(brief).ToArray();
+
+        Assert.Equal(first.Length, second.Length);
+        for (var index = 0; index < first.Length; index++)
+        {
+            Assert.Equal(first[index].Content, second[index].Content);
+        }
+    }
+
+    [Fact]
+    public void Rejects_a_prompt_that_exceeds_the_ceiling_instead_of_truncating()
+    {
+        var constraints = Enumerable
+            .Range(0, EpisodeBrief.MaxConstraints)
+            .Select(_ => new string('c', EpisodeBrief.ConstraintMaxLength));
+        var brief = EpisodeBrief.Create(
+            new string('t', EpisodeBrief.TitleMaxLength),
+            new string('p', EpisodeBrief.PremiseMaxLength),
+            new string('o', EpisodeBrief.ToneMaxLength),
+            new EpisodeLength(targetMinutes: 60),
+            constraints);
+
+        var exception = Assert.Throws<ArgumentException>(() => _builder.Build(brief));
+
+        Assert.Contains(
+            EpisodePromptBuilder.MaxPromptCharacters.ToString(),
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_null_brief()
+    {
+        Assert.Throws<ArgumentNullException>(() => _builder.Build(null!));
+    }
+}

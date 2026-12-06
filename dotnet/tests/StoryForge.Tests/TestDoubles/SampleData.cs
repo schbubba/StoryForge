@@ -1,0 +1,85 @@
+using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Episodes;
+
+namespace StoryForge.Tests.TestDoubles;
+
+internal static class SampleData
+{
+    public static readonly DateTimeOffset Now = new(2026, 12, 6, 9, 30, 0, TimeSpan.Zero);
+
+    public static EpisodeBrief Brief(
+        string title = "The Quiet Part",
+        string premise = "A night-shift dispatcher takes a call from a voice she has not heard in eleven years.",
+        string? tone = "Grounded and quietly tense.",
+        EpisodeLength? length = null,
+        IEnumerable<string>? constraints = null) =>
+        EpisodeBrief.Create(
+            title,
+            premise,
+            tone,
+            length ?? new EpisodeLength(targetMinutes: 8),
+            constraints ?? new[] { "No supernatural explanation." });
+
+    public static InferenceStreamEvent Metadata(
+        string requestId = "req_9",
+        string providerId = "mock",
+        string modelId = "mock-7b") => new()
+        {
+            Kind = StreamEventKind.Metadata,
+            RequestId = requestId,
+            ProviderId = providerId,
+            ModelId = modelId,
+            ContractVersion = "1.0.0",
+        };
+
+    public static InferenceStreamEvent Delta(
+        string text,
+        int index = 0,
+        string requestId = "req_9") => new()
+        {
+            Kind = StreamEventKind.Delta,
+            RequestId = requestId,
+            Delta = text,
+            Index = index,
+            ContractVersion = "1.0.0",
+        };
+
+    public static InferenceStreamEvent Done(
+        string requestId = "req_9",
+        FinishReason finishReason = FinishReason.Stop,
+        int totalTokens = 42) => new()
+        {
+            Kind = StreamEventKind.Done,
+            RequestId = requestId,
+            FinishReason = finishReason,
+            Usage = new TokenUsage
+            {
+                PromptTokens = totalTokens - 10,
+                CompletionTokens = 10,
+                TotalTokens = totalTokens,
+            },
+            ContractVersion = "1.0.0",
+        };
+
+    public static async IAsyncEnumerable<InferenceStreamEvent> Async(
+        IEnumerable<InferenceStreamEvent> events)
+    {
+        foreach (var streamEvent in events)
+        {
+            await Task.Yield();
+            yield return streamEvent;
+        }
+    }
+
+    public static EpisodeDraft Draft(EpisodeBrief brief) => new()
+    {
+        Brief = brief,
+        Text = "The switchboard hums.",
+        ProviderId = "mock",
+        ModelId = "mock-7b",
+        RequestId = "req_9",
+        FinishReason = FinishReason.Stop,
+        Usage = new TokenUsage { PromptTokens = 20, CompletionTokens = 5, TotalTokens = 25 },
+        CreatedAt = Now,
+    };
+}
