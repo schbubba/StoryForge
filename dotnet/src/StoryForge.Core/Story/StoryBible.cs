@@ -76,6 +76,50 @@ public sealed record StoryBible
         return new StoryBible(Array.AsReadOnly(items));
     }
 
+    /// <summary>
+    /// Returns a bible with the character appended, or with the character that
+    /// shares its id replaced in place so the stored order is preserved.
+    /// </summary>
+    /// <exception cref="ArgumentException">The result would break a bible rule.</exception>
+    public StoryBible WithCharacter(Character character)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+
+        var characters = Characters.ToList();
+        var index = characters.FindIndex(
+            existing => string.Equals(existing.Id, character.Id, StringComparison.Ordinal));
+        if (index < 0)
+        {
+            characters.Add(character);
+        }
+        else
+        {
+            characters[index] = character;
+        }
+
+        return Create(characters);
+    }
+
+    /// <summary>
+    /// Returns a bible without the character and without every relationship that
+    /// targets it, so the remaining characters stay valid.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No character has that id.</exception>
+    public StoryBible WithoutCharacter(string id)
+    {
+        var removed = GetCharacter(id);
+        return Create(Characters
+            .Where(character => !string.Equals(
+                character.Id, removed.Id, StringComparison.Ordinal))
+            .Select(character => character.Relationships.Any(
+                relationship => string.Equals(
+                    relationship.TargetCharacterId, removed.Id, StringComparison.Ordinal))
+                ? character.WithRelationships(character.Relationships.Where(
+                    relationship => !string.Equals(
+                        relationship.TargetCharacterId, removed.Id, StringComparison.Ordinal)))
+                : character));
+    }
+
     /// <summary>Finds a character by its stable id.</summary>
     /// <exception cref="KeyNotFoundException">No character has that id.</exception>
     public Character GetCharacter(string id) =>

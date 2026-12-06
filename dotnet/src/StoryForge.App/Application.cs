@@ -55,6 +55,17 @@ public static class Application
         + "      (--before <slug> | --after <slug>) [--projects <dir>]\n"
         + "  StoryForge.App project import --id <slug> --drafts <dir> --dry-run [--projects <dir>]\n"
         + "  StoryForge.App project graph backfill --project <slug> [--dry-run] [--projects <dir>]\n"
+        + "  StoryForge.App project character create --project <slug> --id <slug> --name <name>\n"
+        + "      [--appearance <text>] [--voice <text>] [--personality <text>]\n"
+        + "      [--background <text>] [--motivation <text>]... [--knowledge <text>]...\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project character list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project character show --project <slug> --id <slug> [--projects <dir>]\n"
+        + "  StoryForge.App project character update --project <slug> --id <slug>\n"
+        + "      [--name <name>] [--appearance <text>] [--voice <text>] [--personality <text>]\n"
+        + "      [--background <text>] [--motivation <text>]... [--knowledge <text>]...\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App project character delete --project <slug> --id <slug> [--projects <dir>]\n"
         + "\n"
         + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
@@ -111,6 +122,12 @@ public static class Application
         + "actual import is not implemented yet. project graph backfill repairs draft\n"
         + "records that have no graph identity, including records committed before a\n"
         + "record attach failed; --dry-run reports the changes without writing.\n"
+        + "project character manages the story bible. create appends a character in\n"
+        + "story order and update edits it in place; list prints one row per character;\n"
+        + "show prints one character with its relationships and temporary state; delete\n"
+        + "removes the character and every relationship that names it. Repeat\n"
+        + "--motivation or --knowledge to replace a list, and pass an empty value to\n"
+        + "clear a field; an omitted option leaves the stored value alone.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -194,6 +211,7 @@ public static class Application
             builder.Services.AddSingleton<ProjectCommand>();
             builder.Services.AddSingleton<ProjectGraphCommand>();
             builder.Services.AddSingleton<ProjectHierarchyCommand>();
+            builder.Services.AddSingleton<ProjectCharacterCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -417,6 +435,49 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
+                    CommandKind.ProjectCharacterCreate => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .CreateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToCharacterEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterList => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterShow => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .ShowAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterUpdate => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .UpdateAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            ToCharacterEdit(parsed),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.ProjectCharacterDelete => await host.Services
+                        .GetRequiredService<ProjectCharacterCommand>()
+                        .DeleteAsync(
+                            parsed.ProjectId!,
+                            parsed.ProjectNodeId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
                     _ => throw new InvalidOperationException(
                         $"Unhandled command {parsed.Kind}."),
                 };
@@ -458,4 +519,13 @@ public static class Application
             return 3;
         }
     }
+
+    private static CharacterEdit ToCharacterEdit(CommandArguments parsed) => new(
+        Name: parsed.CharacterName,
+        Appearance: parsed.CharacterAppearance,
+        Voice: parsed.CharacterVoice,
+        Personality: parsed.CharacterPersonality,
+        Background: parsed.CharacterBackground,
+        Motivations: parsed.Motivations,
+        Knowledge: parsed.Knowledge);
 }

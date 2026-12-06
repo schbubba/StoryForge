@@ -148,6 +148,24 @@ public sealed record Character
             createdAt);
     }
 
+    /// <summary>
+    /// Returns a copy with the relationships replaced. The id, creation time,
+    /// traits and states are preserved.
+    /// </summary>
+    public Character WithRelationships(IEnumerable<CharacterRelationship>? relationships) =>
+        Create(
+            Id,
+            Name,
+            CreatedAt,
+            Appearance,
+            Voice,
+            Personality,
+            Background,
+            Motivations,
+            Knowledge,
+            relationships,
+            States);
+
     private static IReadOnlyList<CharacterRelationship> ValidateRelationships(
         string characterId,
         IEnumerable<CharacterRelationship>? relationships)

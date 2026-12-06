@@ -254,9 +254,21 @@ public sealed class SqliteProjectStore
     /// Loads the project story bible without writing or migrating. A schema-4
     /// project must be opened for writing first.
     /// </summary>
-    public async Task<StoryBible> LoadStoryBibleAsync(
+    public Task<StoryBible> LoadStoryBibleAsync(
         string id,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LoadStoryBibleCoreAsync(id, readOnly: true, cancellationToken);
+
+    /// <summary>Loads the story bible after opening the project for writing and migration.</summary>
+    public Task<StoryBible> LoadStoryBibleForWritingAsync(
+        string id,
+        CancellationToken cancellationToken = default) =>
+        LoadStoryBibleCoreAsync(id, readOnly: false, cancellationToken);
+
+    private async Task<StoryBible> LoadStoryBibleCoreAsync(
+        string id,
+        bool readOnly,
+        CancellationToken cancellationToken)
     {
         var safeId = Project.ValidateId(id);
         var directory = ProjectPath(safeId);
@@ -268,7 +280,7 @@ public sealed class SqliteProjectStore
 
         var database = new ProjectDatabase(directory);
         await using var connection = await database
-            .OpenAsync(create: false, readOnly: true, cancellationToken)
+            .OpenAsync(create: false, readOnly, cancellationToken)
             .ConfigureAwait(false);
         var project = await database
             .ReadProjectAsync(connection, cancellationToken)

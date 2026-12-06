@@ -147,4 +147,29 @@ public sealed class CharacterTests
                 "episode-1",
                 clothing: new[] { new string('x', CharacterState.EntryMaxLength + 1) }));
     }
+
+    [Fact]
+    public void WithRelationships_replaces_relationships_and_keeps_everything_else()
+    {
+        var character = Character.Create(
+            "mara",
+            "Mara Vance",
+            SampleData.Now,
+            appearance: "Tall, tired eyes.",
+            motivations: new[] { "Find the caller" },
+            relationships: new[] { CharacterRelationship.Create("ellis", "sister") },
+            states: new[] { CharacterState.Create("episode-1") });
+
+        var updated = character.WithRelationships(
+            new[] { CharacterRelationship.Create("gil", "rival") });
+
+        Assert.Equal("mara", updated.Id);
+        Assert.Equal(character.CreatedAt, updated.CreatedAt);
+        Assert.Equal("Mara Vance", updated.Name);
+        Assert.Equal("Tall, tired eyes.", updated.Appearance);
+        Assert.Equal(new[] { "Find the caller" }, updated.Motivations);
+        Assert.Single(updated.States);
+        Assert.Equal("gil", Assert.Single(updated.Relationships).TargetCharacterId);
+        Assert.Equal("ellis", Assert.Single(character.Relationships).TargetCharacterId);
+    }
 }
