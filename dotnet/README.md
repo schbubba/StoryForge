@@ -227,15 +227,23 @@ projects/demo/
     project.db
 ```
 
-`project.db` uses `PRAGMA user_version = 1`; there is no migration-history table yet,
-and schema v1 contains one `projects` table. Commands accept `--projects <dir>`; the
-default is `projects` (`StoryForge:Projects:Directory`). Project ids are lowercase
-slugs. Creation stages a temporary directory and renames it into place, so a failed
-create leaves no half-project. `project open` rejects a missing project, a database
-with no `projects` table, or a schema newer than this build. `project show` is an alias
-for `project open`. `project list` scans immediate project directories, ignores
-directories without a `project.db`, and reports any unreadable project database as an
-error rather than silently hiding it.
+`project.db` uses `PRAGMA user_version = 2`; there is no migration-history table yet.
+Schema v2 adds optional `series`, `seasons` and `episodes` tables to the original
+`projects` table. Hierarchy ids are lowercase slugs unique within the project; each
+project database is its own boundary, so the hierarchy tables have no project id.
+Seasons belong to a series; episodes may attach directly to the project, to a series,
+or to a season, and an episode with a season must also name its series. Hierarchy
+titles are trimmed, non-empty and at most 200 characters. A v1 database
+is migrated to v2 in one transaction when opened for writing. Read-only opens of v1
+report identity only and refuse hierarchy reads until the project is opened for
+writing. Commands accept `--projects <dir>`; the default is `projects`
+(`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
+temporary directory and renames it into place, so a failed create leaves no
+half-project. `project open` rejects a missing project, a database with no `projects`
+table, or a schema newer than this build. `project show` is an alias for `project
+open`. `project list` scans immediate project directories, ignores directories
+without a `project.db`, and reports any unreadable project database as an error rather
+than silently hiding it.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

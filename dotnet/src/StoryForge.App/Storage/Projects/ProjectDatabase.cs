@@ -11,7 +11,7 @@ namespace StoryForge.App.Storage.Projects;
 public sealed class ProjectDatabase
 {
     /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -21,6 +21,38 @@ public sealed class ProjectDatabase
             id         TEXT PRIMARY KEY NOT NULL,
             title      TEXT NOT NULL,
             created_at TEXT NOT NULL
+        ) STRICT;
+        """;
+
+    private const string CreateSeriesTableSql = """
+        CREATE TABLE series (
+            id         TEXT PRIMARY KEY NOT NULL,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        ) STRICT;
+        """;
+
+    private const string CreateSeasonsTableSql = """
+        CREATE TABLE seasons (
+            id         TEXT PRIMARY KEY NOT NULL,
+            series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (series_id, id)
+        ) STRICT;
+        """;
+
+    private const string CreateEpisodesTableSql = """
+        CREATE TABLE episodes (
+            id         TEXT PRIMARY KEY NOT NULL,
+            series_id  TEXT,
+            season_id  TEXT,
+            title      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE,
+            FOREIGN KEY (series_id, season_id)
+                REFERENCES seasons(series_id, id) ON DELETE CASCADE,
+            CHECK (season_id IS NULL OR series_id IS NOT NULL)
         ) STRICT;
         """;
 
@@ -43,8 +75,9 @@ public sealed class ProjectDatabase
     public string DatabasePath => Path.Combine(_directory, FileName);
 
     /// <summary>
-    /// Opens the database and verifies or creates schema v1. Read-only opens
-    /// never migrate and never write.
+    /// Opens the database and verifies or creates schema v2. Read-only opens
+    /// never migrate and never write; a read-only v1 open is limited to
+    /// identity reads.
     /// </summary>
     public async Task<SqliteConnection> OpenAsync(
         bool create,
@@ -74,7 +107,7 @@ public sealed class ProjectDatabase
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             await ApplyPragmasAsync(connection, readOnly, cancellationToken).ConfigureAwait(false);
-            await EnsureSchemaAsync(connection, create, cancellationToken).ConfigureAwait(false);
+            await EnsureSchemaAsync(connection, create, readOnly, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch (SqliteException exception)
@@ -166,9 +199,234 @@ public sealed class ProjectDatabase
         return project;
     }
 
+    /// <summary>Reads the authoritative database schema version.</summary>
+    public async Task<int> ReadSchemaVersionAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the full hierarchy from a v2 database.</summary>
+    public async Task<ProjectHierarchy> ReadHierarchyAsync(
+        SqliteConnection connection,
+        Project project,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(project);
+
+        var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (version < CurrentSchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' uses schema {version}; open the project "
+                + "to migrate before reading its hierarchy.");
+        }
+
+        var series = new List<Series>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT id, title, created_at FROM series ORDER BY created_at, id;";
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                series.Add(Series.Create(
+                    reader.GetString(0), reader.GetString(1), ReadTimestamp(reader, 2)));
+            }
+        }
+
+        var seasons = new List<Season>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT id, series_id, title, created_at
+                FROM seasons
+                ORDER BY created_at, id;
+                """;
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                seasons.Add(Season.Create(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    ReadTimestamp(reader, 3)));
+            }
+        }
+
+        var episodes = new List<Episode>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT id, series_id, season_id, title, created_at
+                FROM episodes
+                ORDER BY created_at, id;
+                """;
+            await using var reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                episodes.Add(Episode.Create(
+                    reader.GetString(0),
+                    reader.GetString(3),
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2),
+                    ReadTimestamp(reader, 4)));
+            }
+        }
+
+        try
+        {
+            return new ProjectHierarchy(project, series, seasons, episodes);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' contains an invalid hierarchy: "
+                + exception.Message,
+                exception);
+        }
+    }
+
+    /// <summary>Replaces the hierarchy rows in one transaction.</summary>
+    public async Task ReplaceHierarchyAsync(
+        SqliteConnection connection,
+        ProjectHierarchy hierarchy,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(hierarchy);
+
+        var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (version < CurrentSchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' uses schema {version}; open the project "
+                + "to migrate before writing its hierarchy.");
+        }
+
+        using var transaction = connection.BeginTransaction();
+        await ExecuteAsync(connection, transaction, "DELETE FROM episodes;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "DELETE FROM seasons;", cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "DELETE FROM series;", cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var item in hierarchy.Series)
+        {
+            await InsertSeriesAsync(connection, transaction, item, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        foreach (var item in hierarchy.Seasons)
+        {
+            await InsertSeasonAsync(connection, transaction, item, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        foreach (var item in hierarchy.Episodes)
+        {
+            await InsertEpisodeAsync(connection, transaction, item, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private DateTimeOffset ReadTimestamp(SqliteDataReader reader, int ordinal)
+    {
+        var text = reader.GetString(ordinal);
+        if (!DateTimeOffset.TryParse(
+            text,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var value))
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an invalid hierarchy timestamp "
+                + $"'{text}'.");
+        }
+
+        return value;
+    }
+
+    private static async Task InsertSeriesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Series series,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO series (id, title, created_at)
+            VALUES ($id, $title, $createdAt);
+            """;
+        command.Parameters.AddWithValue("$id", series.Id);
+        command.Parameters.AddWithValue("$title", series.Title);
+        command.Parameters.AddWithValue(
+            "$createdAt",
+            series.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task InsertSeasonAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Season season,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO seasons (id, series_id, title, created_at)
+            VALUES ($id, $seriesId, $title, $createdAt);
+            """;
+        command.Parameters.AddWithValue("$id", season.Id);
+        command.Parameters.AddWithValue("$seriesId", season.SeriesId);
+        command.Parameters.AddWithValue("$title", season.Title);
+        command.Parameters.AddWithValue(
+            "$createdAt",
+            season.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task InsertEpisodeAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Episode episode,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO episodes (id, series_id, season_id, title, created_at)
+            VALUES ($id, $seriesId, $seasonId, $title, $createdAt);
+            """;
+        command.Parameters.AddWithValue("$id", episode.Id);
+        command.Parameters.AddWithValue(
+            "$seriesId", (object?)episode.SeriesId ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$seasonId", (object?)episode.SeasonId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$title", episode.Title);
+        command.Parameters.AddWithValue(
+            "$createdAt",
+            episode.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task EnsureSchemaAsync(
         SqliteConnection connection,
         bool create,
+        bool readOnly,
         CancellationToken cancellationToken)
     {
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
@@ -188,11 +446,9 @@ public sealed class ProjectDatabase
                     CreateProjectsTableSql,
                     cancellationToken)
                 .ConfigureAwait(false);
-            await ExecuteAsync(
-                    connection,
-                    transaction,
-                    $"PRAGMA user_version = {CurrentSchemaVersion};",
-                    cancellationToken)
+            await CreateHierarchyTablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             version = CurrentSchemaVersion;
@@ -205,6 +461,23 @@ public sealed class ProjectDatabase
                 + $"StoryForge build supports schema {CurrentSchemaVersion}. Upgrade StoryForge.");
         }
 
+        if (version == 1)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await CreateHierarchyTablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = CurrentSchemaVersion;
+        }
+
         if (version < CurrentSchemaVersion)
         {
             throw new InvalidDataException(
@@ -213,6 +486,54 @@ public sealed class ProjectDatabase
         }
 
         await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+        await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CreateHierarchyTablesAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, transaction, CreateSeriesTableSql, cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, CreateSeasonsTableSql, cancellationToken)
+            .ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, CreateEpisodesTableSql, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task SetUserVersionAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                $"PRAGMA user_version = {version};",
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task VerifyHierarchyTablesAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name IN ('series', 'seasons', 'episodes');
+            """;
+        var count = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+
+        if (count != 3)
+        {
+            throw new InvalidDataException(
+                $"Project database '{DatabasePath}' has an incomplete hierarchy schema.");
+        }
     }
 
     private async Task ApplyPragmasAsync(
