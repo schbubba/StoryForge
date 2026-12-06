@@ -233,8 +233,9 @@ public sealed class ProjectGraphCommand
                             artifactType,
                             summary.ParentArtifactId,
                             summary.ParentArtifactVersion);
+                        var candidate = graph.Clone();
                         reference = recorder.AddBackfillArtifacts(
-                            graph,
+                            candidate,
                             scope,
                             await draftStore.ReadBriefAsync(summary.Id, cancellationToken)
                                 .ConfigureAwait(false),
@@ -242,6 +243,7 @@ public sealed class ProjectGraphCommand
                             new EpisodeArtifacts { Outline = outline, Scenes = scenes },
                             summary.Id,
                             summary.CreatedAt);
+                        graph = candidate;
                     }
                     catch (Exception exception) when (
                         exception is IOException or InvalidDataException or ArgumentException
@@ -419,14 +421,20 @@ public sealed class ProjectGraphCommand
         }
 
         if (summary.ParentArtifactId is string parentId
-            && summary.ParentArtifactVersion is int parentVersion
-            && graph.TryGetNode(new ArtifactRef(parentId, parentVersion), out _))
+            && summary.ParentArtifactVersion is int parentVersion)
         {
-            graph.AddEdge(ArtifactEdge.Create(
-                graph.ProjectId,
-                reference,
-                new ArtifactRef(parentId, parentVersion),
-                ArtifactEdgeRole.Primary));
+            var parent = new ArtifactRef(parentId, parentVersion);
+            var sameFamilyAndNotOlder = string.Equals(
+                    parent.ArtifactId, reference.ArtifactId, StringComparison.Ordinal)
+                && parent.Version >= reference.Version;
+            if (!sameFamilyAndNotOlder && graph.TryGetNode(parent, out _))
+            {
+                graph.AddEdge(ArtifactEdge.Create(
+                    graph.ProjectId,
+                    reference,
+                    parent,
+                    ArtifactEdgeRole.Primary));
+            }
         }
 
         return reference;

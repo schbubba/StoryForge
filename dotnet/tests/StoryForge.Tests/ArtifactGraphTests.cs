@@ -261,6 +261,25 @@ public sealed class ArtifactGraphTests
             () => graph.Trace(new ArtifactRef("draft", 1)));
     }
 
+    [Fact]
+    public void Clone_preserves_the_graph_and_detaches_later_mutations()
+    {
+        var graph = Fixture();
+
+        var clone = graph.Clone();
+        var revision = clone.Revision();
+        var cloneIds = clone.Nodes.Select(node => node.Ref.ArtifactId).ToArray();
+        clone.AddNode(Node("draft", 2));
+        clone.AddEdge(Edge("draft", 2, "draft", 1));
+
+        Assert.Equal(revision, graph.Revision());
+        Assert.Single(graph.Versions("draft"));
+        Assert.Equal(2, clone.Head("draft")!.Ref.Version);
+        Assert.Equal(
+            new[] { "outline", "ep-1:brief", "scene", "draft" },
+            cloneIds);
+    }
+
     private static ArtifactGraph Fixture()
     {
         var graph = new ArtifactGraph("demo");

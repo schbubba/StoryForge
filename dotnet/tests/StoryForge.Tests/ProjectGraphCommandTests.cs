@@ -286,6 +286,35 @@ public sealed class ProjectGraphCommandTests
     }
 
     [Fact]
+    public async Task Failed_full_manifest_build_saves_only_the_draft_node()
+    {
+        var root = NewRoot();
+        try
+        {
+            var (store, projectPath) = await CreateProjectWithEpisodeAsync(root);
+            await WriteManifestRecordAsync(projectPath, "manifest-v9", selfParent: true);
+            var command = NewCommand(store);
+            var output = new StringWriter();
+
+            var code = await command.BackfillAsync("demo", dryRun: false, output);
+
+            Assert.Equal(0, code);
+            Assert.Contains("draft-only manifest-v9:", output.ToString(), StringComparison.Ordinal);
+            var graph = await Repository(projectPath).LoadAsync();
+            var node = Assert.Single(graph.Nodes);
+            Assert.Equal("episodeDraft", node.ArtifactType);
+            Assert.Equal("episode-1:episodeDraft", node.Ref.ArtifactId);
+            Assert.Equal(1, node.Ref.Version);
+            Assert.DoesNotContain(
+                graph.Nodes, candidate => candidate.ArtifactType == ArtifactTypes.Brief);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Falls_back_to_a_draft_node_when_manifest_content_is_missing()
     {
         var root = NewRoot();
@@ -547,7 +576,10 @@ public sealed class ProjectGraphCommandTests
             JsonSerializer.Serialize(record));
     }
 
-    private static async Task WriteManifestRecordAsync(string projectPath, string id)
+    private static async Task WriteManifestRecordAsync(
+        string projectPath,
+        string id,
+        bool selfParent = false)
     {
         var directory = Path.Combine(projectPath, "drafts", id);
         Directory.CreateDirectory(directory);
@@ -564,6 +596,8 @@ public sealed class ProjectGraphCommandTests
             projectId = "demo",
             episodeId = "episode-1",
             artifactType = "episodeDraft",
+            parentArtifactId = selfParent ? "episode-1:episodeDraft" : null,
+            parentArtifactVersion = selfParent ? 1 : (int?)null,
             files = new object[]
             {
                 new { artifactType = "episodeDraft", fileName = "draft.md" },
