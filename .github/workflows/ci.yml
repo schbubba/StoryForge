@@ -113,6 +113,10 @@ jobs:
             -o src/InferencePlatform.Client.Generated \
             -n InferencePlatform.Generated -c InferenceApiClient \
             --clean-output --ll Warning
+          # The project file pins the Kiota bundle and warning policy and is
+          # maintained here, not generated; restore it before comparing the
+          # generated sources.
+          git checkout -- src/InferencePlatform.Client.Generated/InferencePlatform.Client.Generated.csproj
           if [ -n "$(git status --porcelain -- src/InferencePlatform.Client.Generated)" ]; then
             git --no-pager diff --stat -- src/InferencePlatform.Client.Generated
             echo "::error::The generated C# client is stale. Regenerate it as described in dotnet/README.md and commit the result."

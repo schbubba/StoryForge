@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Kiota output for the published OpenAPI document. Every file in this project
-    is produced by `dotnet tool run kiota generate` (see README) and must not be
-    edited by hand: regeneration is checked in CI, so a hand edit shows up as
-    drift and is reverted by the next run.
+    Kiota output for the published OpenAPI document. The C# files are produced
+    by `dotnet tool run kiota generate` (see README) and must not be edited by
+    hand. This project file is the exception: it is maintained here to pin the
+    Kiota bundle and the warning policy, so CI restores it after regenerating.
   -->
   <PropertyGroup>
     <RootNamespace>InferencePlatform.Generated</RootNamespace>
