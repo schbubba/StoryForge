@@ -252,29 +252,16 @@ public sealed class DraftCommandTests
             Assert.True(File.Exists(Path.Combine(draftDirectory, "plan-stage.json")));
             using var recordDocument = JsonDocument.Parse(
                 await File.ReadAllTextAsync(Path.Combine(draftDirectory, "record.json")));
-            var stages = recordDocument.RootElement.GetProperty("stages").EnumerateArray().ToArray();
-            Assert.Collection(
-                stages,
-                stage =>
-                {
-                    Assert.Equal("Plan", stage.GetProperty("stage").GetString());
-                    Assert.Equal(
-                        EpisodePromptBuilder.PlanVersion,
-                        stage.GetProperty("promptVersion").GetString());
-                    Assert.Equal(64, stage.GetProperty("promptHash").GetString()!.Length);
-                    Assert.Contains(
-                        "outline",
-                        stage.GetProperty("artifactTypes").EnumerateArray()
-                            .Select(value => value.GetString()));
-                },
-                stage =>
-                {
-                    Assert.Equal("Draft", stage.GetProperty("stage").GetString());
-                    Assert.Equal(
-                        EpisodePromptBuilder.Version,
-                        stage.GetProperty("promptVersion").GetString());
-                    Assert.Equal("abc123", stage.GetProperty("promptHash").GetString());
-                });
+            using var planDocument = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(draftDirectory, "plan-stage.json")));
+            Assert.Equal("Plan", planDocument.RootElement.GetProperty("stage").GetString());
+            Assert.Equal(
+                EpisodePromptBuilder.PlanVersion,
+                planDocument.RootElement.GetProperty("promptVersion").GetString());
+            Assert.Equal(
+                64,
+                planDocument.RootElement.GetProperty("promptHash").GetString()!.Length);
+            Assert.False(recordDocument.RootElement.TryGetProperty("stages", out _));
             Assert.Contains(
                 "outline.md",
                 recordDocument.RootElement

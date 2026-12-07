@@ -18,9 +18,9 @@ public sealed class EpisodeGenerationPipelineTests
         var deltas = new List<string>();
 
         var planStage = await pipeline.PlanAsync(SampleData.Brief(), null, null);
-        var draftStage = await pipeline.DraftAsync(
+        var draft = await pipeline.DraftAsync(
             SampleData.Brief(),
-            planStage.Output,
+            planStage.Artifacts,
             null,
             null,
             text =>
@@ -29,13 +29,11 @@ public sealed class EpisodeGenerationPipelineTests
                 return ValueTask.CompletedTask;
             });
 
-        Assert.NotNull(draftStage);
-        Assert.Equal(GenerationStageKind.Plan, planStage.Stage);
-        Assert.Equal(GenerationStageKind.Draft, draftStage!.Stage);
+        Assert.NotNull(draft);
+        Assert.Equal(GenerationStageKind.Plan, planStage.Provenance.Stage);
         Assert.Equal(EpisodePromptBuilder.PlanVersion, planStage.Provenance.PromptVersion);
-        Assert.Equal(EpisodePromptBuilder.Version, draftStage.Provenance.PromptVersion);
         Assert.Equal(new string('a', 64), planStage.Provenance.PromptHash);
-        Assert.Equal("abc123", draftStage.Provenance.PromptHash);
+        Assert.Equal("abc123", draft!.PromptHash);
         Assert.Equal(new[] { "Hello " }, deltas);
         Assert.Equal(1, planning.PlanCallCount);
         Assert.Equal(1, drafting.DraftCallCount);
@@ -54,7 +52,7 @@ public sealed class EpisodeGenerationPipelineTests
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             pipeline.DraftAsync(
                 SampleData.Brief(),
-                planStage.Output,
+                planStage.Artifacts,
                 null,
                 null,
                 null,
@@ -71,9 +69,9 @@ public sealed class EpisodeGenerationPipelineTests
             new FakeDraftingService(new EpisodeDraftEvent[] { new EpisodeDraftDelta("Half") }));
         var planStage = await pipeline.PlanAsync(SampleData.Brief(), null, null);
 
-        var draftStage = await pipeline.DraftAsync(
-            SampleData.Brief(), planStage.Output, null, null, null);
+        var draft = await pipeline.DraftAsync(
+            SampleData.Brief(), planStage.Artifacts, null, null, null);
 
-        Assert.Null(draftStage);
+        Assert.Null(draft);
     }
 }

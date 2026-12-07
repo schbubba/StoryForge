@@ -110,7 +110,7 @@ public static class Application
         + "draft plans an outline and scene beats, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, plan-stage.json (plan prompt\n"
         + "version, hash and request provenance), record.json (brief, request parameters,\n"
-        + "timing, engine provenance, lint, stage and attempt provenance) and lint findings\n"
+        + "timing, engine provenance, lint, prompt version and attempt provenance) and lint findings\n"
         + "on stderr. Every draft also writes the planned outline.md and scene-NN.md and\n"
         + "record them in the project graph. If lint fails only on typed constraints,\n"
         + "one repair attempt is made and recorded; a draft that is only too short is\n"

@@ -14,5 +14,4 @@ public sealed record StoredDraft(
 public sealed record StoredPlanStage(
     string Directory,
     string StagePath,
-    EpisodeArtifacts Artifacts,
-    GenerationStageProvenance Provenance);
+    EpisodeArtifacts Artifacts);

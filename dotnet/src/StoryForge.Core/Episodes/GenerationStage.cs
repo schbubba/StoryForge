@@ -14,12 +14,12 @@ public enum GenerationStageKind
 }
 
 /// <summary>
-/// The typed result of one generation stage: its output artifact plus the
-/// provenance needed to reproduce and audit that exact request.
+/// The plan stage's artifacts plus the provenance needed to reproduce and audit
+/// that exact request. The draft stage returns <see cref="EpisodeDraft"/>, which
+/// already carries its own provenance.
 /// </summary>
-public sealed record GenerationStageResult<T>(
-    GenerationStageKind Stage,
-    T Output,
+public sealed record EpisodePlanStageResult(
+    EpisodeArtifacts Artifacts,
     GenerationStageProvenance Provenance);
 
 /// <summary>
@@ -111,48 +111,6 @@ public sealed record GenerationStageProvenance
         };
     }
 
-    /// <summary>Builds the provenance for a completed draft stage.</summary>
-    public static GenerationStageProvenance ForDraft(
-        EpisodeDraft draft,
-        string promptVersion)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentException.ThrowIfNullOrWhiteSpace(promptVersion);
-
-        if (string.IsNullOrWhiteSpace(draft.PromptHash))
-        {
-            throw new ArgumentException(
-                "A draft stage requires the prompt hash that produced the draft.",
-                nameof(draft));
-        }
-
-        return new GenerationStageProvenance
-        {
-            Stage = GenerationStageKind.Draft,
-            PromptVersion = promptVersion,
-            PromptHash = draft.PromptHash!,
-            RequestId = draft.RequestId,
-            ProviderId = draft.ProviderId,
-            ModelId = draft.ModelId,
-            FinishReason = draft.FinishReason,
-            Usage = draft.Usage,
-            RequestedProviderId = draft.RequestedProviderId,
-            RequestedModelId = draft.RequestedModelId,
-            RequestedMaxTokens = draft.RequestedMaxTokens,
-            Temperature = draft.Temperature,
-            Seed = draft.Seed,
-            DurationMs = draft.DurationMs,
-            FirstTokenMs = draft.FirstTokenMs,
-            ProviderVersion = draft.ProviderVersion,
-            Backend = draft.Backend,
-            Device = draft.Device,
-            CreatedAt = draft.CreatedAt,
-            ArtifactTypes = new[]
-            {
-                StoryForge.Core.Artifacts.ArtifactTypes.EpisodeDraft,
-            },
-        };
-    }
 }
 
 /// <summary>
@@ -177,7 +135,7 @@ public sealed class EpisodeGenerationPipeline
     }
 
     /// <summary>Runs the plan stage and returns its artifacts and provenance.</summary>
-    public Task<GenerationStageResult<EpisodeArtifacts>> PlanAsync(
+    public Task<EpisodePlanStageResult> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target,
         EpisodeContextBundle? context,
@@ -191,7 +149,7 @@ public sealed class EpisodeGenerationPipeline
     /// Runs the draft stage, copying deltas to <paramref name="onDelta"/> when
     /// supplied. Returns null only when the stream ends without a completed draft.
     /// </summary>
-    public async Task<GenerationStageResult<EpisodeDraft>?> DraftAsync(
+    public async Task<EpisodeDraft?> DraftAsync(
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         InferenceTarget? target,
@@ -229,11 +187,6 @@ public sealed class EpisodeGenerationPipeline
             }
         }
 
-        return draft is null
-            ? null
-            : new GenerationStageResult<EpisodeDraft>(
-                GenerationStageKind.Draft,
-                draft,
-                GenerationStageProvenance.ForDraft(draft, EpisodePromptBuilder.Version));
+        return draft;
     }
 }

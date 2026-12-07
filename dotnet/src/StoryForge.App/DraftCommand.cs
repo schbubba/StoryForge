@@ -148,7 +148,7 @@ public sealed class DraftCommand
         // The plan stage finishes and is persisted before drafting starts. A
         // later failure or cancellation therefore leaves the outline and scene
         // beats intact instead of discarding completed work.
-        GenerationStageResult<EpisodeArtifacts> planStage;
+        EpisodePlanStageResult planStage;
         try
         {
             planStage = await _pipeline
@@ -166,7 +166,7 @@ public sealed class DraftCommand
             throw;
         }
 
-        var plan = planStage.Output;
+        var plan = planStage.Artifacts;
         var storedPlan = await store
             .SavePlanStageAsync(plan, planStage.Provenance, cancellationToken)
             .ConfigureAwait(false);
@@ -176,10 +176,10 @@ public sealed class DraftCommand
         // A typed constraint or a length target can trigger a replacement draft,
         // so hold the first attempt back until the final one is known. Briefs
         // with neither keep the normal live stream.
-        GenerationStageResult<EpisodeDraft>? draftStage;
+        EpisodeDraft? initial;
         try
         {
-            draftStage = await _pipeline
+            initial = await _pipeline
                 .DraftAsync(
                     brief,
                     plan,
@@ -200,7 +200,7 @@ public sealed class DraftCommand
             throw;
         }
 
-        if (draftStage is null)
+        if (initial is null)
         {
             await output.WriteLineAsync().ConfigureAwait(false);
             await error.WriteLineAsync(
@@ -209,7 +209,6 @@ public sealed class DraftCommand
             return 1;
         }
 
-        var initial = draftStage.Output;
         var initialLint = _linter.Lint(brief, initial);
         var outcome = await ResolveAsync(
                 brief, plan, initial, initialLint, target, context, error, cancellationToken)
@@ -222,14 +221,8 @@ public sealed class DraftCommand
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
-        // The record ties the plan and the kept draft to their own prompt
-        // versions and hashes. The plan files were already written by its stage.
-        var stages = new[]
-        {
-            planStage.Provenance,
-            GenerationStageProvenance.ForDraft(outcome.Draft, outcome.PromptVersion),
-        };
-
+        // The plan files and their provenance are already on disk. The record
+        // carries the kept draft's prompt version and its own provenance.
         var stored = await store
             .SaveAsync(
                 brief,
@@ -239,7 +232,6 @@ public sealed class DraftCommand
                 outcome.Attempts,
                 scope,
                 storedPlan,
-                stages,
                 cancellationToken)
             .ConfigureAwait(false);
 

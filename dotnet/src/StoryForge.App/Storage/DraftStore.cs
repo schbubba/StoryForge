@@ -114,7 +114,6 @@ public sealed class DraftStore
             attempts,
             scope,
             artifacts,
-            stages: null,
             planStage: null,
             cancellationToken);
 
@@ -131,7 +130,6 @@ public sealed class DraftStore
         IReadOnlyList<DraftAttempt>? attempts,
         DraftRecordScope scope,
         StoredPlanStage planStage,
-        IReadOnlyList<GenerationStageProvenance> stages,
         CancellationToken cancellationToken = default) =>
         SaveCoreAsync(
             brief,
@@ -141,7 +139,6 @@ public sealed class DraftStore
             attempts,
             scope,
             planStage.Artifacts,
-            stages,
             planStage,
             cancellationToken);
 
@@ -176,6 +173,8 @@ public sealed class DraftStore
                 "Episode artifacts require at least one scene.", nameof(artifacts));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         var now = _clock.GetUtcNow();
         var directory = UniqueDirectory(now, provenance.RequestId);
         var staging = directory + ".tmp-" + Guid.NewGuid().ToString("N");
@@ -197,8 +196,7 @@ public sealed class DraftStore
             return new StoredPlanStage(
                 directory,
                 Path.Combine(directory, PlanStageFileName),
-                artifacts,
-                provenance);
+                artifacts);
         }
         catch
         {
@@ -219,7 +217,6 @@ public sealed class DraftStore
         IReadOnlyList<DraftAttempt>? attempts,
         DraftRecordScope scope,
         EpisodeArtifacts? artifacts,
-        IReadOnlyList<GenerationStageProvenance>? stages,
         StoredPlanStage? planStage,
         CancellationToken cancellationToken)
     {
@@ -265,15 +262,12 @@ public sealed class DraftStore
             Brief = brief,
             Draft = draft,
             Lint = lint,
-            Stages = stages ?? Array.Empty<GenerationStageProvenance>(),
             Attempts = attempts ?? Array.Empty<DraftAttempt>(),
         };
 
         await File.WriteAllTextAsync(
                 recordPath,
-                JsonSerializer.Serialize(
-                    ToDocument(record, TextFileName, record.Stages),
-                    JsonOptions),
+                JsonSerializer.Serialize(ToDocument(record, TextFileName), JsonOptions),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -970,8 +964,7 @@ public sealed class DraftStore
 
     private static StoredRecordDocument ToDocument(
         DraftRecord record,
-        string textFile,
-        IReadOnlyList<GenerationStageProvenance> stages) => new(
+        string textFile) => new(
         record.SchemaVersion,
         record.Id,
         record.CreatedAt,
@@ -991,7 +984,6 @@ public sealed class DraftStore
             record.Draft.Seed,
             record.Draft.PromptHash),
         record.Files.Count == 0 ? null : record.Files.ToArray(),
-        stages.Count == 0 ? null : stages.Select(ToStageDocument).ToArray(),
         new StoredBriefDocument(
             record.Brief.Title,
             record.Brief.Premise,
@@ -1117,7 +1109,6 @@ internal sealed record StoredRecordDocument(
     int? ParentArtifactVersion,
     StoredRequestDocument? Request,
     IReadOnlyList<DraftRecordFile>? Files,
-    IReadOnlyList<StoredStageDocument>? Stages,
     StoredBriefDocument Brief,
     StoredDraftDocument Draft,
     IReadOnlyList<StoredAttemptDocument>? Attempts,

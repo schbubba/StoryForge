@@ -42,7 +42,7 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
         _clock = clock;
     }
 
-    public async Task<GenerationStageResult<EpisodeArtifacts>> PlanAsync(
+    public async Task<EpisodePlanStageResult> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
         EpisodeContextBundle? context = null,
@@ -98,8 +98,7 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
                 $"The episode plan cannot be drafted: {exception.Message}", exception);
         }
 
-        return new GenerationStageResult<EpisodeArtifacts>(
-            GenerationStageKind.Plan,
+        return new EpisodePlanStageResult(
             plan,
             GenerationStageProvenance.ForPlan(
                 result,

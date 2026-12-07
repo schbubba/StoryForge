@@ -15,7 +15,7 @@ public interface IEpisodePlanningService
     /// provenance. Service failures propagate unchanged; a malformed or truncated
     /// plan is reported as <see cref="InvalidDataException"/>.
     /// </remarks>
-    Task<GenerationStageResult<EpisodeArtifacts>> PlanAsync(
+    Task<EpisodePlanStageResult> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
         EpisodeContextBundle? context = null,

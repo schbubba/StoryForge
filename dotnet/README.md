@@ -573,7 +573,7 @@ drafts/20261206T093000Z-req9/
     scene-01.md     # a planned scene beat, used as a drafting input
     scene-02.md
     plan-stage.json # plan prompt version, hash and request provenance
-    record.json     # brief, provenance, lint, prompt version, stages and attempts
+    record.json     # brief, provenance, lint, prompt version and attempts
 
 projects/demo/drafts/20261206T093000Z-req9/
     draft.md        # the final episode text
@@ -589,7 +589,7 @@ request produces a JSON outline and scene beats; the drafting prompt receives th
 same values, and the files are written unchanged before the episode record. The
 plan stage also writes `plan-stage.json` before drafting starts.
 
-`record.json` carries `schemaVersion` (currently 10), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 9), the directory id, the creation
 time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
 `episodeId` scope fields for project-scoped runs, `artifactType` (currently
 `episodeDraft`), `artifactId`/`artifactVersion` for the draft's own identity on
@@ -601,10 +601,9 @@ optional `parentArtifactId`/`parentArtifactVersion` lineage fields, the full bri
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
 (`durationMs`, `firstTokenMs`), an `engine` object (`providerVersion`, `backend`,
-`device`) and the lint report. A `stages` array records each completed stage's
-`stage`, `promptVersion`, `promptHash`, request/provider/model provenance, finish
-reason, usage, timing, engine details, creation time and artifact types. When a
-typed repair ran, an `attempts` array records
+`device`) and the lint report. The plan stage's prompt version, hash and request
+provenance live in `plan-stage.json`; the draft's prompt version/hash and request
+provenance stay in `record.json`. When a typed repair ran, an `attempts` array records
 each attempt: `number`, `kind` (`initial` or `repair`), its `promptVersion`,
 request/provider/model provenance, finish reason, usage, prompt hash and lint
 report. A failed repair has a `failure` object (`code`, `type`, `message`, plus

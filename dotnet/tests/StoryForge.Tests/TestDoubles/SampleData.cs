@@ -89,9 +89,8 @@ internal static class SampleData
         },
     };
 
-    public static GenerationStageResult<EpisodeArtifacts> PlanStage(
+    public static EpisodePlanStageResult PlanStage(
         EpisodeArtifacts? plan = null) => new(
-        GenerationStageKind.Plan,
         plan ?? Plan(),
         new GenerationStageProvenance
         {

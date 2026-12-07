@@ -22,9 +22,9 @@ public sealed class EpisodePlanningServiceTests
         var stage = await service.PlanAsync(
             SampleData.Brief(), new InferenceTarget("colibri", "inkling-2-mini-colibri"));
 
-        Assert.Equal(GenerationStageKind.Plan, stage.Stage);
-        Assert.Equal(SampleData.Plan().Outline, stage.Output.Outline);
-        Assert.Equal(SampleData.Plan().Scenes, stage.Output.Scenes);
+        Assert.Equal(GenerationStageKind.Plan, stage.Provenance.Stage);
+        Assert.Equal(SampleData.Plan().Outline, stage.Artifacts.Outline);
+        Assert.Equal(SampleData.Plan().Scenes, stage.Artifacts.Scenes);
         Assert.Equal(EpisodePromptBuilder.PlanVersion, stage.Provenance.PromptVersion);
         Assert.Equal(64, stage.Provenance.PromptHash.Length);
         Assert.Equal("req_plan", stage.Provenance.RequestId);
@@ -83,8 +83,8 @@ public sealed class EpisodePlanningServiceTests
 
         var stage = await service.PlanAsync(SampleData.Brief());
 
-        Assert.Equal("A structured outline.", stage.Output.Outline);
-        Assert.Equal(new[] { "A structured scene." }, stage.Output.Scenes);
+        Assert.Equal("A structured outline.", stage.Artifacts.Outline);
+        Assert.Equal(new[] { "A structured scene." }, stage.Artifacts.Scenes);
     }
 
     [Theory]

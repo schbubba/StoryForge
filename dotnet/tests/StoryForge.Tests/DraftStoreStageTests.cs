@@ -9,7 +9,7 @@ namespace StoryForge.Tests;
 public sealed class DraftStoreStageTests
 {
     [Fact]
-    public async Task Completes_a_plan_stage_in_the_same_directory_and_records_both_stages()
+    public async Task Completes_a_plan_stage_in_the_same_directory()
     {
         var root = Path.Combine(
             Path.GetTempPath(), $"storyforge-stages-{Guid.NewGuid():N}");
@@ -23,12 +23,7 @@ public sealed class DraftStoreStageTests
                 new FixedTimeProvider(SampleData.Now));
             var plan = SampleData.PlanStage();
 
-            var planStage = await store.SavePlanStageAsync(plan.Output, plan.Provenance);
-            var stages = new[]
-            {
-                plan.Provenance,
-                GenerationStageProvenance.ForDraft(draft, EpisodePromptBuilder.Version),
-            };
+            var planStage = await store.SavePlanStageAsync(plan.Artifacts, plan.Provenance);
             var stored = await store.SaveAsync(
                 brief,
                 draft,
@@ -36,8 +31,7 @@ public sealed class DraftStoreStageTests
                 EpisodePromptBuilder.Version,
                 attempts: null,
                 DraftRecordScope.Flat,
-                planStage,
-                stages);
+                planStage);
 
             Assert.Equal(planStage.Directory, stored.Directory);
             Assert.Single(Directory.GetDirectories(root));
@@ -47,16 +41,13 @@ public sealed class DraftStoreStageTests
 
             using var document = JsonDocument.Parse(
                 await File.ReadAllTextAsync(stored.RecordPath));
-            var recorded = document.RootElement.GetProperty("stages").EnumerateArray().ToArray();
-            Assert.Equal(2, recorded.Length);
-            Assert.Equal("Plan", recorded[0].GetProperty("stage").GetString());
+            Assert.False(document.RootElement.TryGetProperty("stages", out _));
+            using var planDocument = JsonDocument.Parse(
+                await File.ReadAllTextAsync(planStage.StagePath));
+            Assert.Equal("Plan", planDocument.RootElement.GetProperty("stage").GetString());
             Assert.Equal(
                 EpisodePromptBuilder.PlanVersion,
-                recorded[0].GetProperty("promptVersion").GetString());
-            Assert.Equal("Draft", recorded[1].GetProperty("stage").GetString());
-            Assert.Equal(
-                EpisodePromptBuilder.Version,
-                recorded[1].GetProperty("promptVersion").GetString());
+                planDocument.RootElement.GetProperty("promptVersion").GetString());
         }
         finally
         {
@@ -82,9 +73,9 @@ public sealed class DraftStoreStageTests
             cancellation.Cancel();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                store.SavePlanStageAsync(plan.Output, plan.Provenance, cancellation.Token));
+                store.SavePlanStageAsync(plan.Artifacts, plan.Provenance, cancellation.Token));
 
-            Assert.Empty(Directory.GetFileSystemEntries(root));
+            Assert.False(Directory.Exists(root));
         }
         finally
         {
