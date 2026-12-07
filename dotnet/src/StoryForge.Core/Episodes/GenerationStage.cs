@@ -12,6 +12,12 @@ public enum GenerationStageKind
     /// <summary>Derive the scene plan from an approved outline.</summary>
     ScenePlan,
 
+    /// <summary>Generate one scene's prose from its plan entry.</summary>
+    SceneGeneration,
+
+    /// <summary>Assemble generated scenes into one deterministic draft.</summary>
+    Assembly,
+
     /// <summary>Generate the outline and the scene beats that guide drafting.</summary>
     Plan,
 
@@ -134,6 +140,49 @@ public sealed record GenerationStageProvenance
             DurationMs = result.LatencyMs,
             CreatedAt = result.CreatedAt ?? now,
             ArtifactTypes = artifactTypes ?? Array.Empty<string>(),
+        };
+    }
+
+    /// <summary>Builds provenance for a completed streaming stage.</summary>
+    public static GenerationStageProvenance ForCompletedStage(
+        GenerationStageKind stage,
+        EpisodeDraft draft,
+        string promptVersion,
+        IReadOnlyList<string> artifactTypes)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentException.ThrowIfNullOrWhiteSpace(promptVersion);
+        ArgumentNullException.ThrowIfNull(artifactTypes);
+
+        if (string.IsNullOrWhiteSpace(draft.PromptHash))
+        {
+            throw new ArgumentException(
+                "A completed stage requires the prompt hash recorded on its draft.",
+                nameof(draft));
+        }
+
+        return new GenerationStageProvenance
+        {
+            Stage = stage,
+            PromptVersion = promptVersion,
+            PromptHash = draft.PromptHash,
+            RequestId = draft.RequestId,
+            ProviderId = draft.ProviderId,
+            ModelId = draft.ModelId,
+            FinishReason = draft.FinishReason,
+            Usage = draft.Usage,
+            RequestedProviderId = draft.RequestedProviderId,
+            RequestedModelId = draft.RequestedModelId,
+            RequestedMaxTokens = draft.RequestedMaxTokens,
+            Temperature = draft.Temperature,
+            Seed = draft.Seed,
+            DurationMs = draft.DurationMs,
+            FirstTokenMs = draft.FirstTokenMs,
+            ProviderVersion = draft.ProviderVersion,
+            Backend = draft.Backend,
+            Device = draft.Device,
+            CreatedAt = draft.CreatedAt,
+            ArtifactTypes = artifactTypes,
         };
     }
 

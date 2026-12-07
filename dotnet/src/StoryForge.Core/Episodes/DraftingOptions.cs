@@ -71,6 +71,21 @@ public sealed record DraftingOptions
     }
 
     /// <summary>
+    /// The output budget for one scene, based on its planned word target. Returns
+    /// null when the scene has no target, leaving the service default in place.
+    /// </summary>
+    public int? EstimateSceneMaxTokens(int? targetWords)
+    {
+        if (targetWords is not int words || words <= 0)
+        {
+            return null;
+        }
+
+        var tokens = Math.Ceiling(words * TokensPerWord);
+        return tokens >= int.MaxValue ? int.MaxValue : (int)tokens;
+    }
+
+    /// <summary>
     /// The planning output budget: the episode prose budget plus an outline
     /// allowance, or <see langword="null"/> when the brief asks for no length.
     /// </summary>

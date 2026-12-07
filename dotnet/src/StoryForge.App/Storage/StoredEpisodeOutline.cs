@@ -22,3 +22,22 @@ public sealed record StoredEpisodeScenePlan(
     string PlanPath,
     string MarkdownPath,
     EpisodeScenePlan Plan);
+
+/// <summary>One generated scene stored beside its approved outline and plan.</summary>
+public sealed record StoredSceneArtifact(
+    string Directory,
+    string SceneId,
+    int Number,
+    string TextPath,
+    string MetadataPath,
+    string Text,
+    int WordCount,
+    GenerationStageProvenance Provenance);
+
+/// <summary>One assembled episode draft and the findings from its deterministic checks.</summary>
+public sealed record StoredEpisodeAssembly(
+    string Directory,
+    string DraftPath,
+    string MetadataPath,
+    EpisodeAssembly Assembly,
+    GenerationStageProvenance Provenance);

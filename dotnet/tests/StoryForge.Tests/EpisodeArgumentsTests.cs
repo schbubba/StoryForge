@@ -59,6 +59,38 @@ public sealed class EpisodeArgumentsTests
     }
 
     [Fact]
+    public void Parses_scene_generation_and_assembly()
+    {
+        var generate = EpisodeCommandArguments.Parse(new[]
+        {
+            "episode", "generate", "--id", "outline-1", "--scene", "scene-02",
+            "--provider", "colibri", "--model", "inkling",
+        });
+        var assemble = EpisodeCommandArguments.Parse(new[]
+        {
+            "episode", "assemble", "--id", "outline-1",
+        });
+
+        Assert.Equal(EpisodeAction.Generate, generate.Action);
+        Assert.Equal("scene-02", generate.SceneId);
+        Assert.Equal("colibri", generate.ProviderId);
+        Assert.Equal(EpisodeAction.Assemble, assemble.Action);
+        Assert.Null(assemble.Error);
+    }
+
+    [Fact]
+    public void Rejects_scene_option_for_assembly()
+    {
+        var parsed = EpisodeCommandArguments.Parse(new[]
+        {
+            "episode", "assemble", "--id", "outline-1", "--scene", "scene-01",
+        });
+
+        Assert.Equal(EpisodeAction.Help, parsed.Action);
+        Assert.Contains("Unknown argument", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Help_has_no_error()
     {
         var parsed = EpisodeCommandArguments.Parse(new[] { "episode", "--help" });

@@ -39,6 +39,9 @@ public static class Application
         + "  StoryForge.App episode reject --id <outline-id> [--approver <name>] [--notes <text>]\n"
         + "      [--drafts <dir>] [--project <slug>]\n"
         + "  StoryForge.App episode plan --id <outline-id> [--drafts <dir>] [--project <slug>]\n"
+        + "  StoryForge.App episode generate --id <outline-id> [--scene <scene-id>]\n"
+        + "      [--drafts <dir>] [--project <slug>] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App episode assemble --id <outline-id> [--drafts <dir>] [--project <slug>]\n"
         + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App validate --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App validate --brief <path> [--project <slug> [--episode <slug>]\n"
@@ -914,6 +917,18 @@ public static class Application
                         .ConfigureAwait(false),
                     EpisodeAction.Plan => await command
                         .PlanAsync(parsed.Id!, store, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    EpisodeAction.Generate => await command
+                        .GenerateAsync(
+                            parsed.Id!,
+                            parsed.SceneId,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            store,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    EpisodeAction.Assemble => await command
+                        .AssembleAsync(parsed.Id!, store, output, cancellation.Token)
                         .ConfigureAwait(false),
                     _ => throw new InvalidOperationException(
                         $"Unhandled episode action {parsed.Action}."),

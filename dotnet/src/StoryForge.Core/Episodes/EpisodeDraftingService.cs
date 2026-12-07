@@ -59,7 +59,11 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
         ArgumentNullException.ThrowIfNull(plan);
 
         return StreamAsync(
-            brief, _promptBuilder.Build(brief, plan, context), target, cancellationToken);
+            brief,
+            _promptBuilder.Build(brief, plan, context),
+            target,
+            maxTokens: _options.EstimateMaxTokens(brief),
+            cancellationToken: cancellationToken);
     }
 
     public IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
@@ -80,18 +84,42 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
             brief,
             _promptBuilder.BuildRepair(brief, plan, previousDraft.Text, findings, context),
             target,
-            cancellationToken);
+            maxTokens: _options.EstimateMaxTokens(brief),
+            cancellationToken: cancellationToken);
+    }
+
+    public IAsyncEnumerable<EpisodeDraftEvent> DraftSceneAsync(
+        EpisodeBrief brief,
+        EpisodeScenePlan plan,
+        EpisodeScenePlanEntry scene,
+        IReadOnlyList<string> previousScenes,
+        InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(previousScenes);
+
+        return StreamAsync(
+            brief,
+            _promptBuilder.BuildScene(brief, plan, scene, previousScenes, context),
+            target,
+            maxTokens: _options.EstimateSceneMaxTokens(scene.TargetWords),
+            cancellationToken: cancellationToken);
     }
 
     private async IAsyncEnumerable<EpisodeDraftEvent> StreamAsync(
         EpisodeBrief brief,
         IReadOnlyList<ChatMessage> messages,
         InferenceTarget? target,
+        int? maxTokens,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var parameters = new GenerationParameters
         {
-            MaxTokens = _options.EstimateMaxTokens(brief),
+            MaxTokens = maxTokens,
             Temperature = _options.Temperature,
             Seed = _options.Seed,
         };

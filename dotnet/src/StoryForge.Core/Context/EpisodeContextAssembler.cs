@@ -526,6 +526,55 @@ public sealed class EpisodeContextAssembler
             .Select(item => item!.Character.Name)
             .ToList();
 
+    /// <summary>
+    /// Renders only the context relevant to one scene: its characters and location,
+    /// all required canon, canon attached to those subjects, and that location's
+    /// prior events. Brief constraints remain because they apply to every scene.
+    /// </summary>
+    public static string RenderSceneContext(
+        EpisodeContextBundle context,
+        EpisodeScenePlanEntry scene)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(scene);
+
+        var characterIds = scene.CharacterIds.ToHashSet(StringComparer.Ordinal);
+        var characters = context.Characters
+            .Where(item => item.IsRequired || characterIds.Contains(item.Character.Id))
+            .ToArray();
+        var locations = scene.LocationId is null
+            ? Array.Empty<ContextLocationItem>()
+            : context.Locations
+                .Where(item => string.Equals(
+                    item.Location.Id, scene.LocationId, StringComparison.Ordinal))
+                .ToArray();
+        var requiredCanon = context.CanonFacts
+            .Where(item => item.IsRequired)
+            .ToArray();
+        var supportingCanon = context.CanonFacts
+            .Where(item => !item.IsRequired
+                && (characters.Any(character => MatchesSubject(item.Fact, character.Character))
+                    || locations.Any(location => MatchesSubject(item.Fact, location.Location))))
+            .ToArray();
+        var locationIds = locations
+            .Select(item => item.Location.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var events = context.Events
+            .Where(item => locationIds.Contains(item.LocationId))
+            .ToArray();
+
+        return Render(
+            context.Episode,
+            characters,
+            Array.Empty<ContextCharacterItem>(),
+            locations,
+            requiredCanon,
+            supportingCanon,
+            events,
+            context.Constraints,
+            bible: null);
+    }
+
     private static string Render(
         Episode episode,
         IReadOnlyList<ContextCharacterItem> requiredCharacters,
@@ -535,7 +584,7 @@ public sealed class EpisodeContextAssembler
         IReadOnlyList<ContextCanonItem> supportingCanon,
         IReadOnlyList<ContextEventItem> events,
         IReadOnlyList<ContextConstraintItem> constraints,
-        StoryBible bible)
+        StoryBible? bible = null)
     {
         var text = new StringBuilder()
             .Append("Episode: ").Append(episode.Id)
@@ -601,7 +650,7 @@ public sealed class EpisodeContextAssembler
     private static void AppendCharacter(
         StringBuilder text,
         ContextCharacterItem item,
-        StoryBible bible)
+        StoryBible? bible)
     {
         var character = item.Character;
         text.Append("- ").Append(character.Name)
@@ -614,7 +663,7 @@ public sealed class EpisodeContextAssembler
         AppendList(text, "knowledge", character.Knowledge);
         foreach (var relationship in character.Relationships)
         {
-            var target = bible.FindCharacter(relationship.TargetCharacterId);
+            var target = bible?.FindCharacter(relationship.TargetCharacterId);
             text.Append("  relationship: ")
                 .Append(target?.Name ?? relationship.TargetCharacterId)
                 .Append(" (").Append(relationship.Kind).Append(')');
@@ -647,7 +696,7 @@ public sealed class EpisodeContextAssembler
     private static void AppendLocation(
         StringBuilder text,
         Location location,
-        StoryBible bible)
+        StoryBible? bible)
     {
         text.Append("- ").Append(location.Name)
             .Append(" (").Append(location.Id).Append(")\n");
@@ -657,7 +706,7 @@ public sealed class EpisodeContextAssembler
         AppendList(text, "props", location.Props);
         AppendList(text, "conditions", location.Conditions);
         var characters = location.CharacterIds
-            .Select(id => bible.FindCharacter(id)?.Name ?? id)
+            .Select(id => bible?.FindCharacter(id)?.Name ?? id)
             .ToArray();
         if (characters.Length > 0)
         {
