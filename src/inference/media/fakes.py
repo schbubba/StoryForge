@@ -25,6 +25,12 @@ from ..contracts.media import (
     MediaRequest,
 )
 from .base import MediaEngine
+from .speech import (
+    DEFAULT_LOUDNESS_DBFS,
+    normalize_rms,
+    parse_speech_parameters,
+    rms_dbfs,
+)
 
 
 def _artifact(
@@ -49,14 +55,22 @@ def _artifact(
     )
 
 
-def _wav_tone(frequency: float, sample_rate: int, duration: float) -> bytes:
-    """A mono 16-bit PCM sine tone with an exact frame count."""
+def _wav_tone(
+    frequency: float,
+    sample_rate: int,
+    duration: float,
+    *,
+    loudness_dbfs: float = DEFAULT_LOUDNESS_DBFS,
+    seed: int = 0,
+) -> bytes:
+    """A mono 16-bit PCM sine tone with an exact frame count, normalized."""
     frames = max(1, int(sample_rate * duration))
-    samples = bytearray()
-    for index in range(frames):
-        value = int(0.2 * 32767 * math.sin(2 * math.pi * frequency * index / sample_rate))
-        samples += struct.pack("<h", value)
-    data = bytes(samples)
+    phase = (seed % 360) * math.pi / 180.0
+    raw = [
+        int(0.2 * 32767 * math.sin(2 * math.pi * frequency * index / sample_rate + phase))
+        for index in range(frames)
+    ]
+    data = struct.pack(f"<{len(raw)}h", *normalize_rms(raw, loudness_dbfs))
     return (
         b"RIFF"
         + struct.pack("<I", 36 + len(data))
@@ -122,14 +136,27 @@ class FakeSpeechEngine(_FakeEngine):
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         line = (request.text or request.prompt).strip()
-        duration = request.duration_seconds or max(1.0, min(10.0, len(line) / 14))
-        frequency = 140 + sum(request.voice_id.encode("utf-8")) % 120 if request.voice_id else 180
+        voice, speed, pitch, loudness = parse_speech_parameters(
+            request, allow_fake_voices=True, default_voice="fake-voice"
+        )
+
+        digest = hashlib.sha256(f"{voice}:{pitch}".encode()).digest()
+        frequency = 120.0 + digest[0] * 1.3 + pitch * 6.0
+        duration = request.duration_seconds or max(
+            0.5, min(10.0, len(line) / 14.0) / speed
+        )
         return [
             _artifact(
                 MediaArtifactType.AUDIO,
                 "audio/wav",
                 "speech.wav",
-                _wav_tone(frequency, 22_050, duration),
+                _wav_tone(
+                    frequency,
+                    22_050,
+                    duration,
+                    loudness_dbfs=loudness,
+                    seed=request.seed + digest[1],
+                ),
                 duration_seconds=duration,
             )
         ]
@@ -208,15 +235,36 @@ class FakeVideoEngine(_FakeEngine):
         ]
 
 
-def default_media_engines() -> list[MediaEngine]:
-    """Every engine this build ships. Adding one means adding a line here."""
-    return [
+def default_media_engines(
+    *,
+    include_kokoro: bool | None = None,
+    include_deepgram: bool | None = None,
+) -> list[MediaEngine]:
+    """Every engine this build ships. Adding one means adding a line here.
+
+    Kokoro is an optional dependency, so it joins the catalog only when its
+    package is importable. Deepgram is hosted, so it joins only when an API key
+    is configured; it is never selected for an unnamed request either way.
+    ``include_*`` exists for tests that assert the catalog with and without the
+    extra and never downloads or calls anything.
+    """
+    from .hosted import DeepgramSpeechEngine, deepgram_available  # noqa: PLC0415
+    from .speech import KokoroSpeechEngine, kokoro_available  # noqa: PLC0415
+
+    resolved = kokoro_available() if include_kokoro is None else include_kokoro
+    hosted = deepgram_available() if include_deepgram is None else include_deepgram
+    engines: list[MediaEngine] = [
         FakeImageEngine(),
         FakeSpeechEngine(),
         FakeMusicEngine(),
         FakeSoundEffectEngine(),
         FakeVideoEngine(),
     ]
+    if resolved:
+        engines.append(KokoroSpeechEngine())
+    if hosted:
+        engines.append(DeepgramSpeechEngine())
+    return engines
 
 
 __all__ = [
@@ -227,4 +275,5 @@ __all__ = [
     "FakeVideoEngine",
     "MediaEngineDescriptor",
     "default_media_engines",
+    "rms_dbfs",
 ]

@@ -541,6 +541,32 @@ All routes except `/v1/health` require a Bearer key when authentication is enabl
 Use `Authorization: Bearer <token>`; a missing or invalid token never falls back to
 anonymous access.
 
+### Speech engines
+
+Speech is served through the same media contract. `fake-speech` is always available
+for tests and stores a deterministic WAV tone. The real local engine, `kokoro`
+(Kokoro-82M, Apache 2.0), joins the catalog only when its optional packages are
+installed:
+
+```bash
+.venv/Scripts/python -m pip install kokoro soundfile
+```
+
+`POST /v1/media/generate` with `modality: "speech"`, `text`, `engine: "kokoro"`,
+`voice_id` (for example `af_heart`) and parameters `speed` (0.5-2), `pitch`
+(-12 to 12 semitones) and `loudness_dbfs` (-40 to -5) synthesizes the line with no
+network access, applies pitch by resampling, normalizes RMS level, and returns a mono
+16-bit WAV with its duration. An unknown Kokoro voice is a `400`; a synthesis failure
+is a `502`. Provenance records the engine, model `kokoro-82m`, licence, voice and
+parameters, so the orchestrator never performs audio processing.
+
+Deepgram Aura-2 is available as an explicit hosted quality pass only when
+`DEEPGRAM_API_KEY` is set. It joins the catalog as `deepgram-aura-2`, declares
+`execution: hosted` and records Deepgram's terms as the output licence; an
+unnamed speech request stays ambiguous rather than falling back to a paid service.
+It needs an explicit `voice_id` such as `aura-2-thalia-en`. The orchestrator must
+name the engine to use it.
+
 Inference request:
 
 ```json
