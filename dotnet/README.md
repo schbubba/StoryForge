@@ -728,35 +728,10 @@ tool result is additional lineage and never rewrites the draft. Flat drafts and
 existing artifacts can be processed explicitly with `tool run`.
 
 `media-generation` is a fake provider used to prove the media seam, not a live
-image, voice or video engine. It writes a deterministic PNG still and a one-second
+image, voice or video engine. It writes a deterministic SVG still and a one-second
 WAV tone under `media/`, with `media` graph nodes linked to the input scene and the
 `toolResult`. Select it explicitly with `--tool media-generation`; no media tool
 runs as part of the text pipeline.
-
-The M9 media contract lives in the Python service
-(`POST /v1/media/generate`); no image, voice, music, effect or video engine runs
-in this process. `ProjectMediaRunner` sends the request through
-`IInferenceServiceClient`, stores each returned file append-only under
-`media/<asset-id>/asset.<ext>` with a `manifest.json`, writes the invocation
-record under `media/results/`, and records `image`, `audio` or `video` graph
-nodes linked to the input scene. Each result records the engine, model version,
-parameters, seed, licence and every input content hash. The artifact reader
-resolves those nodes to a path and metadata, never to base64 in memory.
-
-The `voice` command family casts a project's characters, keeps a pronunciation
-lexicon, and renders dialogue line by line. `voice cast set --project <id>
---character <id> --engine kokoro --voice af_heart` stores `voices.json`;
-`voice lexicon set --project <id> --term <text> --replacement <text>` stores
-`lexicon.json`. `voice render --project <id> --outline <id> --all` (or `--line
-<line-id>`) extracts `character: line` dialogue from the generated scenes,
-applies the lexicon, resolves exactly one cast voice per character, and sends each
-line to the Python service. The returned WAV is stored under `media/<asset-id>/`,
-linked to its scene, and recorded in `voice/manifest.json`; identical text with
-identical voice parameters is reused from that manifest without a second request.
-An uncast character or an unknown speaker is reported with its line id and does
-not stop the other lines. Speech synthesis, pitch and loudness normalization run
-only in Python; install the optional `kokoro` and `soundfile` packages there for
-the real engine, otherwise use `--engine fake-speech` explicitly.
 
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
@@ -779,6 +754,85 @@ unusable brief, record or configuration, `4` inference service failure, `5` doct
 problems, `130` cancelled with Ctrl+C. `validate` returns `3` for field or prompt-limit
 errors. Lint errors do not change the draft exit code:
 the draft and its record are still saved, and the findings say why it is weak.
+
+### Media production
+
+Media work is split: StoryForge decides what to produce and where it sits, and the
+Python service produces every pixel and sample. No image, speech, music, effect or
+video engine runs in this process; the `media-generation` tool above is a
+placeholder fixture, not an engine.
+
+```text
+StoryForge.App episode shots plan --project <slug> --outline <outline-id>
+StoryForge.App episode shots generate --project <slug> --outline <outline-id>
+    (--shot <shot-id> | --all)
+StoryForge.App episode shots style --project <slug>
+    [--style <text>] [--palette <text>] [--era <text>] [--aspect <text>]
+    [--reference <path>]
+StoryForge.App voice cast set --project <slug> --character <id> --engine <id>
+    --voice <id> [--rate <n>] [--pitch <n>] [--loudness <n>]
+StoryForge.App voice cast show --project <slug>
+StoryForge.App voice lexicon set --project <slug> --term <text> --replacement <text>
+StoryForge.App voice lexicon show --project <slug>
+StoryForge.App voice render --project <slug> --outline <id> (--line <id> | --all)
+StoryForge.App music plan|cues --project <slug> --outline <id>
+StoryForge.App music render --project <slug> --outline <id>
+    (--cue <cue-id> | --all) [--engine <id>]
+StoryForge.App sfx add --project <slug> --id <effect> --source <text>
+    --licence <text> --path <relative>
+StoryForge.App sfx list|validate --project <slug> [--profile personal|commercial]
+StoryForge.App sfx credits --project <slug> --outline <id>
+StoryForge.App sfx plan --project <slug> --outline <id>
+StoryForge.App sfx render --project <slug> --outline <id>
+    (--cue <cue-id> | --all) [--profile personal|commercial]
+    [--generate-missing <engine>] [--episode <slug>]
+StoryForge.App episode assemble --id <outline-id> --project <slug> --out <file.mp4>
+    [--fps <n>] [--loudness <lufs>]
+```
+
+`episode shots plan` turns the approved scene plan into a deterministic shot list
+(`shots.json`, `shots.md`) and `episode shots generate` renders one still for the
+named shot or every shot. `episode shots style` writes a style bible instead, and
+prints the stored one when called with no fields.
+
+`voice` casts a project's characters, keeps a pronunciation lexicon, and renders
+dialogue line by line. `voice cast set --project <id> --character <id> --engine
+kokoro --voice af_heart` stores `voices.json`; `voice lexicon set --project <id>
+--term <text> --replacement <text>` stores `lexicon.json`. `voice render --project
+<id> --outline <id> --all` (or `--line <line-id>`) extracts `character: line`
+dialogue from the generated scenes, applies the lexicon, resolves exactly one cast
+voice per character, and sends each line to the Python service. The returned WAV is
+stored under `media/<asset-id>/`, linked to its scene, and recorded in
+`voice/manifest.json`; identical text with identical voice parameters is reused
+from that manifest without a second request. An uncast character or an unknown
+speaker is reported with its line id and does not stop the other lines. Speech
+synthesis, pitch and loudness normalization run only in Python; install the
+optional `kokoro` and `soundfile` packages there for the real engine, otherwise
+use `--engine fake-speech` explicitly.
+
+`music plan` writes a deterministic cue sheet (`music/<scope>/cue-sheet.json`) and
+`music render` stores one result per cue (`music/<scope>/cues.json`). `sfx` stores
+licensed effects, plans placements per scene and renders them, refusing a placement
+that the selected licence profile does not allow.
+
+`episode assemble --out <file.mp4>` builds the timeline from the shot list, stills,
+voice manifest, cue sheet and effect plan, writes
+`assembly/<record-id>/timeline.json` with a Markdown view and content hash, then
+sends the timeline to the Python service, which renders the file with ffmpeg and
+returns a receipt. The C# side checks that receipt against the timeline's frame
+count and duration before reporting success. Without `--out`, `episode assemble`
+writes the episode text instead of a video. The timeline is deterministic and
+frame-quantised, so the same inputs always produce the same JSON and the same frame
+count.
+
+The media contract itself lives in the Python service
+(`POST /v1/media/generate`). `ProjectMediaRunner` sends the request through
+`IInferenceServiceClient`, stores each returned file append-only under
+`media/<asset-id>/asset.<ext>` with a `manifest.json`, writes the invocation record
+under `media/results/`, and records `image`, `audio` or `video` graph nodes linked
+to the input scene. Each result records the engine, model version, parameters,
+seed, licence and every input content hash. The artifact reader resolves those
+nodes to a path and metadata, never to base64 in memory.
 
 ### Jobs and batches
 
@@ -1183,8 +1237,9 @@ synchronous inference, streaming through `done`, a `404` envelope, and a clean s
   is not exercised by the live mock, which has a flat id.
 - Token counts are `int`, following the published schema. Only byte counts and model
   sizes are `int64`.
-- The service has no authentication, so the client has none. Adding auth is a transport
-  concern to add at the same boundary as the `HttpClient` registration.
+- Authentication is optional on both sides. `InferenceServiceOptions.BearerToken` is
+  sent as a Bearer token when set, and omitted entirely when it is unset, which is the
+  default because the service only checks keys when it is configured to.
 - Response enum additions are breaking for an already-deployed client; this is a
   contract policy documented in the root README, not something the client can absorb.
 - The client does not own metrics collection or health polling loops; both belong to
