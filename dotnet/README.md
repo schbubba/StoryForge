@@ -308,6 +308,28 @@ dotnet run --project src/StoryForge.App -- project context --project demo \
 dotnet run --project src/StoryForge.App -- project character delete --project demo --id mara
 ```
 
+When lint fails with errors from `banned_term`, `required_mention` or
+`too_many_scenes`, `draft` makes exactly one repair request with every error
+finding, including a length error when present. If that repair still has a length
+error, it expands the repaired draft up to twice. Length-only failures, and length
+plus non-typed errors such as a missing cast member or a truncated ending, expand
+directly. Candidates are ranked by lint result first: a longer draft never
+replaces a passing one, and an expansion that introduces a new error or a
+truncated ending is rejected. A second failure is recorded rather than retried
+indefinitely. If the repair request itself fails, the initial draft is kept and
+the failure is recorded with its reason. For a brief with typed constraints or a
+length target the first attempt is buffered so stdout and `draft.md` contain only
+the final attempt; briefs with neither keep the normal live stream.
+
+For `draft`, only the episode text goes to stdout; `validate`, `doctor` and `compare`
+write their reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
+lint findings and logs go to stderr, and no prompt or generated text is logged. Exit
+codes: `0` success, `1` the draft stream ended without a completion, `2` usage, `3`
+unusable brief, record or configuration, `4` inference service failure, `5` doctor found
+problems, `130` cancelled with Ctrl+C. `validate` returns `3` for field or prompt-limit
+errors. Lint errors do not change the draft exit code:
+the draft and its record are still saved, and the findings say why it is weak.
+
 ### Projects
 
 `project` manages the per-project SQLite database. It stores project identity,
@@ -732,28 +754,6 @@ image, voice or video engine. It writes a deterministic SVG still and a one-seco
 WAV tone under `media/`, with `media` graph nodes linked to the input scene and the
 `toolResult`. Select it explicitly with `--tool media-generation`; no media tool
 runs as part of the text pipeline.
-
-When lint fails with errors from `banned_term`, `required_mention` or
-`too_many_scenes`, `draft` makes exactly one repair request with every error
-finding, including a length error when present. If that repair still has a length
-error, it expands the repaired draft up to twice. Length-only failures, and length
-plus non-typed errors such as a missing cast member or a truncated ending, expand
-directly. Candidates are ranked by lint result first: a longer draft never
-replaces a passing one, and an expansion that introduces a new error or a
-truncated ending is rejected. A second failure is recorded rather than retried
-indefinitely. If the repair request itself fails, the initial draft is kept and
-the failure is recorded with its reason. For a brief with typed constraints or a
-length target the first attempt is buffered so stdout and `draft.md` contain only
-the final attempt; briefs with neither keep the normal live stream.
-
-For `draft`, only the episode text goes to stdout; `validate`, `doctor` and `compare`
-write their reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
-lint findings and logs go to stderr, and no prompt or generated text is logged. Exit
-codes: `0` success, `1` the draft stream ended without a completion, `2` usage, `3`
-unusable brief, record or configuration, `4` inference service failure, `5` doctor found
-problems, `130` cancelled with Ctrl+C. `validate` returns `3` for field or prompt-limit
-errors. Lint errors do not change the draft exit code:
-the draft and its record are still saved, and the findings say why it is weak.
 
 ### Media production
 
