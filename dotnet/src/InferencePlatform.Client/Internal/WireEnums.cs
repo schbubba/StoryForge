@@ -1,3 +1,4 @@
+using InferencePlatform.Contracts;
 using Contract = InferencePlatform.Contracts.Models;
 using Wire = InferencePlatform.Generated.Models;
 
@@ -129,4 +130,35 @@ internal static class WireEnums
         Contract.Capability.Penalties => Wire.Capability.Penalties,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown capability."),
     };
+
+    public static Wire.MediaModality ToWire(Contract.MediaModality value) => value switch
+    {
+        Contract.MediaModality.Image => Wire.MediaModality.Image,
+        Contract.MediaModality.Speech => Wire.MediaModality.Speech,
+        Contract.MediaModality.Music => Wire.MediaModality.Music,
+        Contract.MediaModality.SoundEffect => Wire.MediaModality.Sound_effect,
+        Contract.MediaModality.Video => Wire.MediaModality.Video,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown media modality."),
+    };
+
+    public static Contract.MediaModality ToContract(Wire.MediaModality? value) => value switch
+    {
+        Wire.MediaModality.Image => Contract.MediaModality.Image,
+        Wire.MediaModality.Speech => Contract.MediaModality.Speech,
+        Wire.MediaModality.Music => Contract.MediaModality.Music,
+        Wire.MediaModality.Sound_effect => Contract.MediaModality.SoundEffect,
+        Wire.MediaModality.Video => Contract.MediaModality.Video,
+        _ => throw new InferenceServiceException(
+            "The media response carries an unknown modality."),
+    };
+
+    public static Contract.MediaGenerationStatus ToContract(Wire.MediaStatus? value) =>
+        value is Wire.MediaStatus.Failed
+            ? Contract.MediaGenerationStatus.Failed
+            : Contract.MediaGenerationStatus.Succeeded;
+
+    public static Contract.MediaExecution ToContract(Wire.MediaExecution? value) =>
+        value is Wire.MediaExecution.Hosted
+            ? Contract.MediaExecution.Hosted
+            : Contract.MediaExecution.Local;
 }

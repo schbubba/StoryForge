@@ -68,6 +68,8 @@ public sealed class OpenApiContractTests
             ResolvePath(api.V1.Health.ToGetRequestInformation()),
             ResolvePath(api.V1.Inference.ToPostRequestInformation(body)),
             ResolvePath(api.V1.Inference.Stream.ToPostRequestInformation(body)),
+            ResolvePath(api.V1.Media.Generate.ToPostRequestInformation(
+                new Generated.Models.MediaRequest())),
             ResolvePath(api.V1.Metrics.ToGetRequestInformation()),
             ResolvePath(api.V1.Models.ToGetRequestInformation()),
             ResolvePath(api.V1.Models["__model__"].ToGetRequestInformation())

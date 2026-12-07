@@ -24,6 +24,7 @@ _PUBLIC_DETAIL_KEYS = frozenset(
         "context_window",
         "criteria",
         "environment_variable",
+        "engine_id",
         "errors",
         "exclusions",
         "finish_reason_raw",
@@ -33,8 +34,10 @@ _PUBLIC_DETAIL_KEYS = frozenset(
         "max_new_tokens",
         "max_output_tokens",
         "max_tokens",
+        "media_type",
         "message_index",
         "missing",
+        "modality",
         "package",
         "prompt_tokens",
         "providers",
@@ -235,6 +238,18 @@ class ModelLoadError(InferenceError):
     code = "model_load_failed"
     http_status = 502
     public_message = "The model could not be loaded"
+
+
+class MediaEngineNotFoundError(InferenceError):
+    code = "media_engine_not_found"
+    http_status = 404
+    public_message = "No media engine can serve this request"
+
+
+class MediaGenerationFailedError(InferenceError):
+    code = "media_generation_failed"
+    http_status = 502
+    public_message = "The media engine failed to generate the requested asset"
 
 
 class AdmissionRejectedError(InferenceError):

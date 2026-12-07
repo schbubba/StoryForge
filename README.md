@@ -14,8 +14,12 @@ inference service can require Bearer API keys with read, inference and admin
 scopes, and its runtime configuration now lives in a local SQLite database with
 admin read/update endpoints. StoryForge now has a
 small explicit tool contract, a project-draft character extraction tool, and
-deterministic placeholder media/audio output behind the same contract. M6
-model/provider management and M7 packaging and review UI remain complete.
+deterministic placeholder media/audio output behind the same contract. M9 media
+production has started: the Python service now owns validated media contracts,
+explicit engine selection and deterministic fake engines for stills, speech,
+music, effects and video, while StoryForge stores the returned assets with
+provenance. M6 model/provider management and M7 packaging and review UI remain
+complete.
 
 ## What it does
 
@@ -38,6 +42,11 @@ model/provider management and M7 packaging and review UI remain complete.
   provenance and graph links. Project drafts run deterministic character extraction,
   and `tool run` can process any recorded artifact; the media seam has a deterministic
   fake SVG/WAV provider.
+- **Media foundation:** media generation runs only in the Python service, which
+  owns the image, speech, music, effect and video contracts, engine selection and
+  fake engines. StoryForge sends one request, stores each returned asset under
+  `media/<asset-id>/` with a manifest, records linked `image`, `audio` or `video`
+  graph nodes and resolves them to a path and metadata.
 - **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
   interrupted work and allow cancellation from another process; `batch` runs a season
   of briefs with bounded concurrency, a durable per-item report, resume and optional

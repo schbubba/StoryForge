@@ -973,6 +973,389 @@
         "title": "Locality",
         "type": "string"
       },
+      "MediaArtifact": {
+        "additionalProperties": false,
+        "description": "One generated file, carried as bytes for the orchestrator to store.",
+        "properties": {
+          "artifact_type": {
+            "$ref": "#/components/schemas/MediaArtifactType"
+          },
+          "byte_length": {
+            "minimum": 1.0,
+            "title": "Byte Length",
+            "type": "integer"
+          },
+          "content_base64": {
+            "minLength": 1,
+            "title": "Content Base64",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "file_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "File Name",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1.0,
+            "title": "Height",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "media_type": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Media Type",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1.0,
+            "title": "Width",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "artifact_type",
+          "media_type",
+          "file_name",
+          "content_base64",
+          "byte_length"
+        ],
+        "title": "MediaArtifact",
+        "type": "object"
+      },
+      "MediaArtifactType": {
+        "description": "Persisted artifact kinds. Values are stable and shared with the app.",
+        "enum": [
+          "image",
+          "audio",
+          "video"
+        ],
+        "title": "MediaArtifactType",
+        "type": "string"
+      },
+      "MediaExecution": {
+        "description": "Where an engine runs. Never inferred from a URL.",
+        "enum": [
+          "local",
+          "hosted"
+        ],
+        "title": "MediaExecution",
+        "type": "string"
+      },
+      "MediaInput": {
+        "additionalProperties": false,
+        "description": "One immutable input version the engine may read.",
+        "properties": {
+          "artifact_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "content_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "version",
+          "artifact_type",
+          "content_hash"
+        ],
+        "title": "MediaInput",
+        "type": "object"
+      },
+      "MediaModality": {
+        "description": "What a request asks the engine to produce.",
+        "enum": [
+          "image",
+          "speech",
+          "music",
+          "sound_effect",
+          "video"
+        ],
+        "title": "MediaModality",
+        "type": "string"
+      },
+      "MediaProvenance": {
+        "additionalProperties": false,
+        "description": "Everything needed to reproduce or audit one generated asset.",
+        "properties": {
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "execution": {
+            "$ref": "#/components/schemas/MediaExecution"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/MediaInput"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Parameters",
+            "type": "object"
+          },
+          "seed": {
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine_id",
+          "engine_version",
+          "model_id",
+          "licence",
+          "execution",
+          "seed",
+          "inputs",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "MediaProvenance",
+        "type": "object"
+      },
+      "MediaRequest": {
+        "additionalProperties": false,
+        "description": "One media generation request, independent of any engine.\n\n``prompt`` is the creative direction; ``text`` is the exact line to speak\nwhen the modality is speech. Dimensions, duration, sample rate and voice are\noptional: an engine applies and then reports its own defaults in the\nresponse provenance.",
+        "properties": {
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 600.0,
+            "title": "Duration Seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "engine": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Engine",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "maximum": 8192.0,
+            "minimum": 16.0,
+            "title": "Height",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/MediaInput"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "modality": {
+            "$ref": "#/components/schemas/MediaModality"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 32,
+            "title": "Parameters",
+            "type": "object"
+          },
+          "prompt": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sample_rate_hz": {
+            "maximum": 192000.0,
+            "minimum": 8000.0,
+            "title": "Sample Rate Hz",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "seed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "style": {
+            "maxLength": 512,
+            "title": "Style",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "maxLength": 100000,
+            "title": "Text",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voice_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Voice Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "maximum": 8192.0,
+            "minimum": 16.0,
+            "title": "Width",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "modality",
+          "prompt",
+          "inputs"
+        ],
+        "title": "MediaRequest",
+        "type": "object"
+      },
+      "MediaResponse": {
+        "additionalProperties": false,
+        "description": "A stored-once media result handed to the orchestrator.",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/MediaArtifact"
+            },
+            "minItems": 1,
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "contract_version": {
+            "default": "1.0.0",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "modality": {
+            "$ref": "#/components/schemas/MediaModality"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/MediaProvenance"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MediaStatus",
+            "default": "succeeded"
+          }
+        },
+        "required": [
+          "request_id",
+          "modality",
+          "artifacts",
+          "provenance"
+        ],
+        "title": "MediaResponse",
+        "type": "object"
+      },
+      "MediaStatus": {
+        "enum": [
+          "succeeded",
+          "failed"
+        ],
+        "title": "MediaStatus",
+        "type": "string"
+      },
       "MessageRole": {
         "enum": [
           "system",
@@ -2989,6 +3372,129 @@
           }
         ],
         "summary": "Stream inference as Server-Sent Events"
+      }
+    },
+    "/v1/media/generate": {
+      "post": {
+        "operationId": "generate_media_v1_media_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body exceeds the configured maximum size"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Generate an image, speech, music, effect or video asset"
       }
     },
     "/v1/metrics": {

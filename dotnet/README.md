@@ -733,6 +733,16 @@ WAV tone under `media/`, with `media` graph nodes linked to the input scene and 
 `toolResult`. Select it explicitly with `--tool media-generation`; no media tool
 runs as part of the text pipeline.
 
+The M9 media contract lives in the Python service
+(`POST /v1/media/generate`); no image, voice, music, effect or video engine runs
+in this process. `ProjectMediaRunner` sends the request through
+`IInferenceServiceClient`, stores each returned file append-only under
+`media/<asset-id>/asset.<ext>` with a `manifest.json`, writes the invocation
+record under `media/results/`, and records `image`, `audio` or `video` graph
+nodes linked to the input scene. Each result records the engine, model version,
+parameters, seed, licence and every input content hash. The artifact reader
+resolves those nodes to a path and metadata, never to base64 in memory.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

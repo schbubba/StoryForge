@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from ..configuration.settings import ServiceSettings
 from ..contracts.models import ModelInfo, ProviderInfo
 from ..contracts.requests import LoadModelOptions
+from ..media import MediaEngine, MediaEngineCatalog, MediaService, default_media_engines
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
@@ -34,6 +35,7 @@ class ServiceContainer:
     capabilities: CapabilityService
     selection: ModelSelectionService
     inference: InferenceService
+    media: MediaService
     metrics: MetricsRegistry
     config_store: RuntimeConfigStore | None = None
     api_keys: ApiKeyStore | None = None
@@ -73,6 +75,7 @@ async def build_container(
     settings: ServiceSettings,
     providers: Sequence[InferenceProvider] | None = None,
     *,
+    media_engines: Sequence[MediaEngine] | None = None,
     config_store: RuntimeConfigStore | None = None,
     api_keys: ApiKeyStore | None = None,
     auth: AuthService | None = None,
@@ -99,6 +102,11 @@ async def build_container(
         metrics=metrics,
         settings=settings,
     )
+    media = MediaService(
+        MediaEngineCatalog(
+            media_engines if media_engines is not None else default_media_engines()
+        )
+    )
     container = ServiceContainer(
         settings=settings,
         providers=registry,
@@ -107,6 +115,7 @@ async def build_container(
         capabilities=capabilities,
         selection=selection,
         inference=inference,
+        media=media,
         metrics=metrics,
         config_store=config_store,
         api_keys=api_keys,

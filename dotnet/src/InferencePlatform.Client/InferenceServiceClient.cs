@@ -330,6 +330,28 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
         }
     }
 
+    public async Task<MediaGenerationResult> GenerateMediaAsync(
+        MediaGenerationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var information = _api.V1.Media.Generate
+            .ToPostRequestInformation(WireMapper.ToWire(request));
+        var model = await GetJsonAsync<G.MediaResponse>(
+            information, "generate media", cancellationToken).ConfigureAwait(false);
+        var result = WireMapper.ToContract(model);
+
+        _logger.LogInformation(
+            "Media generated: request={RequestId} engine={EngineId} modality={Modality} artifacts={ArtifactCount}",
+            result.RequestId,
+            result.Provenance.EngineId,
+            result.Modality,
+            result.Artifacts.Count);
+
+        return result;
+    }
+
     public async Task<string> GetMetricsAsync(CancellationToken cancellationToken = default)
     {
         var request = _api.V1.Metrics.ToGetRequestInformation();

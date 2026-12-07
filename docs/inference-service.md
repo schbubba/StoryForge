@@ -528,6 +528,7 @@ the committed `openapi.json` is the same schema.
 | GET | `/v1/capabilities` | Aggregated provider/model capability report |
 | POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
 | POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
+| POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted |

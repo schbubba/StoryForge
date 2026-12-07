@@ -149,6 +149,30 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
             : Task.FromResult(InferenceResult);
     }
 
+    /// <summary>Result returned by <see cref="GenerateMediaAsync"/>; unset throws.</summary>
+    public MediaGenerationResult? MediaResult { get; set; }
+
+    /// <summary>Optional handler that takes precedence over <see cref="MediaResult"/>.</summary>
+    public Func<MediaGenerationRequest, CancellationToken, Task<MediaGenerationResult>>?
+        MediaHandler { get; set; }
+
+    public MediaGenerationRequest? LastMediaRequest { get; private set; }
+
+    public Task<MediaGenerationResult> GenerateMediaAsync(
+        MediaGenerationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        LastMediaRequest = request;
+        if (MediaHandler is not null)
+        {
+            return MediaHandler(request, cancellationToken);
+        }
+
+        return MediaResult is null
+            ? throw new NotSupportedException()
+            : Task.FromResult(MediaResult);
+    }
+
     public Task<string> GetMetricsAsync(CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 }

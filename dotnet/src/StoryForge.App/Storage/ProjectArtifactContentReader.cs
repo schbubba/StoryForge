@@ -15,7 +15,22 @@ public sealed record ProjectArtifactContent(
     ArtifactNode Node,
     string Text,
     StoredRevision? Revision,
-    JsonElement? Structured = null);
+    JsonElement? Structured = null,
+    ProjectMediaContent? Media = null);
+
+/// <summary>
+/// A resolved media node: where the file is and what it is. The bytes stay on
+/// disk; callers that need them open the path.
+/// </summary>
+public sealed record ProjectMediaContent(
+    string MediaId,
+    string Path,
+    string MediaType,
+    string ContentHash,
+    long ByteLength,
+    double? DurationSeconds,
+    int? Width,
+    int? Height);
 
 /// <summary>
 /// Reads one graph node. Revision results live in the revision store; episode
@@ -121,6 +136,13 @@ public sealed class ProjectArtifactContentReader
                 $"Media '{recordId}' is missing for artifact '{node.Ref}'.");
         }
 
+        if (ArtifactTypes.IsMedia(node.ArtifactType))
+        {
+            return await ReadMediaAssetAsync(
+                    projectDirectory, node, recordId, contentHash, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         if (string.Equals(node.ArtifactType, ArtifactTypes.ToolResult, StringComparison.Ordinal))
         {
             var path = Path.Combine(
@@ -196,6 +218,68 @@ public sealed class ProjectArtifactContentReader
             .ConfigureAwait(false);
         return reports.LastOrDefault(stored => string.Equals(
             stored.Report.Artifact.ContentHash, contentHash, StringComparison.Ordinal));
+    }
+
+    private async Task<ProjectArtifactContent> ReadMediaAssetAsync(
+        string projectDirectory,
+        ArtifactNode node,
+        string recordId,
+        string contentHash,
+        CancellationToken cancellationToken)
+    {
+        var manifest = await new MediaArtifactStore(_clock)
+            .ReadManifestAsync(projectDirectory, recordId, cancellationToken)
+            .ConfigureAwait(false);
+        if (manifest is null)
+        {
+            throw new InvalidDataException(
+                $"Media asset '{recordId}' is missing for artifact '{node.Ref}'.");
+        }
+
+        if (!string.Equals(
+                manifest.Asset.ArtifactType, node.ArtifactType, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Media asset '{recordId}' is a '{manifest.Asset.ArtifactType}', "
+                + $"not a '{node.ArtifactType}'.");
+        }
+
+        if (!string.Equals(
+                manifest.Asset.ContentHash, contentHash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Media asset '{recordId}' does not match artifact '{node.Ref}'.");
+        }
+
+        var path = MediaArtifactStore.PathFor(
+            projectDirectory, manifest.Asset.MediaId, manifest.Asset.FileName);
+        if (!File.Exists(path))
+        {
+            throw new InvalidDataException(
+                $"Media file for '{recordId}' is missing at '{path}'.");
+        }
+
+        var length = new FileInfo(path).Length;
+        if (length != manifest.Asset.ByteLength)
+        {
+            throw new InvalidDataException(
+                $"Media file for '{recordId}' is {length} bytes, "
+                + $"not the recorded {manifest.Asset.ByteLength}.");
+        }
+
+        return new ProjectArtifactContent(
+            node,
+            string.Empty,
+            Revision: null,
+            Media: new ProjectMediaContent(
+                manifest.Asset.MediaId,
+                path,
+                manifest.Asset.MediaType,
+                manifest.Asset.ContentHash,
+                manifest.Asset.ByteLength,
+                manifest.Asset.DurationSeconds,
+                manifest.Asset.Width,
+                manifest.Asset.Height));
     }
 
     private async Task<ProjectArtifactContent> ReadBriefAsync(
