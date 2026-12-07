@@ -203,7 +203,7 @@ public sealed class BatchCommandTests
                 output,
                 TextWriter.Null);
 
-            Assert.Equal(0, exitCode);
+            Assert.True(exitCode == 0, output.ToString());
             Assert.Contains(
                 "sampled=1 unsampled=1 sampleFailed=0",
                 output.ToString(),
