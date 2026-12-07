@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace StoryForge.Core.Episodes;
 
 /// <summary>
-/// Parses the planner's JSON response into the outline and scene artifacts that
-/// are sent to the drafting prompt and persisted with the run.
+/// Parses the planner's JSON response into the outline and scene-beat artifacts
+/// that are sent to the drafting prompt and persisted with the run.
 /// </summary>
 public static class EpisodePlanParser
 {

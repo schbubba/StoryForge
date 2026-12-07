@@ -6,8 +6,8 @@ using StoryForge.Core.Context;
 namespace StoryForge.Core.Episodes;
 
 /// <summary>
-/// Generates the episode outline and scene drafts through one non-streaming
-/// inference request.
+/// Generates the episode outline and scene beats through one non-streaming
+/// inference request, then reports the plan stage's provenance.
 /// </summary>
 /// <remarks>
 /// The planner output is parsed before drafting starts. A plan that was cut off
@@ -21,24 +21,28 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
     private readonly IInferenceServiceClient _client;
     private readonly EpisodePromptBuilder _promptBuilder;
     private readonly DraftingOptions _options;
+    private readonly TimeProvider _clock;
 
     public EpisodePlanningService(
         IInferenceServiceClient client,
         EpisodePromptBuilder promptBuilder,
-        DraftingOptions options)
+        DraftingOptions options,
+        TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(promptBuilder);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(clock);
 
         options.Validate();
 
         _client = client;
         _promptBuilder = promptBuilder;
         _options = options;
+        _clock = clock;
     }
 
-    public async Task<EpisodeArtifacts> PlanAsync(
+    public async Task<EpisodePlanStageResult> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
         EpisodeContextBundle? context = null,
@@ -46,9 +50,10 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
     {
         ArgumentNullException.ThrowIfNull(brief);
 
+        var messages = _promptBuilder.BuildPlan(brief, context);
         var request = new InferenceRequest
         {
-            Messages = _promptBuilder.BuildPlan(brief, context),
+            Messages = messages,
             Model = target?.ModelId,
             Provider = target?.ProviderId,
             Parameters = new GenerationParameters
@@ -93,6 +98,14 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
                 $"The episode plan cannot be drafted: {exception.Message}", exception);
         }
 
-        return plan;
+        return new EpisodePlanStageResult(
+            plan,
+            GenerationStageProvenance.ForPlan(
+                result,
+                messages,
+                EpisodePromptBuilder.PlanVersion,
+                target,
+                request.Parameters,
+                _clock.GetUtcNow()));
     }
 }

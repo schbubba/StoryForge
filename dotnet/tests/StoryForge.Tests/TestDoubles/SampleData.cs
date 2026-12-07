@@ -89,6 +89,33 @@ internal static class SampleData
         },
     };
 
+    public static EpisodePlanStageResult PlanStage(
+        EpisodeArtifacts? plan = null) => new(
+        plan ?? Plan(),
+        new GenerationStageProvenance
+        {
+            Stage = GenerationStageKind.Plan,
+            PromptVersion = EpisodePromptBuilder.PlanVersion,
+            PromptHash = new string('a', 64),
+            RequestId = "req_plan",
+            ProviderId = "mock",
+            ModelId = "mock-7b",
+            FinishReason = FinishReason.Stop,
+            Usage = new TokenUsage
+            {
+                PromptTokens = 40,
+                CompletionTokens = 30,
+                TotalTokens = 70,
+            },
+            RequestedProviderId = "mock",
+            RequestedModelId = "mock-7b",
+            RequestedMaxTokens = 1680 + DraftingOptions.PlanOutlineTokens,
+            Temperature = 0.7,
+            Seed = 42,
+            CreatedAt = Now,
+            ArtifactTypes = new[] { "outline", "scene" },
+        });
+
     public static string PlanJson() =>
         "{\"outline\":"
         + System.Text.Json.JsonSerializer.Serialize(Plan().Outline)

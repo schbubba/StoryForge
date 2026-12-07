@@ -191,7 +191,7 @@ public sealed class EpisodePromptBuilderTests
         Assert.Contains("Scene 1:\nThe switchboard hums", user, StringComparison.Ordinal);
         Assert.Contains("Scene 2:\nThe voice asks", user, StringComparison.Ordinal);
         Assert.Contains(
-            "Draft the complete episode from this outline and these scene drafts.",
+            "Draft the complete episode from this outline and these scene beats.",
             user,
             StringComparison.Ordinal);
         Assert.True(
@@ -209,6 +209,8 @@ public sealed class EpisodePromptBuilderTests
         var user = messages[1].Content!;
         Assert.Contains("\"outline\"", system, StringComparison.Ordinal);
         Assert.Contains("\"scenes\"", system, StringComparison.Ordinal);
+        Assert.Contains("array of scene beats", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("complete scene drafts", system, StringComparison.Ordinal);
         Assert.Contains("Return only one JSON object", system, StringComparison.Ordinal);
         Assert.Contains("Title: The Quiet Part", user, StringComparison.Ordinal);
         Assert.Contains("Create the episode plan now.", user, StringComparison.Ordinal);
@@ -223,7 +225,7 @@ public sealed class EpisodePromptBuilderTests
         var user = _builder.BuildPlan(brief)[1].Content!;
 
         Assert.Contains(
-            "Length plan: target 840 words (630 to 1050); plan 6 complete scenes of about 140 words each.",
+            "Length plan: target 840 words (630 to 1050); plan 6 scene beats. The drafting stage will expand them into full scenes of about 140 words each.",
             user,
             StringComparison.Ordinal);
     }
@@ -246,11 +248,11 @@ public sealed class EpisodePromptBuilderTests
             user,
             StringComparison.Ordinal);
         Assert.Contains(
-            "Expand the 6 scene drafts into full scenes of about 140 words each.",
+            "Expand the 6 scene beats into full scenes of about 140 words each.",
             user,
             StringComparison.Ordinal);
         Assert.Contains(
-            "The scene drafts are beats, not finished prose",
+            "The scene beats are plans, not finished prose",
             user,
             StringComparison.Ordinal);
     }

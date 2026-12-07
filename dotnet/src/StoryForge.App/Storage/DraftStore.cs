@@ -12,6 +12,8 @@ namespace StoryForge.App.Storage;
 /// Writes one directory per drafting run: <c>draft.md</c> for the text,
 /// <c>record.json</c> for the brief, provenance, lint result, prompt version and
 /// content manifest, and <c>outline.md</c> plus one <c>scene-NN.md</c> per scene.
+/// The plan stage is written first, with <c>plan-stage.json</c>, so it survives a
+/// later draft-stage failure.
 /// </summary>
 /// <remarks>
 /// Files are deliberate for now. History, diffing and comparison need no schema,
@@ -23,6 +25,7 @@ public sealed class DraftStore
     private const string OutlineFileName = "outline.md";
     private const string SceneFilePrefix = "scene-";
     private const string RecordFileName = "record.json";
+    private const string PlanStageFileName = "plan-stage.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -94,7 +97,7 @@ public sealed class DraftStore
     /// planned outline and scene files. The artifacts are written before the
     /// record so a failed artifact write does not leave a record without them.
     /// </summary>
-    public async Task<StoredDraft> SaveAsync(
+    public Task<StoredDraft> SaveAsync(
         EpisodeBrief brief,
         EpisodeDraft draft,
         LintReport lint,
@@ -102,7 +105,120 @@ public sealed class DraftStore
         IReadOnlyList<DraftAttempt>? attempts,
         DraftRecordScope scope,
         EpisodeArtifacts? artifacts,
+        CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(
+            brief,
+            draft,
+            lint,
+            promptVersion,
+            attempts,
+            scope,
+            artifacts,
+            planStage: null,
+            cancellationToken);
+
+    /// <summary>
+    /// Completes a run whose plan stage is already on disk. The draft and record
+    /// are written into the same directory, so a plan that survived a failed draft
+    /// is not duplicated or overwritten.
+    /// </summary>
+    public Task<StoredDraft> SaveAsync(
+        EpisodeBrief brief,
+        EpisodeDraft draft,
+        LintReport lint,
+        string promptVersion,
+        IReadOnlyList<DraftAttempt>? attempts,
+        DraftRecordScope scope,
+        StoredPlanStage planStage,
+        CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(
+            brief,
+            draft,
+            lint,
+            promptVersion,
+            attempts,
+            scope,
+            planStage.Artifacts,
+            planStage,
+            cancellationToken);
+
+    /// <summary>
+    /// Writes the plan stage before drafting starts. The plan files and stage
+    /// metadata are durable even if the later draft stage fails or is cancelled.
+    /// </summary>
+    public async Task<StoredPlanStage> SavePlanStageAsync(
+        EpisodeArtifacts artifacts,
+        GenerationStageProvenance provenance,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(artifacts);
+        ArgumentNullException.ThrowIfNull(provenance);
+
+        if (provenance.Stage != GenerationStageKind.Plan)
+        {
+            throw new ArgumentException(
+                "The stored plan stage must have the Plan stage kind.", nameof(provenance));
+        }
+
+        if (string.IsNullOrWhiteSpace(provenance.PromptVersion)
+            || string.IsNullOrWhiteSpace(provenance.PromptHash))
+        {
+            throw new ArgumentException(
+                "The plan stage requires a prompt version and hash.", nameof(provenance));
+        }
+
+        if (artifacts.Scenes.Count == 0)
+        {
+            throw new ArgumentException(
+                "Episode artifacts require at least one scene.", nameof(artifacts));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var now = _clock.GetUtcNow();
+        var directory = UniqueDirectory(now, provenance.RequestId);
+        var staging = directory + ".tmp-" + Guid.NewGuid().ToString("N");
+        System.IO.Directory.CreateDirectory(staging);
+
+        try
+        {
+            await WriteEpisodeArtifactsAsync(staging, artifacts, cancellationToken)
+                .ConfigureAwait(false);
+
+            var stagePath = Path.Combine(staging, PlanStageFileName);
+            await File.WriteAllTextAsync(
+                    stagePath,
+                    JsonSerializer.Serialize(ToStageDocument(provenance), JsonOptions),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            System.IO.Directory.Move(staging, directory);
+            return new StoredPlanStage(
+                directory,
+                Path.Combine(directory, PlanStageFileName),
+                artifacts);
+        }
+        catch
+        {
+            if (System.IO.Directory.Exists(staging))
+            {
+                System.IO.Directory.Delete(staging, recursive: true);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<StoredDraft> SaveCoreAsync(
+        EpisodeBrief brief,
+        EpisodeDraft draft,
+        LintReport lint,
+        string promptVersion,
+        IReadOnlyList<DraftAttempt>? attempts,
+        DraftRecordScope scope,
+        EpisodeArtifacts? artifacts,
+        StoredPlanStage? planStage,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(draft);
@@ -110,14 +226,15 @@ public sealed class DraftStore
         ArgumentException.ThrowIfNullOrWhiteSpace(promptVersion);
         ArgumentNullException.ThrowIfNull(scope);
 
-        if (artifacts is not null && artifacts.Scenes.Count == 0)
+        var effectiveArtifacts = planStage?.Artifacts ?? artifacts;
+        if (effectiveArtifacts is not null && effectiveArtifacts.Scenes.Count == 0)
         {
             throw new ArgumentException(
                 "Episode artifacts require at least one scene.", nameof(artifacts));
         }
 
         var now = _clock.GetUtcNow();
-        var directory = UniqueDirectory(now, draft.RequestId);
+        var directory = planStage?.Directory ?? UniqueDirectory(now, draft.RequestId);
         System.IO.Directory.CreateDirectory(directory);
 
         var textPath = Path.Combine(directory, TextFileName);
@@ -125,9 +242,9 @@ public sealed class DraftStore
 
         await File.WriteAllTextAsync(textPath, draft.Text, cancellationToken).ConfigureAwait(false);
 
-        if (artifacts is not null)
+        if (planStage is null && effectiveArtifacts is not null)
         {
-            await WriteEpisodeArtifactsAsync(directory, artifacts, cancellationToken)
+            await WriteEpisodeArtifactsAsync(directory, effectiveArtifacts, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -141,7 +258,7 @@ public sealed class DraftStore
             ArtifactType = scope.ArtifactType,
             ParentArtifactId = scope.ParentArtifactId,
             ParentArtifactVersion = scope.ParentArtifactVersion,
-            Files = BuildManifest(scope.ArtifactType, artifacts),
+            Files = BuildManifest(scope.ArtifactType, effectiveArtifacts),
             Brief = brief,
             Draft = draft,
             Lint = lint,
@@ -845,7 +962,9 @@ public sealed class DraftStore
         return tail.ToLowerInvariant();
     }
 
-    private static StoredRecordDocument ToDocument(DraftRecord record, string textFile) => new(
+    private static StoredRecordDocument ToDocument(
+        DraftRecord record,
+        string textFile) => new(
         record.SchemaVersion,
         record.Id,
         record.CreatedAt,
@@ -936,6 +1055,34 @@ public sealed class DraftStore
                         attempt.Failure.StatusCode))).ToArray(),
         ToLintDocument(record.Lint));
 
+    private static StoredStageDocument ToStageDocument(GenerationStageProvenance stage) => new(
+        stage.Stage.ToString(),
+        stage.PromptVersion,
+        stage.PromptHash,
+        stage.RequestId,
+        stage.ProviderId,
+        stage.ModelId,
+        stage.FinishReason.ToString(),
+        stage.Usage is null
+            ? null
+            : new StoredUsageDocument(
+                stage.Usage.PromptTokens,
+                stage.Usage.CompletionTokens,
+                stage.Usage.TotalTokens),
+        stage.RequestedProviderId,
+        stage.RequestedModelId,
+        stage.RequestedMaxTokens,
+        stage.Temperature,
+        stage.Seed,
+        stage.DurationMs is null && stage.FirstTokenMs is null
+            ? null
+            : new StoredTimingDocument(stage.DurationMs, stage.FirstTokenMs),
+        stage.ProviderVersion is null && stage.Backend is null && stage.Device is null
+            ? null
+            : new StoredEngineDocument(stage.ProviderVersion, stage.Backend, stage.Device),
+        stage.CreatedAt,
+        stage.ArtifactTypes.ToArray());
+
     private static StoredLintDocument ToLintDocument(LintReport lint) => new(
         lint.Passed,
         lint.WordCount,
@@ -974,6 +1121,25 @@ internal sealed record StoredRequestDocument(
     double? Temperature,
     int? Seed,
     string? PromptHash);
+
+internal sealed record StoredStageDocument(
+    string Stage,
+    string PromptVersion,
+    string PromptHash,
+    string RequestId,
+    string ProviderId,
+    string ModelId,
+    string FinishReason,
+    StoredUsageDocument? Usage,
+    string? RequestedProviderId,
+    string? RequestedModelId,
+    int? RequestedMaxTokens,
+    double? Temperature,
+    int? Seed,
+    StoredTimingDocument? Timing,
+    StoredEngineDocument? Engine,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<string> ArtifactTypes);
 
 internal sealed record StoredBriefDocument(
     string Title,

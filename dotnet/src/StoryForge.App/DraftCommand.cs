@@ -10,14 +10,14 @@ using StoryForge.Core.Episodes;
 namespace StoryForge.App;
 
 /// <summary>
-/// Runs the drafting use case for one brief file: generate the outline and scene
-/// drafts, stream the episode to the caller's output, then write a durable record,
-/// lint findings and provenance to diagnostics.
+/// Runs the drafting use case for one brief file: generate and persist the plan
+/// stage, stream the draft stage to the caller's output, then write a durable
+/// record, lint findings and per-stage provenance to diagnostics.
 /// </summary>
 public sealed class DraftCommand
 {
     private readonly IEpisodeDraftingService _drafting;
-    private readonly IEpisodePlanningService _planning;
+    private readonly EpisodeGenerationPipeline _pipeline;
     private readonly DraftLinter _linter;
     private readonly DraftStore _store;
 
@@ -33,7 +33,7 @@ public sealed class DraftCommand
         ArgumentNullException.ThrowIfNull(store);
 
         _drafting = drafting;
-        _planning = planning;
+        _pipeline = new EpisodeGenerationPipeline(planning, drafting);
         _linter = linter;
         _store = store;
     }
@@ -145,26 +145,66 @@ public sealed class DraftCommand
             EpisodeLength.DefaultWordsPerMinute) is not null;
         var bufferOutput = typedConstraintsExist || lengthTargetExists;
 
-        // The outline and scene drafts are generated first and are the inputs
-        // for the episode draft. The same plan is persisted unchanged with the
-        // record, so the graph never contains a post-draft derivation.
-        var plan = await _planning
-            .PlanAsync(brief, target, context, cancellationToken)
+        // The plan stage finishes and is persisted before drafting starts. A
+        // later failure or cancellation therefore leaves the outline and scene
+        // beats intact instead of discarding completed work.
+        EpisodePlanStageResult planStage;
+        try
+        {
+            planStage = await _pipeline
+                .PlanAsync(brief, target, context, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            await error.WriteLineAsync($"stage=plan failed: {exception.Message}")
+                .ConfigureAwait(false);
+            throw;
+        }
+
+        var plan = planStage.Artifacts;
+        var storedPlan = await store
+            .SavePlanStageAsync(plan, planStage.Provenance, cancellationToken)
             .ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // A typed constraint or a length target can trigger a replacement draft,
         // so hold the first attempt back until the final one is known. Briefs
         // with neither keep the normal live stream.
-        var initial = await CollectAsync(
-                _drafting.DraftAsync(brief, plan, target, context, cancellationToken),
-                bufferOutput ? null : output,
-                cancellationToken)
-            .ConfigureAwait(false);
+        EpisodeDraft? initial;
+        try
+        {
+            initial = await _pipeline
+                .DraftAsync(
+                    brief,
+                    plan,
+                    target,
+                    context,
+                    bufferOutput ? null : text => new ValueTask(output.WriteAsync(text)),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            await error.WriteLineAsync($"stage=draft failed: {exception.Message}")
+                .ConfigureAwait(false);
+            throw;
+        }
 
         if (initial is null)
         {
             await output.WriteLineAsync().ConfigureAwait(false);
-            await error.WriteLineAsync("The draft stream ended without a completed draft.")
+            await error.WriteLineAsync(
+                    "stage=draft: the stream ended without a completed draft.")
                 .ConfigureAwait(false);
             return 1;
         }
@@ -181,8 +221,8 @@ public sealed class DraftCommand
 
         await output.WriteLineAsync().ConfigureAwait(false);
 
-        // Every draft persists the same outline and scene text that seeded the
-        // drafting prompt, including flat drafts; the record manifest names them.
+        // The plan files and their provenance are already on disk. The record
+        // carries the kept draft's prompt version and its own provenance.
         var stored = await store
             .SaveAsync(
                 brief,
@@ -191,7 +231,7 @@ public sealed class DraftCommand
                 outcome.PromptVersion,
                 outcome.Attempts,
                 scope,
-                plan,
+                storedPlan,
                 cancellationToken)
             .ConfigureAwait(false);
 

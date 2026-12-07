@@ -29,13 +29,19 @@ public sealed class EpisodePromptBuilder
     public const int MaxContextPromptCharacters = 24_000;
 
     /// <summary>
+    /// Identifier recorded with the plan stage. Bump it whenever the planning
+    /// instructions or the plan rendering change.
+    /// </summary>
+    public const string PlanVersion = "episode-plan-v8";
+
+    /// <summary>
     /// Identifier recorded with every initial draft. Bump it whenever the
     /// instructions or the brief rendering change, so results map to a template.
     /// </summary>
-    public const string Version = "episode-v7";
+    public const string Version = "episode-v8";
 
     /// <summary>Identifier recorded when a draft was repaired or expanded.</summary>
-    public const string RepairVersion = "episode-repair-v7";
+    public const string RepairVersion = "episode-repair-v8";
 
     /// <summary>Preferred number of words in one planned scene when distributing a target.</summary>
     private const int PreferredWordsPerScene = 140;
@@ -64,9 +70,9 @@ public sealed class EpisodePromptBuilder
         + "Return only one JSON object with no markdown fences or commentary.\n"
         + "The object must have exactly these keys:\n"
         + "\"outline\": a concise prose outline of the episode.\n"
-        + "\"scenes\": an array of complete scene drafts in order, each a string of prose.\n"
-        + "Each scene must be complete prose, not a summary. Do not include scene dividers or headings.\n"
-        + "When the brief gives a length, the complete scenes together must meet it; give every scene its full share of the words.\n"
+        + "\"scenes\": an array of scene beats in order, each a concise string, not full prose.\n"
+        + "Each beat should name the scene's objective, who is present and the key action or turn. Do not include scene dividers or headings.\n"
+        + "Plan enough beats to cover the episode; the drafting stage expands every beat into complete prose and meets the requested length.\n"
         + "Use no more scenes than the brief allows.";
 
     /// <summary>Builds the system and user messages for one brief.</summary>
@@ -87,7 +93,7 @@ public sealed class EpisodePromptBuilder
             LimitFor(context));
     }
 
-    /// <summary>Builds the planning prompt for an episode outline and scene drafts.</summary>
+    /// <summary>Builds the planning prompt for an episode outline and scene beats.</summary>
     public IReadOnlyList<ChatMessage> BuildPlan(
         EpisodeBrief brief,
         EpisodeContextBundle? context = null)
@@ -103,7 +109,7 @@ public sealed class EpisodePromptBuilder
     }
 
     /// <summary>
-    /// Builds the drafting prompt from the generated outline and scene drafts.
+    /// Builds the drafting prompt from the generated outline and scene beats.
     /// The same values are persisted as the run's outline and scene artifacts.
     /// </summary>
     /// <exception cref="ArgumentException">
@@ -125,8 +131,8 @@ public sealed class EpisodePromptBuilder
             .Append('\n');
         AppendPlanText(plan, user);
         AppendDraftLengthGuidance(brief, plan.Scenes.Count, user);
-        user.Append("Draft the complete episode from this outline and these scene drafts. ")
-            .Append("Keep the scene order and every event, and make the result read as continuous prose. ")
+        user.Append("Draft the complete episode from this outline and these scene beats. ")
+            .Append("Expand each beat into full prose, keep the scene order and every event, and make the result read as continuous prose. ")
             .Append("Return only the episode text: no title, headings, notes or commentary.");
 
         return Compose(Instructions, user.ToString(), LimitFor(context));
@@ -413,8 +419,8 @@ public sealed class EpisodePromptBuilder
 
         return "\nLength plan: target " + Invariant(target) + " words ("
             + Invariant(minimum) + " to " + Invariant(maximum) + "); plan "
-            + Invariant(scenes) + " complete scenes of about " + Invariant(perScene)
-            + " words each.\n";
+            + Invariant(scenes) + " scene beats. The drafting stage will expand them "
+            + "into full scenes of about " + Invariant(perScene) + " words each.\n";
     }
 
     private static void AppendDraftLengthGuidance(
@@ -434,8 +440,8 @@ public sealed class EpisodePromptBuilder
         user.Append("The finished episode must be between ").Append(Invariant(minimum))
             .Append(" and ").Append(Invariant(maximum)).Append(" words; aim for ")
             .Append(Invariant(target)).Append(". Expand the ").Append(Invariant(sceneCount))
-            .Append(" scene drafts into full scenes of about ").Append(Invariant(perScene))
-            .Append(" words each. The scene drafts are beats, not finished prose: do not ")
+            .Append(" scene beats into full scenes of about ").Append(Invariant(perScene))
+            .Append(" words each. The scene beats are plans, not finished prose: do not ")
             .Append("summarize them or copy them as short paragraphs. Do not repeat a ")
             .Append("sentence, image or event; every paragraph must add new action, dialogue ")
             .Append("or detail. ");

@@ -1,4 +1,5 @@
 using StoryForge.Core.Drafts;
+using StoryForge.Core.Episodes;
 
 namespace StoryForge.App.Storage;
 
@@ -8,3 +9,9 @@ public sealed record StoredDraft(
     string RecordPath,
     string TextPath,
     DraftRecord Record);
+
+/// <summary>The durable plan stage written before the draft stage starts.</summary>
+public sealed record StoredPlanStage(
+    string Directory,
+    string StagePath,
+    EpisodeArtifacts Artifacts);
