@@ -666,6 +666,29 @@ export and publishing must use: it exits `0` only when the current content hash
 is approved and exits `3` otherwise. Regenerating or editing an artifact
 therefore makes an old approval stale instead of silently inheriting it.
 
+### Continuity
+
+```text
+StoryForge.App qa continuity --project <slug> --id <episode-or-record-id>
+    [--scene <scene-id>] [--ai] [--provider <id>] [--model <id>]
+```
+
+Without `--ai`, continuity is deterministic. It checks the planned character,
+location and prop references against the story bible, flags brief cast members
+not established there, checks permanent and scene knowledge against negations
+or newly invented knowledge, and compares simple approved canon statements
+(`subject is/has/knows ...`) with the artifact text. Findings are printed as
+`hard` or `possible`; a hard canon finding includes the approved fact id and the
+scene id. These checks never write to the story bible or change a fact's status.
+
+With `--ai`, the same approved canon and scene context are sent to a separate
+continuity judge. The judge returns strict JSON findings with evidence and may
+only cite approved facts. Proposed facts are not authoritative, a hard canon
+contradiction without an approved fact id is rejected, evidence must be an exact
+quote from the artifact, and no finding is promoted to canon. `--project` is
+required: continuity without a project story bible is an error, not a silent
+empty check.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

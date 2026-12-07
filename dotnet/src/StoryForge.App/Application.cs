@@ -12,6 +12,7 @@ using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Qa;
+using StoryForge.Core.Story;
 
 namespace StoryForge.App;
 
@@ -65,6 +66,8 @@ public static class Application
         + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa gate --id <id> [--scene <scene-id>]\n"
         + "      [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa continuity --project <slug> --id <id> [--scene <scene-id>]\n"
+        + "      [--ai] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -187,7 +190,10 @@ public static class Application
         + "records an append-only human decision bound to the same hash; reject and\n"
         + "revision decisions require notes. qa status prints the effective decision\n"
         + "or pending/stale state, and qa gate exits 3 unless the current content is\n"
-        + "approved. A report is never overwritten; run QA again to add another.\n"
+        + "approved. qa continuity checks planned references, cast, knowledge and\n"
+        + "approved canon; --ai adds a continuity judge that can only report findings,\n"
+        + "never create or approve canon. A report is never overwritten; run QA\n"
+        + "again to add another.\n"
         + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
@@ -837,9 +843,14 @@ public static class Application
         builder.Services.AddSingleton<QaRatingStore>();
         builder.Services.AddSingleton<QaReviewStore>();
         builder.Services.AddSingleton<QaReviewCommand>();
+        builder.Services.AddSingleton<QaContinuityChecker>();
+        builder.Services.AddSingleton<QaContinuityCommand>();
         builder.Services.AddSingleton<QaJudge>();
         builder.Services.AddSingleton<IQaJudge>(
             provider => provider.GetRequiredService<QaJudge>());
+        builder.Services.AddSingleton<QaContinuityJudge>();
+        builder.Services.AddSingleton<IQaContinuityJudge>(
+            provider => provider.GetRequiredService<QaContinuityJudge>());
         builder.Services.AddSingleton<QaCommand>();
         builder.Services.AddSingleton<QaCalibrationCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
@@ -1137,6 +1148,14 @@ public static class Application
                         .GateAsync(
                             store, parsed.Id!, parsed.SceneId, output, cancellation.Token)
                         .ConfigureAwait(false),
+                    QaAction.Continuity => await ExecuteContinuityAsync(
+                        host.Services,
+                        store,
+                        workspace,
+                        parsed,
+                        output,
+                        cancellation.Token)
+                        .ConfigureAwait(false),
                     _ => throw new InvalidOperationException(
                         $"Unhandled QA action {parsed.Action}."),
                 };
@@ -1161,6 +1180,36 @@ public static class Application
                 .ConfigureAwait(false);
             return 3;
         }
+    }
+
+    private static async Task<int> ExecuteContinuityAsync(
+        IServiceProvider services,
+        DraftStore store,
+        ProjectWorkspace? workspace,
+        QaCommandArguments parsed,
+        TextWriter output,
+        CancellationToken cancellationToken)
+    {
+        if (workspace is null)
+        {
+            throw new InvalidDataException(
+                "qa continuity needs a project story bible; pass '--project <slug>'.");
+        }
+
+        var bible = await services.GetRequiredService<SqliteProjectStore>()
+            .LoadStoryBibleAsync(workspace.Project.Project.Id, cancellationToken)
+            .ConfigureAwait(false);
+        return await services.GetRequiredService<QaContinuityCommand>()
+            .ExecuteAsync(
+                store,
+                parsed.Id!,
+                parsed.SceneId,
+                bible,
+                parsed.UseAi,
+                new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                output,
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static CharacterRelationshipEdit ToRelationshipEdit(CommandArguments parsed) =>
