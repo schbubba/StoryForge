@@ -11,6 +11,9 @@ public enum QaAction
     Judge,
     Calibrate,
     Rate,
+    Review,
+    Status,
+    Gate,
 }
 
 /// <summary>Parsed arguments for the <c>qa</c> command family.</summary>
@@ -26,7 +29,9 @@ public sealed record QaCommandArguments(
     string? ModelId = null,
     int MinimumSamples = QaCalibrationReport.DefaultMinimumSamples,
     int? Score = null,
-    string? Notes = null)
+    string? Notes = null,
+    QaReviewDecision? ReviewDecision = null,
+    string? Reviewer = null)
 {
     public static QaCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -49,6 +54,9 @@ public sealed record QaCommandArguments(
             "judge" => QaAction.Judge,
             "calibrate" => QaAction.Calibrate,
             "rate" => QaAction.Rate,
+            "review" => QaAction.Review,
+            "status" => QaAction.Status,
+            "gate" => QaAction.Gate,
             _ => QaAction.Help,
         };
         if (action == QaAction.Help)
@@ -66,21 +74,28 @@ public sealed record QaCommandArguments(
         var minimumSamples = QaCalibrationReport.DefaultMinimumSamples;
         int? score = null;
         string? notes = null;
+        QaReviewDecision? reviewDecision = null;
+        string? reviewer = null;
 
         var allowsInferenceTarget = action == QaAction.Judge;
         var allowsMinimumSamples = action == QaAction.Calibrate;
         var allowsRating = action == QaAction.Rate;
+        var allowsReview = action == QaAction.Review;
+        var allowsNotes = allowsRating || allowsReview;
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
             if (argument is not ("--id" or "--scene" or "--drafts" or "--project"
                     or "--projects" or "--provider" or "--model" or "--min-samples"
-                    or "--score" or "--notes")
+                    or "--score" or "--notes" or "--decision" or "--reviewer")
                 || (argument == "--scene"
-                    && action is not (QaAction.Report or QaAction.Judge or QaAction.Rate))
+                    && action is not (QaAction.Report or QaAction.Judge or QaAction.Rate
+                        or QaAction.Review or QaAction.Status or QaAction.Gate))
                 || ((argument is "--provider" or "--model") && !allowsInferenceTarget)
                 || (argument == "--min-samples" && !allowsMinimumSamples)
-                || ((argument is "--score" or "--notes") && !allowsRating))
+                || (argument == "--score" && !allowsRating)
+                || (argument == "--notes" && !allowsNotes)
+                || ((argument is "--decision" or "--reviewer") && !allowsReview))
             {
                 return Help($"Unknown argument '{argument}' for 'qa {args[1]}'.");
             }
@@ -133,6 +148,24 @@ public sealed record QaCommandArguments(
                 case "--notes":
                     notes = value;
                     break;
+                case "--decision":
+                    reviewDecision = value switch
+                    {
+                        "approve" or "approved" => QaReviewDecision.Approved,
+                        "reject" or "rejected" => QaReviewDecision.Rejected,
+                        "revision" or "request-revision" => QaReviewDecision.RevisionRequested,
+                        _ => null,
+                    };
+                    if (reviewDecision is null)
+                    {
+                        return Help(
+                            "Option '--decision' must be approve, reject or revision.");
+                    }
+
+                    break;
+                case "--reviewer":
+                    reviewer = value;
+                    break;
             }
         }
 
@@ -156,9 +189,14 @@ public sealed record QaCommandArguments(
             return Help("Option '--score' is required for 'qa rate'.");
         }
 
+        if (action == QaAction.Review && (reviewDecision is null || reviewer is null))
+        {
+            return Help("'qa review' requires '--decision' and '--reviewer'.");
+        }
+
         return new QaCommandArguments(
             action, id, sceneId, draftsPath, projectId, projectsPath, Error: null,
-            providerId, modelId, minimumSamples, score, notes);
+            providerId, modelId, minimumSamples, score, notes, reviewDecision, reviewer);
     }
 
     private static QaCommandArguments Help(string error) =>
