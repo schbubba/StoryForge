@@ -75,5 +75,7 @@ public sealed class ApplicationUsageTests
         Assert.Contains("--trace", usage, StringComparison.Ordinal);
         Assert.Contains("--inputs", usage, StringComparison.Ordinal);
         Assert.Contains("project graph backfill", usage, StringComparison.Ordinal);
+        Assert.Contains("episode outline", usage, StringComparison.Ordinal);
+        Assert.Contains("episode plan", usage, StringComparison.Ordinal);
     }
 }

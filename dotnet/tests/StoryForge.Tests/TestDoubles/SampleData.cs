@@ -116,6 +116,74 @@ internal static class SampleData
             ArtifactTypes = new[] { "outline", "scene" },
         });
 
+    public static EpisodeOutline Outline() => new()
+    {
+        Title = "The Quiet Part",
+        Logline = "Mara must decide whether to answer a voice from eleven years ago.",
+        Acts = new[]
+        {
+            new EpisodeOutlineAct(
+                "act-01",
+                "Mara takes the call and follows it to the old switchboard.",
+                new[]
+                {
+                    new EpisodeOutlineScene(
+                        "scene-01",
+                        "Mara takes the night call.",
+                        new[] { "The switchboard hums.", "A voice asks for her by name." },
+                        new[] { "mara" },
+                        Array.Empty<string>(),
+                        Array.Empty<string>(),
+                        new[] { "The voice is not supernatural." }),
+                    new EpisodeOutlineScene(
+                        "scene-02",
+                        "Mara chooses what to say.",
+                        new[] { "She finds the old tape.", "She answers the voice." },
+                        new[] { "mara" },
+                        Array.Empty<string>(),
+                        Array.Empty<string>(),
+                        Array.Empty<string>()),
+                }),
+        },
+        Continuity = new[] { "No supernatural explanation." },
+    };
+
+    public static string OutlineJson(
+        string sceneId = "scene-01",
+        string? characterId = "mara",
+        string? prop = null) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            title = "The Quiet Part",
+            logline = "Mara must decide whether to answer a voice from eleven years ago.",
+            acts = new[]
+            {
+                new
+                {
+                    id = "act-01",
+                    summary = "Mara follows the call.",
+                    scenes = new[]
+                    {
+                        new
+                        {
+                            id = sceneId,
+                            objective = "Mara takes the night call.",
+                            beats = new[] { "The switchboard hums." },
+                            characters = characterId is null
+                                ? Array.Empty<string>()
+                                : new[] { characterId },
+                            locations = Array.Empty<string>(),
+                            props = prop is null
+                                ? Array.Empty<string>()
+                                : new[] { prop },
+                            continuity = new[] { "The voice is not supernatural." },
+                        },
+                    },
+                },
+            },
+            continuity = new[] { "No supernatural explanation." },
+        });
+
     public static string PlanJson() =>
         "{\"outline\":"
         + System.Text.Json.JsonSerializer.Serialize(Plan().Outline)

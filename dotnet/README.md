@@ -538,6 +538,36 @@ repair prompt) and written unchanged as `outline.md` and `scene-NN.md`; the draf
 stage expands the beats into the episode prose. The plan stage is written before
 drafting starts, so a failed or cancelled draft leaves the plan intact.
 
+### Outline-first workflow
+
+`episode` adds a reviewable outline stage beside the one-shot `draft` command.
+It is intentionally separate: the existing `draft` behavior is unchanged.
+
+```text
+StoryForge.App episode outline --brief <path> [--project <slug> [--episode <slug>]]
+StoryForge.App episode show --id <outline-id> [--drafts <dir>]
+StoryForge.App episode approve --id <outline-id> [--approver <name>] [--notes <text>]
+StoryForge.App episode reject --id <outline-id> [--approver <name>] [--notes <text>]
+StoryForge.App episode plan --id <outline-id> [--drafts <dir>]
+```
+
+`outline` writes `outline.json` and `outline.md` under a new draft directory. The
+JSON records the act/scene structure, stable scene ids, character and location
+ids, continuity constraints, the review state and the outline prompt version and
+hash. When `--project` and `--episode` are supplied, the story-bible ids are
+listed in the prompt and every reference is checked before the outline is saved;
+a scene that names an unknown id is rejected with its scene id.
+
+`approve` and `reject` record the approver, time and optional notes without
+rewriting the outline content. A rejected outline cannot be approved; generate a
+new outline to get a new directory. `plan` refuses a draft or rejected outline
+with exit code 3. Once approved, it derives `scene-plan.json` and `scene-plan.md`
+from the outline and writes them without touching the approved outline. Scene
+plans preserve outline order and ids, add per-scene word targets when the brief
+has a length target, and reject unknown character or location ids with the scene
+id. The scene-plan stage records its own deterministic prompt/renderer version
+and hash.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

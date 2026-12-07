@@ -19,7 +19,7 @@ namespace StoryForge.App.Storage;
 /// Files are deliberate for now. History, diffing and comparison need no schema,
 /// and the record shape can settle before a database commits to it.
 /// </remarks>
-public sealed class DraftStore
+public sealed partial class DraftStore
 {
     private const string TextFileName = "draft.md";
     private const string OutlineFileName = "outline.md";
