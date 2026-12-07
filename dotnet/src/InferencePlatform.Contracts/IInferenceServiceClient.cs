@@ -62,6 +62,19 @@ public interface IInferenceServiceClient
         string? providerId = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Asks a provider to load a model and returns its refreshed metadata.</summary>
+    Task<ModelDescriptor> LoadModelAsync(
+        string providerId,
+        string modelId,
+        ModelLoadOptions? options = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Asks a provider to unload a model it currently holds.</summary>
+    Task UnloadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Capabilities actually available across all registered providers.</summary>
     Task<CapabilityReport> GetCapabilitiesAsync(CancellationToken cancellationToken = default);
 

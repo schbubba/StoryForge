@@ -68,6 +68,7 @@ public sealed class EpisodeOutlineService : IEpisodeOutlineService
             Messages = messages,
             Model = target?.ModelId,
             Provider = target?.ProviderId,
+            Selection = target?.SelectionCriteria,
             Parameters = new GenerationParameters
             {
                 MaxTokens = _options.EstimatePlanMaxTokens(brief),

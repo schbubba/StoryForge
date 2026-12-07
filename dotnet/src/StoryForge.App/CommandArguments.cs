@@ -1,4 +1,5 @@
 using System.Globalization;
+using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Drafts;
 
 namespace StoryForge.App;
@@ -145,7 +146,10 @@ public sealed record CommandArguments(
     string? CanonDecisionNote = null,
     int? MaxCharacters = null,
     int? FromArtifactVersion = null,
-    int? ToArtifactVersion = null)
+    int? ToArtifactVersion = null,
+    Locality? RequiredLocality = null,
+    Locality? PreferredLocality = null,
+    SelectionObjective? Objective = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -206,10 +210,32 @@ public sealed record CommandArguments(
         var smoke = false;
         var trace = false;
         var inputs = false;
+        Locality? requiredLocality = null;
+        Locality? preferredLocality = null;
+        SelectionObjective? objective = null;
 
         for (var index = 1; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--policy")
+            {
+                if (index + 1 >= args.Count
+                    || !LocalityArguments.TryParsePolicy(args[index + 1], out var policy))
+                {
+                    return Help("Option '--policy' needs balanced, quality, cost or latency.");
+                }
+
+                objective = policy;
+                index++;
+                continue;
+            }
+
+            if (LocalityArguments.TryApply(
+                argument, ref requiredLocality, ref preferredLocality))
+            {
+                continue;
+            }
+
             if (!IsAllowed(kind.Value, argument))
             {
                 return Help($"Unknown argument '{argument}' for '{args[0]}'.");
@@ -401,6 +427,11 @@ public sealed record CommandArguments(
             return Help("Option '--score' is required.");
         }
 
+        if (LocalityArguments.Validate(requiredLocality, preferredLocality) is { } error)
+        {
+            return Help(error);
+        }
+
         return new CommandArguments(
             kind.Value, briefPath, draftsPath, recordId, score, notes, smoke,
             providerId, modelId, projectId, episodeId, null, projectsPath, false, null,
@@ -409,7 +440,10 @@ public sealed record CommandArguments(
             Trace: trace,
             Inputs: inputs,
             FromArtifactVersion: fromArtifactVersion,
-            ToArtifactVersion: toArtifactVersion);
+            ToArtifactVersion: toArtifactVersion,
+            RequiredLocality: requiredLocality,
+            PreferredLocality: preferredLocality,
+            Objective: objective);
     }
 
     private static CommandArguments ParseProject(IReadOnlyList<string> args)

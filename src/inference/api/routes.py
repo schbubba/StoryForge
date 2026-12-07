@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from .. import __version__
 from ..contracts.exceptions import InferenceError
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
-from ..contracts.requests import InferenceRequest
+from ..contracts.requests import InferenceRequest, LoadModelOptions
 from ..contracts.responses import (
     CapabilityReport,
     ErrorDetail,
@@ -220,6 +220,37 @@ async def get_model(
 ) -> ModelInfo:
     _, model = await container.models.get(model_id, provider)
     return model
+
+
+@router.post(
+    "/providers/{provider_id}/models/{model_id:path}/load",
+    response_model=ModelInfo,
+    summary="Load a model through its provider",
+    responses=_error_responses(400, 404, 422, 500, 502, 503),
+)
+async def load_model(
+    provider_id: str,
+    model_id: str,
+    options: LoadModelOptions | None = None,
+    container: ServiceContainer = Depends(get_container),
+) -> ModelInfo:
+    return await container.load_model(provider_id, model_id, options)
+
+
+@router.post(
+    "/providers/{provider_id}/models/{model_id:path}/unload",
+    status_code=204,
+    response_class=Response,
+    summary="Unload a model through its provider",
+    responses=_json_error_responses(400, 404, 422, 500, 502, 503),
+)
+async def unload_model(
+    provider_id: str,
+    model_id: str,
+    container: ServiceContainer = Depends(get_container),
+) -> Response:
+    await container.unload_model(provider_id, model_id)
+    return Response(status_code=204)
 
 
 @router.get(

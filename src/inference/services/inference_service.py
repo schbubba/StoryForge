@@ -34,7 +34,7 @@ from ..providers.registry import ProviderRegistry
 from .admission import AdmissionController, AdmissionLease
 from .capability_service import CapabilityService
 from .model_registry import ModelRegistry
-from .model_selection import ModelSelectionService
+from .model_selection import ModelSelectionService, SelectionCandidate
 
 logger = get_logger(__name__)
 
@@ -70,6 +70,10 @@ def required_capabilities(request: InferenceRequest) -> list[Capability]:
         required.append(Capability.TOP_K)
     if any(message.name for message in request.messages):
         required.append(Capability.MESSAGE_NAMES)
+    if parameters.include_reasoning:
+        required.append(Capability.REASONING)
+    if parameters.include_logprobs or parameters.top_logprobs:
+        required.append(Capability.LOGPROBS)
     if any(
         message.role is MessageRole.TOOL
         or message.tool_calls
@@ -78,6 +82,26 @@ def required_capabilities(request: InferenceRequest) -> list[Capability]:
     ):
         required.append(Capability.TOOL_CALLING)
     return list(dict.fromkeys(required))
+
+
+def _selection_metadata(
+    provider: InferenceProvider,
+    selection: SelectionCandidate | None,
+    objective: Any = None,
+) -> dict[str, Any]:
+    """Provenance for why this provider was selected, including locality."""
+    return {
+        "provider_locality": provider.locality.value,
+        "selection_policy": (
+            objective.value if hasattr(objective, "value") else objective
+        ),
+        "selection_reason": (
+            "; ".join(selection.reasons)
+            if selection is not None
+            else "explicit provider or model pin"
+        ),
+        "selection_score": selection.score if selection is not None else None,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +115,7 @@ class StreamPreparation:
     provider: InferenceProvider
     model: ModelInfo
     lease: AdmissionLease
+    selection: SelectionCandidate | None = None
 
     def release(self) -> None:
         self.lease.release()
@@ -120,11 +145,20 @@ class InferenceService:
         )
 
     async def infer(self, request: InferenceRequest) -> InferenceResponse:
-        provider, model = await self._resolve(request)
+        provider, model, selection = await self._resolve(request)
         self._validate(model, request, streaming=False)
         lease = await self._admission.acquire(provider)
         try:
-            return await self._execute_inference(request, provider, model)
+            response = await self._execute_inference(request, provider, model)
+            metadata = {
+                **response.metadata,
+                **_selection_metadata(
+                    provider,
+                    selection,
+                    request.selection.objective if request.selection else None,
+                ),
+            }
+            return response.model_copy(update={"metadata": metadata})
         finally:
             lease.release()
 
@@ -187,6 +221,7 @@ class InferenceService:
         update: dict[str, Any] = {
             "latency_ms": elapsed_ms,
             "request_id": request.request_id,
+            "usage": self._price_usage(provider, model, response.usage),
         }
         trace_id = request.extensions.trace_id
         if trace_id:
@@ -199,7 +234,7 @@ class InferenceService:
             request_id=request.request_id, **_extension_context(request)
         )
         try:
-            provider, model = await self._resolve(request)
+            provider, model, selection = await self._resolve(request)
             self._validate(model, request, streaming=True)
             lease = await self._admission.acquire(provider)
             try:
@@ -209,7 +244,9 @@ class InferenceService:
                 raise
         finally:
             clear_log_context(token)
-        return StreamPreparation(provider=provider, model=model, lease=lease)
+        return StreamPreparation(
+            provider=provider, model=model, lease=lease, selection=selection
+        )
 
     async def stream(
         self,
@@ -234,6 +271,11 @@ class InferenceService:
             request_id=request.request_id,
             provider_id=provider.provider_id,
             model_id=model.model_id,
+            metadata=_selection_metadata(
+                provider,
+                prepared.selection,
+                request.selection.objective if request.selection else None,
+            ),
         )
         try:
             async for chunk in provider.stream(request, model):
@@ -249,6 +291,26 @@ class InferenceService:
                         model_id=model.model_id,
                         index=index,
                         delta=chunk.delta,
+                    )
+                    index += 1
+                if chunk.reasoning_delta:
+                    yield StreamEvent(
+                        type=StreamEventType.DELTA,
+                        request_id=request.request_id,
+                        provider_id=provider.provider_id,
+                        model_id=model.model_id,
+                        index=index,
+                        reasoning_delta=chunk.reasoning_delta,
+                    )
+                    index += 1
+                if chunk.logprobs:
+                    yield StreamEvent(
+                        type=StreamEventType.DELTA,
+                        request_id=request.request_id,
+                        provider_id=provider.provider_id,
+                        model_id=model.model_id,
+                        index=index,
+                        logprobs=chunk.logprobs,
                     )
                     index += 1
         except InferenceError as exc:
@@ -302,6 +364,7 @@ class InferenceService:
                 {"provider": provider.provider_id, "kind": "completion"},
                 usage.completion_tokens,
             )
+            usage = self._price_usage(provider, model, usage)
         yield StreamEvent(
             type=StreamEventType.DONE,
             request_id=request.request_id,
@@ -315,9 +378,10 @@ class InferenceService:
     # -- resolution and validation ----------------------------------------
     async def _resolve(
         self, request: InferenceRequest
-    ) -> tuple[InferenceProvider, ModelInfo]:
+    ) -> tuple[InferenceProvider, ModelInfo, SelectionCandidate | None]:
         if request.model:
-            return await self._models.get(request.model, request.provider)
+            provider, model = await self._models.get(request.model, request.provider)
+            return provider, model, None
 
         criteria = request.selection or ModelSelectionCriteria()
         # Parameters imply capabilities; merge them so selection never picks a
@@ -330,10 +394,10 @@ class InferenceService:
                 )
             }
         )
-        provider, model, _ = await self._selection.select(
+        provider, model, candidate = await self._selection.select(
             criteria, provider_id=request.provider
         )
-        return provider, model
+        return provider, model, candidate
 
     def _validate(self, model: ModelInfo, request: InferenceRequest, *, streaming: bool) -> None:
         self._capabilities.ensure(model, required_capabilities(request))
@@ -368,6 +432,25 @@ class InferenceService:
         )
         await provider.load_model(model.model_id)
         self._models.invalidate(provider.provider_id)
+
+    def _price_usage(
+        self, provider: InferenceProvider, model: ModelInfo, usage: Usage
+    ) -> Usage:
+        """Attach the operator's configured price, never an invented one."""
+        entry = self._settings.pricing.resolve(provider.provider_id, model.model_id)
+        if entry is None:
+            return usage
+        key, pricing = entry
+        cost = (
+            usage.prompt_tokens * pricing.input_per_million_tokens
+            + usage.completion_tokens * pricing.output_per_million_tokens
+        ) / 1_000_000
+        return usage.model_copy(
+            update={
+                "estimated_cost_usd": round(cost, 8),
+                "pricing_model": key,
+            }
+        )
 
     # -- metrics -----------------------------------------------------------
     def _record(

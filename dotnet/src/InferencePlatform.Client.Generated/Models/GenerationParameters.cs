@@ -15,6 +15,10 @@ namespace InferencePlatform.Generated.Models
     {
         /// <summary>The frequency_penalty property</summary>
         public double? FrequencyPenalty { get; set; }
+        /// <summary>The include_logprobs property</summary>
+        public bool? IncludeLogprobs { get; set; }
+        /// <summary>The include_reasoning property</summary>
+        public bool? IncludeReasoning { get; set; }
         /// <summary>The max_tokens property</summary>
         public int? MaxTokens { get; set; }
         /// <summary>The presence_penalty property</summary>
@@ -51,6 +55,8 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The top_k property</summary>
         public int? TopK { get; set; }
+        /// <summary>The top_logprobs property</summary>
+        public int? TopLogprobs { get; set; }
         /// <summary>The top_p property</summary>
         public double? TopP { get; set; }
         /// <summary>
@@ -58,7 +64,10 @@ namespace InferencePlatform.Generated.Models
         /// </summary>
         public GenerationParameters()
         {
+            IncludeLogprobs = false;
+            IncludeReasoning = false;
             ToolChoice = global::InferencePlatform.Generated.Models.ToolChoice.Auto;
+            TopLogprobs = 0;
         }
         /// <summary>
         /// Creates a new instance of the appropriate class based on discriminator value
@@ -79,6 +88,8 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "frequency_penalty", n => { FrequencyPenalty = n.GetDoubleValue(); } },
+                { "include_logprobs", n => { IncludeLogprobs = n.GetBoolValue(); } },
+                { "include_reasoning", n => { IncludeReasoning = n.GetBoolValue(); } },
                 { "max_tokens", n => { MaxTokens = n.GetIntValue(); } },
                 { "presence_penalty", n => { PresencePenalty = n.GetDoubleValue(); } },
                 { "response_format", n => { ResponseFormat = n.GetObjectValue<global::InferencePlatform.Generated.Models.ResponseFormat>(global::InferencePlatform.Generated.Models.ResponseFormat.CreateFromDiscriminatorValue); } },
@@ -88,6 +99,7 @@ namespace InferencePlatform.Generated.Models
                 { "tool_choice", n => { ToolChoice = n.GetEnumValue<global::InferencePlatform.Generated.Models.ToolChoice>(); } },
                 { "tools", n => { Tools = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ToolDefinition>(global::InferencePlatform.Generated.Models.ToolDefinition.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "top_k", n => { TopK = n.GetIntValue(); } },
+                { "top_logprobs", n => { TopLogprobs = n.GetIntValue(); } },
                 { "top_p", n => { TopP = n.GetDoubleValue(); } },
             };
         }
@@ -99,6 +111,8 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteDoubleValue("frequency_penalty", FrequencyPenalty);
+            writer.WriteBoolValue("include_logprobs", IncludeLogprobs);
+            writer.WriteBoolValue("include_reasoning", IncludeReasoning);
             writer.WriteIntValue("max_tokens", MaxTokens);
             writer.WriteDoubleValue("presence_penalty", PresencePenalty);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ResponseFormat>("response_format", ResponseFormat);
@@ -108,6 +122,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.ToolChoice>("tool_choice", ToolChoice);
             writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ToolDefinition>("tools", Tools);
             writer.WriteIntValue("top_k", TopK);
+            writer.WriteIntValue("top_logprobs", TopLogprobs);
             writer.WriteDoubleValue("top_p", TopP);
         }
     }

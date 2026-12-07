@@ -10,7 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..configuration.settings import ServiceSettings
-from ..contracts.models import ProviderInfo
+from ..contracts.models import ModelInfo, ProviderInfo
+from ..contracts.requests import LoadModelOptions
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
@@ -37,6 +38,26 @@ class ServiceContainer:
 
     async def describe_provider(self, provider_id: str) -> ProviderInfo:
         return await self.discovery.describe(self.providers.get(provider_id))
+
+    async def load_model(
+        self,
+        provider_id: str,
+        model_id: str,
+        options: LoadModelOptions | None = None,
+    ) -> ModelInfo:
+        """Load a model through its provider and refresh the model cache."""
+        provider = self.providers.get(provider_id)
+        model = await provider.load_model(model_id, options)
+        self.models.invalidate(provider_id)
+        self.discovery.invalidate_health(provider_id)
+        return model
+
+    async def unload_model(self, provider_id: str, model_id: str) -> None:
+        """Unload a model through its provider and refresh the model cache."""
+        provider = self.providers.get(provider_id)
+        await provider.unload_model(model_id)
+        self.models.invalidate(provider_id)
+        self.discovery.invalidate_health(provider_id)
 
     async def aclose(self) -> None:
         await self.providers.shutdown_all()

@@ -955,12 +955,18 @@ public sealed partial class DraftStore
         }
 
         int? totalTokens = null;
+        double? estimatedCostUsd = null;
+        string? pricingModel = null;
         if (draft.TryGetProperty("usage", out var usage)
-            && usage.ValueKind == JsonValueKind.Object
-            && usage.TryGetProperty("totalTokens", out var total)
-            && total.ValueKind == JsonValueKind.Number)
+            && usage.ValueKind == JsonValueKind.Object)
         {
-            totalTokens = total.GetInt32();
+            if (usage.TryGetProperty("totalTokens", out var total)
+                && total.ValueKind == JsonValueKind.Number)
+            {
+                totalTokens = total.GetInt32();
+            }
+            estimatedCostUsd = OptionalDouble(usage, "estimatedCostUsd");
+            pricingModel = OptionalString(usage, "pricingModel");
         }
 
         double? durationMs = null;
@@ -1000,6 +1006,8 @@ public sealed partial class DraftStore
             WarningCount = warnings,
             FinishReason = OptionalString(draft, "finishReason"),
             TotalTokens = totalTokens,
+            EstimatedCostUsd = estimatedCostUsd,
+            PricingModel = pricingModel,
             MaxTokens = maxTokens,
             DurationMs = durationMs,
             FirstTokenMs = firstTokenMs,
@@ -1132,7 +1140,9 @@ public sealed partial class DraftStore
                 : new StoredUsageDocument(
                     record.Draft.Usage.PromptTokens,
                     record.Draft.Usage.CompletionTokens,
-                    record.Draft.Usage.TotalTokens),
+                    record.Draft.Usage.TotalTokens,
+                    record.Draft.Usage.EstimatedCostUsd,
+                    record.Draft.Usage.PricingModel),
             record.Draft.DurationMs is null && record.Draft.FirstTokenMs is null
                 ? null
                 : new StoredTimingDocument(
@@ -1163,7 +1173,9 @@ public sealed partial class DraftStore
                     : new StoredUsageDocument(
                         attempt.Usage.PromptTokens,
                         attempt.Usage.CompletionTokens,
-                        attempt.Usage.TotalTokens),
+                        attempt.Usage.TotalTokens,
+                        attempt.Usage.EstimatedCostUsd,
+                        attempt.Usage.PricingModel),
                 attempt.PromptHash,
                 attempt.Lint is null ? null : ToLintDocument(attempt.Lint),
                 attempt.Failure is null
@@ -1190,7 +1202,9 @@ public sealed partial class DraftStore
             : new StoredUsageDocument(
                 stage.Usage.PromptTokens,
                 stage.Usage.CompletionTokens,
-                stage.Usage.TotalTokens),
+                stage.Usage.TotalTokens,
+                stage.Usage.EstimatedCostUsd,
+                stage.Usage.PricingModel),
         stage.RequestedProviderId,
         stage.RequestedModelId,
         stage.RequestedMaxTokens,
@@ -1296,7 +1310,12 @@ internal sealed record StoredEngineDocument(
     string? Backend,
     string? Device);
 
-internal sealed record StoredUsageDocument(int PromptTokens, int CompletionTokens, int TotalTokens);
+internal sealed record StoredUsageDocument(
+    int PromptTokens,
+    int CompletionTokens,
+    int TotalTokens,
+    double? EstimatedCostUsd = null,
+    string? PricingModel = null);
 
 internal sealed record StoredAttemptDocument(
     int Number,

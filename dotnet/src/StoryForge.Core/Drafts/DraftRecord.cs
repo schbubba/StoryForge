@@ -71,6 +71,44 @@ public sealed record DraftRecord
     /// were recorded.
     /// </summary>
     public IReadOnlyList<DraftAttempt> Attempts { get; init; } = Array.Empty<DraftAttempt>();
+
+    /// <summary>All attempts' tokens, so retries are not lost from the bill.</summary>
+    public TokenUsage TotalUsage
+    {
+        get
+        {
+            var usages = Attempts
+                .Select(attempt => attempt.Usage)
+                .Where(usage => usage is not null)
+                .Cast<TokenUsage>()
+                .ToArray();
+            if (usages.Length == 0)
+            {
+                return Draft.Usage ?? new TokenUsage();
+            }
+            return new TokenUsage
+            {
+                PromptTokens = usages.Sum(usage => usage.PromptTokens),
+                CompletionTokens = usages.Sum(usage => usage.CompletionTokens),
+                TotalTokens = usages.Sum(usage => usage.TotalTokens),
+                EstimatedCostUsd = usages.All(usage => usage.EstimatedCostUsd is not null)
+                    ? usages.Sum(usage => usage.EstimatedCostUsd!.Value)
+                    : null,
+                PricingModel = FormatPricingModels(usages),
+            };
+        }
+    }
+
+    private static string? FormatPricingModels(IEnumerable<TokenUsage> usages)
+    {
+        var models = usages
+            .Select(usage => usage.PricingModel)
+            .Where(model => !string.IsNullOrWhiteSpace(model))
+            .Distinct()
+            .OrderBy(model => model)
+            .ToArray();
+        return models.Length == 0 ? null : string.Join(",", models);
+    }
 }
 
 /// <summary>

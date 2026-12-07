@@ -21,12 +21,28 @@ Examples::
     .venv/Scripts/python scripts/engines.py install colibri
     .venv/Scripts/python scripts/engines.py install colibri --download-models
     .venv/Scripts/python scripts/engines.py start colibri
+    .venv/Scripts/python scripts/engines.py start all
     .venv/Scripts/python scripts/engines.py status
     .venv/Scripts/python scripts/engines.py stop colibri
 
 The AirLLM engine is in-process: ``start airllm`` starts the Python service on
 127.0.0.1:8098 with the pinned catalogue entry. Starting it does not load or
 download weights; the first inference request does that.
+
+Model storage is rooted at ``MODELS_ROOT`` (or ``INFERENCE_MODELS_ROOT``),
+defaulting to ``<project>/models``::
+
+    models/
+        hf/        # Hugging Face cache, exported to AirLLM as HF_HOME
+        airllm/    # AirLLM layer shards
+        colibri/   # Colibri model directories
+
+``--models-root`` moves the whole layout. ``--hf-home``, ``--colibri-models`` and
+``--airllm-shards`` override one subdirectory, and the corresponding environment
+variables still win. Nothing is moved or deleted automatically: point an override
+at an existing cache to keep using it, then migrate deliberately. ``start all``
+starts Colibri and then the AirLLM service with both providers enabled; each has
+its own state file, so either can be stopped independently.
 """
 
 from __future__ import annotations
@@ -153,6 +169,16 @@ class Options:
     dry_run: bool = False
     assume_yes: bool = False
     download_models: bool = False
+    models_root: Path | None = None
+    hf_home: Path | None = None
+
+    @property
+    def resolved_models_root(self) -> Path:
+        return self.models_root or default_models_root()
+
+    @property
+    def resolved_hf_home(self) -> Path:
+        return self.hf_home or default_hf_home(self.resolved_models_root)
 
     @property
     def venv_python(self) -> Path:
@@ -209,24 +235,42 @@ def default_colibri_home() -> Path:
     return Path.home() / ".local" / "share" / "colibri"
 
 
-def default_colibri_models() -> Path:
-    configured = os.environ.get("COLIBRI_MODELS_DIR")
+def default_models_root() -> Path:
+    """One root for downloaded model artifacts.
+
+    ``MODELS_ROOT`` is accepted alongside the service-prefixed name so an
+    operator can set one variable for the whole toolchain. Nothing is moved or
+    deleted: existing cache locations remain usable through the per-provider
+    overrides below.
+    """
+
+    configured = os.environ.get("INFERENCE_MODELS_ROOT") or os.environ.get("MODELS_ROOT")
     if configured:
         return Path(configured)
-    if os.name == "nt":
-        return Path("C:/colibri-models")
-    return Path.home() / "colibri-models"
+    return PROJECT_ROOT / "models"
 
 
-def default_airllm_shards() -> Path:
+def default_hf_home(models_root: Path | None = None) -> Path:
+    configured = os.environ.get("HF_HOME")
+    if configured:
+        return Path(configured)
+    return (models_root or default_models_root()) / "hf"
+
+
+def default_colibri_models(models_root: Path | None = None) -> Path:
+    configured = os.environ.get("INFERENCE_COLIBRI_MODELS_DIR") or os.environ.get(
+        "COLIBRI_MODELS_DIR"
+    )
+    if configured:
+        return Path(configured)
+    return (models_root or default_models_root()) / "colibri"
+
+
+def default_airllm_shards(models_root: Path | None = None) -> Path:
     configured = os.environ.get("INFERENCE_AIRLLM_LAYER_SHARDS_PATH")
     if configured:
         return Path(configured)
-    if os.name == "nt":
-        local = os.environ.get("LOCALAPPDATA")
-        base = Path(local) if local else Path.home() / "AppData" / "Local"
-        return base / "airllm" / "qwen25-15b"
-    return Path.home() / ".cache" / "airllm" / "qwen25-15b"
+    return (models_root or default_models_root()) / "airllm"
 
 
 def venv_python(project_root: Path) -> Path:
@@ -268,15 +312,29 @@ def colibri_environment(home: Path, base: dict[str, str] | None = None) -> dict[
     return env
 
 
-def airllm_environment(shards: Path, base: dict[str, str] | None = None) -> dict[str, str]:
+def airllm_environment(
+    shards: Path,
+    base: dict[str, str] | None = None,
+    *,
+    hf_home: Path | None = None,
+    models_root: Path | None = None,
+    colibri_enabled: bool = False,
+    colibri_base_url: str | None = None,
+) -> dict[str, str]:
     env = dict(base if base is not None else os.environ)
+    env["HF_HOME"] = _native_path(hf_home or default_hf_home(models_root))
+    env["INFERENCE_MODELS_ROOT"] = _native_path(models_root or default_models_root())
     env["INFERENCE_AIRLLM_ENABLED"] = "true"
     env["INFERENCE_AIRLLM_MODELS"] = json.dumps(AIRLLM_CATALOG, separators=(",", ":"))
     env["INFERENCE_AIRLLM_DEVICE"] = "cuda:0"
     env["INFERENCE_AIRLLM_LAYER_SHARDS_PATH"] = _native_path(shards)
     env["INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS"] = "1800"
     env["INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS"] = "3600"
-    env["INFERENCE_COLIBRI_ENABLED"] = "false"
+    env["INFERENCE_COLIBRI_ENABLED"] = "true" if colibri_enabled else "false"
+    if colibri_enabled:
+        env["INFERENCE_COLIBRI_BASE_URL"] = colibri_base_url or (
+            "http://127.0.0.1:8000"
+        )
     env["INFERENCE_LOG_LEVEL"] = "INFO"
     env["PYTHONPATH"] = str(PROJECT_ROOT / "src")
     return env
@@ -801,7 +859,7 @@ def start_colibri(options: Options) -> None:
         )
 
 
-def start_airllm(options: Options) -> None:
+def start_airllm(options: Options, *, with_colibri: bool = False) -> None:
     python = options.venv_python
     if not python.is_file():
         raise EngineError(f"{python} does not exist; run scripts/engines.py install airllm")
@@ -826,7 +884,14 @@ def start_airllm(options: Options) -> None:
 
     if not options.dry_run:
         options.airllm_shards.mkdir(parents=True, exist_ok=True)
-    env = airllm_environment(options.airllm_shards)
+        options.resolved_hf_home.mkdir(parents=True, exist_ok=True)
+    env = airllm_environment(
+        options.airllm_shards,
+        hf_home=options.resolved_hf_home,
+        models_root=options.resolved_models_root,
+        colibri_enabled=with_colibri,
+        colibri_base_url=f"http://127.0.0.1:{options.colibri_port}",
+    )
     command = [
         python,
         "-m",
@@ -838,9 +903,17 @@ def start_airllm(options: Options) -> None:
         str(options.service_port),
     ]
     if options.dry_run:
-        print(f"  INFERENCE_AIRLLM_MODELS={env['INFERENCE_AIRLLM_MODELS']}", flush=True)
+        print(f"  HF_HOME={env['HF_HOME']}", flush=True)
         print(
             f"  INFERENCE_AIRLLM_LAYER_SHARDS_PATH={env['INFERENCE_AIRLLM_LAYER_SHARDS_PATH']}",
+            flush=True,
+        )
+        print(
+            f"  INFERENCE_AIRLLM_MODELS={env['INFERENCE_AIRLLM_MODELS']}",
+            flush=True,
+        )
+        print(
+            f"  INFERENCE_COLIBRI_ENABLED={env['INFERENCE_COLIBRI_ENABLED']}",
             flush=True,
         )
         print(f"+ {shlex.join([str(part) for part in command])}", flush=True)
@@ -1054,8 +1127,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="engine to act on (default: all)",
     )
     parser.add_argument("--colibri-home", type=Path, default=default_colibri_home())
-    parser.add_argument("--colibri-models", type=Path, default=default_colibri_models())
-    parser.add_argument("--airllm-shards", type=Path, default=default_airllm_shards())
+    parser.add_argument(
+        "--models-root",
+        type=Path,
+        default=None,
+        help=(
+            "single root for model artifacts; defaults to MODELS_ROOT, "
+            "INFERENCE_MODELS_ROOT, or <project>/models"
+        ),
+    )
+    parser.add_argument(
+        "--hf-home",
+        type=Path,
+        default=None,
+        help="Hugging Face cache root for the AirLLM service (default: <models-root>/hf)",
+    )
+    parser.add_argument(
+        "--colibri-models",
+        type=Path,
+        default=None,
+        help="Colibri model directory (default: <models-root>/colibri)",
+    )
+    parser.add_argument(
+        "--airllm-shards",
+        type=Path,
+        default=None,
+        help="AirLLM shard directory (default: <models-root>/airllm)",
+    )
     parser.add_argument("--state-dir", type=Path, default=PROJECT_ROOT / ".engine-state")
     parser.add_argument("--colibri-port", type=int, default=8000)
     parser.add_argument("--service-port", type=int, default=8098)
@@ -1096,11 +1194,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.yes and args.action != "install":
         parser.error("--yes is only valid with install")
 
+    models_root = args.models_root or default_models_root()
     options = Options(
         project_root=PROJECT_ROOT,
         colibri_home=args.colibri_home,
-        colibri_models=args.colibri_models,
-        airllm_shards=args.airllm_shards,
+        colibri_models=args.colibri_models or default_colibri_models(models_root),
+        airllm_shards=args.airllm_shards or default_airllm_shards(models_root),
+        models_root=models_root,
+        hf_home=args.hf_home or default_hf_home(models_root),
         state_dir=args.state_dir,
         colibri_port=args.colibri_port,
         service_port=args.service_port,
@@ -1122,7 +1223,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if "colibri" in engines:
                 start_colibri(options)
             if "airllm" in engines:
-                start_airllm(options)
+                start_airllm(options, with_colibri="colibri" in engines)
             return 0
         if args.action == "stop":
             for engine in engines:

@@ -35,6 +35,10 @@ namespace InferencePlatform.Generated.Models
         #pragma warning disable CS1591
         Model_loading,
         #pragma warning restore CS1591
+        [EnumMember(Value = "reasoning")]
+        #pragma warning disable CS1591
+        Reasoning,
+        #pragma warning restore CS1591
         [EnumMember(Value = "logprobs")]
         #pragma warning disable CS1591
         Logprobs,

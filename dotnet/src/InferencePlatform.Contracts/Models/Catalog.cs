@@ -43,12 +43,27 @@ public sealed record ProviderDescriptor
     public required string DisplayName { get; init; }
     public required string Version { get; init; }
     public required string Transport { get; init; }
+
+    /// <summary>Explicit deployment posture, not guessed from a URL.</summary>
+    public Locality Locality { get; init; } = Locality.Unknown;
+
     public required ProviderStatus Status { get; init; }
     public string? Description { get; init; }
     public required ProviderCapabilities Capabilities { get; init; }
     public HealthReport? Health { get; init; }
     public ResourceSnapshot? Resources { get; init; }
     public IReadOnlyDictionary<string, JsonElement> Metadata { get; init; } =
+        new Dictionary<string, JsonElement>();
+}
+
+/// <summary>Provider-agnostic model load options; providers ignore what they cannot honour.</summary>
+public sealed record ModelLoadOptions
+{
+    public string? Device { get; init; }
+    public string? Dtype { get; init; }
+    public int? MaxSequenceLength { get; init; }
+    public string? Quantization { get; init; }
+    public IReadOnlyDictionary<string, JsonElement> Extra { get; init; } =
         new Dictionary<string, JsonElement>();
 }
 

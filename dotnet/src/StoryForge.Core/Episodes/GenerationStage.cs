@@ -1,3 +1,4 @@
+using System.Text.Json;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Context;
 
@@ -75,6 +76,17 @@ public sealed record GenerationStageProvenance
 
     public string? ProviderVersion { get; init; }
 
+    /// <summary>Selected provider's locality, from the service's selection metadata.</summary>
+    public string? ProviderLocality { get; init; }
+
+    /// <summary>Why the service selected this provider and model.</summary>
+    public string? SelectionReason { get; init; }
+
+    /// <summary>Selection objective recorded by the service, if any.</summary>
+    public string? SelectionPolicy { get; init; }
+
+    public double? SelectionScore { get; init; }
+
     public string? Backend { get; init; }
 
     public string? Device { get; init; }
@@ -137,11 +149,28 @@ public sealed record GenerationStageProvenance
             RequestedMaxTokens = parameters.MaxTokens,
             Temperature = parameters.Temperature,
             Seed = parameters.Seed,
+            ProviderLocality = MetadataText(result, "provider_locality"),
+            SelectionReason = MetadataText(result, "selection_reason"),
+            SelectionScore = MetadataNumber(result, "selection_score"),
+            SelectionPolicy = MetadataText(result, "selection_policy"),
             DurationMs = result.LatencyMs,
             CreatedAt = result.CreatedAt ?? now,
             ArtifactTypes = artifactTypes ?? Array.Empty<string>(),
         };
     }
+
+    private static string? MetadataText(InferenceResult result, string key) =>
+        result.Metadata.TryGetValue(key, out var value)
+        && value.ValueKind is JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static double? MetadataNumber(InferenceResult result, string key) =>
+        result.Metadata.TryGetValue(key, out var value)
+        && value.ValueKind is JsonValueKind.Number
+        && value.TryGetDouble(out var number)
+            ? number
+            : null;
 
     /// <summary>Builds provenance for a completed streaming stage.</summary>
     public static GenerationStageProvenance ForCompletedStage(

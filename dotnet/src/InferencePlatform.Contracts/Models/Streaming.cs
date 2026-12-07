@@ -34,6 +34,12 @@ public sealed record InferenceStreamEvent
     /// <summary>Text produced by this frame; empty for non-delta frames.</summary>
     public string Delta { get; init; } = string.Empty;
 
+    /// <summary>Separate reasoning delta, when requested.</summary>
+    public string ReasoningDelta { get; init; } = string.Empty;
+
+    public IReadOnlyList<TokenLogprob> Logprobs { get; init; } =
+        Array.Empty<TokenLogprob>();
+
     /// <summary>Set on the terminal <see cref="StreamEventKind.Done"/> frame.</summary>
     public FinishReason? FinishReason { get; init; }
 

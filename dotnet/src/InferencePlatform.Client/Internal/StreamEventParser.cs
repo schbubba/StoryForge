@@ -82,6 +82,20 @@ internal static class StreamEventParser
             ModelId = wire.ModelId,
             Index = wire.Index ?? 0,
             Delta = wire.Delta ?? string.Empty,
+            ReasoningDelta = wire.ReasoningDelta ?? string.Empty,
+            Logprobs = wire.Logprobs is null
+                ? Array.Empty<TokenLogprob>()
+                : wire.Logprobs.Select(entry => new TokenLogprob
+                {
+                    Token = entry.Token ?? string.Empty,
+                    Logprob = entry.Logprob ?? 0,
+                    TopLogprobs = (entry.TopLogprobs ?? new List<LogprobAlternativeWire>())
+                        .Select(alternative => new TokenAlternative
+                        {
+                            Token = alternative.Token ?? string.Empty,
+                            Logprob = alternative.Logprob ?? 0,
+                        }).ToArray(),
+                }).ToArray(),
             FinishReason = wire.FinishReason is null ? null : ParseFinishReason(wire.FinishReason, requestId),
             Usage = wire.Usage is null
                 ? null
@@ -90,6 +104,8 @@ internal static class StreamEventParser
                     PromptTokens = wire.Usage.PromptTokens ?? 0,
                     CompletionTokens = wire.Usage.CompletionTokens ?? 0,
                     TotalTokens = wire.Usage.TotalTokens ?? 0,
+                    EstimatedCostUsd = wire.Usage.EstimatedCostUsd,
+                    PricingModel = wire.Usage.PricingModel,
                 },
             Error = wire.Error is null ? null : ParseError(wire.Error, requestId),
             CreatedAt = wire.CreatedAt,
@@ -152,8 +168,11 @@ internal static class StreamEventParser
         [JsonPropertyName("model_id")] public string? ModelId { get; init; }
         [JsonPropertyName("index")] public int? Index { get; init; }
         [JsonPropertyName("delta")] public string? Delta { get; init; }
+        [JsonPropertyName("reasoning_delta")] public string? ReasoningDelta { get; init; }
+        [JsonPropertyName("logprobs")] public List<LogprobWire>? Logprobs { get; init; }
         [JsonPropertyName("finish_reason")] public string? FinishReason { get; init; }
         [JsonPropertyName("usage")] public UsageWire? Usage { get; init; }
+        [JsonPropertyName("metadata")] public Dictionary<string, JsonElement>? Metadata { get; init; }
         [JsonPropertyName("error")] public ErrorWire? Error { get; init; }
         [JsonPropertyName("created_at")] public DateTimeOffset? CreatedAt { get; init; }
         [JsonPropertyName("contract_version")] public string? ContractVersion { get; init; }
@@ -164,6 +183,21 @@ internal static class StreamEventParser
         [JsonPropertyName("prompt_tokens")] public int? PromptTokens { get; init; }
         [JsonPropertyName("completion_tokens")] public int? CompletionTokens { get; init; }
         [JsonPropertyName("total_tokens")] public int? TotalTokens { get; init; }
+        [JsonPropertyName("estimated_cost_usd")] public double? EstimatedCostUsd { get; init; }
+        [JsonPropertyName("pricing_model")] public string? PricingModel { get; init; }
+    }
+
+    private sealed class LogprobWire
+    {
+        [JsonPropertyName("token")] public string? Token { get; init; }
+        [JsonPropertyName("logprob")] public double? Logprob { get; init; }
+        [JsonPropertyName("top_logprobs")] public List<LogprobAlternativeWire>? TopLogprobs { get; init; }
+    }
+
+    private sealed class LogprobAlternativeWire
+    {
+        [JsonPropertyName("token")] public string? Token { get; init; }
+        [JsonPropertyName("logprob")] public double? Logprob { get; init; }
     }
 
     private sealed class ErrorWire

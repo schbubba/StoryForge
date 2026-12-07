@@ -200,6 +200,9 @@ public static class Application
         + "expanded up to twice, keeping the longest result. A failed replacement keeps\n"
         + "the best draft and records its reason. --provider and --model\n"
         + "pin the service selection; without them the service chooses what is available.\n"
+        + "--local-only, --cloud-only, --prefer-local and --prefer-cloud add a hard or\n"
+        + "soft locality constraint; --policy balanced|quality|cost|latency chooses the\n"
+        + "ranking objective from measured scores. A model pin is a manual override.\n"
         + "\n"
         + "doctor reports service health, the available models and their output caps,\n"
         + "and with --brief whether the derived planning token budget fits any model. --provider\n"
@@ -410,7 +413,12 @@ public static class Application
             };
 
             Console.CancelKeyPress += onCancel;
-            var target = new InferenceTarget(parsed.ProviderId, parsed.ModelId);
+            var target = new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective);
             try
             {
                 // Read the brief before opening a project for writing. An
@@ -1068,7 +1076,12 @@ public static class Application
                     return await command
                         .OutlineAsync(
                             brief,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             store,
                             workspace?.DraftScope() ?? DraftRecordScope.Flat,
                             context,
@@ -1119,7 +1132,12 @@ public static class Application
                         .GenerateAsync(
                             parsed.Id!,
                             parsed.SceneId,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             store,
                             output,
                             cancellation.Token)
@@ -1215,7 +1233,12 @@ public static class Application
                             parsed.Instruction!,
                             parsed.Author!,
                             parsed.Reason!,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
@@ -1539,7 +1562,12 @@ public static class Application
                             {
                                 Seed = parsed.QaSampleSeed,
                             },
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             output,
                             error,
                             cancellation.Token)
@@ -1555,7 +1583,12 @@ public static class Application
                         .ResumeAsync(
                             parsed.ProjectId!,
                             parsed.BatchId!,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
@@ -1646,7 +1679,12 @@ public static class Application
                             parsed.ProjectId!,
                             parsed.EpisodeId,
                             parsed.BriefPath!,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             output,
                             error,
                             cancellation.Token)
@@ -1672,7 +1710,12 @@ public static class Application
                         .ResumeAsync(
                             parsed.ProjectId!,
                             parsed.JobId!,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             output,
                             error,
                             cancellation.Token)
@@ -1791,7 +1834,12 @@ public static class Application
                             store,
                             parsed.Id!,
                             parsed.SceneId,
-                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
@@ -1910,7 +1958,12 @@ public static class Application
                 parsed.SceneId,
                 bible,
                 parsed.UseAi,
-                new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                new InferenceTarget(
+                                parsed.ProviderId,
+                                parsed.ModelId,
+                                parsed.RequiredLocality,
+                                parsed.PreferredLocality,
+                                parsed.Objective),
                 output,
                 cancellationToken)
             .ConfigureAwait(false);

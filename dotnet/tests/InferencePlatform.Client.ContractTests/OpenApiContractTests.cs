@@ -77,6 +77,14 @@ public sealed class OpenApiContractTests
                 .Replace("__provider__", "{provider_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Providers["__provider__"].Models.ToGetRequestInformation())
                 .Replace("__provider__", "{provider_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Providers["__provider__"].Models["__model__"].Load
+                    .ToPostRequestInformation(new Generated.Models.LoadModelOptions()))
+                .Replace("__provider__", "{provider_id}", StringComparison.Ordinal)
+                .Replace("__model__", "{model_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Providers["__provider__"].Models["__model__"].Unload
+                    .ToPostRequestInformation())
+                .Replace("__provider__", "{provider_id}", StringComparison.Ordinal)
+                .Replace("__model__", "{model_id}", StringComparison.Ordinal),
         }.ToHashSet(StringComparer.Ordinal);
 
         var publishedPaths = Document.RootElement.GetProperty("paths").EnumerateObject()
@@ -108,6 +116,14 @@ public sealed class OpenApiContractTests
             // Kiota does not emit schemas reachable only from text/event-stream;
             // the SSE mirror below covers StreamEvent.
             if (schema.Name == "StreamEvent")
+            {
+                continue;
+            }
+
+            // Kiota 1.39 inlines a dictionary value schema into its parent's
+            // additional-data model, so ModelScore has no standalone class. The
+            // client still serialises the same wire shape through WireMapper.
+            if (schema.Name == "ModelScore")
             {
                 continue;
             }
@@ -193,7 +209,11 @@ public sealed class OpenApiContractTests
     public void Generated_models_do_not_include_schemas_the_document_does_not_publish()
     {
         var published = Schemas.EnumerateObject().Select(schema => schema.Name).ToHashSet(StringComparer.Ordinal);
-        var inline = new[] { "_structured", "_metadata", "_details", "_arguments", "_parameters", "_json_schema" };
+        var inline = new[]
+        {
+            "_structured", "_metadata", "_details", "_arguments", "_parameters",
+            "_json_schema", "_extra", "_model_scores",
+        };
 
         var extra = ModelTypes().Keys
             .Where(name => inline.Any(name.EndsWith) is false)

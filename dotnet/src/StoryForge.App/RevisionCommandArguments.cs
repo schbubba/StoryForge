@@ -1,3 +1,5 @@
+using InferencePlatform.Contracts.Models;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the revision command family.</summary>
@@ -29,7 +31,10 @@ public sealed record RevisionCommandArguments(
     string? Error,
     string? ProviderId = null,
     string? ModelId = null,
-    bool DiscardPendingDecision = false)
+    bool DiscardPendingDecision = false,
+    Locality? RequiredLocality = null,
+    Locality? PreferredLocality = null,
+    SelectionObjective? Objective = null)
 {
     public static RevisionCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -75,6 +80,9 @@ public sealed record RevisionCommandArguments(
         string? projectsPath = null;
         string? providerId = null;
         string? modelId = null;
+        Locality? requiredLocality = null;
+        Locality? preferredLocality = null;
+        SelectionObjective? objective = null;
         var discardPendingDecision = false;
 
         var allowsTarget = action == RevisionAction.Request;
@@ -87,6 +95,35 @@ public sealed record RevisionCommandArguments(
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--policy")
+            {
+                if (!allowsProvider)
+                {
+                    return Help($"Unknown argument '{argument}' for 'revision {args[1]}'.");
+                }
+
+                if (index + 1 >= args.Count
+                    || !LocalityArguments.TryParsePolicy(args[index + 1], out var policy))
+                {
+                    return Help("Option '--policy' needs balanced, quality, cost or latency.");
+                }
+
+                objective = policy;
+                index++;
+                continue;
+            }
+
+            if (LocalityArguments.TryApply(
+                argument, ref requiredLocality, ref preferredLocality))
+            {
+                if (!allowsProvider)
+                {
+                    return Help($"Unknown argument '{argument}' for 'revision {args[1]}'.");
+                }
+
+                continue;
+            }
+
             if (argument == "--discard-pending")
             {
                 if (action != RevisionAction.Repair)
@@ -191,6 +228,11 @@ public sealed record RevisionCommandArguments(
             return Help("'revision reject' requires '--notes'.");
         }
 
+        if (LocalityArguments.Validate(requiredLocality, preferredLocality) is { } error)
+        {
+            return Help(error);
+        }
+
         return new RevisionCommandArguments(
             action,
             projectId,
@@ -206,7 +248,10 @@ public sealed record RevisionCommandArguments(
             Error: null,
             providerId,
             modelId,
-            discardPendingDecision);
+            discardPendingDecision,
+            requiredLocality,
+            preferredLocality,
+            objective);
     }
 
     private static RevisionCommandArguments Help(string error) =>

@@ -1,3 +1,5 @@
+using InferencePlatform.Contracts.Models;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the outline-first episode workflow.</summary>
@@ -27,7 +29,10 @@ public sealed record EpisodeCommandArguments(
     string? Approver,
     string? Notes,
     string? Error,
-    string? SceneId = null)
+    string? SceneId = null,
+    Locality? RequiredLocality = null,
+    Locality? PreferredLocality = null,
+    SelectionObjective? Objective = null)
 {
     /// <summary>Parses one <c>episode</c> command.</summary>
     public static EpisodeCommandArguments Parse(IReadOnlyList<string> args)
@@ -85,10 +90,32 @@ public sealed record EpisodeCommandArguments(
         string? approver = null;
         string? notes = null;
         string? sceneId = null;
+        Locality? requiredLocality = null;
+        Locality? preferredLocality = null;
+        SelectionObjective? objective = null;
 
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--policy")
+            {
+                if (index + 1 >= args.Count
+                    || !LocalityArguments.TryParsePolicy(args[index + 1], out var policy))
+                {
+                    return Help("Option '--policy' needs balanced, quality, cost or latency.");
+                }
+
+                objective = policy;
+                index++;
+                continue;
+            }
+
+            if (LocalityArguments.TryApply(
+                argument, ref requiredLocality, ref preferredLocality))
+            {
+                continue;
+            }
+
             if (!IsAllowed(action, argument))
             {
                 return Help(
@@ -164,6 +191,11 @@ public sealed record EpisodeCommandArguments(
             return Help("Option '--projects' requires '--project'.");
         }
 
+        if (LocalityArguments.Validate(requiredLocality, preferredLocality) is { } error)
+        {
+            return Help(error);
+        }
+
         return new EpisodeCommandArguments(
             action,
             briefPath,
@@ -177,7 +209,10 @@ public sealed record EpisodeCommandArguments(
             approver,
             notes,
             Error: null,
-            SceneId: sceneId);
+            SceneId: sceneId,
+            RequiredLocality: requiredLocality,
+            PreferredLocality: preferredLocality,
+            Objective: objective);
     }
 
     private static bool IsAllowed(EpisodeAction action, string argument) =>

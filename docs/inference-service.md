@@ -206,6 +206,7 @@ hardcoded per machine.
 | `INFERENCE_AIRLLM_HF_TOKEN` | unset | Hugging Face token for gated models |
 | `INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS` | `600` | Generation timeout |
 | `INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS` | `900` | Model load timeout |
+| `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
 | `INFERENCE_COLIBRI_ENABLED` | `true` | Register the Colibri provider |
 | `INFERENCE_COLIBRI_BASE_URL` | unset | `coli serve` root, e.g. `http://127.0.0.1:8000` |
 | `INFERENCE_COLIBRI_API_KEY` | unset | Bearer token, if `COLI_API_KEY` is set |
@@ -298,7 +299,8 @@ comes back as non-JSON instead of returning text labelled as structured output.
 | `message_names` | no | per model, opt-in via configuration |
 | `penalties` | no | no (Colibri refuses token penalties) |
 | `model_loading` | yes | no (the Colibri process owns its model) |
-| `logprobs` | no | no (not exposed by this adapter) |
+| `reasoning` | no | per model, opt-in via configuration and surfaced only on request |
+| `logprobs` | no | per model, opt-in via configuration; bounded to 64 tokens × 8 alternatives |
 
 ### Wire contract for the .NET client
 
@@ -472,6 +474,8 @@ the committed `openapi.json` is the same schema.
 | GET | `/v1/providers/{provider_id}/models` | `?refresh=true` bypasses the cache; concurrent refreshes coalesce unless invalidation supersedes the discovery |
 | GET | `/v1/models` | `?provider_id=`, `?refresh=` |
 | GET | `/v1/models/{model_id}` | Accepts `model`, `provider:model`, `provider/model` |
+| POST | `/v1/providers/{provider_id}/models/{model_id}/load` | Loads or warms a model; returns refreshed metadata |
+| POST | `/v1/providers/{provider_id}/models/{model_id}/unload` | Releases a model; 204 on success, `capability_not_supported` for engines that own their process |
 | GET | `/v1/capabilities` | Aggregated provider/model capability report |
 | POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
 | POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
@@ -491,6 +495,17 @@ Send `model` or `selection`, never both. `max_tokens` must stay within the selec
 model's advertised maximum. `extensions` accepts only explicitly recognized keys
 (`trace_id`); anything else is rejected. Omit `model` to let the selection service choose; supply `selection` to
 constrain it.
+
+`selection` supports `required_locality` and `preferred_locality` (`local`,
+`cloud`, `unknown`), plus `objective` (`balanced`, `quality`, `cost`, `latency`),
+`model_scores` and `min_quality_score`. Scores are measurements supplied by the
+caller; the service does not invent quality, price or latency. A quality objective
+with a minimum excludes unscored models rather than falling back to a cheaper one.
+
+`parameters.include_reasoning`, `parameters.include_logprobs` and
+`parameters.top_logprobs` are opt-in and capability-gated. A response keeps reasoning
+in `output.reasoning`, separate from `output.text`, and returns bounded token log
+probabilities in `output.logprobs`.
 
 Streaming emits one SSE event per frame:
 

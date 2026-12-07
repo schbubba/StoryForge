@@ -72,6 +72,7 @@ public sealed class QaContinuityJudge : IQaContinuityJudge
             Messages = messages,
             Model = target?.ModelId,
             Provider = target?.ProviderId,
+            Selection = target?.SelectionCriteria,
             Parameters = new GenerationParameters
             {
                 MaxTokens = QaContinuityPromptBuilder.MaxTokens,

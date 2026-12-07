@@ -39,6 +39,14 @@ class InferenceBaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
+class Locality(str, Enum):
+    """Where a provider runs. Never inferred from a URL."""
+
+    LOCAL = "local"
+    CLOUD = "cloud"
+    UNKNOWN = "unknown"
+
+
 class ProviderStatus(str, Enum):
     AVAILABLE = "available"
     DEGRADED = "degraded"
@@ -153,6 +161,12 @@ class GenerationParameters(InferenceBaseModel):
     response_format: ResponseFormat | None = None
     tools: list[ToolDefinition] = Field(default_factory=list)
     tool_choice: ToolChoice = ToolChoice.AUTO
+    #: Surface the provider's separate reasoning/thinking text. Off by default so
+    #: existing responses do not grow a second content channel.
+    include_reasoning: bool = False
+    #: Surface token log probabilities. Off by default; bounded on both axes.
+    include_logprobs: bool = False
+    top_logprobs: int = Field(default=0, ge=0, le=8)
 
     @model_validator(mode="after")
     def _validate_cross_field(self) -> GenerationParameters:
@@ -168,6 +182,8 @@ class GenerationParameters(InferenceBaseModel):
             raise ValueError("tool_choice 'required' needs at least one tool")
         if len(set(self.stop)) != len(self.stop):
             raise ValueError("stop sequences must be unique")
+        if self.top_logprobs and not self.include_logprobs:
+            raise ValueError("top_logprobs requires include_logprobs")
         return self
 
 
@@ -175,6 +191,11 @@ class Usage(InferenceBaseModel):
     prompt_tokens: int = Field(default=0, ge=0)
     completion_tokens: int = Field(default=0, ge=0)
     total_tokens: int = Field(default=0, ge=0)
+    #: Estimated spend for this request, when the operator configured pricing
+    #: for the selected model. The service never invents a price.
+    estimated_cost_usd: float | None = Field(default=None, ge=0)
+    #: Which pricing entry matched: ``provider:model``, ``model`` or a wildcard.
+    pricing_model: str | None = None
 
     @model_validator(mode="after")
     def _fill_total(self) -> Usage:
@@ -261,6 +282,7 @@ class ProviderInfo(InferenceBaseModel):
     display_name: str
     version: str = "unknown"
     transport: str = "unknown"
+    locality: Locality = Locality.UNKNOWN
     status: ProviderStatus = ProviderStatus.UNKNOWN
     description: str | None = None
     capabilities: ProviderCapabilities = Field(default_factory=ProviderCapabilities)

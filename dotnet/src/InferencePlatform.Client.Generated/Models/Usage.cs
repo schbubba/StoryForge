@@ -14,6 +14,16 @@ namespace InferencePlatform.Generated.Models
     {
         /// <summary>The completion_tokens property</summary>
         public int? CompletionTokens { get; set; }
+        /// <summary>The estimated_cost_usd property</summary>
+        public double? EstimatedCostUsd { get; set; }
+        /// <summary>The pricing_model property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? PricingModel { get; set; }
+#nullable restore
+#else
+        public string PricingModel { get; set; }
+#endif
         /// <summary>The prompt_tokens property</summary>
         public int? PromptTokens { get; set; }
         /// <summary>The total_tokens property</summary>
@@ -46,6 +56,8 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "completion_tokens", n => { CompletionTokens = n.GetIntValue(); } },
+                { "estimated_cost_usd", n => { EstimatedCostUsd = n.GetDoubleValue(); } },
+                { "pricing_model", n => { PricingModel = n.GetStringValue(); } },
                 { "prompt_tokens", n => { PromptTokens = n.GetIntValue(); } },
                 { "total_tokens", n => { TotalTokens = n.GetIntValue(); } },
             };
@@ -58,6 +70,8 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteIntValue("completion_tokens", CompletionTokens);
+            writer.WriteDoubleValue("estimated_cost_usd", EstimatedCostUsd);
+            writer.WriteStringValue("pricing_model", PricingModel);
             writer.WriteIntValue("prompt_tokens", PromptTokens);
             writer.WriteIntValue("total_tokens", TotalTokens);
         }

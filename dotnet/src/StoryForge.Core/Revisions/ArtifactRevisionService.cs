@@ -56,6 +56,7 @@ public sealed class ArtifactRevisionService : IArtifactRevisionService
             Messages = messages,
             Model = inferenceTarget?.ModelId,
             Provider = inferenceTarget?.ProviderId,
+            Selection = inferenceTarget?.SelectionCriteria,
             Parameters = new GenerationParameters
             {
                 MaxTokens = ArtifactRevisionPromptBuilder.MaxTokensFor(targetText),

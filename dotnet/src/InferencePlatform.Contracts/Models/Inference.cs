@@ -78,6 +78,15 @@ public sealed record GenerationParameters
     public IReadOnlyList<ToolDefinition> Tools { get; init; } = Array.Empty<ToolDefinition>();
 
     public ToolChoice ToolChoice { get; init; } = ToolChoice.Auto;
+
+    /// <summary>Surface separate reasoning text; off by default.</summary>
+    public bool IncludeReasoning { get; init; }
+
+    /// <summary>Surface token log probabilities; off by default.</summary>
+    public bool IncludeLogprobs { get; init; }
+
+    /// <summary>Alternatives per token, 0–8; requires <see cref="IncludeLogprobs"/>.</summary>
+    public int TopLogprobs { get; init; }
 }
 
 /// <summary>Filter-and-rank criteria for server-side model selection.</summary>
@@ -91,6 +100,12 @@ public sealed record ModelSelectionCriteria
 
     public IReadOnlyList<string> PreferredProviders { get; init; } = Array.Empty<string>();
 
+    /// <summary>Soft locality preference; non-matching providers remain eligible.</summary>
+    public Locality? PreferredLocality { get; init; }
+
+    /// <summary>Hard locality constraint; non-matching providers are excluded.</summary>
+    public Locality? RequiredLocality { get; init; }
+
     /// <summary>Skip providers whose health check does not report them available.</summary>
     public bool RequireProviderAvailability { get; init; } = true;
 
@@ -101,6 +116,25 @@ public sealed record ModelSelectionCriteria
 
     /// <summary>Allow selecting a model that is not resident yet, if the provider can load it.</summary>
     public bool AllowLoading { get; init; } = true;
+
+    /// <summary>Ranking objective; balanced preserves the original scoring.</summary>
+    public SelectionObjective Objective { get; init; } = SelectionObjective.Balanced;
+
+    /// <summary>Caller-supplied measurements, keyed by model or provider:model.</summary>
+    public IReadOnlyDictionary<string, ModelScore> ModelScores { get; init; } =
+        new Dictionary<string, ModelScore>();
+
+    /// <summary>Quality floor for the quality objective; unscored models are excluded.</summary>
+    public double? MinQualityScore { get; init; }
+}
+
+/// <summary>Measured model quality, price and latency supplied by the caller.</summary>
+public sealed record ModelScore
+{
+    public double? Quality { get; init; }
+    public double? InputCostPerMillion { get; init; }
+    public double? OutputCostPerMillion { get; init; }
+    public double? LatencyMs { get; init; }
 }
 
 /// <summary>Explicitly recognised request extensions.</summary>
@@ -171,6 +205,26 @@ public sealed record InferenceOutput
     public JsonElement? Structured { get; init; }
 
     public IReadOnlyList<ToolCall> ToolCalls { get; init; } = Array.Empty<ToolCall>();
+
+    /// <summary>Provider reasoning, separate from user-visible text.</summary>
+    public string? Reasoning { get; init; }
+
+    public IReadOnlyList<TokenLogprob>? Logprobs { get; init; }
+}
+
+/// <summary>One generated token's log probability and bounded alternatives.</summary>
+public sealed record TokenLogprob
+{
+    public required string Token { get; init; }
+    public double Logprob { get; init; }
+    public IReadOnlyList<TokenAlternative> TopLogprobs { get; init; } =
+        Array.Empty<TokenAlternative>();
+}
+
+public sealed record TokenAlternative
+{
+    public required string Token { get; init; }
+    public double Logprob { get; init; }
 }
 
 /// <summary>Token accounting for one request.</summary>
@@ -179,4 +233,10 @@ public sealed record TokenUsage
     public int PromptTokens { get; init; }
     public int CompletionTokens { get; init; }
     public int TotalTokens { get; init; }
+
+    /// <summary>Estimated spend when the service had a configured price; otherwise null.</summary>
+    public double? EstimatedCostUsd { get; init; }
+
+    /// <summary>The pricing entry the service matched, if any.</summary>
+    public string? PricingModel { get; init; }
 }

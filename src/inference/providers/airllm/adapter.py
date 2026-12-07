@@ -43,6 +43,7 @@ from ...contracts.models import (
     FinishReason,
     HealthReport,
     HealthStatus,
+    Locality,
     ModelInfo,
     ModelState,
     ResourceInfo,
@@ -154,6 +155,7 @@ class AirLLMProvider(InferenceProvider):
     display_name = "AirLLM"
     description = "In-process Hugging Face inference that streams layer weights from disk."
     transport = "in-process"
+    locality = Locality.LOCAL
 
     def __init__(self, settings: AirLLMSettings, runtime: AirLLMRuntime | None = None) -> None:
         self._settings = settings
