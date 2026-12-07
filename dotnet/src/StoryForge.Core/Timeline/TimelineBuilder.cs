@@ -42,31 +42,25 @@ public static class TimelineBuilder
         options ??= new TimelineOptions();
         options.Validate();
         var scenePlanHash = ValidatePlans(plan, shots, cueSheet, sfxPlan);
+        var fps = options.Fps;
 
-        var stillByShot = stills
-            .GroupBy(item => item.ShotId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
-        var dialogueByScene = dialogue
-            .GroupBy(item => item.SceneId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(item => item.LineId, StringComparer.Ordinal).ToArray(),
-                StringComparer.Ordinal);
-        var musicByScene = music
-            .GroupBy(item => item.SceneId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(item => item.CueId, StringComparer.Ordinal).ToArray(),
-                StringComparer.Ordinal);
-        var effectsByScene = effects
-            .GroupBy(item => item.SceneId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group
-                    .OrderBy(item => item.StartSeconds)
-                    .ThenBy(item => item.PlacementId, StringComparer.Ordinal)
-                    .ToArray(),
-                StringComparer.Ordinal);
+        // A shot's last still wins when several were generated for it.
+        var stillByShot = IndexBy(stills, item => item.ShotId, group => group.Last());
+        var dialogueByScene = IndexBy(
+            dialogue,
+            item => item.SceneId,
+            group => group.OrderBy(item => item.LineId, StringComparer.Ordinal).ToArray());
+        var musicByScene = IndexBy(
+            music,
+            item => item.SceneId,
+            group => group.OrderBy(item => item.CueId, StringComparer.Ordinal).ToArray());
+        var effectsByScene = IndexBy(
+            effects,
+            item => item.SceneId,
+            group => group
+                .OrderBy(item => item.StartSeconds)
+                .ThenBy(item => item.PlacementId, StringComparer.Ordinal)
+                .ToArray());
 
         var video = new List<VideoClip>();
         var dialogueClips = new List<DialogueClip>();
@@ -89,11 +83,11 @@ public static class TimelineBuilder
             var frames = Quantise(
                 sceneStart,
                 Math.Max(sceneStart + SceneSeconds(scene), dialogueEnd + 0.25),
-                options.Fps);
-            PlaceShots(scene, sceneShots, stillByShot, frames, options.Fps, video);
+                fps);
+            PlaceShots(scene, sceneShots, stillByShot, frames, fps, video);
             PlaceMusic(scene, sceneStart, frames.EndSeconds, musicByScene, musicClips);
             PlaceEffects(
-                scene, sceneStart, frames.EndSeconds, effectsByScene, options.Fps, effectClips);
+                scene, sceneStart, frames.EndSeconds, effectsByScene, fps, effectClips);
 
             cursor = frames.EndSeconds;
             totalFrames += frames.FrameCount;
@@ -109,7 +103,7 @@ public static class TimelineBuilder
         {
             ScenePlanHash = scenePlanHash,
             ShotPlanHash = shots.Hash(),
-            Fps = options.Fps,
+            Fps = fps,
             Width = options.Width,
             Height = options.Height,
             DurationSeconds = durationSeconds,
@@ -131,6 +125,23 @@ public static class TimelineBuilder
         return scene.TargetWords is int words && words > 0
             ? Math.Max(1.0, words / music.WordsPerMinute * 60.0)
             : music.DefaultSceneSeconds;
+    }
+
+    /// <summary>
+    /// Groups items by <paramref name="key"/>, with each bucket built by
+    /// <paramref name="bucket"/>.
+    /// </summary>
+    private static Dictionary<string, TValue> IndexBy<T, TValue>(
+        IEnumerable<T> items,
+        Func<T, string> key,
+        Func<IEnumerable<T>, TValue> bucket)
+    {
+        return items
+            .GroupBy(key, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => bucket(group),
+                StringComparer.Ordinal);
     }
 
     /// <summary>
