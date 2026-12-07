@@ -283,6 +283,12 @@ dotnet run --project src/StoryForge.App -- project canon approve --project demo 
     --id mara-night-desk --note "Matches the outline."
 dotnet run --project src/StoryForge.App -- project canon list --project demo
 
+# Assemble an episode's context and show why each item was included.
+# Save a brief first, for example:
+#   {"title":"Episode One","premise":"Mara waits.","cast":[{"name":"Mara Vance"}]}
+dotnet run --project src/StoryForge.App -- project context --project demo \
+    --episode episode-one --brief briefs/episode-one.json --max-characters 6000
+
 # Deleting a character also unlinks it from every location.
 dotnet run --project src/StoryForge.App -- project character delete --project demo --id mara
 ```
@@ -453,6 +459,24 @@ record the decision time and an optional `--note` and are the only way a fact be
 authoritative or closed. A fact that was already decided, an unknown fact, a
 decision time before the fact or a supersede link to a missing fact exits 3;
 proposed and rejected facts are never treated as canon.
+
+`project context` assembles the story-bible context for one episode. The brief cast
+names required characters; their relationships and episode states add supporting
+characters, and locations tied to any selected character are included. An approved,
+unsuperseded canon fact is required when its subject matches a required character, supporting when
+it matches a selected character or location or was recorded from the episode. Location
+change history is carried as prior events, and the brief's prose and typed constraints
+(banned terms, required mentions and the scene limit) are required. Every included
+item records a reason, printed before the prompt-ready text. Required context still in
+effect is rendered first; approved canon superseded by a newer fact is listed under
+`omitted` instead. Optional context is then added in a fixed order (selected
+locations, supporting characters, supporting canon, prior events) and each item is
+dropped, with a reason, as soon as the rendered text would exceed `--max-characters`
+(default 6000). If the required characters, canon and constraints alone exceed the
+budget, the command exits 3 with the required size instead of truncating. A brief cast
+name that is not in the story bible is reported under `unresolved` and exits 3.
+`draft` still sends the brief and plan only; the assembled context is inspectable now
+and will be wired into the drafting prompt separately.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

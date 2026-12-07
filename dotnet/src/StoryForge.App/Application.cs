@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
@@ -103,6 +104,8 @@ public static class Application
         + "      [--note <text>] [--projects <dir>]\n"
         + "  StoryForge.App project canon reject --project <slug> --id <slug>\n"
         + "      [--note <text>] [--projects <dir>]\n"
+        + "  StoryForge.App project context --project <slug> --episode <slug>\n"
+        + "      --brief <path> [--max-characters <n>] [--projects <dir>]\n"
         + "\n"
         + "draft plans an outline and scene drafts, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, record.json (brief, request\n"
@@ -192,6 +195,11 @@ public static class Application
         + "the only way a fact becomes authoritative or closed; a repeated decision exits\n"
         + "3, and a supersede link must name an existing fact. An approved successor\n"
         + "marks the earlier fact superseded without rewriting its status.\n"
+        + "project context assembles one episode's context from the brief cast,\n"
+        + "relationships, locations, approved canon and location history. It prints\n"
+        + "every included item with its reason and lists optional items omitted for\n"
+        + "the character budget (default 6000, set with --max-characters). Required\n"
+        + "context that does not fit is an error, never truncated.\n"
         + "\n"
         + "The brief is a JSON object with a required title and premise, and optional\n"
         + "tone, targetMinutes, targetWords, cast and constraints (see briefs/example.json).\n"
@@ -280,6 +288,8 @@ public static class Application
             builder.Services.AddSingleton<ProjectCanonCommand>();
             builder.Services.AddSingleton<ProjectValidator>();
             builder.Services.AddSingleton<ProjectValidateCommand>();
+            builder.Services.AddSingleton<EpisodeContextAssembler>();
+            builder.Services.AddSingleton<ProjectContextCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -694,6 +704,17 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
+                    CommandKind.ProjectContext => await host.Services
+                        .GetRequiredService<ProjectContextCommand>()
+                        .ExecuteAsync(
+                            parsed.ProjectId!,
+                            parsed.EpisodeId!,
+                            parsed.BriefPath!,
+                            parsed.MaxCharacters,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+
                     _ => throw new InvalidOperationException(
                         $"Unhandled command {parsed.Kind}."),
                 };
@@ -728,7 +749,8 @@ public static class Application
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException
             or JsonException or InvalidDataException or SqliteException
-            or FormatException or OverflowException or InvalidCastException)
+            or FormatException or OverflowException or InvalidCastException
+            or ContextBudgetExceededException)
         {
             await error.WriteLineAsync(
                     $"Cannot run '{args[0]}': {exception.Message}")

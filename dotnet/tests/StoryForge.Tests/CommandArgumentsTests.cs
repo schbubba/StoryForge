@@ -76,6 +76,48 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_project_context_with_a_budget()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "context", "--project", "demo", "--episode", "episode-one",
+            "--brief", "b.json", "--max-characters", "500", "--projects", "workspace",
+        });
+
+        Assert.Equal(CommandKind.ProjectContext, parsed.Kind);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("episode-one", parsed.EpisodeId);
+        Assert.Equal("b.json", parsed.BriefPath);
+        Assert.Equal(500, parsed.MaxCharacters);
+        Assert.Equal("workspace", parsed.ProjectsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Theory]
+    [InlineData("project", "context", "--project", "demo", "--episode", "episode-one")]
+    [InlineData("project", "context", "--project", "demo", "--brief", "b.json")]
+    public void Rejects_project_context_without_required_options(params string[] args)
+    {
+        var parsed = CommandArguments.Parse(args);
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.NotNull(parsed.Error);
+    }
+
+    [Fact]
+    public void Rejects_a_non_positive_context_budget()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "context", "--project", "demo", "--episode", "episode-one",
+            "--brief", "b.json", "--max-characters", "0",
+        });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.Contains("--max-characters", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Parses_project_and_episode_selection_for_draft_and_validate()
     {
         var draft = CommandArguments.Parse(new[]

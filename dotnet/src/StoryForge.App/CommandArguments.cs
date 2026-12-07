@@ -84,6 +84,8 @@ public enum CommandKind
     ProjectCanonApprove,
 
     ProjectCanonReject,
+
+    ProjectContext,
 }
 
 /// <summary>Parsed command line for the console host.</summary>
@@ -138,7 +140,8 @@ public sealed record CommandArguments(
     string? CanonSubject = null,
     string? CanonSource = null,
     string? CanonSupersedesId = null,
-    string? CanonDecisionNote = null)
+    string? CanonDecisionNote = null,
+    int? MaxCharacters = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -369,7 +372,8 @@ public sealed record CommandArguments(
         {
             return Help(
                 "A project subcommand is required: create, open, list, show, import, "
-                + "graph, character, location, canon, series, season, episode or tree.");
+                + "graph, validate, character, location, canon, context, series, season, "
+                + "episode or tree.");
         }
 
         if (args[1] is "series" or "season" or "episode" or "tree")
@@ -390,6 +394,11 @@ public sealed record CommandArguments(
         if (args[1] == "canon")
         {
             return ParseProjectCanon(args);
+        }
+
+        if (args[1] == "context")
+        {
+            return ParseProjectContext(args);
         }
 
         if (args[1] == "graph")
@@ -1047,6 +1056,76 @@ public sealed record CommandArguments(
             CanonDecisionNote: note);
     }
 
+    private static CommandArguments ParseProjectContext(IReadOnlyList<string> args)
+    {
+        string? projectId = null;
+        string? episodeId = null;
+        string? briefPath = null;
+        string? projectsPath = null;
+        int? maxCharacters = null;
+
+        for (var index = 2; index < args.Count; index++)
+        {
+            var argument = args[index];
+            if (!IsAllowedContext(argument))
+            {
+                return Help($"Unknown argument '{argument}' for 'project context'.");
+            }
+
+            if (index + 1 >= args.Count || string.IsNullOrWhiteSpace(args[index + 1]))
+            {
+                return Help($"Option '{argument}' needs a value.");
+            }
+
+            var value = args[++index];
+            switch (argument)
+            {
+                case "--project":
+                    projectId = value;
+                    break;
+                case "--episode":
+                    episodeId = value;
+                    break;
+                case "--brief":
+                    briefPath = value;
+                    break;
+                case "--projects":
+                    projectsPath = value;
+                    break;
+                case "--max-characters" when int.TryParse(
+                    value,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var parsedMax)
+                    && parsedMax >= 1:
+                    maxCharacters = parsedMax;
+                    break;
+                case "--max-characters":
+                    return Help("Option '--max-characters' must be a positive integer.");
+            }
+        }
+
+        if (projectId is null)
+        {
+            return Help("Option '--project' is required.");
+        }
+
+        if (episodeId is null)
+        {
+            return Help("Option '--episode' is required.");
+        }
+
+        if (briefPath is null)
+        {
+            return Help("Option '--brief' is required.");
+        }
+
+        return new CommandArguments(
+            CommandKind.ProjectContext, briefPath, null, null, null, null, false,
+            null, null, projectId, episodeId, null, projectsPath, false, null,
+            MaxCharacters: maxCharacters);
+    }
+
     private static CommandArguments ParseProjectGraph(IReadOnlyList<string> args)
     {
         if (args.Count < 3 || args[2] != "backfill")
@@ -1340,6 +1419,10 @@ public sealed record CommandArguments(
             or "--id" or "--summary",
         _ => false,
     };
+
+    private static bool IsAllowedContext(string argument) =>
+        argument is "--project" or "--projects" or "--episode" or "--brief"
+            or "--max-characters";
 
     private static bool IsAllowedCanon(CommandKind kind, string argument) => kind switch
     {
