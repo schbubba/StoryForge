@@ -1,0 +1,160 @@
+using StoryForge.App;
+using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Drafts;
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Jobs;
+using StoryForge.Core.Qa;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class JobCommandTests
+{
+    private const string BriefJson =
+        """{ "title": "The Quiet Part", "premise": "A dispatcher waits." }""";
+
+    [Fact]
+    public async Task Starts_statuses_lists_and_cancels_a_job()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-jobs-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await projects.CreateAsync("demo", "Demo");
+            var hierarchy = new ProjectHierarchyCommand(projects, clock);
+            await hierarchy.CreateSeriesAsync(
+                "demo", "series-1", "Series One", TextWriter.Null);
+            await hierarchy.CreateSeasonAsync(
+                "demo", "series-1", "season-1", "Season One", TextWriter.Null);
+            await hierarchy.CreateEpisodeAsync(
+                "demo", "episode-1", "Episode One", "series-1", "season-1", TextWriter.Null);
+
+            var briefPath = Path.Combine(root, "brief.json");
+            await File.WriteAllTextAsync(briefPath, BriefJson);
+            var drafting = new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(BriefFile.Parse(BriefJson))),
+                }),
+                new FakePlanningService(),
+                new DraftLinter(),
+                new DraftStore(new DraftStoreOptions { Directory = root }, clock));
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", "episode-1", forWriting: false);
+            var command = new JobCommand(
+                new ProjectWorkspaceResolver(projects),
+                drafting,
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaReportStore(clock),
+                clock);
+            var output = new StringWriter();
+
+            var exitCode = await command.StartAsync(
+                "demo",
+                "episode-1",
+                briefPath,
+                new InferenceTarget(),
+                output,
+                TextWriter.Null);
+
+            Assert.Equal(0, exitCode);
+            var text = output.ToString();
+            Assert.Contains("job=job-", text, StringComparison.Ordinal);
+            Assert.Contains("status=completed", text, StringComparison.Ordinal);
+            Assert.Contains("stage=plan status=completed", text, StringComparison.Ordinal);
+            Assert.Contains("qa=", text, StringComparison.Ordinal);
+
+            var jobs = new JobStore(workspace.Project.Directory, clock);
+            var job = Assert.Single(await jobs.ListAsync());
+            Assert.Equal(JobStatus.Completed, job.Status);
+            Assert.Equal("episode-1", job.EpisodeId);
+
+            output = new StringWriter();
+            Assert.Equal(0, await command.StatusAsync("demo", job.Id, output));
+            Assert.Contains($"job={job.Id} status=completed", output.ToString(), StringComparison.Ordinal);
+
+            output = new StringWriter();
+            Assert.Equal(0, await command.ListAsync("demo", output));
+            Assert.Contains($"job={job.Id}", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("episode=episode-1", output.ToString(), StringComparison.Ordinal);
+
+            output = new StringWriter();
+            Assert.Equal(0, await command.CancelAsync("demo", job.Id, output));
+            Assert.Contains("status=completed", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Resumes_a_failed_job_after_the_draft_stage()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-jobs-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await projects.CreateAsync("demo", "Demo");
+            var briefPath = Path.Combine(root, "brief.json");
+            await File.WriteAllTextAsync(briefPath, BriefJson);
+            var brief = BriefFile.Parse(BriefJson);
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", null, forWriting: false);
+
+            JobCommand NewCommand(FakeDraftingService drafting) => new(
+                new ProjectWorkspaceResolver(projects),
+                new DraftCommand(
+                    drafting,
+                    new FakePlanningService(),
+                    new DraftLinter(),
+                    new DraftStore(new DraftStoreOptions { Directory = root }, clock)),
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaReportStore(clock),
+                clock);
+
+            var failing = NewCommand(new FakeDraftingService(
+                Array.Empty<EpisodeDraftEvent>(),
+                draftFailure: new InvalidDataException("service stopped")));
+            var output = new StringWriter();
+            await Assert.ThrowsAsync<InvalidDataException>(() => failing.StartAsync(
+                "demo",
+                null,
+                briefPath,
+                new InferenceTarget(),
+                output,
+                TextWriter.Null));
+            Assert.Contains("status=failed", output.ToString(), StringComparison.Ordinal);
+
+            var jobs = new JobStore(workspace.Project.Directory, clock);
+            var failed = Assert.Single(await jobs.ListAsync());
+            Assert.Equal(JobStatus.Failed, failed.Status);
+            Assert.Equal(JobStageStatus.Completed, failed.Stages[0].Status);
+
+            var succeeding = NewCommand(new FakeDraftingService(new EpisodeDraftEvent[]
+            {
+                new EpisodeDraftCompleted(SampleData.Draft(brief)),
+            }));
+            output = new StringWriter();
+            Assert.Equal(0, await succeeding.ResumeAsync(
+                "demo", failed.Id, new InferenceTarget(), output, TextWriter.Null));
+            Assert.Contains("status=completed", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(JobStatus.Completed, (await jobs.ReadAsync(failed.Id)).Status);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+}

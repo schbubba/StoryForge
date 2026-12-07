@@ -1,0 +1,328 @@
+using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Context;
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Jobs;
+
+namespace StoryForge.App;
+
+/// <summary>Creates, inspects, cancels and resumes durable draft jobs.</summary>
+public sealed class JobCommand
+{
+    private readonly ProjectWorkspaceResolver _workspaces;
+    private readonly DraftCommand _drafting;
+    private readonly QaTargetReader _targets;
+    private readonly QaReportStore _reports;
+    private readonly EpisodeContextProvider? _contexts;
+    private readonly TimeProvider _clock;
+
+    public JobCommand(
+        ProjectWorkspaceResolver workspaces,
+        DraftCommand drafting,
+        QaTargetReader targets,
+        QaReportStore reports,
+        TimeProvider clock,
+        EpisodeContextProvider? contexts = null)
+    {
+        ArgumentNullException.ThrowIfNull(workspaces);
+        ArgumentNullException.ThrowIfNull(drafting);
+        ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(reports);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        _workspaces = workspaces;
+        _drafting = drafting;
+        _targets = targets;
+        _reports = reports;
+        _clock = clock;
+        _contexts = contexts;
+    }
+
+    /// <summary>Creates and runs one job for a brief file.</summary>
+    public async Task<int> StartAsync(
+        string projectId,
+        string? episodeId,
+        string briefPath,
+        InferenceTarget target,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var briefJson = await File.ReadAllTextAsync(briefPath, cancellationToken)
+            .ConfigureAwait(false);
+        _ = BriefFile.Parse(briefJson);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, episodeId, forWriting: true, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        var job = await jobs
+            .CreateAsync(
+                workspace.Project.Project.Id,
+                workspace.Episode?.Id,
+                briefPath,
+                briefJson,
+                cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"job={job.Id}").ConfigureAwait(false);
+        await output.WriteLineAsync("status=pending").ConfigureAwait(false);
+
+        var runner = NewRunner(jobs);
+        try
+        {
+            job = await RunAsync(
+                    runner,
+                    job,
+                    workspace,
+                    target,
+                    error,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            await WriteSummaryAsync(
+                    job.Id,
+                    await jobs.ReadAsync(job.Id, CancellationToken.None).ConfigureAwait(false),
+                    output)
+                .ConfigureAwait(false);
+            throw;
+        }
+
+        await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Resumes a pending, running or failed job from its last checkpoint.</summary>
+    public async Task<int> ResumeAsync(
+        string projectId,
+        string jobId,
+        InferenceTarget target,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, episodeId: null, forWriting: true, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        var job = await jobs.ReadAsync(jobId, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(job.ProjectId, workspace.Project.Project.Id, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Job '{jobId}' belongs to project '{job.ProjectId}', not "
+                + $"'{workspace.Project.Project.Id}'.");
+        }
+
+        if (job.Status is JobStatus.Completed or JobStatus.Cancelled)
+        {
+            await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
+            return 0;
+        }
+
+        var episodeWorkspace = job.EpisodeId is null
+            ? workspace
+            : await _workspaces
+                .ResolveAsync(
+                    projectId,
+                    job.EpisodeId,
+                    forWriting: true,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        var runner = NewRunner(jobs);
+        job = await RunAsync(
+                runner,
+                job,
+                episodeWorkspace,
+                target,
+                error,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Prints one job and its stage checkpoints.</summary>
+    public async Task<int> StatusAsync(
+        string projectId,
+        string jobId,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, episodeId: null, forWriting: false, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        var job = await jobs.ReadAsync(jobId, cancellationToken).ConfigureAwait(false);
+        await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Lists jobs in one project, oldest first.</summary>
+    public async Task<int> ListAsync(
+        string projectId,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, episodeId: null, forWriting: false, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        var all = await jobs.ListAsync(cancellationToken).ConfigureAwait(false);
+        if (all.Count == 0)
+        {
+            await output.WriteLineAsync("jobs=0").ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var job in all)
+        {
+            var episode = job.EpisodeId ?? "-";
+            await output.WriteLineAsync(
+                    $"job={job.Id} status={Name(job.Status)} progress={job.Progress} "
+                    + $"episode={episode} updated={job.UpdatedAt:O}")
+                .ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    /// <summary>Requests cancellation; a running process stops before its next stage.</summary>
+    public async Task<int> CancelAsync(
+        string projectId,
+        string jobId,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, episodeId: null, forWriting: false, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        var job = await jobs.RequestCancelAsync(jobId, cancellationToken)
+            .ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"job={job.Id} status={Name(job.Status)} cancelRequested="
+                + job.CancelRequested.ToString().ToLowerInvariant())
+            .ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<DraftJob> RunAsync(
+        DraftJobRunner runner,
+        DraftJob job,
+        ProjectWorkspace workspace,
+        InferenceTarget target,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var drafts = new DraftStore(
+            new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+            _clock);
+        var context = await LoadContextAsync(job, workspace, cancellationToken)
+            .ConfigureAwait(false);
+        var artifacts = new DraftArtifactRecorder(new ArtifactGraphRepository(
+            new ProjectDatabase(workspace.Project.Directory)));
+        return await runner
+            .RunAsync(
+                job,
+                drafts,
+                workspace.DraftScope(),
+                artifacts,
+                context,
+                target,
+                error,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<EpisodeContextBundle?> LoadContextAsync(
+        DraftJob job,
+        ProjectWorkspace workspace,
+        CancellationToken cancellationToken)
+    {
+        if (workspace.Episode is null || _contexts is null)
+        {
+            return null;
+        }
+
+        var brief = BriefFile.Parse(job.BriefJson);
+        return await _contexts
+            .LoadAsync(
+                brief,
+                workspace.Project.Project.Id,
+                workspace.Episode,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private DraftJobRunner NewRunner(JobStore jobs) =>
+        new(_drafting, jobs, _targets, _reports, _clock);
+
+    private static async Task WriteSummaryAsync(
+        string jobId,
+        DraftJob job,
+        TextWriter output)
+    {
+        await output.WriteLineAsync($"job={jobId} status={Name(job.Status)} progress={job.Progress}")
+            .ConfigureAwait(false);
+        var current = job.CurrentStage?.ToString().ToLowerInvariant() ?? "-";
+        await output.WriteLineAsync(
+                $"current={current} "
+                + $"cancelRequested={job.CancelRequested.ToString().ToLowerInvariant()}")
+            .ConfigureAwait(false);
+        foreach (var stage in job.Stages)
+        {
+            var error = stage.Error is null ? string.Empty : $" error={stage.Error}";
+            await output.WriteLineAsync(
+                    $"stage={stage.Kind.ToString().ToLowerInvariant()} "
+                    + $"status={Name(stage.Status)}{error}")
+                .ConfigureAwait(false);
+        }
+
+        if (job.PlanDirectory is not null)
+        {
+            await output.WriteLineAsync($"plan={job.PlanDirectory}").ConfigureAwait(false);
+        }
+
+        if (job.DraftDirectory is not null)
+        {
+            await output.WriteLineAsync($"draft={job.DraftDirectory}").ConfigureAwait(false);
+        }
+
+        if (job.QaReportPath is not null)
+        {
+            await output.WriteLineAsync($"qa={job.QaReportPath}").ConfigureAwait(false);
+        }
+
+        if (job.Error is not null)
+        {
+            await output.WriteLineAsync($"error={job.Error}").ConfigureAwait(false);
+        }
+    }
+
+    private static string Name(JobStatus status) => status.ToString().ToLowerInvariant();
+
+    private static string Name(JobStageStatus status) => status.ToString().ToLowerInvariant();
+}
