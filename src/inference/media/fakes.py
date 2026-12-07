@@ -25,6 +25,12 @@ from ..contracts.media import (
     MediaRequest,
 )
 from .base import MediaEngine
+from .music import (
+    AceStepMusicEngine,
+    acestep_available,
+    parse_music_parameters,
+    render_cue_wav,
+)
 from .speech import (
     DEFAULT_LOUDNESS_DBFS,
     normalize_rms,
@@ -170,13 +176,18 @@ class FakeMusicEngine(_FakeEngine):
     modality = MediaModality.MUSIC
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
-        duration = request.duration_seconds or 8.0
+        mood, duration, level = parse_music_parameters(request)
         return [
             _artifact(
                 MediaArtifactType.AUDIO,
                 "audio/wav",
                 "music.wav",
-                _wav_tone(220.0, 22_050, duration),
+                render_cue_wav(
+                    mood=mood,
+                    duration_seconds=duration,
+                    seed=request.seed,
+                    target_dbfs=level,
+                ),
                 duration_seconds=duration,
             )
         ]
@@ -239,6 +250,7 @@ def default_media_engines(
     *,
     include_kokoro: bool | None = None,
     include_deepgram: bool | None = None,
+    include_ace_step: bool | None = None,
 ) -> list[MediaEngine]:
     """Every engine this build ships. Adding one means adding a line here.
 
@@ -253,6 +265,7 @@ def default_media_engines(
 
     resolved = kokoro_available() if include_kokoro is None else include_kokoro
     hosted = deepgram_available() if include_deepgram is None else include_deepgram
+    ace_step = acestep_available() if include_ace_step is None else include_ace_step
     engines: list[MediaEngine] = [
         FakeImageEngine(),
         FakeSpeechEngine(),
@@ -264,6 +277,8 @@ def default_media_engines(
         engines.append(KokoroSpeechEngine())
     if hosted:
         engines.append(DeepgramSpeechEngine())
+    if ace_step:
+        engines.append(AceStepMusicEngine())
     return engines
 
 
