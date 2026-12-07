@@ -14,15 +14,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .api.cors import RuntimeCORSMiddleware
 from .api.limits import BodySizeLimitMiddleware
 from .api.openapi import normalise_openapi
 from .api.routes import router
+from .configuration.runtime import load_runtime_settings
 from .configuration.settings import ServiceSettings
-from .contracts.exceptions import InferenceError
+from .contracts.exceptions import ConfigurationError, InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
 from .contracts.version import CONTRACT_VERSION
@@ -33,7 +34,11 @@ from .monitoring.logging import (
     get_logger,
 )
 from .providers.base import InferenceProvider
+from .security import AuthService
 from .services.container import ServiceContainer, build_container
+from .storage.config import RuntimeConfigStore
+from .storage.database import Database
+from .storage.keys import ApiKeyStore
 
 logger = get_logger(__name__)
 
@@ -61,18 +66,70 @@ def _safe_validation_errors(exc: RequestValidationError) -> list[dict[str, objec
 def create_app(
     settings: ServiceSettings | None = None,
     providers: Sequence[InferenceProvider] | None = None,
+    *,
+    enable_database: bool | None = None,
+    config_store: RuntimeConfigStore | None = None,
+    api_keys: ApiKeyStore | None = None,
 ) -> FastAPI:
     """Build the application.
 
     ``providers`` is an injection point for tests and embedding; production
-    composition comes from :class:`ProviderDiscoveryService`.
+    composition comes from :class:`ProviderDiscoveryService`. Passing explicit
+    ``settings`` keeps the test-friendly environment-only behaviour unless
+    ``enable_database`` is true. The production ``app`` opens SQLite in its
+    lifespan, so importing this module never creates the file.
     """
-    settings = settings or ServiceSettings()
+    if settings is None:
+        settings = ServiceSettings()
+        if enable_database is None:
+            enable_database = True
+    elif enable_database is None:
+        enable_database = False
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        configure_logging(settings.log_level, settings.log_json)
-        container: ServiceContainer = await build_container(settings, providers)
+        effective = settings
+        resolved_config_store = config_store
+        resolved_api_keys = api_keys
+        if enable_database and effective.database_path:
+            database = Database(effective.database_path)
+            database.initialize()
+            resolved_config_store = RuntimeConfigStore(database)
+            resolved_api_keys = ApiKeyStore(database)
+            effective, _ = load_runtime_settings(effective, resolved_config_store)
+        elif enable_database:
+            # An empty path deliberately keeps the service environment-only, as
+            # the local engine harness needs when it changes provider settings
+            # between starts.
+            logger.warning(
+                "Runtime configuration database disabled; using environment settings",
+                extra={"setting": "database_path"},
+            )
+
+        configure_logging(effective.log_level, effective.log_json)
+        auth: AuthService | None = None
+        if effective.auth_enabled:
+            if resolved_api_keys is None:
+                raise ConfigurationError(
+                    "Authentication requires a SQLite API-key store",
+                    details={"setting": "auth_enabled"},
+                )
+            auth = AuthService(resolved_api_keys, enabled=True)
+            bootstrap = (
+                effective.auth_bootstrap_token.get_secret_value()
+                if effective.auth_bootstrap_token is not None
+                else None
+            )
+            auth.ensure_bootstrap(bootstrap)
+
+        app.state.settings = effective
+        container: ServiceContainer = await build_container(
+            effective,
+            providers,
+            config_store=resolved_config_store,
+            api_keys=resolved_api_keys,
+            auth=auth,
+        )
         app.state.container = container
         logger.info(
             "Inference service started",
@@ -101,18 +158,19 @@ def create_app(
         lifespan=lifespan,
     )
     app.openapi_version = "3.1.0"
+    app.state.settings = settings
 
-    if settings.cors_allowed_origins:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_allowed_origins,
-            allow_methods=["GET", "POST"],
-            allow_headers=["*"],
-        )
+    # The allow-list is read per request so the database-backed value loaded in
+    # the lifespan applies without rebuilding the middleware stack.
+    app.add_middleware(
+        RuntimeCORSMiddleware,
+        settings_provider=lambda: getattr(app.state, "settings", settings),
+    )
 
     # Bounds the body before it can be parsed or handed to a provider.
     app.add_middleware(
-        BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes
+        BodySizeLimitMiddleware,
+        max_bytes=lambda: getattr(app.state, "settings", settings).max_request_bytes,
     )
 
     @app.middleware("http")
@@ -149,6 +207,8 @@ def create_app(
         headers: dict[str, str] = {}
         if exc.retry_after_seconds is not None:
             headers["Retry-After"] = str(max(1, math.ceil(exc.retry_after_seconds)))
+        if exc.http_status == 401:
+            headers["WWW-Authenticate"] = "Bearer"
         return JSONResponse(
             status_code=exc.http_status,
             content=_error_body(exc.to_error_detail()),

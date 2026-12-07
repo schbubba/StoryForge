@@ -9,9 +9,10 @@ enables a capability itself; it only reports what the engine did.
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from ...contracts.capabilities import Capability
 from ...contracts.exceptions import InferenceError

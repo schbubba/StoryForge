@@ -52,6 +52,8 @@ namespace InferencePlatform.Generated.V1.Providers
         /// <returns>A <see cref="global::InferencePlatform.Generated.Models.ProviderListResponse"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
+        /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 401 status code</exception>
+        /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 403 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 500 status code</exception>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -65,6 +67,8 @@ namespace InferencePlatform.Generated.V1.Providers
             var requestInfo = ToGetRequestInformation(requestConfiguration);
             var errorMapping = new Dictionary<string, ParsableFactory<IParsable>>
             {
+                { "401", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
+                { "403", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "500", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
             };
             return await RequestAdapter.SendAsync<global::InferencePlatform.Generated.Models.ProviderListResponse>(requestInfo, global::InferencePlatform.Generated.Models.ProviderListResponse.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);

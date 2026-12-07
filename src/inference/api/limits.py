@@ -15,6 +15,8 @@ application's exception handlers, so it builds the error envelope directly.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -36,17 +38,24 @@ def _declared_length(scope: Scope) -> int | None:
 class BodySizeLimitMiddleware:
     """Reject request bodies larger than ``max_bytes`` with 413."""
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, *, max_bytes: int | Callable[[], int]
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+
+    @property
+    def limit(self) -> int:
+        return self.max_bytes() if callable(self.max_bytes) else self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
+        max_bytes = self.limit
         declared = _declared_length(scope)
-        if declared is not None and declared > self.max_bytes:
+        if declared is not None and declared > max_bytes:
             await self._reject(scope, receive, send)
             return
 
@@ -59,7 +68,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     exceeded = True
                     return {"type": "http.disconnect"}
             return message
@@ -86,7 +95,7 @@ class BodySizeLimitMiddleware:
             error=ErrorDetail(
                 code=REQUEST_TOO_LARGE,
                 message="The request body exceeds the configured maximum size",
-                details={"max_bytes": self.max_bytes},
+                details={"max_bytes": self.limit},
             )
         )
         response = JSONResponse(

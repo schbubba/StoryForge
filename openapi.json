@@ -46,6 +46,290 @@
         "title": "AcceleratorInfo",
         "type": "object"
       },
+      "AirLLMModelConfig": {
+        "description": "One AirLLM-loadable model.\n\nAirLLM has no model registry: models are Hugging Face repository ids or\nlocal checkpoint paths. The catalogue is therefore explicit configuration,\nand this service does not pretend to discover models the library cannot\nenumerate.",
+        "properties": {
+          "context_window": {
+            "default": 512,
+            "minimum": 1.0,
+            "title": "Context Window",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_output_tokens": {
+            "default": 256,
+            "minimum": 1.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "memory_requirement_bytes": {
+            "minimum": 0.0,
+            "title": "Memory Requirement Bytes",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Metadata",
+            "type": "object"
+          },
+          "model_id": {
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "parameter_count": {
+            "minimum": 0.0,
+            "title": "Parameter Count",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quantization": {
+            "title": "Quantization",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "supports_chat": {
+            "default": true,
+            "title": "Supports Chat",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model_id",
+          "reference"
+        ],
+        "title": "AirLLMModelConfig",
+        "type": "object"
+      },
+      "AirLLMSettings": {
+        "properties": {
+          "compression": {
+            "title": "Compression",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "title": "Device",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "generation_timeout_seconds": {
+            "default": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Generation Timeout Seconds",
+            "type": "number"
+          },
+          "hf_token": {
+            "title": "Hf Token",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer_shards_path": {
+            "title": "Layer Shards Path",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "load_timeout_seconds": {
+            "default": 900.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Load Timeout Seconds",
+            "type": "number"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AirLLMModelConfig"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "title": "AirLLMSettings",
+        "type": "object"
+      },
+      "ApiKeyCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ApiScope"
+            },
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "title": "ApiKeyCreateRequest",
+        "type": "object"
+      },
+      "ApiKeyCreateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "title": "Last Used At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "title": "Revoked At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ApiScope"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "name",
+          "scopes",
+          "created_at",
+          "token"
+        ],
+        "title": "ApiKeyCreateResponse",
+        "type": "object"
+      },
+      "ApiKeyListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/ApiKeyView"
+            },
+            "title": "Keys",
+            "type": "array"
+          }
+        },
+        "title": "ApiKeyListResponse",
+        "type": "object"
+      },
+      "ApiKeyView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "title": "Last Used At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "title": "Revoked At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ApiScope"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key_id",
+          "name",
+          "scopes",
+          "created_at"
+        ],
+        "title": "ApiKeyView",
+        "type": "object"
+      },
+      "ApiScope": {
+        "enum": [
+          "read",
+          "inference",
+          "admin"
+        ],
+        "title": "ApiScope",
+        "type": "string"
+      },
       "Capability": {
         "description": "Capability identifiers this service currently understands.\n\nThis enum is deliberately not exhaustive for the wire: values outside it are\nvalid and are preserved by :class:`CapabilitySet`.",
         "enum": [
@@ -135,6 +419,112 @@
           "role"
         ],
         "title": "ChatMessage",
+        "type": "object"
+      },
+      "ColibriSettings": {
+        "description": "Colibri is an external HTTP service started by the operator.",
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connect_timeout_seconds": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Connect Timeout Seconds",
+            "type": "number"
+          },
+          "discovery_timeout_seconds": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Discovery Timeout Seconds",
+            "type": "number"
+          },
+          "display_name": {
+            "default": "Colibri",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "health_timeout_seconds": {
+            "default": 2.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Health Timeout Seconds",
+            "type": "number"
+          },
+          "locality": {
+            "$ref": "#/components/schemas/Locality",
+            "default": "local"
+          },
+          "logprob_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Logprob Capable Models",
+            "type": "array"
+          },
+          "message_name_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Message Name Capable Models",
+            "type": "array"
+          },
+          "reasoning_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasoning Capable Models",
+            "type": "array"
+          },
+          "request_timeout_seconds": {
+            "default": 300.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Request Timeout Seconds",
+            "type": "number"
+          },
+          "stop_sequence_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stop Sequence Capable Models",
+            "type": "array"
+          },
+          "structured_output_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Structured Output Capable Models",
+            "type": "array"
+          },
+          "tool_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Capable Models",
+            "type": "array"
+          },
+          "verify_tls": {
+            "default": true,
+            "title": "Verify Tls",
+            "type": "boolean"
+          }
+        },
+        "title": "ColibriSettings",
         "type": "object"
       },
       "ErrorDetail": {
@@ -797,6 +1187,25 @@
         "title": "ModelListResponse",
         "type": "object"
       },
+      "ModelPricing": {
+        "description": "Per-million-token prices in US dollars for one model entry.",
+        "properties": {
+          "input_per_million_tokens": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Input Per Million Tokens",
+            "type": "number"
+          },
+          "output_per_million_tokens": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Output Per Million Tokens",
+            "type": "number"
+          }
+        },
+        "title": "ModelPricing",
+        "type": "object"
+      },
       "ModelScore": {
         "additionalProperties": false,
         "description": "Caller-supplied measurements for one model.\n\nThe service does not invent quality, price or latency. A model without a\nscore remains eligible for balanced selection and is excluded by a quality\nthreshold.",
@@ -953,6 +1362,59 @@
         ],
         "title": "ModelState",
         "type": "string"
+      },
+      "PricingSettings": {
+        "description": "Operator-supplied price book.\n\nKeys match a qualified ``provider:model`` id first, then a bare model id,\nthen a ``provider:*`` wildcard. A model without an entry has no cost, which\nkeeps local and unpriced deployments honest rather than defaulting to zero.",
+        "properties": {
+          "currency": {
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "models": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelPricing"
+            },
+            "title": "Models",
+            "type": "object"
+          }
+        },
+        "title": "PricingSettings",
+        "type": "object"
+      },
+      "PrincipalResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "anonymous": {
+            "default": false,
+            "title": "Anonymous",
+            "type": "boolean"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ApiScope"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "title": "PrincipalResponse",
+        "type": "object"
       },
       "ProviderCapabilities": {
         "additionalProperties": false,
@@ -1248,6 +1710,127 @@
         ],
         "title": "ResponseFormatType",
         "type": "string"
+      },
+      "RuntimeConfig": {
+        "additionalProperties": false,
+        "description": "The subset of settings persisted in SQLite and editable by an admin.",
+        "properties": {
+          "admission_queue_depth": {
+            "default": 2,
+            "minimum": 0.0,
+            "title": "Admission Queue Depth",
+            "type": "integer"
+          },
+          "admission_retry_after_seconds": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Admission Retry After Seconds",
+            "type": "number"
+          },
+          "admission_wait_seconds": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Admission Wait Seconds",
+            "type": "number"
+          },
+          "airllm": {
+            "$ref": "#/components/schemas/AirLLMSettings"
+          },
+          "auto_load_models": {
+            "default": true,
+            "title": "Auto Load Models",
+            "type": "boolean"
+          },
+          "colibri": {
+            "$ref": "#/components/schemas/ColibriSettings"
+          },
+          "cors_allowed_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cors Allowed Origins",
+            "type": "array"
+          },
+          "expose_metrics": {
+            "default": true,
+            "title": "Expose Metrics",
+            "type": "boolean"
+          },
+          "max_request_bytes": {
+            "default": 1048576,
+            "minimum": 1.0,
+            "title": "Max Request Bytes",
+            "type": "integer"
+          },
+          "model_cache_ttl_seconds": {
+            "default": 30.0,
+            "minimum": 0.0,
+            "title": "Model Cache Ttl Seconds",
+            "type": "number"
+          },
+          "pricing": {
+            "$ref": "#/components/schemas/PricingSettings"
+          },
+          "provider_health_cache_seconds": {
+            "default": 2.0,
+            "minimum": 0.0,
+            "title": "Provider Health Cache Seconds",
+            "type": "number"
+          },
+          "service_name": {
+            "default": "python-inference",
+            "minLength": 1,
+            "title": "Service Name",
+            "type": "string"
+          }
+        },
+        "title": "RuntimeConfig",
+        "type": "object"
+      },
+      "RuntimeConfigResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RuntimeConfig"
+          },
+          "redacted_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Redacted Fields",
+            "type": "array"
+          },
+          "restart_required": {
+            "default": false,
+            "title": "Restart Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "title": "RuntimeConfigResponse",
+        "type": "object"
+      },
+      "RuntimeConfigUpdateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "restart_required": {
+            "default": true,
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updated_at"
+        ],
+        "title": "RuntimeConfigUpdateResponse",
+        "type": "object"
       },
       "SelectionObjective": {
         "description": "What a caller wants selection to optimise, given measured scores.",
@@ -1577,6 +2160,13 @@
         "title": "Usage",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "ApiKey": {
+        "description": "Bearer API key created through /v1/admin/keys",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -1586,6 +2176,444 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/admin/config": {
+      "get": {
+        "operationId": "get_admin_config_v1_admin_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeConfigResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Read the effective runtime configuration"
+      },
+      "put": {
+        "operationId": "put_admin_config_v1_admin_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeConfigUpdateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Replace the persisted runtime configuration"
+      }
+    },
+    "/v1/admin/keys": {
+      "get": {
+        "operationId": "list_api_keys_v1_admin_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List API keys without secrets"
+      },
+      "post": {
+        "operationId": "create_api_key_v1_admin_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Create an API key and return its token once"
+      }
+    },
+    "/v1/admin/keys/{key_id}": {
+      "delete": {
+        "operationId": "revoke_api_key_v1_admin_keys__key_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Revoke an API key"
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "operationId": "whoami_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrincipalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Describe the authenticated API key"
+      }
+    },
     "/v1/capabilities": {
       "get": {
         "operationId": "capabilities_v1_capabilities_get",
@@ -1600,6 +2628,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -1611,6 +2659,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Capabilities"
       }
     },
@@ -1686,6 +2739,26 @@
             },
             "description": "The request is invalid or unsupported by the selected model"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1767,6 +2840,11 @@
             "description": "The provider timed out"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Infer"
       }
     },
@@ -1804,6 +2882,26 @@
             },
             "description": "The request is invalid or unsupported by the selected model"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1885,6 +2983,11 @@
             "description": "The provider timed out"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Stream inference as Server-Sent Events"
       }
     },
@@ -1901,6 +3004,26 @@
               }
             },
             "description": "Prometheus text exposition"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
           },
           "404": {
             "content": {
@@ -1923,6 +3046,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Prometheus metrics for this service"
       }
     },
@@ -1968,6 +3096,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2009,6 +3157,11 @@
             "description": "The provider is unavailable or out of resources"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "List Models"
       }
     },
@@ -2061,6 +3214,26 @@
             },
             "description": "The request is invalid or unsupported by the selected model"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2102,6 +3275,11 @@
             "description": "The provider is unavailable or out of resources"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Get Model"
       }
     },
@@ -2119,6 +3297,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2130,6 +3328,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "List Providers"
       }
     },
@@ -2157,6 +3360,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
           },
           "404": {
             "content": {
@@ -2189,6 +3412,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Get Provider"
       }
     },
@@ -2229,6 +3457,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2270,6 +3518,11 @@
             "description": "The provider is unavailable or out of resources"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "List Provider Models"
       }
     },
@@ -2334,6 +3587,26 @@
             },
             "description": "The request is invalid or unsupported by the selected model"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2385,6 +3658,11 @@
             "description": "The provider is unavailable or out of resources"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Load a model through its provider"
       }
     },
@@ -2425,6 +3703,26 @@
             },
             "description": "The request is invalid or unsupported by the selected model"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2476,6 +3774,11 @@
             "description": "The provider is unavailable or out of resources"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Unload a model through its provider"
       }
     }

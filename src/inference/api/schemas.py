@@ -11,6 +11,8 @@ from typing import Any
 
 from pydantic import Field
 
+from ..configuration.runtime import INFRASTRUCTURE_FIELDS
+from ..configuration.settings import AirLLMSettings, ColibriSettings, PricingSettings
 from ..contracts.models import (
     HealthReport,
     HealthStatus,
@@ -22,6 +24,8 @@ from ..contracts.models import (
 )
 from ..contracts.responses import CapabilityReport  # noqa: F401 - re-exported for clarity
 from ..contracts.version import CONTRACT_VERSION
+from ..storage.config import REDACTED_SECRET
+from ..storage.keys import ApiScope
 
 
 class ProviderListResponse(InferenceBaseModel):
@@ -51,10 +55,84 @@ class ServiceHealthResponse(InferenceBaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class RuntimeConfig(InferenceBaseModel):
+    """The subset of settings persisted in SQLite and editable by an admin."""
+
+    service_name: str = Field(default="python-inference", min_length=1)
+    cors_allowed_origins: list[str] = Field(default_factory=list)
+    model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
+    auto_load_models: bool = True
+    provider_health_cache_seconds: float = Field(default=2.0, ge=0)
+    expose_metrics: bool = True
+    admission_queue_depth: int = Field(default=2, ge=0)
+    admission_wait_seconds: float = Field(default=5.0, gt=0)
+    admission_retry_after_seconds: float = Field(default=5.0, gt=0)
+    max_request_bytes: int = Field(default=1_048_576, ge=1)
+    airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
+    colibri: ColibriSettings = Field(default_factory=ColibriSettings)
+    pricing: PricingSettings = Field(default_factory=PricingSettings)
+
+    @classmethod
+    def from_settings(cls, settings) -> RuntimeConfig:
+        return cls.model_validate(
+            settings.model_dump(mode="json", exclude=set(INFRASTRUCTURE_FIELDS))
+        )
+
+
+class RuntimeConfigResponse(InferenceBaseModel):
+    config: RuntimeConfig
+    redacted_fields: list[str] = Field(default_factory=list)
+    restart_required: bool = False
+
+
+class RuntimeConfigUpdateResponse(InferenceBaseModel):
+    restart_required: bool = True
+    updated_at: datetime
+
+
+class ApiKeyView(InferenceBaseModel):
+    key_id: str
+    name: str
+    scopes: list[ApiScope]
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class ApiKeyListResponse(InferenceBaseModel):
+    keys: list[ApiKeyView] = Field(default_factory=list)
+
+
+class ApiKeyCreateRequest(InferenceBaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    scopes: list[ApiScope] = Field(min_length=1)
+
+
+class ApiKeyCreateResponse(ApiKeyView):
+    #: Returned exactly once. It cannot be retrieved again.
+    token: str
+
+
+class PrincipalResponse(InferenceBaseModel):
+    key_id: str | None = None
+    name: str
+    scopes: list[ApiScope]
+    anonymous: bool = False
+
+
 __all__ = [
+    "ApiKeyCreateRequest",
+    "ApiKeyCreateResponse",
+    "ApiKeyListResponse",
+    "ApiKeyView",
     "CapabilityReport",
     "ModelListResponse",
+    "PrincipalResponse",
     "ProviderHealthEntry",
     "ProviderListResponse",
+    "RuntimeConfig",
+    "RuntimeConfigResponse",
+    "RuntimeConfigUpdateResponse",
+    "REDACTED_SECRET",
     "ServiceHealthResponse",
 ]

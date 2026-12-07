@@ -126,6 +126,7 @@ def test_airllm_environment_uses_pinned_catalogue(tmp_path: Path) -> None:
     assert env["INFERENCE_AIRLLM_DEVICE"] == "cuda:0"
     assert env["INFERENCE_AIRLLM_LAYER_SHARDS_PATH"].endswith("/shards")
     assert env["INFERENCE_COLIBRI_ENABLED"] == "false"
+    assert env["INFERENCE_DATABASE_PATH"] == ""
     assert env["HF_HOME"].endswith("/hf")
     assert env["INFERENCE_MODELS_ROOT"].endswith("/models")
 

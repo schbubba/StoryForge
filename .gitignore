@@ -6,6 +6,8 @@ dotnet/drafts/
 # Project databases and artifact output are user data, not repository content.
 /projects/
 dotnet/projects/
+# Runtime configuration and API-key database, including SQLite WAL files.
+/data/
 
 # Local engine script state and logs (scripts/engines.py)
 .engine-state/

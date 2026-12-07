@@ -58,7 +58,11 @@ def test_load_returns_capability_error_for_unmanaged_engine():
 def test_pricing_adds_cost_and_pricing_source_to_usage():
     settings_pricing = PricingSettings(
         _env_file=None,
-        models={"mock:mock-7b": ModelPricing(input_per_million_tokens=1.0, output_per_million_tokens=2.0)},
+        models={
+            "mock:mock-7b": ModelPricing(
+                input_per_million_tokens=1.0, output_per_million_tokens=2.0
+            )
+        },
     )
     provider = MockProvider()
     with make_client([provider], pricing=settings_pricing) as client:

@@ -138,6 +138,18 @@ class ConfigurationError(InferenceError):
     public_message = "Inference service is misconfigured"
 
 
+class AuthenticationRequiredError(InferenceError):
+    code = "unauthorized"
+    http_status = 401
+    public_message = "Authentication is required"
+
+
+class PermissionDeniedError(InferenceError):
+    code = "forbidden"
+    http_status = 403
+    public_message = "The API key does not grant this operation"
+
+
 class InvalidRequestError(InferenceError):
     code = "invalid_request"
     http_status = 400

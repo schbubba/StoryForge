@@ -12,7 +12,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from .. import __version__
-from ..contracts.exceptions import InferenceError
+from ..configuration.runtime import (
+    merge_runtime_documents,
+    runtime_document,
+    runtime_settings_from_document,
+)
+from ..contracts.exceptions import ConfigurationError, InferenceError, InvalidRequestError
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
 from ..contracts.requests import InferenceRequest, LoadModelOptions
 from ..contracts.responses import (
@@ -25,12 +30,24 @@ from ..contracts.responses import (
 )
 from ..contracts.version import CONTRACT_VERSION
 from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
+from ..security import Principal
 from ..services.container import ServiceContainer
+from ..storage.config import redact_runtime_document, restore_redacted_secrets
+from ..storage.keys import ApiScope
+from .dependencies import get_container, require_scope
 from .openapi import STREAM_EVENT_REF
 from .schemas import (
+    ApiKeyCreateRequest,
+    ApiKeyCreateResponse,
+    ApiKeyListResponse,
+    ApiKeyView,
     ModelListResponse,
+    PrincipalResponse,
     ProviderHealthEntry,
     ProviderListResponse,
+    RuntimeConfig,
+    RuntimeConfigResponse,
+    RuntimeConfigUpdateResponse,
     ServiceHealthResponse,
 )
 
@@ -45,6 +62,8 @@ _MODEL_REFRESH_DESCRIPTION = (
 
 _ERROR_DESCRIPTIONS = {
     400: "The request is invalid or unsupported by the selected model",
+    401: "A valid Bearer API key is required",
+    403: "The API key does not grant the operation",
     404: "The requested provider or model was not found",
     413: "The request body exceeds the configured maximum size",
     422: "Request validation failed",
@@ -77,13 +96,6 @@ def _json_error_responses(*statuses: int) -> dict:
         }
         for status in statuses
     }
-
-
-def get_container(request: Request) -> ServiceContainer:
-    container = getattr(request.app.state, "container", None)
-    if container is None:  # pragma: no cover - lifespan always sets this
-        raise HTTPException(status_code=503, detail="Service container is not initialized")
-    return container
 
 
 def _aggregate_health(entries: list[ProviderHealthEntry]) -> HealthStatus:
@@ -160,10 +172,11 @@ async def health(
 @router.get(
     "/providers",
     response_model=ProviderListResponse,
-    responses=_error_responses(500),
+    responses=_error_responses(401, 403, 500),
 )
 async def list_providers(
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
 ) -> ProviderListResponse:
     return ProviderListResponse(providers=await container.describe_providers())
 
@@ -171,11 +184,12 @@ async def list_providers(
 @router.get(
     "/providers/{provider_id}",
     response_model=ProviderInfo,
-    responses=_error_responses(404, 422, 500),
+    responses=_error_responses(401, 403, 404, 422, 500),
 )
 async def get_provider(
     provider_id: str,
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
 ) -> ProviderInfo:
     return await container.describe_provider(provider_id)
 
@@ -183,12 +197,13 @@ async def get_provider(
 @router.get(
     "/providers/{provider_id}/models",
     response_model=ModelListResponse,
-    responses=_error_responses(404, 422, 500, 503),
+    responses=_error_responses(401, 403, 404, 422, 500, 503),
 )
 async def list_provider_models(
     provider_id: str,
     refresh: bool = Query(default=False, description=_MODEL_REFRESH_DESCRIPTION),
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
 ) -> ModelListResponse:
     models = await container.models.list_models(provider_id=provider_id, refresh=refresh)
     return ModelListResponse(models=models, count=len(models))
@@ -197,12 +212,13 @@ async def list_provider_models(
 @router.get(
     "/models",
     response_model=ModelListResponse,
-    responses=_error_responses(404, 422, 500, 503),
+    responses=_error_responses(401, 403, 404, 422, 500, 503),
 )
 async def list_models(
     provider_id: str | None = Query(default=None, description="Restrict to one provider"),
     refresh: bool = Query(default=False, description=_MODEL_REFRESH_DESCRIPTION),
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
 ) -> ModelListResponse:
     models = await container.models.list_models(provider_id=provider_id, refresh=refresh)
     return ModelListResponse(models=models, count=len(models))
@@ -211,12 +227,13 @@ async def list_models(
 @router.get(
     "/models/{model_id:path}",
     response_model=ModelInfo,
-    responses=_error_responses(400, 404, 422, 500, 503),
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 503),
 )
 async def get_model(
     model_id: str,
     provider: str | None = Query(default=None, description="Disambiguate the provider"),
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
 ) -> ModelInfo:
     _, model = await container.models.get(model_id, provider)
     return model
@@ -226,13 +243,14 @@ async def get_model(
     "/providers/{provider_id}/models/{model_id:path}/load",
     response_model=ModelInfo,
     summary="Load a model through its provider",
-    responses=_error_responses(400, 404, 422, 500, 502, 503),
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 502, 503),
 )
 async def load_model(
     provider_id: str,
     model_id: str,
     options: LoadModelOptions | None = None,
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
 ) -> ModelInfo:
     return await container.load_model(provider_id, model_id, options)
 
@@ -242,12 +260,13 @@ async def load_model(
     status_code=204,
     response_class=Response,
     summary="Unload a model through its provider",
-    responses=_json_error_responses(400, 404, 422, 500, 502, 503),
+    responses=_json_error_responses(400, 401, 403, 404, 422, 500, 502, 503),
 )
 async def unload_model(
     provider_id: str,
     model_id: str,
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
 ) -> Response:
     await container.unload_model(provider_id, model_id)
     return Response(status_code=204)
@@ -256,10 +275,11 @@ async def unload_model(
 @router.get(
     "/capabilities",
     response_model=CapabilityReport,
-    responses=_error_responses(500),
+    responses=_error_responses(401, 403, 500),
 )
 async def capabilities(
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
 ) -> CapabilityReport:
     return await container.capabilities.report()
 
@@ -267,12 +287,13 @@ async def capabilities(
 @router.post(
     "/inference",
     response_model=InferenceResponse,
-    responses=_error_responses(400, 404, 413, 422, 429, 500, 502, 503, 504),
+    responses=_error_responses(400, 401, 403, 404, 413, 422, 429, 500, 502, 503, 504),
 )
 async def infer(
     request: InferenceRequest,
     http_request: Request,
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
 ) -> InferenceResponse:
     return await container.inference.infer(_correlate_request_id(request, http_request))
 
@@ -297,13 +318,14 @@ def _encode_event(event: StreamEvent) -> str:
                 "text/event-stream": {"schema": {"$ref": STREAM_EVENT_REF}}
             },
         },
-        **_error_responses(400, 404, 413, 422, 429, 500, 502, 503, 504),
+        **_error_responses(400, 401, 403, 404, 413, 422, 429, 500, 502, 503, 504),
     },
 )
 async def infer_stream(
     request: InferenceRequest,
     http_request: Request,
     container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
 ) -> StreamingResponse:
     payload = _correlate_request_id(request, http_request)
     # Resolve, validate and load before the response starts; after this point a
@@ -374,13 +396,155 @@ async def infer_stream(
             "description": "Prometheus text exposition",
             "content": {"text/plain": {"schema": {"type": "string"}}},
         },
-        **_json_error_responses(404, 500),
+        **_json_error_responses(401, 403, 404, 500),
     },
 )
-async def metrics(container: ServiceContainer = Depends(get_container)) -> PlainTextResponse:
+async def metrics(
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.READ)),
+) -> PlainTextResponse:
     if not container.settings.expose_metrics:
         raise HTTPException(status_code=404, detail="Metrics are disabled")
     return PlainTextResponse(
         container.metrics.render(),
         media_type="text/plain; version=0.0.4; charset=utf-8",
     )
+
+
+@router.get(
+    "/auth/me",
+    response_model=PrincipalResponse,
+    summary="Describe the authenticated API key",
+    responses=_error_responses(401, 403, 500),
+)
+async def whoami(
+    principal: Principal = Depends(require_scope(ApiScope.READ)),
+) -> PrincipalResponse:
+    return PrincipalResponse(
+        key_id=principal.key_id,
+        name=principal.name,
+        scopes=sorted(principal.scopes, key=lambda scope: scope.value),
+        anonymous=principal.anonymous,
+    )
+
+
+def _require_config_store(container: ServiceContainer):
+    if container.config_store is None:
+        raise HTTPException(
+            status_code=503, detail="The configuration database is not available"
+        )
+    return container.config_store
+
+
+def _require_api_keys(container: ServiceContainer):
+    if container.api_keys is None:
+        raise HTTPException(status_code=503, detail="The API-key database is not available")
+    return container.api_keys
+
+
+def _key_view(record) -> ApiKeyView:
+    return ApiKeyView(
+        key_id=record.key_id,
+        name=record.name,
+        scopes=sorted(record.scopes, key=lambda scope: scope.value),
+        created_at=record.created_at,
+        last_used_at=record.last_used_at,
+        revoked_at=record.revoked_at,
+    )
+
+
+@router.get(
+    "/admin/config",
+    response_model=RuntimeConfigResponse,
+    summary="Read the effective runtime configuration",
+    responses=_error_responses(401, 403, 500, 503),
+)
+async def get_admin_config(
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> RuntimeConfigResponse:
+    store = _require_config_store(container)
+    effective = runtime_document(container.settings)
+    stored = store.load() or effective
+    merged = merge_runtime_documents(effective, stored)
+    document, redacted_fields = redact_runtime_document(merged)
+    return RuntimeConfigResponse(
+        config=RuntimeConfig.model_validate(document),
+        redacted_fields=redacted_fields,
+        restart_required=merged != effective,
+    )
+
+
+@router.put(
+    "/admin/config",
+    response_model=RuntimeConfigUpdateResponse,
+    summary="Replace the persisted runtime configuration",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def put_admin_config(
+    config: RuntimeConfig,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> RuntimeConfigUpdateResponse:
+    store = _require_config_store(container)
+    effective = runtime_document(container.settings)
+    current = merge_runtime_documents(effective, store.load() or effective)
+    incoming = restore_redacted_secrets(config.model_dump(mode="json"), current)
+    try:
+        runtime_settings_from_document(container.settings, incoming)
+    except ConfigurationError as exc:
+        raise InvalidRequestError(exc.message, details=exc.details) from exc
+    updated_at = store.save(incoming)
+    logger.info("Runtime configuration updated through the admin API")
+    return RuntimeConfigUpdateResponse(updated_at=updated_at)
+
+
+@router.get(
+    "/admin/keys",
+    response_model=ApiKeyListResponse,
+    summary="List API keys without secrets",
+    responses=_error_responses(401, 403, 500, 503),
+)
+async def list_api_keys(
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> ApiKeyListResponse:
+    store = _require_api_keys(container)
+    return ApiKeyListResponse(keys=[_key_view(record) for record in store.list()])
+
+
+@router.post(
+    "/admin/keys",
+    response_model=ApiKeyCreateResponse,
+    status_code=201,
+    summary="Create an API key and return its token once",
+    responses=_error_responses(401, 403, 422, 500, 503),
+)
+async def create_api_key(
+    request: ApiKeyCreateRequest,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> ApiKeyCreateResponse:
+    store = _require_api_keys(container)
+    record, token = store.create(name=request.name, scopes=tuple(request.scopes))
+    logger.info("API key created", extra={"key_id": record.key_id})
+    return ApiKeyCreateResponse(**_key_view(record).model_dump(), token=token)
+
+
+@router.delete(
+    "/admin/keys/{key_id}",
+    status_code=204,
+    response_class=Response,
+    summary="Revoke an API key",
+    responses=_json_error_responses(401, 403, 404, 422, 500, 503),
+)
+async def revoke_api_key(
+    key_id: str,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> Response:
+    store = _require_api_keys(container)
+    if not store.revoke(key_id):
+        raise HTTPException(status_code=404, detail="API key not found or already revoked")
+    logger.info("API key revoked", extra={"key_id": key_id})
+    return Response(status_code=204)

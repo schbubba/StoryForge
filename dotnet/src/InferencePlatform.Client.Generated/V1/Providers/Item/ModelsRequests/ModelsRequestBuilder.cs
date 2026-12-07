@@ -52,6 +52,8 @@ namespace InferencePlatform.Generated.V1.Providers.Item.ModelsRequests
         /// <returns>A <see cref="global::InferencePlatform.Generated.Models.ModelListResponse"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
+        /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 401 status code</exception>
+        /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 403 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 404 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 422 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 500 status code</exception>
@@ -68,6 +70,8 @@ namespace InferencePlatform.Generated.V1.Providers.Item.ModelsRequests
             var requestInfo = ToGetRequestInformation(requestConfiguration);
             var errorMapping = new Dictionary<string, ParsableFactory<IParsable>>
             {
+                { "401", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
+                { "403", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "404", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "422", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "500", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },

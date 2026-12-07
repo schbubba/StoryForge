@@ -42,8 +42,10 @@ python-inference/
             capability_service.py # capability aggregation and enforcement
             model_selection.py    # filter-and-rank selection
             container.py          # composition root (also the test injection point)
-        api/  routes.py, schemas.py
-        configuration/ settings.py
+        api/  routes.py, schemas.py, dependencies.py, cors.py, limits.py
+        configuration/ settings.py, runtime.py
+        security/ __init__.py            # Bearer authentication and scopes
+        storage/ database.py, config.py, keys.py
         monitoring/ logging.py, metrics.py
     tests/
         unit/  integration/  mocks/
@@ -179,15 +181,28 @@ Known traps encoded by the script:
 
 ## Configuration
 
-All configuration comes from environment variables (a `.env` file in the working
-directory is also read). Copy `.env.example` to `.env` and fill in only the values
-you need; `.env` is ignored by Git, while `.env.example` stays tracked. Nothing is
-hardcoded per machine.
+Configuration has two layers. On first start, every runtime setting is read from
+environment variables (a `.env` file in the working directory is also read) and
+written to a local SQLite database. On later starts the stored document wins;
+environment variables only fill values that are absent. Copy `.env.example` to
+`.env` for the first start, then manage runtime settings through
+`/v1/admin/config` or by recreating the database.
+
+Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes; empty keeps environment-only mode |
 | `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address |
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging |
+| `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
+| `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
+
+The remaining settings below are persisted in SQLite. Changing one through the API
+requires a restart because providers are constructed during startup.
+
+| Variable | Default | Meaning |
+|---|---|---|
 | `INFERENCE_SERVICE_NAME` | `python-inference` | Name reported by `/v1/health` |
 | `INFERENCE_MODEL_CACHE_TTL_SECONDS` | `30` | Model-list cache |
 | `INFERENCE_PROVIDER_HEALTH_CACHE_SECONDS` | `2` | Provider health-report cache; concurrent probes share one request |
@@ -225,6 +240,36 @@ Provider health reports are cached briefly; concurrent callers still share a sin
 in-flight probe when caching is disabled with `0`. Colibri health and model discovery
 use their own short timeouts, so a hung server cannot make `/v1/health`, provider
 metadata, or startup wait for the 300-second inference timeout.
+
+### Database, authentication and admin API
+
+The service creates `data/inference.db` (or `INFERENCE_DATABASE_PATH`) with WAL mode,
+a versioned schema and owner-only permissions where the platform supports them. It
+stores one runtime-configuration document and API-key hashes, and no inference output.
+Back up the file if the configuration and keys matter to you. A corrupt or invalid
+stored document fails startup with the offending setting named; fix it through the
+admin API or restore the file. `data/` is ignored by Git.
+
+Authentication is opt-in. With `INFERENCE_AUTH_ENABLED=true` and an empty key table,
+set `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) for the first start.
+The token is stored only as a SHA-256 hash and can be used as an admin Bearer token.
+Once any key exists the bootstrap value is ignored; create further keys through the
+API. If authentication is enabled and no key can be loaded, startup fails with an
+actionable error rather than exposing the service. Revoking every key locks out the
+API; keep a recovery key or remove the database after backing it up.
+
+Keys carry scopes: `read` (providers, models, capabilities, metrics),
+`inference` (read plus inference, streaming, load and unload), and `admin`
+(everything, including configuration and key management). `GET /v1/health` remains
+public for liveness probes. Missing, unknown and revoked tokens all return the same
+`401 unauthorized` envelope with `WWW-Authenticate: Bearer`; an authenticated key
+without the required scope gets `403 forbidden`. Tokens are returned once when a key
+is created and are never logged or exposed again.
+
+`GET /v1/admin/config` redacts `airllm.hf_token` and `colibri.api_key` as `********`.
+`PUT /v1/admin/config` accepts the complete document; sending the placeholder back
+preserves the stored secret, while `null` clears it. Both operations require the
+`admin` scope, and an update reports `restart_required: true`.
 
 AirLLM model catalogue example:
 
@@ -480,6 +525,16 @@ the committed `openapi.json` is the same schema.
 | POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
 | POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
 | GET | `/v1/metrics` | Prometheus text exposition |
+| GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
+| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted |
+| PUT | `/v1/admin/config` | Validate and persist the complete runtime configuration |
+| GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
+| POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
+| DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |
+
+All routes except `/v1/health` require a Bearer key when authentication is enabled.
+Use `Authorization: Bearer <token>`; a missing or invalid token never falls back to
+anonymous access.
 
 Inference request:
 
@@ -670,9 +725,12 @@ No contract, service or API change is required.
   contradict the actual backend (see [Live engine validation](#live-engine-validation)).
 - Colibri tool calling is opt-in per model (`INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`);
   streaming tool calls are rejected rather than half-parsed.
-- Colibri reasoning content and log probabilities are not surfaced by this adapter.
-- Model load/unload exists in the provider contract but has no REST endpoint yet.
-- No authentication or rate limiting on this service; it is intended to run as an
-  internal sidecar behind the .NET application. Do not expose it directly.
+- Authentication is opt-in and has no rate limiting; enable it and keep the service
+  behind the .NET application or a trusted network. The SQLite file contains provider
+  secrets and key hashes, so protect it like a credential store.
+- Runtime configuration is applied at startup. The admin API persists changes but
+  reports `restart_required: true`.
+- The generated .NET client does not attach API keys automatically yet; this change
+  covers the Python service contract.
 - No batching, persistent queues or multi-tenant scheduling: those belong to the C#
   orchestrator, not to inference infrastructure.
