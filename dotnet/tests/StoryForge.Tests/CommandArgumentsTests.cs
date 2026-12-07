@@ -50,6 +50,32 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_validate_with_only_a_project()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "validate", "--project", "demo", "--projects", "workspace",
+        });
+
+        Assert.Equal(CommandKind.Validate, parsed.Kind);
+        Assert.Null(parsed.BriefPath);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("workspace", parsed.ProjectsPath);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Rejects_a_validate_episode_without_a_brief()
+    {
+        var parsed = CommandArguments.Parse(
+            new[] { "validate", "--project", "demo", "--episode", "episode-1" });
+
+        Assert.Equal(CommandKind.Help, parsed.Kind);
+        Assert.NotNull(parsed.Error);
+        Assert.Contains("'--episode' requires '--brief'", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Parses_project_and_episode_selection_for_draft_and_validate()
     {
         var draft = CommandArguments.Parse(new[]

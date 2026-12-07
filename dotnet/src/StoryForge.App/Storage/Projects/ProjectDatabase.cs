@@ -11,7 +11,7 @@ namespace StoryForge.App.Storage.Projects;
 /// One project's SQLite database. The database filename is fixed, and its
 /// <c>PRAGMA user_version</c> is the authoritative schema version.
 /// </summary>
-public sealed class ProjectDatabase
+public sealed partial class ProjectDatabase
 {
     /// <summary>Schema version that introduced ordered hierarchy rows.</summary>
     private const int HierarchySchemaVersion = 3;
