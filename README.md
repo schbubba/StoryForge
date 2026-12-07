@@ -13,13 +13,14 @@ the story pipeline.
 and episode assembly; generated video and a real image engine are not built. The
 earlier milestone work - model and provider management, packaging and review UI
 (M6, M7), security and runtime configuration, tools and distribution (M8) - is
-complete and unchanged. The Python service can require scoped Bearer API keys and keeps
-its runtime configuration in local SQLite with admin endpoints. It owns every
-media contract and engine selection, with deterministic fakes for stills, speech,
-music, effects and video, and StoryForge stores each returned asset with
+complete and unchanged. The Python service can require scoped Bearer API keys and
+keeps its runtime configuration in local SQLite with admin endpoints. It owns
+every media contract and engine selection, with deterministic fakes for stills,
+speech, music, effects and video, and StoryForge stores each returned asset with
 provenance. An episode now runs end to end: deterministic shot list, generated
 stills, voice-rendered dialogue, planned and rendered music cues, licence-checked
-sound effects, and a frame-quantised timeline that the Python service renders and encodes to MP4 with ffmpeg. Generated video and a real image engine need model
+sound effects, and a frame-quantised timeline that the Python service renders and
+encodes to MP4 with ffmpeg. Generated video and a real image engine need model
 weights and real GPU runs, so both contracts have only deterministic fake engines.
 
 ## What it does
