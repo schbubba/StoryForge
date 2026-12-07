@@ -209,6 +209,90 @@ public sealed partial class DraftStore
         }
     }
 
+    /// <summary>
+    /// Loads a persisted plan stage so a resumed job can draft without calling
+    /// the planner again. The directory is constrained to this store.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The stage is not on disk.</exception>
+    /// <exception cref="InvalidDataException">The stage is incomplete or has another kind.</exception>
+    public async Task<StoredPlanStage> LoadPlanStageAsync(
+        string directory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        var path = Path.GetFullPath(directory);
+        var root = _root.EndsWith(Path.DirectorySeparatorChar)
+            ? _root
+            : _root + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                $"Plan stage '{directory}' is outside '{_root}'.", nameof(directory));
+        }
+
+        var stagePath = Path.Combine(path, PlanStageFileName);
+        if (!File.Exists(stagePath))
+        {
+            throw new FileNotFoundException(
+                $"Plan stage '{stagePath}' does not exist.", stagePath);
+        }
+
+        StoredStageDocument stageDocument;
+        try
+        {
+            var json = await File.ReadAllTextAsync(stagePath, cancellationToken)
+                .ConfigureAwait(false);
+            stageDocument = JsonSerializer.Deserialize<StoredStageDocument>(json, JsonOptions)
+                ?? throw new InvalidDataException($"Plan stage '{stagePath}' is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException(
+                $"Cannot read plan stage '{stagePath}': {exception.Message}", exception);
+        }
+
+        var provenance = FromStageDocument(stageDocument);
+        if (provenance.Stage != GenerationStageKind.Plan)
+        {
+            throw new InvalidDataException(
+                $"Plan stage '{stagePath}' has stage '{provenance.Stage}'.");
+        }
+
+        EpisodePromptVersions.EnsureAvailable(
+            GenerationStageKind.Plan,
+            provenance.PromptVersion,
+            "Stored plan stage");
+
+        var outlinePath = Path.Combine(path, OutlineFileName);
+        if (!File.Exists(outlinePath))
+        {
+            throw new InvalidDataException(
+                $"Plan stage '{stagePath}' has no outline file.");
+        }
+
+        var scenes = System.IO.Directory
+            .EnumerateFiles(path, SceneFilePrefix + "*.md", SearchOption.TopDirectoryOnly)
+            .Order(StringComparer.Ordinal)
+            .Select(file => File.ReadAllTextAsync(file, cancellationToken))
+            .ToArray();
+        if (scenes.Length == 0)
+        {
+            throw new InvalidDataException(
+                $"Plan stage '{stagePath}' has no scene files.");
+        }
+
+        var sceneTexts = await Task.WhenAll(scenes).ConfigureAwait(false);
+        return new StoredPlanStage(
+            path,
+            stagePath,
+            new EpisodeArtifacts
+            {
+                Outline = await File.ReadAllTextAsync(outlinePath, cancellationToken)
+                    .ConfigureAwait(false),
+                Scenes = sceneTexts,
+            });
+    }
+
     private async Task<StoredDraft> SaveCoreAsync(
         EpisodeBrief brief,
         EpisodeDraft draft,

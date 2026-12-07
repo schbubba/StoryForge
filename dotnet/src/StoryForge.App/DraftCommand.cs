@@ -115,10 +115,11 @@ public sealed class DraftCommand
         EpisodeContextBundle? context,
         TextWriter output,
         TextWriter error,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        DraftJobCheckpoint? checkpoint = null) =>
         ExecuteCoreAsync(
             brief, target, store, scope, artifacts, context,
-            output, error, cancellationToken);
+            output, error, cancellationToken, checkpoint);
 
     private async Task<int> ExecuteCoreAsync(
         EpisodeBrief brief,
@@ -129,7 +130,8 @@ public sealed class DraftCommand
         EpisodeContextBundle? context,
         TextWriter output,
         TextWriter error,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DraftJobCheckpoint? checkpoint = null)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(target);
@@ -148,28 +150,44 @@ public sealed class DraftCommand
         // The plan stage finishes and is persisted before drafting starts. A
         // later failure or cancellation therefore leaves the outline and scene
         // beats intact instead of discarding completed work.
-        EpisodePlanStageResult planStage;
-        try
+        StoredPlanStage storedPlan;
+        EpisodeArtifacts plan;
+        if (checkpoint?.ResumePlanDirectory is string resumePlanDirectory)
         {
-            planStage = await _pipeline
-                .PlanAsync(brief, target, context, cancellationToken)
+            storedPlan = await store
+                .LoadPlanStageAsync(resumePlanDirectory, cancellationToken)
                 .ConfigureAwait(false);
+            plan = storedPlan.Artifacts;
         }
-        catch (OperationCanceledException)
+        else
         {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            await error.WriteLineAsync($"stage=plan failed: {exception.Message}")
-                .ConfigureAwait(false);
-            throw;
-        }
+            EpisodePlanStageResult planStage;
+            try
+            {
+                planStage = await _pipeline
+                    .PlanAsync(brief, target, context, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                await error.WriteLineAsync($"stage=plan failed: {exception.Message}")
+                    .ConfigureAwait(false);
+                throw;
+            }
 
-        var plan = planStage.Artifacts;
-        var storedPlan = await store
-            .SavePlanStageAsync(plan, planStage.Provenance, cancellationToken)
-            .ConfigureAwait(false);
+            plan = planStage.Artifacts;
+            storedPlan = await store
+                .SavePlanStageAsync(plan, planStage.Provenance, cancellationToken)
+                .ConfigureAwait(false);
+            if (checkpoint?.PlanCompleted is { } planCompleted)
+            {
+                await planCompleted(storedPlan).ConfigureAwait(false);
+            }
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -256,6 +274,12 @@ public sealed class DraftCommand
                 .AttachArtifactAsync(stored, scope, artifactPlan.Ref, cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        if (checkpoint?.DraftCompleted is { } draftCompleted)
+        {
+            await draftCompleted(stored).ConfigureAwait(false);
+        }
+
         await error.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
                 $"lint: {(outcome.Lint.Passed ? "passed" : "failed")} words={outcome.Lint.WordCount} "
