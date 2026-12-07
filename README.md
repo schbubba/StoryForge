@@ -172,6 +172,7 @@ openapi.json            Checked-in inference wire contract
 
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
+- [M9: media production summary](docs/m9-media-production-summary.md)
 - [M8: security and runtime configuration summary](docs/m8-security-and-runtime-configuration-summary.md)
 - [M8: tools and distribution summary](docs/m8-tools-and-distribution-summary.md)
 - [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
