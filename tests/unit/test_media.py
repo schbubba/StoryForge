@@ -291,10 +291,12 @@ def test_media_route_generates_and_returns_provenance():
     assert body["provenance"]["seed"] == 12
     assert body["provenance"]["parameters"]["width"] == "640"
     artifact = body["artifacts"][0]
-    assert artifact["media_type"] == "image/svg+xml"
+    assert artifact["media_type"] == "image/png"
     assert artifact["width"] == 640
     assert artifact["height"] == 360
-    assert len(base64.b64decode(artifact["content_base64"])) == artifact["byte_length"]
+    content = base64.b64decode(artifact["content_base64"])
+    assert content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(content) == artifact["byte_length"]
     assert response.headers["x-request-id"] == body["request_id"]
 
 

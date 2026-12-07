@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import html
 import math
 import struct
+import zlib
 from collections.abc import Sequence
 
 from ..contracts.media import (
@@ -88,20 +88,50 @@ def _wav_tone(
     )
 
 
-def _svg_still(prompt: str, width: int, height: int, seed: int) -> bytes:
-    caption = html.escape(prompt.strip()[:240])
-    font = max(12, min(width, height) // 18)
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
-        f'height="{height}" viewBox="0 0 {width} {height}">'
-        f'<rect width="100%" height="100%" fill="#101820"/>'
-        f'<text x="50%" y="45%" fill="#f2aa4c" font-family="sans-serif" '
-        f'font-size="{font}" text-anchor="middle">{caption}</text>'
-        f'<text x="50%" y="55%" fill="#8fa3ad" font-family="monospace" '
-        f'font-size="{max(10, font // 2)}" text-anchor="middle">'
-        f"fake-image seed {seed}</text>"
-        "</svg>"
-    ).encode()
+        struct.pack(">I", len(data))
+        + tag
+        + data
+        + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    )
+
+
+def _png_still(prompt: str, width: int, height: int, seed: int) -> bytes:
+    """A deterministic RGB PNG: a seeded gradient with colour bands.
+
+    The bytes depend only on the prompt, dimensions and seed, so a stored still
+    is reproducible. This is a placeholder, not a renderer; ffmpeg can decode
+    it, which keeps the still pipeline exercisable end to end.
+    """
+    digest = hashlib.sha256(f"{seed}:{prompt}".encode()).digest()
+    top = tuple(16 + digest[index] % 48 for index in range(3))
+    bottom = tuple(96 + digest[index + 3] % 96 for index in range(3))
+    band = tuple(160 + digest[index + 6] % 80 for index in range(3))
+    band_height = max(8, height // 6)
+    band_width = max(8, width // 10)
+
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        ratio = y / max(1, height - 1)
+        row = bytes(
+            int(top[index] + (bottom[index] - top[index]) * ratio)
+            for index in range(3)
+        )
+        for x in range(width):
+            if (x // band_width + y // band_height) % 5 == 0:
+                raw.extend(band)
+            else:
+                raw.extend(row)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", header)
+        + _png_chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+        + _png_chunk(b"IEND", b"")
+    )
 
 
 class _FakeEngine(MediaEngine):
@@ -115,7 +145,7 @@ class FakeImageEngine(_FakeEngine):
     engine_id = "fake-image"
     display_name = "Fake still image"
     model_id = "storyforge-fake-image-v1"
-    description = "Deterministic SVG still for contract and storage tests."
+    description = "Deterministic PNG still for contract and storage tests."
     modality = MediaModality.IMAGE
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
@@ -124,9 +154,9 @@ class FakeImageEngine(_FakeEngine):
         return [
             _artifact(
                 MediaArtifactType.IMAGE,
-                "image/svg+xml",
-                "still.svg",
-                _svg_still(request.prompt, width, height, request.seed),
+                "image/png",
+                "still.png",
+                _png_still(request.prompt, width, height, request.seed),
                 width=width,
                 height=height,
             )

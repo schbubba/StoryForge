@@ -52,6 +52,7 @@ public static class Application
         + "  StoryForge.App episode generate --id <outline-id> [--scene <scene-id>]\n"
         + "      [--drafts <dir>] [--project <slug>] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App episode assemble --id <outline-id> [--drafts <dir>] [--project <slug>]\n"
+        + "      [--out <file.mp4>] [--episode <slug>] [--fps <n>] [--loudness <lufs>]\n"
         + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App validate --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App validate --brief <path> [--project <slug> [--episode <slug>]\n"
@@ -223,6 +224,10 @@ public static class Application
         + "without rewriting the outline; plan refuses a draft or rejected outline and\n"
         + "writes scene-plan.json and scene-plan.md when approved. Use --project to\n"
         + "resolve project drafts and --episode to include story-bible context.\n"
+        + "\n"
+        + "episode assemble with --out builds a deterministic timeline from rendered\n"
+        + "stills, voice, music and effects, then renders an H.264/AAC MP4 plus SRT\n"
+        + "through the Python ffmpeg renderer. Without --out it assembles scene text.\n"
         + "\n"
         + "episode shots breaks an approved scene plan into a deterministic shot list\n"
         + "and generates one still per shot through the inference media contract. plan\n"
@@ -974,6 +979,11 @@ public static class Application
                 .ConfigureAwait(false);
             return 4;
         }
+        catch (EpisodeRenderException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 4;
+        }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException
             or JsonException or InvalidDataException or SqliteException
@@ -1329,6 +1339,20 @@ public static class Application
                                 : new ArtifactGraphRepository(new ProjectDatabase(
                                     workspace.Project.Directory)))
                         .ConfigureAwait(false),
+                    EpisodeAction.Assemble when parsed.OutPath is not null => await new AssemblyCommand(
+                            host.Services.GetRequiredService<ProjectWorkspaceResolver>(),
+                            new PythonEpisodeRenderer(),
+                            host.Services.GetRequiredService<TimeProvider>())
+                        .RenderAsync(
+                            parsed.ProjectId!,
+                            parsed.EpisodeId,
+                            parsed.Id!,
+                            parsed.OutPath,
+                            parsed.Fps,
+                            parsed.LoudnessLufs,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
                     EpisodeAction.Assemble => await command
                         .AssembleAsync(parsed.Id!, store, output, cancellation.Token)
                         .ConfigureAwait(false),
@@ -1361,6 +1385,11 @@ public static class Application
             await error.WriteLineAsync(
                     $"Inference service unavailable: {exception.Message}")
                 .ConfigureAwait(false);
+            return 4;
+        }
+        catch (EpisodeRenderException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
             return 4;
         }
         catch (Exception exception) when (
@@ -1502,6 +1531,11 @@ public static class Application
             await error.WriteLineAsync(
                     $"Inference service unavailable: {exception.Message}")
                 .ConfigureAwait(false);
+            return 4;
+        }
+        catch (EpisodeRenderException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
             return 4;
         }
         catch (Exception exception) when (
@@ -1813,6 +1847,11 @@ public static class Application
                 .ConfigureAwait(false);
             return 4;
         }
+        catch (EpisodeRenderException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 4;
+        }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException
             or JsonException or InvalidDataException or FormatException
@@ -1936,6 +1975,11 @@ public static class Application
             await error.WriteLineAsync(
                     $"Inference service unavailable: {exception.Message}")
                 .ConfigureAwait(false);
+            return 4;
+        }
+        catch (EpisodeRenderException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
             return 4;
         }
         catch (Exception exception) when (
@@ -2392,6 +2436,11 @@ public static class Application
             await error.WriteLineAsync(
                     $"Inference service unavailable: {exception.Message}")
                 .ConfigureAwait(false);
+            return 4;
+        }
+        catch (EpisodeRenderException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
             return 4;
         }
         catch (Exception exception) when (

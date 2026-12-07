@@ -42,6 +42,9 @@ public static class ArtifactTypes
     /// <summary>A generated video clip.</summary>
     public const string Video = "video";
 
+    /// <summary>A rendered episode export and its timeline identity.</summary>
+    public const string EpisodeExport = "episodeExport";
+
     /// <summary>Whether the type is one of the generated media kinds.</summary>
     public static bool IsMedia(string artifactType) =>
         artifactType is Image or Audio or Video;

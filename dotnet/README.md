@@ -728,7 +728,7 @@ tool result is additional lineage and never rewrites the draft. Flat drafts and
 existing artifacts can be processed explicitly with `tool run`.
 
 `media-generation` is a fake provider used to prove the media seam, not a live
-image, voice or video engine. It writes a deterministic SVG still and a one-second
+image, voice or video engine. It writes a deterministic PNG still and a one-second
 WAV tone under `media/`, with `media` graph nodes linked to the input scene and the
 `toolResult`. Select it explicitly with `--tool media-generation`; no media tool
 runs as part of the text pipeline.
