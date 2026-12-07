@@ -12,10 +12,11 @@ namespace StoryForge.Core.Episodes;
 public sealed record DraftingOptions
 {
     /// <summary>
-    /// Default tokens per word. English prose usually lands near 1.3; 1.5 leaves
-    /// headroom so a draft is not cut off just under the requested runtime.
+    /// Default tokens per word. English prose usually lands near 1.3, but a live
+    /// Colibri scene needed more than 1.5 when the model kept writing to its cap;
+    /// 2.0 leaves enough headroom for the requested scene length to finish.
     /// </summary>
-    public const double DefaultTokensPerWord = 1.5;
+    public const double DefaultTokensPerWord = 2.0;
 
     /// <summary>
     /// Output tokens reserved for the outline above the final episode's prose

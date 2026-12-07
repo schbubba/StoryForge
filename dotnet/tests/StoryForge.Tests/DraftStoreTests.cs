@@ -78,7 +78,7 @@ public sealed class DraftStoreTests
                 storedDraft.GetProperty("engine").GetProperty("device").GetString());
 
             var storedRequest = record.GetProperty("request");
-            Assert.Equal(1680, storedRequest.GetProperty("maxTokens").GetInt32());
+            Assert.Equal(2240, storedRequest.GetProperty("maxTokens").GetInt32());
             Assert.Equal("mock", storedRequest.GetProperty("providerId").GetString());
             Assert.Equal("mock-7b", storedRequest.GetProperty("modelId").GetString());
             Assert.Equal(0.7, storedRequest.GetProperty("temperature").GetDouble());
@@ -438,7 +438,7 @@ public sealed class DraftStoreTests
             Assert.Equal(4, rated.Rating.Score);
 
             Assert.Equal("The Quiet Part", record.GetProperty("brief").GetProperty("title").GetString());
-            Assert.Equal(1680, record.GetProperty("request").GetProperty("maxTokens").GetInt32());
+            Assert.Equal(2240, record.GetProperty("request").GetProperty("maxTokens").GetInt32());
             Assert.Equal(3, record.GetProperty("lint").GetProperty("wordCount").GetInt32());
         }
         finally
@@ -553,7 +553,7 @@ public sealed class DraftStoreTests
             Assert.Equal(1, summary.ErrorCount);
             Assert.Equal("Stop", summary.FinishReason);
             Assert.Equal(25, summary.TotalTokens);
-            Assert.Equal(1680, summary.MaxTokens);
+            Assert.Equal(2240, summary.MaxTokens);
             Assert.Equal(12345.6, summary.DurationMs);
             Assert.Equal(456.7, summary.FirstTokenMs);
             Assert.Equal("2.3.0", summary.ProviderVersion);

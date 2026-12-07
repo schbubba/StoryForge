@@ -144,7 +144,7 @@ public sealed class EpisodeDraftingServiceTests
         await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var request = Assert.IsType<InferenceRequest>(client.LastRequest);
-        Assert.Equal(1680, request.Parameters.MaxTokens);
+        Assert.Equal(2240, request.Parameters.MaxTokens);
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class EpisodeDraftingServiceTests
         var events = await CollectAsync(service.DraftAsync(brief, _plan));
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
-        Assert.Equal(1680, draft.RequestedMaxTokens);
+        Assert.Equal(2240, draft.RequestedMaxTokens);
         Assert.Equal(0.7, draft.Temperature);
         Assert.Equal(42, draft.Seed);
         Assert.Equal(
@@ -423,7 +423,7 @@ public sealed class EpisodeDraftingServiceTests
         Assert.Contains("Previous draft:\nA ghost waits.", user, StringComparison.Ordinal);
         Assert.Contains(findings[0], user, StringComparison.Ordinal);
         Assert.Contains("Must mention: sea salt", user, StringComparison.Ordinal);
-        Assert.Equal(1680, request.Parameters.MaxTokens);
+        Assert.Equal(2240, request.Parameters.MaxTokens);
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
         Assert.Equal("repaired", draft.Text);

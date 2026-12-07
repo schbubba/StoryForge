@@ -10,7 +10,7 @@ public sealed class DraftingOptionsTests
     {
         var brief = SampleData.Brief(length: new EpisodeLength(targetMinutes: 8));
 
-        Assert.Equal(1680, new DraftingOptions().EstimateMaxTokens(brief));
+        Assert.Equal(2240, new DraftingOptions().EstimateMaxTokens(brief));
     }
 
     [Fact]
@@ -18,7 +18,7 @@ public sealed class DraftingOptionsTests
     {
         var brief = SampleData.Brief(length: new EpisodeLength(targetWords: 1000));
 
-        Assert.Equal(1500, new DraftingOptions().EstimateMaxTokens(brief));
+        Assert.Equal(2000, new DraftingOptions().EstimateMaxTokens(brief));
     }
 
     [Fact]
@@ -42,12 +42,23 @@ public sealed class DraftingOptionsTests
     }
 
     [Fact]
+    public void Default_scene_budget_covers_prose_above_one_and_a_half_tokens_per_word()
+    {
+        var targetWords = 200;
+        var observedTokens = (int)Math.Ceiling(targetWords * 1.6);
+        var budget = new DraftingOptions().EstimateSceneMaxTokens(targetWords);
+
+        Assert.Equal(400, budget);
+        Assert.True(budget > observedTokens);
+    }
+
+    [Fact]
     public void Adds_an_outline_allowance_to_the_planning_budget()
     {
         var brief = SampleData.Brief(length: new EpisodeLength(targetMinutes: 8));
 
         Assert.Equal(
-            1680 + DraftingOptions.PlanOutlineTokens,
+            2240 + DraftingOptions.PlanOutlineTokens,
             new DraftingOptions().EstimatePlanMaxTokens(brief));
     }
 

@@ -35,7 +35,7 @@ public sealed class EpisodePlanningServiceTests
         Assert.Equal("colibri", request.Provider);
         Assert.Equal("inkling-2-mini-colibri", request.Model);
         Assert.Equal(
-            1680 + DraftingOptions.PlanOutlineTokens,
+            2240 + DraftingOptions.PlanOutlineTokens,
             request.Parameters.MaxTokens);
         Assert.Contains("Title: The Quiet Part", request.Messages[1].Content!, StringComparison.Ordinal);
         Assert.Contains("Create the episode plan now.", request.Messages[1].Content!, StringComparison.Ordinal);
