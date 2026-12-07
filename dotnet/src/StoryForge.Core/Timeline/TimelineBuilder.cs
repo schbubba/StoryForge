@@ -13,9 +13,9 @@ namespace StoryForge.Core.Timeline;
 public static class TimelineBuilder
 {
     /// <summary>
-    /// Builds the timeline for one episode. Music and effect inputs carry their
-    /// scene-relative start in <c>StartSeconds</c>; the returned clips carry
-    /// absolute positions.
+    /// Builds the timeline for one episode. Sound-effect inputs carry their start
+    /// as an offset inside their scene, music inputs are laid end to end from
+    /// their scene's start, and the returned clips carry absolute positions.
     /// </summary>
     /// <exception cref="InvalidDataException">
     /// A scene has no shots or a shot has no still, a dialogue line has no asset,
@@ -335,7 +335,14 @@ public static class TimelineBuilder
         foreach (var cue in cues)
         {
             ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
-            var duration = Math.Min(cue.DurationSeconds, Math.Max(0.1, sceneEnd - cursor));
+            var remaining = sceneEnd - cursor;
+            if (remaining < 0.001)
+            {
+                throw new InvalidDataException(
+                    $"Music cue '{cue.CueId}' has no room left in scene '{scene.Id}'.");
+            }
+
+            var duration = Math.Min(cue.DurationSeconds, remaining);
             clips.Add(cue with
             {
                 StartSeconds = EpisodeTimeline.Round(cursor),

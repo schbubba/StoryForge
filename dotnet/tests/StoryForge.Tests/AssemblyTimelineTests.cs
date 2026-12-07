@@ -235,7 +235,23 @@ public sealed class AssemblyTimelineTests
         Assert.Equal("cue-scene-01-tag", second.CueId);
         Assert.Equal(first.StartSeconds + first.DurationSeconds, second.StartSeconds, 3);
         Assert.Equal(sceneEnd, second.StartSeconds + second.DurationSeconds, 3);
-        Assert.True(second.DurationSeconds < 30.0);
+    }
+
+    [Fact]
+    public void Music_cues_that_do_not_fit_the_scene_are_rejected()
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => Build(music: new[]
+        {
+            new MusicClip(
+                "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
+                0.0, 30.0, -12.0),
+            new MusicClip(
+                "cue-scene-01-tag", "scene-01", "asset-5", "audio/tag.wav",
+                0.0, 30.0, -6.0),
+        }));
+
+        Assert.Contains("cue-scene-01-tag", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no room left", exception.Message, StringComparison.Ordinal);
     }
 
     private static EpisodeTimeline Build(
