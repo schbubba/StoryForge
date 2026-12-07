@@ -13,9 +13,9 @@ namespace StoryForge.Core.Timeline;
 public static class TimelineBuilder
 {
     /// <summary>
-    /// Builds the timeline for one episode. Music and effect inputs carry their
-    /// scene-relative start in <c>StartSeconds</c>; the returned clips carry
-    /// absolute positions.
+    /// Builds the timeline for one episode. Sound-effect inputs carry their start
+    /// as an offset inside their scene, music inputs are laid end to end from
+    /// their scene's start, and the returned clips carry absolute positions.
     /// </summary>
     /// <exception cref="InvalidDataException">
     /// A scene has no shots or a shot has no still, a dialogue line has no asset,
@@ -315,7 +315,10 @@ public static class TimelineBuilder
         }
     }
 
-    /// <summary>Places the scene's first music cue under its dialogue.</summary>
+    /// <summary>
+    /// Places the scene's music cues end to end from the scene start, each
+    /// clamped to the time left in the scene.
+    /// </summary>
     private static void PlaceMusic(
         EpisodeScenePlanEntry scene,
         double sceneStart,
@@ -328,15 +331,26 @@ public static class TimelineBuilder
             return;
         }
 
-        var cue = cues[0];
-        ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
-        var duration = Math.Min(cue.DurationSeconds, Math.Max(0.1, sceneEnd - sceneStart));
-        clips.Add(cue with
+        var cursor = sceneStart;
+        foreach (var cue in cues)
         {
-            StartSeconds = EpisodeTimeline.Round(sceneStart),
-            DurationSeconds = EpisodeTimeline.Round(duration),
-            DuckingDb = EpisodeTimeline.Round(cue.DuckingDb),
-        });
+            ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
+            var remaining = sceneEnd - cursor;
+            if (remaining < 0.001)
+            {
+                throw new InvalidDataException(
+                    $"Music cue '{cue.CueId}' has no room left in scene '{scene.Id}'.");
+            }
+
+            var duration = Math.Min(cue.DurationSeconds, remaining);
+            clips.Add(cue with
+            {
+                StartSeconds = EpisodeTimeline.Round(cursor),
+                DurationSeconds = EpisodeTimeline.Round(duration),
+                DuckingDb = EpisodeTimeline.Round(cue.DuckingDb),
+            });
+            cursor += duration;
+        }
     }
 
     /// <summary>Places the scene's sound effects at their offsets inside it.</summary>

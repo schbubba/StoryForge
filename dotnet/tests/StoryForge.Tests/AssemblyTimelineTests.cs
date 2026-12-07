@@ -208,9 +208,56 @@ public sealed class AssemblyTimelineTests
         Assert.Contains("another scene plan", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_scene_places_every_music_cue_in_order()
+    {
+        var timeline = Build(music: new[]
+        {
+            new MusicClip(
+                "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
+                0.0, 2.0, -12.0),
+            new MusicClip(
+                "cue-scene-01-tag", "scene-01", "asset-5", "audio/tag.wav",
+                0.0, 30.0, -6.0),
+        });
+
+        Assert.Equal(2, timeline.Music.Count);
+        var first = timeline.Music[0];
+        var second = timeline.Music[1];
+        Assert.Equal("cue-scene-01", first.CueId);
+        Assert.Equal(0.0, first.StartSeconds, 3);
+        Assert.Equal(2.0, first.DurationSeconds, 3);
+
+        // The extra cue follows the first and is clamped to the scene's end.
+        var sceneEnd = timeline.Video
+            .Where(clip => clip.SceneId == "scene-01")
+            .Max(clip => clip.StartSeconds + clip.DurationSeconds);
+        Assert.Equal("cue-scene-01-tag", second.CueId);
+        Assert.Equal(first.StartSeconds + first.DurationSeconds, second.StartSeconds, 3);
+        Assert.Equal(sceneEnd, second.StartSeconds + second.DurationSeconds, 3);
+    }
+
+    [Fact]
+    public void Music_cues_that_do_not_fit_the_scene_are_rejected()
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => Build(music: new[]
+        {
+            new MusicClip(
+                "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
+                0.0, 30.0, -12.0),
+            new MusicClip(
+                "cue-scene-01-tag", "scene-01", "asset-5", "audio/tag.wav",
+                0.0, 30.0, -6.0),
+        }));
+
+        Assert.Contains("cue-scene-01-tag", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no room left", exception.Message, StringComparison.Ordinal);
+    }
+
     private static EpisodeTimeline Build(
         IReadOnlyList<TimelineStill>? stills = null,
-        IReadOnlyList<EffectClip>? effects = null)
+        IReadOnlyList<EffectClip>? effects = null,
+        IReadOnlyList<MusicClip>? music = null)
     {
         var plan = Plan();
         return TimelineBuilder.Create(
@@ -227,7 +274,7 @@ public sealed class AssemblyTimelineTests
                     "scene-01:line-01", "scene-01", "mara", "We should go.",
                     "asset-2", "audio/line.wav", 2.0),
             },
-            new[]
+            music ?? new[]
             {
                 new MusicClip(
                     "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
