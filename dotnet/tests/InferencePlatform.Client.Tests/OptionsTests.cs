@@ -33,6 +33,26 @@ public sealed class OptionsTests
         options.Validate();
     }
 
+    [Theory]
+    [InlineData(" leading")]
+    [InlineData("trailing ")]
+    [InlineData("two words")]
+    [InlineData("line\nbreak")]
+    public void BearerToken_must_not_contain_whitespace_or_controls(string value)
+    {
+        var options = new InferenceServiceOptions { BearerToken = value };
+
+        Assert.Throws<ArgumentException>(options.Validate);
+    }
+
+    [Fact]
+    public void Blank_BearerToken_leaves_authentication_disabled()
+    {
+        var options = new InferenceServiceOptions { BearerToken = "  " };
+
+        options.Validate();
+    }
+
     [Fact]
     public async Task AddInferenceServiceClient_registers_a_pooled_client()
     {

@@ -15,6 +15,7 @@ public sealed class AppSetupTests
                 ["StoryForge:Inference:BaseAddress"] = "http://127.0.0.1:8099",
                 ["StoryForge:Inference:RequestTimeout"] = "00:00:30",
                 ["StoryForge:Inference:StreamIdleTimeout"] = "00:00:05",
+                ["StoryForge:Inference:BearerToken"] = "inf_test_key",
             })
             .Build();
 
@@ -23,6 +24,7 @@ public sealed class AppSetupTests
         Assert.Equal(new Uri("http://127.0.0.1:8099"), options.BaseAddress);
         Assert.Equal(TimeSpan.FromSeconds(30), options.RequestTimeout);
         Assert.Equal(TimeSpan.FromSeconds(5), options.StreamIdleTimeout);
+        Assert.Equal("inf_test_key", options.BearerToken);
     }
 
     [Fact]
