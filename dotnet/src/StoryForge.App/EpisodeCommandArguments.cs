@@ -50,7 +50,10 @@ public sealed record EpisodeCommandArguments(
     string? Era = null,
     string? AspectRatio = null,
     IReadOnlyList<string>? CharacterReferences = null,
-    bool AllShots = false)
+    bool AllShots = false,
+    string? OutPath = null,
+    int? Fps = null,
+    double? LoudnessLufs = null)
 {
     /// <summary>Parses one <c>episode</c> command.</summary>
     public static EpisodeCommandArguments Parse(IReadOnlyList<string> args)
@@ -144,6 +147,9 @@ public sealed record EpisodeCommandArguments(
         string? aspectRatio = null;
         var references = new List<string>();
         var allShots = false;
+        string? outPath = null;
+        int? fps = null;
+        double? loudness = null;
 
         for (var index = start; index < args.Count; index++)
         {
@@ -249,7 +255,46 @@ public sealed record EpisodeCommandArguments(
                 case "--reference":
                     references.Add(value);
                     break;
+                case "--out":
+                    outPath = value;
+                    break;
+                case "--fps":
+                    if (!int.TryParse(value, out var parsedFps) || parsedFps is < 1 or > 120)
+                    {
+                        return Help("Option '--fps' needs a whole number from 1 to 120.");
+                    }
+
+                    fps = parsedFps;
+                    break;
+                case "--loudness":
+                    if (!double.TryParse(
+                        value,
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var parsedLoudness)
+                        || parsedLoudness is < -40 or > -5)
+                    {
+                        return Help("Option '--loudness' needs a value from -40 to -5 LUFS.");
+                    }
+
+                    loudness = parsedLoudness;
+                    break;
             }
+        }
+
+        if (outPath is not null && action != EpisodeAction.Assemble)
+        {
+            return Help("Option '--out' is only valid for 'episode assemble'.");
+        }
+
+        if ((fps is not null || loudness is not null) && action != EpisodeAction.Assemble)
+        {
+            return Help("Options '--fps' and '--loudness' are only valid for 'episode assemble'.");
+        }
+
+        if (outPath is not null && projectId is null)
+        {
+            return Help("Option '--out' requires '--project'.");
         }
 
         if (action == EpisodeAction.Shots && projectId is null)
@@ -329,7 +374,10 @@ public sealed record EpisodeCommandArguments(
             Era: era,
             AspectRatio: aspectRatio,
             CharacterReferences: references,
-            AllShots: allShots);
+            AllShots: allShots,
+            OutPath: outPath,
+            Fps: fps,
+            LoudnessLufs: loudness);
     }
 
     private static bool IsAllowed(
@@ -342,7 +390,9 @@ public sealed record EpisodeCommandArguments(
             "--id" => action != EpisodeAction.Outline,
             "--drafts" => true,
             "--project" => true,
-            "--episode" => action is EpisodeAction.Outline or EpisodeAction.Shots,
+            "--episode" => action is EpisodeAction.Outline
+                or EpisodeAction.Shots
+                or EpisodeAction.Assemble,
             "--projects" => true,
             "--outline" => action == EpisodeAction.Shots,
             "--shot" => action == EpisodeAction.Shots
@@ -364,6 +414,9 @@ public sealed record EpisodeCommandArguments(
             "--approver" => action is EpisodeAction.Approve or EpisodeAction.Reject,
             "--notes" => action is EpisodeAction.Approve or EpisodeAction.Reject,
             "--scene" => action == EpisodeAction.Generate,
+            "--out" => action == EpisodeAction.Assemble,
+            "--fps" => action == EpisodeAction.Assemble,
+            "--loudness" => action == EpisodeAction.Assemble,
             _ => false,
         };
 

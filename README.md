@@ -41,7 +41,7 @@ complete.
 - **Explicit tools:** a small compile-time tool contract stores results with
   provenance and graph links. Project drafts run deterministic character extraction,
   and `tool run` can process any recorded artifact; the media seam has a deterministic
-  fake SVG/WAV provider.
+  fake PNG/WAV provider.
 - **Media foundation:** media generation runs only in the Python service, which
   owns the image, speech, music, effect and video contracts, engine selection and
   fake engines. StoryForge sends one request, stores each returned asset under

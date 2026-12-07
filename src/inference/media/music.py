@@ -10,8 +10,10 @@ from __future__ import annotations
 import importlib.util
 import math
 import struct
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 from ..contracts.exceptions import InvalidRequestError, MediaGenerationFailedError
 from ..contracts.media import (
@@ -89,6 +91,8 @@ def _normalize_int16(samples: np.ndarray, target_dbfs: float) -> np.ndarray:
     Uses an exact int64 sum for the mean square, so the level and the resulting
     bytes match ``speech.normalize_rms`` while staying vectorized.
     """
+    import numpy as np  # noqa: PLC0415 - optional dependency
+
     if samples.size == 0:
         return samples.astype(np.int16, copy=False)
     squares = np.square(samples.astype(np.int64))
@@ -127,6 +131,8 @@ def render_cue_wav(
     sample_rate: int = SAMPLE_RATE,
 ) -> bytes:
     """Loop a deterministic phrase and trim it to the exact cue length."""
+    import numpy as np  # noqa: PLC0415 - optional dependency
+
     base_frames = max(1, int(sample_rate * BASE_PHRASE_SECONDS))
     frames = max(1, int(round(sample_rate * duration_seconds)))
     mood_offset = {

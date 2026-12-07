@@ -1,0 +1,274 @@
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Music;
+using StoryForge.Core.Shots;
+using StoryForge.Core.Timeline;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class AssemblyTimelineTests
+{
+    [Fact]
+    public void Same_inputs_produce_byte_identical_json_and_frame_count()
+    {
+        var first = Build();
+        var second = Build();
+
+        Assert.Equal(first.ToJson(), second.ToJson());
+        Assert.Equal(first.Hash(), second.Hash());
+        Assert.Equal(360, first.FrameCount);
+        Assert.Equal(12.0, first.DurationSeconds);
+    }
+
+    [Fact]
+    public void Frame_count_is_derived_from_the_rounded_duration()
+    {
+        var plan = new EpisodeScenePlan(
+            new[]
+            {
+                new EpisodeScenePlanEntry(
+                    "scene-01", 1, null, Array.Empty<string>(), Array.Empty<string>(),
+                    "Mara waits.", new[] { "A beat." }, Array.Empty<string>(), 1),
+            },
+            new string('b', 64),
+            Array.Empty<string>(),
+            1);
+        var shots = ShotPlanBuilder.Create(plan, new ProjectStyleBible
+        {
+            VisualStyle = "grounded drama",
+            Palette = "amber and teal",
+            Era = "1990s",
+            AspectRatio = "16:9",
+        });
+
+        var timeline = TimelineBuilder.Create(
+            plan,
+            shots,
+            shots.Shots
+                .Select(shot => new TimelineStill(shot.Id, "asset", "stills/shot.png"))
+                .ToArray(),
+            new[]
+            {
+                new TimelineDialogue(
+                    "scene-01:line-01", "scene-01", "mara", "A line.",
+                    "asset-line", "audio/line.wav", 0.5004),
+            },
+            Array.Empty<TimelineMusic>(),
+            Array.Empty<TimelineEffect>());
+
+        Assert.Equal(1.0, timeline.DurationSeconds);
+        Assert.Equal(30, timeline.FrameCount);
+    }
+
+    [Fact]
+    public void Non_aligned_dialogue_extension_stays_on_the_frame_grid()
+    {
+        var plan = new EpisodeScenePlan(
+            new[]
+            {
+                new EpisodeScenePlanEntry(
+                    "scene-01", 1, null, Array.Empty<string>(), Array.Empty<string>(),
+                    "Mara waits.", Array.Empty<string>(), Array.Empty<string>(), 1),
+            },
+            new string('b', 64),
+            Array.Empty<string>(),
+            150);
+        var shots = ShotPlanBuilder.Create(plan, new ProjectStyleBible
+        {
+            VisualStyle = "grounded drama",
+            Palette = "amber and teal",
+            Era = "1990s",
+            AspectRatio = "16:9",
+        });
+
+        // 2.21 s of dialogue pushes the scene to 2.71 s, which is 81.3 frames at
+        // 30 fps. The declared total must equal the frames the clips actually render.
+        var timeline = TimelineBuilder.Create(
+            plan,
+            shots,
+            shots.Shots
+                .Select(shot => new TimelineStill(shot.Id, "asset", "stills/shot.png"))
+                .ToArray(),
+            new[]
+            {
+                new TimelineDialogue(
+                    "scene-01:line-01", "scene-01", "mara", "A line.",
+                    "asset-line", "audio/line.wav", 2.21),
+            },
+            Array.Empty<TimelineMusic>(),
+            Array.Empty<TimelineEffect>());
+
+        var clipFrames = timeline.Video.Sum(clip => (long)Math.Round(
+            clip.DurationSeconds * timeline.Fps, MidpointRounding.AwayFromZero));
+        Assert.Equal(clipFrames, timeline.FrameCount);
+        Assert.Equal(81, timeline.FrameCount);
+        Assert.Equal(2.7, timeline.DurationSeconds);
+    }
+
+    [Fact]
+    public void Timeline_places_video_dialogue_music_and_effects_in_order()
+    {
+        var timeline = Build();
+
+        Assert.Equal(4, timeline.Video.Count);
+        Assert.Equal("shot-scene-01-01", timeline.Video[0].ShotId);
+        Assert.Equal(0.0, timeline.Video[0].StartSeconds);
+        Assert.Equal("shot-scene-01-02", timeline.Video[1].ShotId);
+        Assert.Equal("shot-scene-02-01", timeline.Video[2].ShotId);
+        Assert.Equal(6.0, timeline.Video[2].StartSeconds);
+
+        var line = Assert.Single(timeline.Dialogue);
+        Assert.Equal("scene-01:line-01", line.LineId);
+        Assert.Equal(0.25, line.StartSeconds);
+        Assert.Equal(2.0, line.DurationSeconds);
+
+        var subtitle = Assert.Single(timeline.Subtitles);
+        Assert.Equal(line.StartSeconds, subtitle.StartSeconds);
+        Assert.Equal(line.StartSeconds + line.DurationSeconds, subtitle.EndSeconds);
+        Assert.Equal("We should go.", subtitle.Text);
+
+        var music = Assert.Single(timeline.Music);
+        Assert.Equal(-12.0, music.DuckingDb);
+        Assert.Equal(0.0, music.StartSeconds);
+
+        var effect = Assert.Single(timeline.Effects);
+        Assert.Equal(2.5, effect.StartSeconds);
+        Assert.Equal(-6.0, effect.GainDb);
+        Assert.Equal(0.3, effect.Pan);
+    }
+
+    [Fact]
+    public void Dialogue_that_runs_past_a_scene_extends_video_without_a_gap()
+    {
+        var plan = Plan();
+        var timeline = TimelineBuilder.Create(
+            plan,
+            Shots(plan),
+            new[]
+            {
+                Still("shot-scene-01-01"), Still("shot-scene-01-02"),
+                Still("shot-scene-02-01"), Still("shot-scene-02-02"),
+            },
+            new[]
+            {
+                new TimelineDialogue(
+                    "scene-01:line-01", "scene-01", "mara", "A long speech.",
+                    "asset-2", "audio/line.wav", 10.0),
+            },
+            Array.Empty<TimelineMusic>(),
+            Array.Empty<TimelineEffect>());
+
+        Assert.Equal(16.5, timeline.DurationSeconds);
+        Assert.Equal(10.5, timeline.Video[2].StartSeconds);
+        var last = timeline.Video[^1];
+        Assert.Equal(timeline.DurationSeconds, last.StartSeconds + last.DurationSeconds);
+    }
+
+    [Fact]
+    public void Missing_still_fails_and_names_the_shot()
+    {
+        var exception = Assert.Throws<InvalidDataException>(
+            () => Build(stills: new[]
+            {
+                Still("shot-scene-01-01"), Still("shot-scene-01-02"),
+            }));
+
+        Assert.Contains("shot-scene-02-01", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Effect_outside_its_scene_is_rejected()
+    {
+        var exception = Assert.Throws<InvalidDataException>(
+            () => Build(effects: new[]
+            {
+                new TimelineEffect(
+                    "effect-1", "scene-01", "door", "asset-4", "audio/door.wav",
+                    99.0, 0.5, 0.0, 0.0),
+            }));
+
+        Assert.Contains("effect-1", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shot_plan_from_another_scene_plan_is_rejected()
+    {
+        var plan = Plan();
+        var shots = Shots(plan) with { ScenePlanHash = new string('a', 64) };
+
+        var exception = Assert.Throws<InvalidDataException>(
+            () => TimelineBuilder.Create(
+                plan,
+                shots,
+                new[] { Still("shot-scene-01-01"), Still("shot-scene-02-01") },
+                Array.Empty<TimelineDialogue>(),
+                Array.Empty<TimelineMusic>(),
+                Array.Empty<TimelineEffect>()));
+
+        Assert.Contains("another scene plan", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static EpisodeTimeline Build(
+        IReadOnlyList<TimelineStill>? stills = null,
+        IReadOnlyList<TimelineEffect>? effects = null)
+    {
+        var plan = Plan();
+        return TimelineBuilder.Create(
+            plan,
+            Shots(plan),
+            stills ?? new[]
+            {
+                Still("shot-scene-01-01"), Still("shot-scene-01-02"),
+                Still("shot-scene-02-01"), Still("shot-scene-02-02"),
+            },
+            new[]
+            {
+                new TimelineDialogue(
+                    "scene-01:line-01", "scene-01", "mara", "We should go.",
+                    "asset-2", "audio/line.wav", 2.0),
+            },
+            new[]
+            {
+                new TimelineMusic(
+                    "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
+                    0.0, 30.0, -12.0),
+            },
+            effects ?? new[]
+            {
+                new TimelineEffect(
+                    "effect-1", "scene-01", "door", "asset-4", "audio/door.wav",
+                    2.5, 0.5, -6.0, 0.3),
+            });
+    }
+
+    private static TimelineStill Still(string shotId) =>
+        new(shotId, $"asset-{shotId}", $"stills/{shotId}.png");
+
+    private static EpisodeScenePlan Plan() => new(
+        new[]
+        {
+            new EpisodeScenePlanEntry(
+                "scene-01", 1, "switchboard", new[] { "mara" }, Array.Empty<string>(),
+                "Mara takes the call.", new[] { "The switchboard hums." },
+                Array.Empty<string>(), 15),
+            new EpisodeScenePlanEntry(
+                "scene-02", 2, "switchboard", new[] { "mara" }, Array.Empty<string>(),
+                "Mara answers.", new[] { "She finds the tape." },
+                Array.Empty<string>(), 15),
+        },
+        new string('b', 64),
+        Array.Empty<string>(),
+        600);
+
+    private static ShotPlan Shots(EpisodeScenePlan plan)
+    {
+        var style = new ProjectStyleBible
+        {
+            VisualStyle = "grounded drama",
+            Palette = "amber and teal",
+            Era = "1990s",
+            AspectRatio = "16:9",
+        };
+        return ShotPlanBuilder.Create(plan, style);
+    }
+}
