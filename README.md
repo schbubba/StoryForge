@@ -9,8 +9,8 @@ inference runs through a separate Python service with provider-neutral contracts
 the same workflow can use a deterministic mock, Colibri, or AirLLM without changing
 the story pipeline.
 
-**Status:** M4 is complete. The artifact graph, revision workflow and deterministic
-version diff are implemented and covered by the full test suite.
+**Status:** M5 is complete. Persistent draft jobs, resume, CLI job control, batch
+production and QA sampling are implemented and covered by the full test suite.
 
 ## What it does
 
@@ -28,6 +28,9 @@ version diff are implemented and covered by the full test suite.
   are recorded without deleting history.
 - **Deterministic comparison:** run-level `compare` reports and artifact `diff` show
   prose or field-level changes with QA and length deltas, without calling a model.
+- **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
+  interrupted work and allow cancellation from another process; `batch` runs a season
+  of briefs with bounded concurrency and optional reproducible QA sampling.
 
 ## Architecture
 
@@ -61,6 +64,9 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Outline-first | `episode outline`, `show`, `approve`, `reject`, `plan`, `generate`, `assemble` |
 | QA | `qa report`, `judge`, `rate`, `calibrate`, `review`, `status`, `gate` and `continuity` |
 | Versions | `graph` lineage queries, `revision` request/accept/reject/rollback and `diff` |
+| Jobs | Durable checkpoints, `job` start/list/status/cancel/resume and per-stage progress |
+| Batches | Manifest-driven season production with bounded concurrency and per-episode reports |
+| QA sampling | `first:N`, `quarters` and seeded `rate:R` plans for expensive judge review |
 | Inference | Mock provider, AirLLM and Colibri adapters with capability discovery |
 
 The CLI reports artifact identity, prompt versions and request provenance for every
@@ -125,6 +131,7 @@ openapi.json            Checked-in inference wire contract
 
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
+- [M5: jobs and batch production summary](docs/m5-jobs-and-batches-summary.md)
 - [M4: versions and revisions summary](docs/m4-versions-and-revisions-summary.md)
 - [M3: QA and review summary](docs/m3-qa-and-review-summary.md)
 - [OpenAPI contract](openapi.json)
@@ -143,5 +150,10 @@ defines the gates; the detailed branch workflow is in the
   limiting and must not be exposed directly.
 - AirLLM and Colibri live coverage is limited to the models and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
-- Projects use file-backed SQLite and draft records; batching, persistent jobs and
-  multi-tenant scheduling are not implemented yet.
+- Jobs and batches are file-backed and single-project. There is no multi-tenant queue,
+  remote worker handoff or retry scheduler yet.
+- Batch concurrency is capped by the provider's advertised `max_concurrency` only when
+  `--provider` is explicit; otherwise the service chooses the provider and the locally
+  configured limit is the only cap.
+- Sampled QA review runs after the deterministic job completes. A judge failure is
+  reported by the batch and leaves the deterministic report and completed draft intact.

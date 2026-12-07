@@ -3,6 +3,7 @@ using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Context;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Jobs;
+using StoryForge.Core.Qa;
 
 namespace StoryForge.App;
 
@@ -14,6 +15,7 @@ public sealed class JobCommand
     private readonly QaTargetReader _targets;
     private readonly QaReportStore _reports;
     private readonly EpisodeContextProvider? _contexts;
+    private readonly IQaJudge? _judge;
     private readonly TimeProvider _clock;
 
     public JobCommand(
@@ -22,7 +24,8 @@ public sealed class JobCommand
         QaTargetReader targets,
         QaReportStore reports,
         TimeProvider clock,
-        EpisodeContextProvider? contexts = null)
+        EpisodeContextProvider? contexts = null,
+        IQaJudge? judge = null)
     {
         ArgumentNullException.ThrowIfNull(workspaces);
         ArgumentNullException.ThrowIfNull(drafting);
@@ -36,6 +39,7 @@ public sealed class JobCommand
         _reports = reports;
         _clock = clock;
         _contexts = contexts;
+        _judge = judge;
     }
 
     /// <summary>Creates and runs one job for a brief file.</summary>
@@ -166,6 +170,15 @@ public sealed class JobCommand
                 + $"'{workspace.Project.Project.Id}'.");
         }
 
+        if (job.Status == JobStatus.Completed
+            && job.QaSampleStatus is QaSampleStatus.Pending or QaSampleStatus.Failed)
+        {
+            job = await ResumeSampleAsync(projectId, job, target, cancellationToken)
+                .ConfigureAwait(false);
+            await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
+            return 0;
+        }
+
         if (job.Status is JobStatus.Completed or JobStatus.Cancelled)
         {
             await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
@@ -254,6 +267,72 @@ public sealed class JobCommand
         return 0;
     }
 
+    private async Task<DraftJob> ResumeSampleAsync(
+        string projectId,
+        DraftJob job,
+        InferenceTarget target,
+        CancellationToken cancellationToken)
+    {
+        if (_judge is null)
+        {
+            throw new InvalidOperationException("No QA judge is configured.");
+        }
+
+        if (job.RecordId is null)
+        {
+            throw new InvalidDataException(
+                $"Completed job '{job.Id}' has no draft record for sampled review.");
+        }
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, job.EpisodeId, forWriting: true, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        var drafts = new DraftStore(
+            new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+            _clock);
+        var qa = new QaCommand(_targets, _reports, _judge);
+        try
+        {
+            await qa.JudgeAsync(
+                    drafts,
+                    job.RecordId,
+                    sceneId: null,
+                    target,
+                    TextWriter.Null,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            await jobs.UpdateAsync(
+                    job.Id,
+                    current => current with
+                    {
+                        QaSampleStatus = QaSampleStatus.Failed,
+                        QaSampleError = $"{exception.GetType().Name}: {exception.Message}",
+                    },
+                    CancellationToken.None)
+                .ConfigureAwait(false);
+            throw;
+        }
+
+        return await jobs.UpdateAsync(
+                job.Id,
+                current => current with
+                {
+                    QaSampleStatus = QaSampleStatus.Completed,
+                    QaSampleError = null,
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task<DraftJob> RunStoredAsync(
         JobStore jobs,
         DraftJob job,
@@ -318,6 +397,19 @@ public sealed class JobCommand
                 $"current={current} "
                 + $"cancelRequested={job.CancelRequested.ToString().ToLowerInvariant()}")
             .ConfigureAwait(false);
+        var sample = job.QaSampleStatus.ToString().ToLowerInvariant();
+        await output.WriteLineAsync($"qaSample={sample}").ConfigureAwait(false);
+        if (job.QaSampleReason is not null)
+        {
+            await output.WriteLineAsync($"qaSampleReason={job.QaSampleReason}")
+                .ConfigureAwait(false);
+        }
+
+        if (job.QaSampleError is not null)
+        {
+            await output.WriteLineAsync($"qaSampleError={job.QaSampleError}")
+                .ConfigureAwait(false);
+        }
         foreach (var stage in job.Stages)
         {
             var error = stage.Error is null ? string.Empty : $" error={stage.Error}";

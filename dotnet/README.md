@@ -17,7 +17,7 @@ dotnet/
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
         StoryForge.Core/             # episode brief, prompt builder, drafting service
-        StoryForge.App/              # console host: draft, validate, doctor, compare, rate, project
+        StoryForge.App/              # console host: draft, jobs, batches, QA, projects
     tests/
         InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
         InferencePlatform.Client.StubServerTests/ # real loopback HTTP server
@@ -247,6 +247,18 @@ dotnet run --project src/StoryForge.App -- graph --project demo \
   --artifact episode-one:episodeDraft --version 2 --inputs
 dotnet run --project src/StoryForge.App -- graph --project demo \
   --artifact episode-one:episodeDraft --trace
+
+# Durable job: start prints the id before work, then status/resume/cancel use it.
+dotnet run --project src/StoryForge.App -- job start --project demo \
+  --episode episode-one --brief briefs/episode-one.json
+dotnet run --project src/StoryForge.App -- job list --project demo
+dotnet run --project src/StoryForge.App -- job status --project demo --id <job-id>
+dotnet run --project src/StoryForge.App -- job cancel --project demo --id <job-id>
+dotnet run --project src/StoryForge.App -- job resume --project demo --id <job-id>
+
+# Batch a season with two concurrent jobs and sample the first episode for judge review.
+dotnet run --project src/StoryForge.App -- batch start --project demo \
+  --manifest batch.json --concurrency 2 --qa-sample first:1
 
 # Validate existing draft records without importing them.
 dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
@@ -711,6 +723,80 @@ problems, `130` cancelled with Ctrl+C. `validate` returns `3` for field or promp
 errors. Lint errors do not change the draft exit code:
 the draft and its record are still saved, and the findings say why it is weak.
 
+### Jobs and batches
+
+`job` wraps the existing plan, draft and deterministic QA pipeline in a durable,
+resumable record. The job id is printed before work starts, so another process can
+inspect or cancel a long run.
+
+```text
+StoryForge.App job start --project <slug> [--episode <slug>] --brief <path>
+    [--provider <id>] [--model <id>] [--projects <dir>]
+StoryForge.App job list --project <slug> [--projects <dir>]
+StoryForge.App job status --project <slug> --id <job-id> [--projects <dir>]
+StoryForge.App job cancel --project <slug> --id <job-id> [--projects <dir>]
+StoryForge.App job resume --project <slug> --id <job-id>
+    [--provider <id>] [--model <id>] [--projects <dir>]
+```
+
+A job stores the brief exactly as it was read under
+`projects/<id>/jobs/<job-id>/job.json`, with `plan`, `draft` and `qa` stages. The
+plan directory, draft record and deterministic QA report are checkpointed as each
+stage completes. `job resume` continues from the last completed stage; a completed
+plan is not regenerated, and a cancelled or completed job is reported without
+running again. If a batch was interrupted after a completed job but before its
+sampled judge review, `job resume` runs that missing review. `job cancel` sets a durable request that a running job observes before
+its next stage. Job files are replaced atomically under a per-job mutation lock, so a
+checkpoint and a cancellation request cannot overwrite each other. `job status`
+prints each stage, progress, artifact paths and any error; `job list` is ordered by
+creation time.
+
+`batch` produces a season or list of episode briefs from a manifest:
+
+```json
+{
+  "season": "season-one",
+  "briefs": [
+    { "episode": "episode-one", "brief": "briefs/episode-one.json" },
+    { "episode": "episode-two", "brief": "briefs/episode-two.json" }
+  ]
+}
+```
+
+```text
+StoryForge.App batch start --project <slug> --manifest <path>
+    [--concurrency <n>] [--qa-sample <plan>] [--sample-seed <n>]
+    [--provider <id>] [--model <id>] [--projects <dir>]
+StoryForge.App batch status --project <slug> --id <batch-id> [--projects <dir>]
+StoryForge.App batch list --project <slug> [--projects <dir>]
+```
+
+Brief paths resolve beside the manifest unless they are absolute. Every valid brief
+creates a job up front with a shared `batchId`; `--concurrency` defaults to 2. When
+`--provider` is explicit, the effective concurrency is capped by that provider's
+advertised `max_concurrency`; otherwise the service selects the provider and the
+requested limit is the only cap. A missing brief, unknown episode or failed draft is
+reported and does not cancel jobs that already completed or are still running.
+`batch status` reconstructs the report from the batch's jobs, including each
+episode's job id, status and QA sampling decision. Items that fail before a job can
+be created appear in the `batch start` output but have no job record.
+
+Deterministic QA always runs for every completed job. Expensive judge review is
+selected by `--qa-sample`:
+
+| Plan | Selection |
+|---|---|
+| `none` (default) | no judge review |
+| `first:N` | the first N episodes in manifest order |
+| `quarters` | episodes at positions 0, ⌊n/4⌋, ⌊n/2⌋ and ⌊3n/4⌋ |
+| `rate:R` | a deterministic SHA-256 hash per episode, reproducible with `--sample-seed` |
+
+Each job records `qaSampleStatus`, `qaSampleReason` and, on failure, `qaSampleError`.
+A sampled review writes a second QA report with the judgment; the deterministic report
+is already durable, so a judge failure does not remove mandatory checks. `batch start`
+and `batch status` print `sampled`, `unsampled` and `sampleFailed` counts, and exit `3`
+when any item failed or a sampled review failed.
+
 ### Draft records
 
 Every completed flat run writes one directory under `drafts/` (or `--drafts`).
@@ -972,3 +1058,9 @@ synchronous inference, streaming through `done`, a `404` envelope, and a clean s
   contract policy documented in the root README, not something the client can absorb.
 - The client does not own metrics collection or health polling loops; both belong to
   orchestration.
+- Jobs and batches are file-backed and single-project. There is no multi-tenant queue,
+  remote worker handoff or automatic retry scheduler; a batch interruption leaves
+  already-created jobs available for `job resume`.
+- Batch concurrency is capped by a provider only when `--provider` is explicit. An
+  omitted provider is selected by the inference service, so the client cannot know its
+  `max_concurrency`.

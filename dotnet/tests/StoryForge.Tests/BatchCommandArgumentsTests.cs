@@ -10,6 +10,7 @@ public sealed class BatchCommandArgumentsTests
         var parsed = BatchCommandArguments.Parse(new[]
         {
             "batch", "start", "--project", "demo", "--manifest", "batch.json",
+            "--qa-sample", "rate:0.25", "--sample-seed", "42",
             "--provider", "local", "--model", "small", "--projects", "projects",
         });
 
@@ -17,6 +18,8 @@ public sealed class BatchCommandArgumentsTests
         Assert.Equal("demo", parsed.ProjectId);
         Assert.Equal("batch.json", parsed.ManifestPath);
         Assert.Equal(2, parsed.Concurrency);
+        Assert.Equal("rate:0.25", parsed.QaSample);
+        Assert.Equal(42, parsed.QaSampleSeed);
         Assert.Equal("local", parsed.ProviderId);
         Assert.Equal("small", parsed.ModelId);
     }
@@ -44,6 +47,19 @@ public sealed class BatchCommandArgumentsTests
 
         Assert.Equal(BatchAction.Help, parsed.Action);
         Assert.Contains("positive integer", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_an_invalid_sampling_plan_as_a_usage_error()
+    {
+        var parsed = BatchCommandArguments.Parse(new[]
+        {
+            "batch", "start", "--project", "demo", "--manifest", "batch.json",
+            "--qa-sample", "sometimes",
+        });
+
+        Assert.Equal(BatchAction.Help, parsed.Action);
+        Assert.Contains("Unknown sampling plan", parsed.Error, StringComparison.Ordinal);
     }
 
     [Fact]

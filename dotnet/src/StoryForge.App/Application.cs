@@ -11,6 +11,7 @@ using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Jobs;
 using StoryForge.Core.Qa;
 using StoryForge.Core.Revisions;
 using StoryForge.Core.Story;
@@ -92,7 +93,8 @@ public static class Application
         + "  StoryForge.App job resume --project <slug> --id <job-id>\n"
         + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
         + "  StoryForge.App batch start --project <slug> --manifest <path>\n"
-        + "      [--concurrency <n>] [--provider <id>] [--model <id>] [--projects <dir>]\n"
+        + "      [--concurrency <n>] [--qa-sample <plan>] [--sample-seed <n>]\n"
+        + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
         + "  StoryForge.App batch status --project <slug> --id <batch-id> [--projects <dir>]\n"
         + "  StoryForge.App batch list --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
@@ -1319,6 +1321,10 @@ public static class Application
                             parsed.ProjectId!,
                             parsed.ManifestPath!,
                             parsed.Concurrency,
+                            QaSamplingPlan.Parse(parsed.QaSample) with
+                            {
+                                Seed = parsed.QaSampleSeed,
+                            },
                             new InferenceTarget(parsed.ProviderId, parsed.ModelId),
                             output,
                             error,

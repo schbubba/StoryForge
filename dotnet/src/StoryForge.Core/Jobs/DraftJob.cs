@@ -28,6 +28,15 @@ public enum JobStageKind
     Qa,
 }
 
+/// <summary>Whether a job's artifact was selected for expensive QA review.</summary>
+public enum QaSampleStatus
+{
+    NotSampled,
+    Pending,
+    Completed,
+    Failed,
+}
+
 /// <summary>One checkpointed stage and its last error, if any.</summary>
 public sealed record JobStage
 {
@@ -80,6 +89,15 @@ public sealed record DraftJob
 
     /// <summary>Set when this job belongs to a batch.</summary>
     public string? BatchId { get; init; }
+
+    /// <summary>Whether this job's artifact was selected for expensive QA review.</summary>
+    public QaSampleStatus QaSampleStatus { get; init; } = QaSampleStatus.NotSampled;
+
+    /// <summary>Why the sampling plan selected or skipped this job.</summary>
+    public string? QaSampleReason { get; init; }
+
+    /// <summary>Why the sampled review failed, if it did.</summary>
+    public string? QaSampleError { get; init; }
 
     /// <summary>The durable plan-stage directory, once the plan stage completes.</summary>
     public string? PlanDirectory { get; init; }
