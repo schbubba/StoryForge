@@ -13,7 +13,7 @@ namespace StoryForge.Core.Drafts;
 public sealed record DraftRecord
 {
     /// <summary>Version of this record shape, so old files stay readable.</summary>
-    public const int CurrentSchemaVersion = 9;
+    public const int CurrentSchemaVersion = 10;
 
     /// <summary>Artifact type recorded for an episode draft.</summary>
     public const string EpisodeDraftArtifactType = ArtifactTypes.EpisodeDraft;
@@ -64,6 +64,13 @@ public sealed record DraftRecord
     public required EpisodeDraft Draft { get; init; }
 
     public required LintReport Lint { get; init; }
+
+    /// <summary>
+    /// Provenance for each completed stage, in execution order. Empty for records
+    /// written before stages were recorded.
+    /// </summary>
+    public IReadOnlyList<GenerationStageProvenance> Stages { get; init; } =
+        Array.Empty<GenerationStageProvenance>();
 
     /// <summary>
     /// Per-attempt provenance when a typed repair or length expansion ran. Empty

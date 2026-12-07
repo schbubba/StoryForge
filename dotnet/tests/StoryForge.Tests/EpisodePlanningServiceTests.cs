@@ -19,11 +19,17 @@ public sealed class EpisodePlanningServiceTests
         };
         var service = CreateService(client);
 
-        var plan = await service.PlanAsync(
+        var stage = await service.PlanAsync(
             SampleData.Brief(), new InferenceTarget("colibri", "inkling-2-mini-colibri"));
 
-        Assert.Equal(SampleData.Plan().Outline, plan.Outline);
-        Assert.Equal(SampleData.Plan().Scenes, plan.Scenes);
+        Assert.Equal(GenerationStageKind.Plan, stage.Stage);
+        Assert.Equal(SampleData.Plan().Outline, stage.Output.Outline);
+        Assert.Equal(SampleData.Plan().Scenes, stage.Output.Scenes);
+        Assert.Equal(EpisodePromptBuilder.PlanVersion, stage.Provenance.PromptVersion);
+        Assert.Equal(64, stage.Provenance.PromptHash.Length);
+        Assert.Equal("req_plan", stage.Provenance.RequestId);
+        Assert.Equal("colibri", stage.Provenance.RequestedProviderId);
+        Assert.Equal("inkling-2-mini-colibri", stage.Provenance.RequestedModelId);
         Assert.Equal(1, client.InferCallCount);
         var request = Assert.IsType<InferenceRequest>(client.LastInferenceRequest);
         Assert.Equal("colibri", request.Provider);
@@ -75,10 +81,10 @@ public sealed class EpisodePlanningServiceTests
         };
         var service = CreateService(client);
 
-        var plan = await service.PlanAsync(SampleData.Brief());
+        var stage = await service.PlanAsync(SampleData.Brief());
 
-        Assert.Equal("A structured outline.", plan.Outline);
-        Assert.Equal(new[] { "A structured scene." }, plan.Scenes);
+        Assert.Equal("A structured outline.", stage.Output.Outline);
+        Assert.Equal(new[] { "A structured scene." }, stage.Output.Scenes);
     }
 
     [Theory]
@@ -172,7 +178,11 @@ public sealed class EpisodePlanningServiceTests
     }
 
     private EpisodePlanningService CreateService(FakeInferenceClient client) =>
-        new(client, _promptBuilder, new DraftingOptions());
+        new(
+            client,
+            _promptBuilder,
+            new DraftingOptions(),
+            new FixedTimeProvider(SampleData.Now));
 
     private static int CountOccurrences(string text, string value)
     {

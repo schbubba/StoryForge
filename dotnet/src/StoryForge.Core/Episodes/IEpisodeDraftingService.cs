@@ -6,7 +6,7 @@ namespace StoryForge.Core.Episodes;
 public interface IEpisodeDraftingService
 {
     /// <summary>
-    /// Streams one draft from the brief, outline and scene drafts, optionally
+    /// Streams one draft from the brief, outline and scene beats, optionally
     /// pinning the provider and model.
     /// </summary>
     /// <param name="target">

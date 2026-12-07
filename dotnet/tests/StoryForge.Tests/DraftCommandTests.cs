@@ -249,8 +249,32 @@ public sealed class DraftCommandTests
             Assert.True(File.Exists(Path.Combine(draftDirectory, "scene-01.md")));
             Assert.True(File.Exists(Path.Combine(draftDirectory, "scene-02.md")));
             Assert.True(File.Exists(Path.Combine(draftDirectory, "record.json")));
+            Assert.True(File.Exists(Path.Combine(draftDirectory, "plan-stage.json")));
             using var recordDocument = JsonDocument.Parse(
                 await File.ReadAllTextAsync(Path.Combine(draftDirectory, "record.json")));
+            var stages = recordDocument.RootElement.GetProperty("stages").EnumerateArray().ToArray();
+            Assert.Collection(
+                stages,
+                stage =>
+                {
+                    Assert.Equal("Plan", stage.GetProperty("stage").GetString());
+                    Assert.Equal(
+                        EpisodePromptBuilder.PlanVersion,
+                        stage.GetProperty("promptVersion").GetString());
+                    Assert.Equal(64, stage.GetProperty("promptHash").GetString()!.Length);
+                    Assert.Contains(
+                        "outline",
+                        stage.GetProperty("artifactTypes").EnumerateArray()
+                            .Select(value => value.GetString()));
+                },
+                stage =>
+                {
+                    Assert.Equal("Draft", stage.GetProperty("stage").GetString());
+                    Assert.Equal(
+                        EpisodePromptBuilder.Version,
+                        stage.GetProperty("promptVersion").GetString());
+                    Assert.Equal("abc123", stage.GetProperty("promptHash").GetString());
+                });
             Assert.Contains(
                 "outline.md",
                 recordDocument.RootElement
@@ -393,8 +417,42 @@ public sealed class DraftCommandTests
             var exitCode = await command.ExecuteAsync(briefPath, output, error);
 
             Assert.Equal(1, exitCode);
+            Assert.Contains("stage=draft", error.ToString(), StringComparison.Ordinal);
             Assert.Contains("completed draft", error.ToString(), StringComparison.Ordinal);
-            Assert.False(Directory.Exists(root));
+
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            Assert.True(File.Exists(Path.Combine(directory, "outline.md")));
+            Assert.True(File.Exists(Path.Combine(directory, "plan-stage.json")));
+            Assert.False(File.Exists(Path.Combine(directory, "record.json")));
+        }
+        finally
+        {
+            File.Delete(briefPath);
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Leaves_the_plan_stage_when_the_draft_stage_fails()
+    {
+        var briefPath = await WriteBriefAsync(BriefJson);
+        var drafting = new FakeDraftingService(
+            Array.Empty<EpisodeDraftEvent>(),
+            draftFailure: new HttpRequestException("draft failed"));
+        var (command, root) = CreateCommand(drafting);
+        try
+        {
+            var error = new StringWriter();
+
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                command.ExecuteAsync(briefPath, new StringWriter(), error));
+
+            Assert.Contains("stage=draft failed", error.ToString(), StringComparison.Ordinal);
+            var directory = Assert.Single(Directory.GetDirectories(root));
+            Assert.True(File.Exists(Path.Combine(directory, "outline.md")));
+            Assert.True(File.Exists(Path.Combine(directory, "scene-01.md")));
+            Assert.True(File.Exists(Path.Combine(directory, "plan-stage.json")));
+            Assert.False(File.Exists(Path.Combine(directory, "record.json")));
         }
         finally
         {

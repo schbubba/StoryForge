@@ -9,18 +9,21 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
     private readonly IEnumerable<EpisodeDraftEvent> _events;
     private readonly IEnumerable<EpisodeDraftEvent> _repairEvents;
     private readonly Queue<IEnumerable<EpisodeDraftEvent>> _repairEventSets;
+    private readonly Exception? _draftFailure;
     private readonly Exception? _repairFailure;
 
     public FakeDraftingService(
         IEnumerable<EpisodeDraftEvent> events,
         IEnumerable<EpisodeDraftEvent>? repairEvents = null,
         Exception? repairFailure = null,
-        IEnumerable<IEnumerable<EpisodeDraftEvent>>? repairEventSets = null)
+        IEnumerable<IEnumerable<EpisodeDraftEvent>>? repairEventSets = null,
+        Exception? draftFailure = null)
     {
         _events = events;
         _repairEvents = repairEvents ?? Array.Empty<EpisodeDraftEvent>();
         _repairEventSets = new Queue<IEnumerable<EpisodeDraftEvent>>(
             repairEventSets ?? Array.Empty<IEnumerable<EpisodeDraftEvent>>());
+        _draftFailure = draftFailure;
         _repairFailure = repairFailure;
     }
 
@@ -60,6 +63,12 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
         LastPlan = plan;
         LastTarget = target;
         LastContext = context;
+
+        if (_draftFailure is not null)
+        {
+            throw _draftFailure;
+        }
+
         foreach (var draftEvent in _events)
         {
             cancellationToken.ThrowIfCancellationRequested();

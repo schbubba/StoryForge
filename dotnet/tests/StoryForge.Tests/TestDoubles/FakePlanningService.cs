@@ -5,14 +5,14 @@ namespace StoryForge.Tests.TestDoubles;
 
 internal sealed class FakePlanningService : IEpisodePlanningService
 {
-    private readonly EpisodeArtifacts _plan;
+    private readonly GenerationStageResult<EpisodeArtifacts> _plan;
     private readonly Exception? _failure;
 
     public FakePlanningService(
         EpisodeArtifacts? plan = null,
         Exception? failure = null)
     {
-        _plan = plan ?? SampleData.Plan();
+        _plan = SampleData.PlanStage(plan);
         _failure = failure;
     }
 
@@ -24,7 +24,7 @@ internal sealed class FakePlanningService : IEpisodePlanningService
 
     public EpisodeContextBundle? LastContext { get; private set; }
 
-    public Task<EpisodeArtifacts> PlanAsync(
+    public Task<GenerationStageResult<EpisodeArtifacts>> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
         EpisodeContextBundle? context = null,
@@ -37,6 +37,6 @@ internal sealed class FakePlanningService : IEpisodePlanningService
 
         return _failure is null
             ? Task.FromResult(_plan)
-            : Task.FromException<EpisodeArtifacts>(_failure);
+            : Task.FromException<GenerationStageResult<EpisodeArtifacts>>(_failure);
     }
 }

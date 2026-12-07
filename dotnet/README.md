@@ -173,7 +173,7 @@ CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_U
 ## Drafting pipeline
 
 `StoryForge.App` is a thin console host for the first application use case: turn an
-episode brief into an outline and scene drafts, then draft the episode from them,
+episode brief into an outline and scene beats, then draft the episode from them,
 streamed from the inference service. `StoryForge.Core` holds the brief, the prompt
 builders, the planning and drafting services, the lint and the record shape; the host
 writes each run to disk. Flat drafts remain supported, while
@@ -528,12 +528,15 @@ draft honours "no supernatural explanation" remains a judgement call for the
 model judge rather than a string check.
 
 Before drafting, `draft` sends one planning request and expects a JSON object with
-an `outline` and a `scenes` array of complete scene drafts. The plan must have at
-least one scene and must not exceed `maxScenes`; a truncated, malformed or empty plan,
-or one that did not finish normally, fails before any draft record is written. The
-planning request uses the draft's token budget plus an outline allowance. The same
-plan is supplied to the drafting prompt (and to a repair prompt) and, for
-project-scoped runs, written unchanged as `outline.md` and `scene-NN.md`.
+an `outline` and a `scenes` array of scene beats. A beat names the scene's
+objective, who is present and the key action or turn; it is not full prose. The
+plan must have at least one scene and must not exceed `maxScenes`; a truncated,
+malformed or empty plan, or one that did not finish normally, fails before the
+draft stage starts. The planning request uses the draft's token budget plus an
+outline allowance. The same plan is supplied to the drafting prompt (and to a
+repair prompt) and written unchanged as `outline.md` and `scene-NN.md`; the draft
+stage expands the beats into the episode prose. The plan stage is written before
+drafting starts, so a failed or cancelled draft leaves the plan intact.
 
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
@@ -565,25 +568,28 @@ files under `projects/<id>/drafts/`:
 
 ```text
 drafts/20261206T093000Z-req9/
-    draft.md      # the final episode text
-    outline.md    # the planner's outline, used as a drafting input
-    scene-01.md   # a planned scene draft, used as a drafting input
+    draft.md        # the final episode text
+    outline.md      # the planner's outline, used as a drafting input
+    scene-01.md     # a planned scene beat, used as a drafting input
     scene-02.md
-    record.json   # brief, provenance, lint, prompt version and attempts
+    plan-stage.json # plan prompt version, hash and request provenance
+    record.json     # brief, provenance, lint, prompt version, stages and attempts
 
 projects/demo/drafts/20261206T093000Z-req9/
-    draft.md      # the final episode text
-    outline.md    # the planner's outline, used as a drafting input
-    scene-01.md   # a planned scene draft, used as a drafting input
+    draft.md        # the final episode text
+    outline.md      # the planner's outline, used as a drafting input
+    scene-01.md     # a planned scene beat, used as a drafting input
     scene-02.md
-    record.json   # also carries projectId and, when selected, episodeId
+    plan-stage.json # plan prompt version, hash and request provenance
+    record.json     # also carries projectId and, when selected, episodeId
 ```
 
 `outline.md` and `scene-NN.md` are the planner's output. One non-streaming planning
-request produces a JSON outline and scene drafts; the drafting prompt receives the
-same values, and the files are written unchanged before the episode record.
+request produces a JSON outline and scene beats; the drafting prompt receives the
+same values, and the files are written unchanged before the episode record. The
+plan stage also writes `plan-stage.json` before drafting starts.
 
-`record.json` carries `schemaVersion` (currently 9), the directory id, the creation
+`record.json` carries `schemaVersion` (currently 10), the directory id, the creation
 time in UTC, `promptVersion` (the kept draft's template), optional `projectId` and
 `episodeId` scope fields for project-scoped runs, `artifactType` (currently
 `episodeDraft`), `artifactId`/`artifactVersion` for the draft's own identity on
@@ -595,7 +601,10 @@ optional `parentArtifactId`/`parentArtifactVersion` lineage fields, the full bri
 `providerId`/`modelId`, `temperature`, `seed`, `promptHash`), the draft's actual
 provider/model/request id, token usage and finish reason, a `timing` object
 (`durationMs`, `firstTokenMs`), an `engine` object (`providerVersion`, `backend`,
-`device`) and the lint report. When a typed repair ran, an `attempts` array records
+`device`) and the lint report. A `stages` array records each completed stage's
+`stage`, `promptVersion`, `promptHash`, request/provider/model provenance, finish
+reason, usage, timing, engine details, creation time and artifact types. When a
+typed repair ran, an `attempts` array records
 each attempt: `number`, `kind` (`initial` or `repair`), its `promptVersion`,
 request/provider/model provenance, finish reason, usage, prompt hash and lint
 report. A failed repair has a `failure` object (`code`, `type`, `message`, plus

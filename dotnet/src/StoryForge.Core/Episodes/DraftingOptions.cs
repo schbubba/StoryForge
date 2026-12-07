@@ -19,8 +19,8 @@ public sealed record DraftingOptions
 
     /// <summary>
     /// Output tokens reserved for the outline above the final episode's prose
-    /// budget. The planning response also carries complete scene drafts, so it
-    /// needs the drafting budget plus this allowance.
+    /// budget. The planning response also carries the scene beats, so it keeps
+    /// the drafting budget plus this allowance.
     /// </summary>
     public const int PlanOutlineTokens = 512;
 
