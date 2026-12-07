@@ -31,6 +31,14 @@ public static class Application
         + "  StoryForge.App draft --brief <path> [--provider <id>] [--model <id>] [--drafts <dir>]\n"
         + "  StoryForge.App draft --brief <path> --project <slug> [--episode <slug>]\n"
         + "      [--projects <dir>] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App episode outline --brief <path> [--project <slug> [--episode <slug>]]\n"
+        + "      [--drafts <dir>] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App episode show --id <outline-id> [--drafts <dir>] [--project <slug>]\n"
+        + "  StoryForge.App episode approve --id <outline-id> [--approver <name>] [--notes <text>]\n"
+        + "      [--drafts <dir>] [--project <slug>]\n"
+        + "  StoryForge.App episode reject --id <outline-id> [--approver <name>] [--notes <text>]\n"
+        + "      [--drafts <dir>] [--project <slug>]\n"
+        + "  StoryForge.App episode plan --id <outline-id> [--drafts <dir>] [--project <slug>]\n"
         + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App validate --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App validate --brief <path> [--project <slug> [--episode <slug>]\n"
@@ -106,6 +114,13 @@ public static class Application
         + "      [--note <text>] [--projects <dir>]\n"
         + "  StoryForge.App project context --project <slug> --episode <slug>\n"
         + "      --brief <path> [--max-characters <n>] [--projects <dir>]\n"
+        + "\n"
+        + "episode generates and reviews a structured outline before a deterministic\n"
+        + "scene plan. outline stores outline.json and outline.md; show prints one\n"
+        + "outline and its review state; approve and reject record a durable decision\n"
+        + "without rewriting the outline; plan refuses a draft or rejected outline and\n"
+        + "writes scene-plan.json and scene-plan.md when approved. Use --project to\n"
+        + "resolve project drafts and --episode to include story-bible context.\n"
         + "\n"
         + "draft plans an outline and scene beats, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, plan-stage.json (plan prompt\n"
@@ -227,6 +242,11 @@ public static class Application
         var output = standardOutput ?? Console.Out;
         var error = standardError ?? Console.Error;
 
+        if (args.Length > 0 && args[0] == "episode")
+        {
+            return await RunEpisodeAsync(args, output, error).ConfigureAwait(false);
+        }
+
         var parsed = CommandArguments.Parse(args);
         if (parsed.Kind == CommandKind.Help)
         {
@@ -244,57 +264,7 @@ public static class Application
 
         try
         {
-            // Deliberately no args: the command line describes this tool, not
-            // host configuration, and would otherwise be parsed as settings.
-            var builder = Host.CreateApplicationBuilder();
-            builder.Logging.ClearProviders();
-            builder.Logging.AddConsole(options =>
-                options.LogToStandardErrorThreshold = LogLevel.Trace);
-
-            builder.Services.AddInferenceServiceClient(
-                AppSetup.BindInferenceOptions(builder.Configuration));
-
-            var draftsDirectory = parsed.DraftsPath
-                ?? AppSetup.BindDraftDirectory(builder.Configuration);
-            var projectsDirectory = parsed.ProjectsPath
-                ?? AppSetup.BindProjectsDirectory(builder.Configuration);
-
-            builder.Services.AddSingleton(AppSetup.BindDraftingOptions(builder.Configuration));
-            builder.Services.AddSingleton(TimeProvider.System);
-            builder.Services.AddSingleton(new DraftStoreOptions { Directory = draftsDirectory });
-            builder.Services.AddSingleton(new DraftLinter());
-            builder.Services.AddSingleton<DraftStore>();
-            builder.Services.AddSingleton<EpisodePromptBuilder>();
-            builder.Services.AddSingleton<EpisodePlanningService>();
-            builder.Services.AddSingleton<IEpisodePlanningService>(
-                provider => provider.GetRequiredService<EpisodePlanningService>());
-            builder.Services.AddSingleton<EpisodeDraftingService>();
-            builder.Services.AddSingleton<IEpisodeDraftingService>(
-                provider => provider.GetRequiredService<EpisodeDraftingService>());
-            builder.Services.AddSingleton<DraftCommand>();
-            builder.Services.AddSingleton<DoctorCommand>();
-            builder.Services.AddSingleton<BriefValidator>();
-            builder.Services.AddSingleton<ValidateCommand>();
-            builder.Services.AddSingleton<CompareCommand>();
-            builder.Services.AddSingleton<RateCommand>();
-            builder.Services.AddSingleton<ArtifactGraphCommand>();
-            builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
-            builder.Services.AddSingleton<SqliteProjectStore>();
-            builder.Services.AddSingleton<ProjectWorkspaceResolver>();
-            builder.Services.AddSingleton<LegacyDraftImportPlanner>();
-            builder.Services.AddSingleton<ProjectCommand>();
-            builder.Services.AddSingleton<ProjectGraphCommand>();
-            builder.Services.AddSingleton<ProjectHierarchyCommand>();
-            builder.Services.AddSingleton<ProjectCharacterCommand>();
-            builder.Services.AddSingleton<ProjectLocationCommand>();
-            builder.Services.AddSingleton<ProjectCanonCommand>();
-            builder.Services.AddSingleton<ProjectValidator>();
-            builder.Services.AddSingleton<ProjectValidateCommand>();
-            builder.Services.AddSingleton<EpisodeContextAssembler>();
-            builder.Services.AddSingleton<EpisodeContextProvider>();
-            builder.Services.AddSingleton<ProjectContextCommand>();
-
-            using var host = builder.Build();
+            using var host = CreateHost(parsed.DraftsPath, parsed.ProjectsPath);
             using var cancellation = new CancellationTokenSource();
             ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
             {
@@ -774,6 +744,213 @@ public static class Application
             or JsonException or InvalidDataException or SqliteException
             or FormatException or OverflowException or InvalidCastException
             or ContextBudgetExceededException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static IHost CreateHost(string? draftsPath, string? projectsPath)
+    {
+        // Deliberately no args: the command line describes this tool, not
+        // host configuration, and would otherwise be parsed as settings.
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddConsole(options =>
+            options.LogToStandardErrorThreshold = LogLevel.Trace);
+
+        builder.Services.AddInferenceServiceClient(
+            AppSetup.BindInferenceOptions(builder.Configuration));
+
+        var draftsDirectory = draftsPath
+            ?? AppSetup.BindDraftDirectory(builder.Configuration);
+        var projectsDirectory = projectsPath
+            ?? AppSetup.BindProjectsDirectory(builder.Configuration);
+
+        builder.Services.AddSingleton(AppSetup.BindDraftingOptions(builder.Configuration));
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(new DraftStoreOptions { Directory = draftsDirectory });
+        builder.Services.AddSingleton(new DraftLinter());
+        builder.Services.AddSingleton<DraftStore>();
+        builder.Services.AddSingleton<EpisodePromptBuilder>();
+        builder.Services.AddSingleton<EpisodePlanningService>();
+        builder.Services.AddSingleton<IEpisodePlanningService>(
+            provider => provider.GetRequiredService<EpisodePlanningService>());
+        builder.Services.AddSingleton<EpisodeDraftingService>();
+        builder.Services.AddSingleton<IEpisodeDraftingService>(
+            provider => provider.GetRequiredService<EpisodeDraftingService>());
+        builder.Services.AddSingleton<EpisodeOutlineService>();
+        builder.Services.AddSingleton<IEpisodeOutlineService>(
+            provider => provider.GetRequiredService<EpisodeOutlineService>());
+        builder.Services.AddSingleton<EpisodeCommand>();
+        builder.Services.AddSingleton<DraftCommand>();
+        builder.Services.AddSingleton<DoctorCommand>();
+        builder.Services.AddSingleton<BriefValidator>();
+        builder.Services.AddSingleton<ValidateCommand>();
+        builder.Services.AddSingleton<CompareCommand>();
+        builder.Services.AddSingleton<RateCommand>();
+        builder.Services.AddSingleton<ArtifactGraphCommand>();
+        builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
+        builder.Services.AddSingleton<SqliteProjectStore>();
+        builder.Services.AddSingleton<ProjectWorkspaceResolver>();
+        builder.Services.AddSingleton<LegacyDraftImportPlanner>();
+        builder.Services.AddSingleton<ProjectCommand>();
+        builder.Services.AddSingleton<ProjectGraphCommand>();
+        builder.Services.AddSingleton<ProjectHierarchyCommand>();
+        builder.Services.AddSingleton<ProjectCharacterCommand>();
+        builder.Services.AddSingleton<ProjectLocationCommand>();
+        builder.Services.AddSingleton<ProjectCanonCommand>();
+        builder.Services.AddSingleton<ProjectValidator>();
+        builder.Services.AddSingleton<ProjectValidateCommand>();
+        builder.Services.AddSingleton<EpisodeContextAssembler>();
+        builder.Services.AddSingleton<EpisodeContextProvider>();
+        builder.Services.AddSingleton<ProjectContextCommand>();
+
+        return builder.Build();
+    }
+
+    private static async Task<int> RunEpisodeAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = EpisodeCommandArguments.Parse(args);
+        if (parsed.Action == EpisodeAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(parsed.DraftsPath, parsed.ProjectsPath);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            try
+            {
+                ProjectWorkspace? workspace = null;
+                if (parsed.ProjectId is not null)
+                {
+                    workspace = await host.Services
+                        .GetRequiredService<ProjectWorkspaceResolver>()
+                        .ResolveAsync(
+                            parsed.ProjectId,
+                            parsed.EpisodeId,
+                            forWriting: false,
+                            cancellationToken: cancellation.Token)
+                        .ConfigureAwait(false);
+                }
+
+                var store = workspace is null
+                    ? host.Services.GetRequiredService<DraftStore>()
+                    : new DraftStore(
+                        new DraftStoreOptions
+                        {
+                            Directory = workspace.DraftsDirectory,
+                        },
+                        host.Services.GetRequiredService<TimeProvider>());
+                var command = host.Services.GetRequiredService<EpisodeCommand>();
+
+                if (parsed.Action == EpisodeAction.Outline)
+                {
+                    var brief = await BriefFile
+                        .ReadAsync(parsed.BriefPath!, cancellation.Token)
+                        .ConfigureAwait(false);
+                    EpisodeContextBundle? context = null;
+                    if (workspace?.Episode is not null)
+                    {
+                        context = await host.Services
+                            .GetRequiredService<EpisodeContextProvider>()
+                            .LoadAsync(
+                                brief,
+                                workspace.Project.Project.Id,
+                                workspace.Episode,
+                                cancellation.Token)
+                            .ConfigureAwait(false);
+                    }
+
+                    return await command
+                        .OutlineAsync(
+                            brief,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            store,
+                            workspace?.DraftScope() ?? DraftRecordScope.Flat,
+                            context,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false);
+                }
+
+                return parsed.Action switch
+                {
+                    EpisodeAction.Show => await command
+                        .ShowAsync(parsed.Id!, store, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    EpisodeAction.Approve => await command
+                        .ApproveAsync(
+                            parsed.Id!, parsed.Approver, parsed.Notes, store, output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    EpisodeAction.Reject => await command
+                        .RejectAsync(
+                            parsed.Id!, parsed.Approver, parsed.Notes, store, output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    EpisodeAction.Plan => await command
+                        .PlanAsync(parsed.Id!, store, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    _ => throw new InvalidOperationException(
+                        $"Unhandled episode action {parsed.Action}."),
+                };
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Inference failed: {exception.Message} "
+                    + $"(code={exception.ErrorCode ?? "none"}, status={exception.StatusCode?.ToString() ?? "none"}, "
+                    + $"retryable={exception.Retryable})"))
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
+        {
+            await error.WriteLineAsync(
+                    $"Inference service unavailable: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException or SqliteException
+            or FormatException or OverflowException or InvalidCastException
+            or InvalidOperationException or ContextBudgetExceededException)
         {
             await error.WriteLineAsync(
                     $"Cannot run '{args[0]}': {exception.Message}")

@@ -6,6 +6,12 @@ namespace StoryForge.Core.Episodes;
 /// <summary>The ordered stages that turn an episode brief into a draft.</summary>
 public enum GenerationStageKind
 {
+    /// <summary>Generate the structured outline.</summary>
+    Outline,
+
+    /// <summary>Derive the scene plan from an approved outline.</summary>
+    ScenePlan,
+
     /// <summary>Generate the outline and the scene beats that guide drafting.</summary>
     Plan,
 
@@ -79,7 +85,31 @@ public sealed record GenerationStageProvenance
         string promptVersion,
         InferenceTarget? target,
         GenerationParameters parameters,
-        DateTimeOffset now)
+        DateTimeOffset now) =>
+        ForStage(
+            GenerationStageKind.Plan,
+            result,
+            messages,
+            promptVersion,
+            target,
+            parameters,
+            now,
+            new[]
+            {
+                StoryForge.Core.Artifacts.ArtifactTypes.Outline,
+                StoryForge.Core.Artifacts.ArtifactTypes.Scene,
+            });
+
+    /// <summary>Builds provenance for one typed generation stage.</summary>
+    public static GenerationStageProvenance ForStage(
+        GenerationStageKind stage,
+        InferenceResult result,
+        IReadOnlyList<ChatMessage> messages,
+        string promptVersion,
+        InferenceTarget? target,
+        GenerationParameters parameters,
+        DateTimeOffset now,
+        IReadOnlyList<string>? artifactTypes = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(messages);
@@ -88,7 +118,7 @@ public sealed record GenerationStageProvenance
 
         return new GenerationStageProvenance
         {
-            Stage = GenerationStageKind.Plan,
+            Stage = stage,
             PromptVersion = promptVersion,
             PromptHash = EpisodePromptBuilder.ComputeHash(messages),
             RequestId = result.RequestId,
@@ -103,14 +133,36 @@ public sealed record GenerationStageProvenance
             Seed = parameters.Seed,
             DurationMs = result.LatencyMs,
             CreatedAt = result.CreatedAt ?? now,
-            ArtifactTypes = new[]
-            {
-                StoryForge.Core.Artifacts.ArtifactTypes.Outline,
-                StoryForge.Core.Artifacts.ArtifactTypes.Scene,
-            },
+            ArtifactTypes = artifactTypes ?? Array.Empty<string>(),
         };
     }
 
+    /// <summary>Builds provenance for a deterministic local stage.</summary>
+    public static GenerationStageProvenance ForDeterministic(
+        GenerationStageKind stage,
+        string promptVersion,
+        string promptHash,
+        DateTimeOffset now,
+        IReadOnlyList<string> artifactTypes)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(promptVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(promptHash);
+        ArgumentNullException.ThrowIfNull(artifactTypes);
+
+        var name = stage.ToString().ToLowerInvariant();
+        return new GenerationStageProvenance
+        {
+            Stage = stage,
+            PromptVersion = promptVersion,
+            PromptHash = promptHash,
+            RequestId = $"local-{name}",
+            ProviderId = "local",
+            ModelId = "deterministic",
+            FinishReason = FinishReason.Stop,
+            CreatedAt = now,
+            ArtifactTypes = artifactTypes,
+        };
+    }
 }
 
 /// <summary>

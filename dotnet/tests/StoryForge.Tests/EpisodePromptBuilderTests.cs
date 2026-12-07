@@ -217,6 +217,23 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
+    public void Builds_a_structured_outline_prompt_with_allowed_ids_and_version()
+    {
+        var messages = _builder.BuildOutline(ContextSample.Brief, ContextSample.Create());
+
+        Assert.Equal(EpisodePromptBuilder.OutlineVersion, "episode-outline-v1");
+        Assert.Equal(2, messages.Count);
+        var system = messages[0].Content!;
+        var user = messages[1].Content!;
+        Assert.Contains("\"acts\"", system, StringComparison.Ordinal);
+        Assert.Contains("\"objective\"", system, StringComparison.Ordinal);
+        Assert.Contains("\"characters\"", system, StringComparison.Ordinal);
+        Assert.Contains("Allowed character ids: mara", user, StringComparison.Ordinal);
+        Assert.Contains("Allowed location ids: (none)", user, StringComparison.Ordinal);
+        Assert.Contains("Create the structured episode outline now.", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Gives_the_planner_an_explicit_length_plan()
     {
         var brief = SampleData.Brief(

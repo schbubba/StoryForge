@@ -15,7 +15,7 @@ namespace StoryForge.Core.Episodes;
 /// and no environment state, so the same brief always produces the same
 /// messages. Sections for absent fields are omitted rather than sent empty.
 /// </remarks>
-public sealed class EpisodePromptBuilder
+public sealed partial class EpisodePromptBuilder
 {
     /// <summary>Largest assembled flat prompt accepted, in characters.</summary>
     public const int MaxPromptCharacters = 12_000;
