@@ -9,9 +9,10 @@ inference runs through a separate Python service with provider-neutral contracts
 the same workflow can use a deterministic mock, Colibri, or AirLLM without changing
 the story pipeline.
 
-**Status:** M5 is complete. Persistent draft jobs, resume, CLI job control, batch
-production with durable reports and resume, and QA sampling are implemented and
-covered by the full test suite.
+**Status:** M6 is complete. Both local engines can run together from one model root;
+models can be loaded and released over REST; selection understands locality, measured
+quality/cost/latency and explicit policies; and token cost is recorded with artifacts
+and jobs. M7 packaging and the review UI are also complete.
 
 ## What it does
 
@@ -37,6 +38,14 @@ covered by the full test suite.
 - **Packaging and review:** approved episodes and seasons export to Markdown or
   Fountain with project credits and destination profiles, and a loopback-only `web`
   UI browses versions, QA evidence and approvals without calling a model.
+- **Model management:** `start all`, `hf/`, `airllm/` and `colibri/` share one
+  `MODELS_ROOT`; the REST API loads and unloads models where the engine owns them; and
+  `/v1/providers` reports explicit local, cloud or unknown locality.
+- **Cost and policy:** pricing is operator-configurable, missing prices stay unknown
+  rather than zero, jobs aggregate tokens and cost across stages, and selection can
+  rank by balanced, quality, cost or latency measurements with a hard quality floor.
+- **Verified optional features:** reasoning content and token log probabilities are
+  opt-in, capability-gated and verified per model against a live Colibri engine.
 
 ## Architecture
 
@@ -139,6 +148,8 @@ openapi.json            Checked-in inference wire contract
 
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
+- [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
+- [M7: packaging and interface summary](docs/m7-packaging-and-interface-summary.md)
 - [M5: jobs and batch production summary](docs/m5-jobs-and-batches-summary.md)
 - [M4: versions and revisions summary](docs/m4-versions-and-revisions-summary.md)
 - [M3: QA and review summary](docs/m3-qa-and-review-summary.md)

@@ -1051,6 +1051,23 @@ the service selects from what is available, and the record captures which model
 answered. `draft --provider` / `--model` (and the same flags on `doctor`) pin that
 selection for one run without changing configuration.
 
+Selection can also carry a deployment constraint or a ranking policy:
+
+```text
+--local-only     require a local provider
+--cloud-only     require a cloud provider
+--prefer-local   rank local providers first, allow cloud fallback
+--prefer-cloud   rank cloud providers first, allow local fallback
+--policy balanced|quality|cost|latency
+```
+
+A required locality and a contradictory preference are a usage error, and a model pin
+cannot be combined with a required locality. `--policy` ranks only measurements the
+request supplies (quality, per-million prices and latency); a quality policy with a
+minimum score excludes unscored models instead of quietly choosing a cheaper one. A
+model pin remains a manual override. Stage provenance records the selected provider's
+locality, selection reason and policy.
+
 The request's `max_tokens` is derived from the brief so a draft can reach the requested
 runtime instead of stopping at the provider's default: `targetWords` when given,
 otherwise `targetMinutes × 140`, multiplied by `TokensPerWord` (default 2.0) and

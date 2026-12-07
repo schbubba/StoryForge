@@ -161,7 +161,12 @@ internal static class WireMapper
         var model = new G.ModelSelectionCriteria_model_scores();
         UntypedJson.FillObject(
             model.AdditionalData,
-            JsonSerializer.SerializeToElement(scores),
+            JsonSerializer.SerializeToElement(
+                scores,
+                new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+                }),
             "model_scores");
         return model;
     }
