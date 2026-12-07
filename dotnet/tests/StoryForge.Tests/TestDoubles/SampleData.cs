@@ -116,6 +116,13 @@ internal static class SampleData
             ArtifactTypes = new[] { "outline", "scene" },
         });
 
+    /// <summary>A brief with no length target, useful for short fixture scenes.</summary>
+    public static EpisodeBrief BriefWithoutLength() => EpisodeBrief.Create(
+        "The Quiet Part",
+        "A night-shift dispatcher takes a call from a voice she has not heard in eleven years.",
+        "Grounded and quietly tense.",
+        constraints: new[] { "No supernatural explanation." });
+
     public static EpisodeOutline Outline() => new()
     {
         Title = "The Quiet Part",

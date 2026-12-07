@@ -1,3 +1,4 @@
+using System.Text;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Context;
 
@@ -10,6 +11,21 @@ public sealed partial class EpisodePromptBuilder
 
     /// <summary>Identifier recorded with the deterministic scene plan.</summary>
     public const string ScenePlanVersion = "episode-scene-plan-v1";
+
+    /// <summary>Identifier recorded with one generated scene.</summary>
+    public const string SceneVersion = "episode-scene-v1";
+
+    /// <summary>Identifier recorded with the deterministic assembly.</summary>
+    public const string AssemblyVersion = "episode-assembly-v1";
+
+    private const int PreviousSceneCharacters = 1_200;
+
+    private const string SceneInstructions =
+        "You are drafting one scene of an ongoing episodic drama.\n"
+        + "Follow the premise, tone and constraints, and never contradict the project context.\n"
+        + "Write only this scene as continuous prose that could be read aloud.\n"
+        + "Meet the scene's objective and cover every beat in order. Do not summarize, and do not write other scenes.\n"
+        + "Return only the scene text: no title, headings, scene number, notes or commentary.";
 
     private const string OutlineInstructions =
         "You are planning one episode of an ongoing episodic drama.\n"
@@ -47,6 +63,106 @@ public sealed partial class EpisodePromptBuilder
                 + PlanLengthGuidance(brief)
                 + "\nCreate the structured episode outline now.\n",
             LimitFor(context));
+    }
+
+    /// <summary>
+    /// Builds one scene prompt from its plan entry, the immediately preceding
+    /// scene prose and the scene's filtered project context.
+    /// </summary>
+    public IReadOnlyList<ChatMessage> BuildScene(
+        EpisodeBrief brief,
+        EpisodeScenePlan plan,
+        EpisodeScenePlanEntry scene,
+        IReadOnlyList<string> previousScenes,
+        EpisodeContextBundle? context = null)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(previousScenes);
+
+        var user = new StringBuilder()
+            .Append(BuildBriefText(brief))
+            .Append('\n')
+            .Append("Scene ")
+            .Append(Invariant(scene.Number))
+            .Append(" of ")
+            .Append(Invariant(plan.Scenes.Count))
+            .Append('\n')
+            .Append("Objective: ")
+            .Append(scene.Objective)
+            .Append('\n');
+
+        if (scene.LocationId is not null)
+        {
+            user.Append("Location: ").Append(scene.LocationId).Append('\n');
+        }
+
+        if (scene.CharacterIds.Count > 0)
+        {
+            user.Append("Characters: ")
+                .AppendJoin(", ", scene.CharacterIds).Append('\n');
+        }
+
+        if (scene.Props.Count > 0)
+        {
+            user.Append("Props: ").AppendJoin(", ", scene.Props).Append('\n');
+        }
+
+        user.Append("Beats:\n");
+        foreach (var beat in scene.Beats)
+        {
+            user.Append("- ").Append(beat).Append('\n');
+        }
+
+        if (plan.Continuity.Count > 0)
+        {
+            user.Append("Episode continuity:\n");
+            foreach (var item in plan.Continuity)
+            {
+                user.Append("- ").Append(item).Append('\n');
+            }
+
+            user.Append('\n');
+        }
+
+        if (scene.Continuity.Count > 0)
+        {
+            user.Append("Continuity:\n");
+            foreach (var item in scene.Continuity)
+            {
+                user.Append("- ").Append(item).Append('\n');
+            }
+        }
+
+        if (scene.TargetWords is int targetWords)
+        {
+            user.Append("Target length: about ").Append(Invariant(targetWords))
+                .Append(" words.\n");
+        }
+
+        if (context is not null)
+        {
+            user.Append("\nProject context (scene-relevant only):\n")
+                .Append(EpisodeContextAssembler.RenderSceneContext(context, scene))
+                .Append('\n');
+        }
+
+        if (previousScenes.Count > 0)
+        {
+            user.Append("\nPrevious scene")
+                .Append(previousScenes.Count == 1 ? "" : " ending")
+                .Append(":\n")
+                .Append(Abbreviate(
+                    previousScenes[^1],
+                    PreviousSceneCharacters))
+                .Append('\n');
+        }
+
+        user.Append("\nDraft only scene ").Append(Invariant(scene.Number))
+            .Append(" now. Return only the scene text.\n");
+
+        return Compose(SceneInstructions, user.ToString(), LimitFor(context));
     }
 
     private static string AllowedIdsText(EpisodeContextBundle? context)

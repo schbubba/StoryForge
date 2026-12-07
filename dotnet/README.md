@@ -549,6 +549,8 @@ StoryForge.App episode show --id <outline-id> [--drafts <dir>]
 StoryForge.App episode approve --id <outline-id> [--approver <name>] [--notes <text>]
 StoryForge.App episode reject --id <outline-id> [--approver <name>] [--notes <text>]
 StoryForge.App episode plan --id <outline-id> [--drafts <dir>]
+StoryForge.App episode generate --id <outline-id> [--scene <scene-id>]
+StoryForge.App episode assemble --id <outline-id> [--drafts <dir>]
 ```
 
 `outline` writes `outline.json` and `outline.md` under a new draft directory. The
@@ -567,6 +569,19 @@ plans preserve outline order and ids, add per-scene word targets when the brief
 has a length target, and reject unknown character or location ids with the scene
 id. The scene-plan stage records its own deterministic prompt/renderer version
 and hash.
+
+`generate` writes each scene as `scene-<scene-id>.md` plus
+`scene-<scene-id>.json`, carrying that scene's own prompt version, prompt hash
+and request provenance. Each prompt receives the scene objective, beats, props,
+continuity and only the context for that scene plus required canon. Scenes are
+generated in plan order; completed scenes are skipped on a later run, and
+`--scene` regenerates one scene without rerunning the others. A failed scene
+leaves every earlier scene on disk and blocks assembly. `assemble` refuses a
+missing, empty or truncated scene, joins the generated scenes in plan order into
+`draft.md`, and records deterministic findings with the scene id they came from
+in `assembly.json`. Assembly never rewrites prose. Every stage artifact records
+its prompt version and hash, and an artifact naming a prompt version this build
+does not know is reported instead of guessed.
 
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error

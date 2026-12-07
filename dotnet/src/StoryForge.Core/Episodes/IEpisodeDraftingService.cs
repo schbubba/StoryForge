@@ -46,4 +46,21 @@ public interface IEpisodeDraftingService
         InferenceTarget? target = null,
         EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Streams one scene from its plan entry and the preceding scene prose.
+    /// </summary>
+    /// <remarks>
+    /// The scene receives only its relevant context plus required canon. A failed
+    /// request propagates so orchestration can keep earlier scenes and retry this
+    /// scene alone.
+    /// </remarks>
+    IAsyncEnumerable<EpisodeDraftEvent> DraftSceneAsync(
+        EpisodeBrief brief,
+        EpisodeScenePlan plan,
+        EpisodeScenePlanEntry scene,
+        IReadOnlyList<string> previousScenes,
+        InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
+        CancellationToken cancellationToken = default);
 }

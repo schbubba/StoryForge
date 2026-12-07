@@ -11,15 +11,18 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
     private readonly Queue<IEnumerable<EpisodeDraftEvent>> _repairEventSets;
     private readonly Exception? _draftFailure;
     private readonly Exception? _repairFailure;
+    private readonly Func<EpisodeScenePlanEntry, string>? _sceneText;
 
     public FakeDraftingService(
         IEnumerable<EpisodeDraftEvent> events,
         IEnumerable<EpisodeDraftEvent>? repairEvents = null,
         Exception? repairFailure = null,
         IEnumerable<IEnumerable<EpisodeDraftEvent>>? repairEventSets = null,
-        Exception? draftFailure = null)
+        Exception? draftFailure = null,
+        Func<EpisodeScenePlanEntry, string>? sceneText = null)
     {
         _events = events;
+        _sceneText = sceneText;
         _repairEvents = repairEvents ?? Array.Empty<EpisodeDraftEvent>();
         _repairEventSets = new Queue<IEnumerable<EpisodeDraftEvent>>(
             repairEventSets ?? Array.Empty<IEnumerable<EpisodeDraftEvent>>());
@@ -51,6 +54,14 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 
     public EpisodeContextBundle? LastRepairContext { get; private set; }
 
+    public int SceneDraftCallCount { get; private set; }
+
+    public List<EpisodeScenePlanEntry> GeneratedScenes { get; } = new();
+
+    public List<IReadOnlyList<string>> ScenePreviousTexts { get; } = new();
+
+    public Exception? SceneFailure { get; set; }
+
     public async IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
         EpisodeArtifacts plan,
@@ -75,6 +86,39 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
             yield return draftEvent;
             await Task.Yield();
         }
+    }
+
+    public async IAsyncEnumerable<EpisodeDraftEvent> DraftSceneAsync(
+        EpisodeBrief brief,
+        EpisodeScenePlan plan,
+        EpisodeScenePlanEntry scene,
+        IReadOnlyList<string> previousScenes,
+        InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        SceneDraftCallCount++;
+        GeneratedScenes.Add(scene);
+        ScenePreviousTexts.Add(previousScenes.ToArray());
+
+        if (SceneFailure is not null)
+        {
+            throw SceneFailure;
+        }
+
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        yield return new EpisodeDraftCompleted(new EpisodeDraft
+        {
+            Brief = brief,
+            Text = _sceneText?.Invoke(scene) ?? $"Scene {scene.Number} prose.",
+            ProviderId = "mock",
+            ModelId = "fake",
+            RequestId = $"req_{scene.Id}",
+            FinishReason = InferencePlatform.Contracts.Models.FinishReason.Stop,
+            PromptHash = new string('c', 64),
+            CreatedAt = SampleData.Now,
+        });
     }
 
     public async IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(

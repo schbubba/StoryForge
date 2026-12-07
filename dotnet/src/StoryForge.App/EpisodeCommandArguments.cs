@@ -9,6 +9,8 @@ public enum EpisodeAction
     Approve,
     Reject,
     Plan,
+    Generate,
+    Assemble,
 }
 
 /// <summary>Parsed arguments for the <c>episode</c> command family.</summary>
@@ -24,7 +26,8 @@ public sealed record EpisodeCommandArguments(
     string? ModelId,
     string? Approver,
     string? Notes,
-    string? Error)
+    string? Error,
+    string? SceneId = null)
 {
     /// <summary>Parses one <c>episode</c> command.</summary>
     public static EpisodeCommandArguments Parse(IReadOnlyList<string> args)
@@ -50,7 +53,8 @@ public sealed record EpisodeCommandArguments(
                 null,
                 null,
                 null,
-                Error: null);
+                Error: null,
+                SceneId: null);
         }
 
         var action = args[1] switch
@@ -60,6 +64,8 @@ public sealed record EpisodeCommandArguments(
             "approve" => EpisodeAction.Approve,
             "reject" => EpisodeAction.Reject,
             "plan" => EpisodeAction.Plan,
+            "generate" => EpisodeAction.Generate,
+            "assemble" => EpisodeAction.Assemble,
             _ => EpisodeAction.Help,
         };
 
@@ -78,6 +84,7 @@ public sealed record EpisodeCommandArguments(
         string? modelId = null;
         string? approver = null;
         string? notes = null;
+        string? sceneId = null;
 
         for (var index = 2; index < args.Count; index++)
         {
@@ -126,6 +133,9 @@ public sealed record EpisodeCommandArguments(
                 case "--notes":
                     notes = value;
                     break;
+                case "--scene":
+                    sceneId = value;
+                    break;
             }
         }
 
@@ -166,7 +176,8 @@ public sealed record EpisodeCommandArguments(
             modelId,
             approver,
             notes,
-            Error: null);
+            Error: null,
+            SceneId: sceneId);
     }
 
     private static bool IsAllowed(EpisodeAction action, string argument) =>
@@ -178,10 +189,11 @@ public sealed record EpisodeCommandArguments(
             "--project" => true,
             "--episode" => action == EpisodeAction.Outline,
             "--projects" => true,
-            "--provider" => action == EpisodeAction.Outline,
-            "--model" => action == EpisodeAction.Outline,
+            "--provider" => action is EpisodeAction.Outline or EpisodeAction.Generate,
+            "--model" => action is EpisodeAction.Outline or EpisodeAction.Generate,
             "--approver" => action is EpisodeAction.Approve or EpisodeAction.Reject,
             "--notes" => action is EpisodeAction.Approve or EpisodeAction.Reject,
+            "--scene" => action == EpisodeAction.Generate,
             _ => false,
         };
 
@@ -198,5 +210,6 @@ public sealed record EpisodeCommandArguments(
             null,
             null,
             null,
-            error);
+            error,
+            SceneId: null);
 }

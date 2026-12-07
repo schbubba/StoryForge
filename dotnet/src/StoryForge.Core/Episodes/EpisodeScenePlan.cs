@@ -9,6 +9,7 @@ namespace StoryForge.Core.Episodes;
 public sealed record EpisodeScenePlan(
     IReadOnlyList<EpisodeScenePlanEntry> Scenes,
     string OutlineHash,
+    IReadOnlyList<string> Continuity,
     int? TargetWords)
 {
     /// <summary>Renders the plan as the Markdown stored beside the JSON.</summary>
@@ -21,6 +22,15 @@ public sealed record EpisodeScenePlan(
         if (TargetWords is int target)
         {
             text.Append("Target words: ").Append(target).Append('\n');
+        }
+
+        if (Continuity.Count > 0)
+        {
+            text.Append("\nEpisode continuity:\n");
+            foreach (var item in Continuity)
+            {
+                text.Append("- ").Append(item).Append('\n');
+            }
         }
 
         foreach (var scene in Scenes)
@@ -147,6 +157,7 @@ public static class EpisodeScenePlanBuilder
         return new EpisodeScenePlan(
             scenes,
             ArtifactContentHash.OfText(outline.RenderMarkdown()),
+            outline.Continuity,
             targetWords);
     }
 }
