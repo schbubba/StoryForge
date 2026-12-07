@@ -280,10 +280,22 @@ public sealed record CommandArguments(
             }
         }
 
-        if ((kind.Value == CommandKind.Draft || kind.Value == CommandKind.Validate)
-            && briefPath is null)
+        if (kind.Value == CommandKind.Draft && briefPath is null)
         {
             return Help("Option '--brief' is required.");
+        }
+
+        if (kind.Value == CommandKind.Validate && briefPath is null)
+        {
+            if (projectId is null)
+            {
+                return Help("Option '--brief' or '--project' is required.");
+            }
+
+            if (episodeId is not null)
+            {
+                return Help("Option '--episode' requires '--brief'.");
+            }
         }
 
         if (projectId is not null && draftsPath is not null)

@@ -199,6 +199,9 @@ dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/brie
 # Validate a brief offline: every bad field by path, plus planning-prompt size.
 dotnet run --project src/StoryForge.App -- validate --brief src/StoryForge.App/briefs/example.json
 
+# Validate a stored project offline: schema, hierarchy, story bible and canon.
+dotnet run --project src/StoryForge.App -- validate --project demo
+
 # Validate project and episode selection without writing or calling the service.
 dotnet run --project src/StoryForge.App -- validate --brief src/StoryForge.App/briefs/example.json \
   --project demo --episode episode-1
@@ -334,9 +337,10 @@ without a `project.db`, and reports any unreadable project database as an error 
 than silently hiding it.
 
 `draft --project <slug>` writes records under `projects/<id>/drafts/` and records
-the project and optional episode ids. `validate --project <slug>` checks the same
-project and episode selection read-only. `--project` and `--drafts` are mutually
-exclusive; `--episode` requires `--project`.
+the project and optional episode ids. `validate --brief <path> --project <slug>`
+checks the same project and episode selection read-only, while `validate --project
+<slug>` without a brief validates the stored project itself. `--project` and
+`--drafts` are mutually exclusive; `--episode` requires `--project`.
 
 `project series create`, `project season create` and `project episode create` append
 nodes to the v3 hierarchy. Seasons require a series; episodes may be project-level,
@@ -634,6 +638,17 @@ the inference service, reports every bad JSON field by path (`title`,
 brief prints its planning-prompt size and `validate: ok`.
 Any invalid field or over-limit prompt exits `3`, so it can run before a model is loaded
 or a generation request is sent.
+
+`validate --project <slug>` without `--brief` is the stored-project gate. It opens
+the database read-only (it never migrates), then checks the schema version, the
+project row and directory id, the hierarchy, the story bible (characters,
+relationships, locations and canon facts), and character-state episode references
+against the hierarchy. A project behind the current schema
+is reported instead of migrated. Every problem prints the file, area and, when the
+domain error names one, the field: `project.db`, `project.db/schema`,
+`project.db/hierarchy/episodes`, `project.db/story-bible/name`, or
+`project.db/story-bible/characters/mara/states/episode-1`. A usable project prints
+a compact count summary and `validate: ok`; any problem exits `3`.
 
 `doctor` reads the configured service before any engine time is spent. It reports health,
 contract version, every model with its state and `max_output_tokens`, and — when given

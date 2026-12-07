@@ -31,6 +31,7 @@ public static class Application
         + "  StoryForge.App draft --brief <path> --project <slug> [--episode <slug>]\n"
         + "      [--projects <dir>] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App doctor [--brief <path>] [--smoke] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App validate --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App validate --brief <path> [--project <slug> [--episode <slug>]\n"
         + "      [--projects <dir>]]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
@@ -120,7 +121,9 @@ public static class Application
         + "\n"
         + "validate checks a brief without contacting the service. It reports every\n"
         + "bad JSON field by path and rejects a planning prompt over the character\n"
-        + "limit, so a broken brief never costs engine time.\n"
+        + "limit, so a broken brief never costs engine time. With --project and no\n"
+        + "--brief it checks the stored project instead, read-only and without\n"
+        + "migrating, and prints project.db/<area>[/<field>] for each problem.\n"
         + "\n"
         + "compare prints one row per stored record: project/episode scope, artifact\n"
         + "type and identity, parent artifact version, words against target, lint\n"
@@ -275,6 +278,8 @@ public static class Application
             builder.Services.AddSingleton<ProjectCharacterCommand>();
             builder.Services.AddSingleton<ProjectLocationCommand>();
             builder.Services.AddSingleton<ProjectCanonCommand>();
+            builder.Services.AddSingleton<ProjectValidator>();
+            builder.Services.AddSingleton<ProjectValidateCommand>();
 
             using var host = builder.Build();
             using var cancellation = new CancellationTokenSource();
@@ -296,7 +301,8 @@ public static class Application
                     : null;
 
                 ProjectWorkspace? workspace = null;
-                if ((parsed.Kind is CommandKind.Draft or CommandKind.Validate)
+                if ((parsed.Kind == CommandKind.Draft
+                        || (parsed.Kind == CommandKind.Validate && parsed.BriefPath is not null))
                     && parsed.ProjectId is not null)
                 {
                     workspace = await host.Services
@@ -347,14 +353,22 @@ public static class Application
                             cancellation.Token)
                         .ConfigureAwait(false),
 
-                    CommandKind.Validate => await host.Services
-                        .GetRequiredService<ValidateCommand>()
-                        .ExecuteAsync(
-                            parsed.BriefPath!,
-                            workspace,
-                            output,
-                            cancellation.Token)
-                        .ConfigureAwait(false),
+                    CommandKind.Validate => parsed.BriefPath is null
+                        ? await host.Services
+                            .GetRequiredService<ProjectValidateCommand>()
+                            .ExecuteAsync(
+                                parsed.ProjectId!,
+                                output,
+                                cancellation.Token)
+                            .ConfigureAwait(false)
+                        : await host.Services
+                            .GetRequiredService<ValidateCommand>()
+                            .ExecuteAsync(
+                                parsed.BriefPath,
+                                workspace,
+                                output,
+                                cancellation.Token)
+                            .ConfigureAwait(false),
 
                     CommandKind.Compare => await host.Services
                         .GetRequiredService<CompareCommand>()
@@ -713,7 +727,8 @@ public static class Application
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException
-            or JsonException or InvalidDataException or SqliteException)
+            or JsonException or InvalidDataException or SqliteException
+            or FormatException or OverflowException or InvalidCastException)
         {
             await error.WriteLineAsync(
                     $"Cannot run '{args[0]}': {exception.Message}")
