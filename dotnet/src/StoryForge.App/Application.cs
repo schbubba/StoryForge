@@ -17,6 +17,7 @@ using StoryForge.Core.Exports;
 using StoryForge.Core.Jobs;
 using StoryForge.Core.Qa;
 using StoryForge.Core.Revisions;
+using StoryForge.Core.Sfx;
 using StoryForge.Core.Story;
 using StoryForge.Core.Tools;
 using StoryForge.Core.Voice;
@@ -132,6 +133,19 @@ public static class Application
         + "  StoryForge.App music cues --project <slug> --outline <id> [--projects <dir>]\n"
         + "  StoryForge.App music render --project <slug> --outline <id>\n"
         + "      (--cue <cue-id> | --all) [--engine <id>] [--episode <slug>]\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App sfx add --project <slug> --id <effect> --source <text>\n"
+        + "      --licence <text> --path <relative> [--attribution <text>]\n"
+        + "      [--tags <a,b>] [--duration <sec>] [--projects <dir>]\n"
+        + "  StoryForge.App sfx list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App sfx validate --project <slug>\n"
+        + "      [--profile personal|commercial] [--projects <dir>]\n"
+        + "  StoryForge.App sfx plan --project <slug> --outline <id>\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App sfx render --project <slug> --outline <id>\n"
+        + "      (--cue <cue-id> | --all) [--profile personal|commercial]\n"
+        + "      [--generate-missing <engine>] [--episode <slug>] [--projects <dir>]\n"
+        + "  StoryForge.App sfx credits --project <slug> --outline <id>\n"
         + "      [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
@@ -436,6 +450,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "music")
         {
             return await RunMusicAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "sfx")
+        {
+            return await RunSfxAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -2089,6 +2108,111 @@ public static class Application
                     .ConfigureAwait(false),
                 _ => throw new InvalidOperationException(
                     $"Unhandled music action {parsed.Action}."),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            return 130;
+        }
+        catch (InvalidDataException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 3;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 4;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
+        }
+    }
+
+    private static async Task<int> RunSfxAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = SfxCommandArguments.Parse(args);
+        if (parsed.Action == SfxAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            cancellation.Cancel();
+        };
+
+        Console.CancelKeyPress += onCancel;
+        try
+        {
+            var command = new SfxCommand(
+                host.Services.GetRequiredService<IInferenceServiceClient>(),
+                host.Services.GetRequiredService<ProjectWorkspaceResolver>(),
+                host.Services.GetRequiredService<TimeProvider>());
+
+            return parsed.Action switch
+            {
+                SfxAction.Add => await command
+                    .AddAsync(
+                        parsed.ProjectId!,
+                        new SoundEffectAsset
+                        {
+                            Id = parsed.EffectId!,
+                            Source = parsed.Source!,
+                            Licence = parsed.Licence!,
+                            Attribution = parsed.Attribution ?? string.Empty,
+                            Tags = parsed.Tags,
+                            DurationSeconds = parsed.DurationSeconds,
+                            Path = parsed.LibraryPath!,
+                        },
+                        output,
+                        cancellation.Token)
+                    .ConfigureAwait(false),
+                SfxAction.List => await command
+                    .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                SfxAction.Validate => await command
+                    .ValidateAsync(
+                        parsed.ProjectId!, parsed.Profile, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                SfxAction.Plan => await command
+                    .PlanAsync(
+                        parsed.ProjectId!, parsed.OutlineId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                SfxAction.Render => await command
+                    .RenderAsync(
+                        parsed.ProjectId!,
+                        parsed.EpisodeId,
+                        parsed.OutlineId!,
+                        parsed.PlacementId,
+                        parsed.AllPlacements,
+                        parsed.Profile,
+                        parsed.GenerateMissingEngine,
+                        output,
+                        cancellation.Token)
+                    .ConfigureAwait(false),
+                SfxAction.Credits => await command
+                    .CreditsAsync(
+                        parsed.ProjectId!, parsed.OutlineId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                _ => throw new InvalidOperationException(
+                    $"Unhandled sound-effect action {parsed.Action}."),
             };
         }
         catch (OperationCanceledException)

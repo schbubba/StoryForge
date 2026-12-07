@@ -16,6 +16,32 @@ public sealed class EpisodeArtifactRecorder
 {
     private const int MaxAttempts = 3;
 
+    /// <summary>
+    /// The artifact family that holds one numbered scene of an episode. The
+    /// record id distinguishes outline records inside that family.
+    /// </summary>
+    public static string SceneFamilyId(string? episodeId, int sceneNumber) =>
+        DraftArtifactFamily.For(
+            episodeId,
+            $"{ArtifactTypes.Scene}-{sceneNumber.ToString(CultureInfo.InvariantCulture)}");
+
+    /// <summary>
+    /// Finds the recorded scene version for one outline record and scene number.
+    /// Returns null when that scene has not been generated yet.
+    /// </summary>
+    public static ArtifactNode? FindSceneNode(
+        ArtifactGraph graph,
+        string? episodeId,
+        string recordId,
+        int sceneNumber)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentException.ThrowIfNullOrWhiteSpace(recordId);
+        return graph.Versions(SceneFamilyId(episodeId, sceneNumber))
+            .LastOrDefault(node =>
+                string.Equals(node.RecordId, recordId, StringComparison.Ordinal));
+    }
+
     private readonly IArtifactGraphStore _repository;
     private readonly TimeProvider _clock;
 
@@ -128,9 +154,7 @@ public sealed class EpisodeArtifactRecorder
         var planHash = ArtifactContentHash.OfText(plan.RenderMarkdown());
         var planFamily = DraftArtifactFamily.For(scope.EpisodeId, ArtifactTypes.ScenePlan);
         var outlineFamily = DraftArtifactFamily.For(scope.EpisodeId, ArtifactTypes.Outline);
-        var sceneFamily = DraftArtifactFamily.For(
-            scope.EpisodeId,
-            $"{ArtifactTypes.Scene}-{scene.Number.ToString(CultureInfo.InvariantCulture)}");
+        var sceneFamily = SceneFamilyId(scope.EpisodeId, scene.Number);
         var sceneHash = ArtifactContentHash.OfText(text);
 
         for (var attempt = 1; ; attempt++)
