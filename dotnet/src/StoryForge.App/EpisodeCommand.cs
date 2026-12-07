@@ -47,7 +47,8 @@ public sealed class EpisodeCommand
         DraftRecordScope scope,
         EpisodeContextBundle? context,
         TextWriter output,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IArtifactGraphStore? artifacts = null)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(target);
@@ -70,6 +71,12 @@ public sealed class EpisodeCommand
                 stage.AllowedProps,
                 cancellationToken)
             .ConfigureAwait(false);
+        if (artifacts is not null && scope.ProjectId is string projectId)
+        {
+            await new EpisodeArtifactRecorder(artifacts, _clock)
+                .RecordOutlineAsync(projectId, scope, stored, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         await output.WriteLineAsync($"outline={stored.Directory}").ConfigureAwait(false);
         await output.WriteLineAsync("status=draft").ConfigureAwait(false);
@@ -123,7 +130,8 @@ public sealed class EpisodeCommand
         string? notes,
         DraftStore store,
         TextWriter output,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IArtifactGraphStore? artifacts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(store);
@@ -131,6 +139,9 @@ public sealed class EpisodeCommand
 
         var outline = await store
             .ApproveOutlineAsync(id, Approver(approver), notes, cancellationToken)
+            .ConfigureAwait(false);
+        await SetOutlineStatusAsync(
+                artifacts, outline, ArtifactStatus.Approved, cancellationToken)
             .ConfigureAwait(false);
         await output.WriteLineAsync($"outline={outline.Directory}").ConfigureAwait(false);
         await output.WriteLineAsync("status=approved").ConfigureAwait(false);
@@ -146,7 +157,8 @@ public sealed class EpisodeCommand
         string? notes,
         DraftStore store,
         TextWriter output,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IArtifactGraphStore? artifacts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(store);
@@ -155,11 +167,29 @@ public sealed class EpisodeCommand
         var outline = await store
             .RejectOutlineAsync(id, Approver(approver), notes, cancellationToken)
             .ConfigureAwait(false);
+        await SetOutlineStatusAsync(
+                artifacts, outline, ArtifactStatus.Rejected, cancellationToken)
+            .ConfigureAwait(false);
         await output.WriteLineAsync($"outline={outline.Directory}").ConfigureAwait(false);
         await output.WriteLineAsync("status=rejected").ConfigureAwait(false);
         await output.WriteLineAsync($"approver={outline.Review.Approver}")
             .ConfigureAwait(false);
         return 0;
+    }
+
+    private async Task SetOutlineStatusAsync(
+        IArtifactGraphStore? artifacts,
+        StoredEpisodeOutline outline,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        if (artifacts is not null && outline.Scope.ProjectId is string projectId)
+        {
+            await new EpisodeArtifactRecorder(artifacts, _clock)
+                .SetOutlineStatusAsync(
+                    projectId, outline.Scope, outline, status, cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -169,7 +199,8 @@ public sealed class EpisodeCommand
         string id,
         DraftStore store,
         TextWriter output,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IArtifactGraphStore? artifacts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(store);
@@ -219,6 +250,14 @@ public sealed class EpisodeCommand
         var stored = await store
             .SaveScenePlanAsync(outline, plan, provenance, cancellationToken)
             .ConfigureAwait(false);
+        if (artifacts is not null
+            && outline.Scope.ProjectId is string projectId)
+        {
+            await new EpisodeArtifactRecorder(artifacts, _clock)
+                .RecordPlanAsync(
+                    projectId, outline.Scope, outline, plan, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         await output.WriteLineAsync($"outline={outline.Directory}").ConfigureAwait(false);
         await output.WriteLineAsync($"scenePlan={stored.PlanPath}").ConfigureAwait(false);

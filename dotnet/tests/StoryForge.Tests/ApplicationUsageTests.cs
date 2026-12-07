@@ -80,5 +80,7 @@ public sealed class ApplicationUsageTests
         Assert.Contains("revision request", usage, StringComparison.Ordinal);
         Assert.Contains("revision rollback", usage, StringComparison.Ordinal);
         Assert.Contains("revision repair", usage, StringComparison.Ordinal);
+        Assert.Contains("diff --project <slug> --artifact <artifact-id>", usage, StringComparison.Ordinal);
+        Assert.Contains("field-level changes", usage, StringComparison.Ordinal);
     }
 }
