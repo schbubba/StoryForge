@@ -9,17 +9,18 @@ inference runs through a separate Python service with provider-neutral contracts
 the same workflow can use a deterministic mock, Colibri, or AirLLM without changing
 the story pipeline.
 
-**Status:** M8 (security) and M8 (tools and distribution) are complete. The Python
-inference service can require Bearer API keys with read, inference and admin
-scopes, and its runtime configuration now lives in a local SQLite database with
-admin read/update endpoints. StoryForge now has a
-small explicit tool contract, a project-draft character extraction tool, and
-deterministic placeholder media/audio output behind the same contract. M9 media
-production has started: the Python service now owns validated media contracts,
-explicit engine selection and deterministic fake engines for stills, speech,
-music, effects and video, while StoryForge stores the returned assets with
-provenance. M6 model/provider management and M7 packaging and review UI remain
-complete.
+**Status:** M9 (media production) is complete for stills, dialogue, music, effects
+and episode assembly; generated video and a real image engine are not built. The
+earlier milestone work - model and provider management, packaging and review UI
+(M6, M7), security and runtime configuration, tools and distribution (M8) - is
+complete and unchanged. The Python service can require scoped Bearer API keys and keeps
+its runtime configuration in local SQLite with admin endpoints. It owns every
+media contract and engine selection, with deterministic fakes for stills, speech,
+music, effects and video, and StoryForge stores each returned asset with
+provenance. An episode now runs end to end: deterministic shot list, generated
+stills, voice-rendered dialogue, planned and rendered music cues, licence-checked
+sound effects, and a frame-quantised timeline that the Python service renders and encodes to MP4 with ffmpeg. Generated video and a real image engine need model
+weights and real GPU runs, so both contracts have only deterministic fake engines.
 
 ## What it does
 
@@ -40,13 +41,17 @@ complete.
   prose or field-level changes with QA and length deltas, without calling a model.
 - **Explicit tools:** a small compile-time tool contract stores results with
   provenance and graph links. Project drafts run deterministic character extraction,
-  and `tool run` can process any recorded artifact; the media seam has a deterministic
-  fake PNG/WAV provider.
-- **Media foundation:** media generation runs only in the Python service, which
-  owns the image, speech, music, effect and video contracts, engine selection and
-  fake engines. StoryForge sends one request, stores each returned asset under
-  `media/<asset-id>/` with a manifest, records linked `image`, `audio` or `video`
-  graph nodes and resolves them to a path and metadata.
+  and `tool run` can process any recorded artifact; the media seam has a
+  deterministic SVG/WAV placeholder.
+- **Media production:** the pipeline's stills, dialogue, music and effects are
+  generated only in the Python service, which owns the contracts, engine selection
+  and fake engines (the `tool run` media fixture is a local placeholder, not an
+  engine);
+  StoryForge requests one item at a time and records each returned asset with a
+  manifest and linked `image`, `audio` or `video` graph nodes. Shots are planned deterministically, dialogue is cast and rendered line
+  by line from a pronunciation lexicon, music is planned per scene and ducked
+  under speech, effects are licence-checked and placed, and `episode assemble`
+  builds a frame-accurate timeline that Python renders and returns a receipt for.
 - **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
   interrupted work and allow cancellation from another process; `batch` runs a season
   of briefs with bounded concurrency, a durable per-item report, resume and optional
@@ -98,6 +103,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Jobs | Durable checkpoints, `job` start/list/status/cancel/resume and per-stage progress |
 | Batches | Manifest-driven season production with bounded concurrency, durable reports and resume |
 | QA sampling | `first:N`, `quarters` and seeded `rate:R` plans for expensive judge review |
+| Media production | `episode shots`, `voice`, `music`, `sfx` and `episode assemble` into an MP4 |
 | Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
 | Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
 | Inference | Mock provider, AirLLM and Colibri adapters with capability discovery |
@@ -184,8 +190,9 @@ defines the gates; the detailed branch workflow is in the
 
 ## Known limitations
 
-- The service is intended as an internal sidecar. It has no authentication or rate
-  limiting and must not be exposed directly.
+- The service is intended as an internal sidecar. Authentication is opt-in - Bearer
+  keys with read, inference and admin scopes, off by default - and there is no rate
+  limiting, so it must not be exposed directly.
 - AirLLM and Colibri live coverage is limited to the models and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
 - Jobs and batches are file-backed and single-project. There is no multi-tenant queue,
@@ -196,3 +203,9 @@ defines the gates; the detailed branch workflow is in the
   background.
 - Sampled QA review runs after the deterministic job completes. A judge failure is
   reported by the batch and leaves the deterministic report and completed draft intact.
+- Generated video is not implemented, and there is no image engine either: both
+  contracts have deterministic fake engines only. Episode assembly composes stills
+  with approximate moves rather than true camera parallax, and music ducking is
+  speech-keyed gain automation rather than a mix decision.
+- Real Kokoro and ACE-Step runs are unverified. The test suites exercise the
+  deterministic fake engines and the media contracts they implement.
