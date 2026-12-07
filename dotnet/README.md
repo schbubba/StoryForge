@@ -601,8 +601,23 @@ the artifact version or content hash, word count, target, findings and whether
 the deterministic checks passed. Report ids are unique and files are created
 exclusively, so running QA again adds a report instead of overwriting the
 previous one. `qa list` prints the durable reports already stored for that
-artifact. Deterministic findings never carry a model score; judged dimensions are added by
-the separate judge workflow.
+artifact. Deterministic findings never carry a model score. `qa judge` adds the model
+judgment:
+
+```text
+StoryForge.App qa judge --id <outline-or-record-id> [--scene <scene-id>]
+    [--provider <id>] [--model <id>]
+```
+
+`qa judge` evaluates the same exact artifact text against the fixed rubric
+(`coherence`, `characterConsistency`, `dialogue`, `pacing`, `briefAdherence`),
+with a 1–5 score and evidence for each dimension. The response must be a
+single JSON object with all five dimensions; malformed, incomplete or
+out-of-range output is rejected and no report is written. A successful judgment
+is stored in a new report alongside the deterministic findings, with the
+provider, model, request id, prompt version and hash, token usage, and the time
+of judgment. The judge only scores: it cannot approve, reject or rewrite the
+artifact. The deterministic report written by `qa report` is never updated.
 
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
