@@ -1,5 +1,7 @@
+using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Episodes;
 using StoryForge.Core.Qa;
 
 namespace StoryForge.App;
@@ -9,13 +11,18 @@ public sealed class QaCommand
 {
     private readonly QaTargetReader _targets;
     private readonly QaReportStore _reports;
+    private readonly IQaJudge? _judge;
 
-    public QaCommand(QaTargetReader targets, QaReportStore reports)
+    public QaCommand(
+        QaTargetReader targets,
+        QaReportStore reports,
+        IQaJudge? judge = null)
     {
         ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(reports);
         _targets = targets;
         _reports = reports;
+        _judge = judge;
     }
 
     /// <summary>Runs deterministic QA and writes a new report.</summary>
@@ -32,18 +39,49 @@ public sealed class QaCommand
         var target = await _targets
             .LoadAsync(store, id, sceneId, cancellationToken)
             .ConfigureAwait(false);
-        var artifact = QaArtifact.Create(
-            target.ArtifactId,
-            target.ArtifactType,
-            target.ContentHash,
-            target.Version,
-            target.RecordId);
+        var artifact = ArtifactFor(target);
         var stored = await _reports
             .WriteAsync(
                 target.Directory,
                 artifact,
                 target.Deterministic,
                 judgment: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await PrintAsync(stored, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Runs the model judge and writes a new report with its judgment.</summary>
+    public async Task<int> JudgeAsync(
+        DraftStore store,
+        string id,
+        string? sceneId,
+        InferenceTarget? target,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(output);
+        if (_judge is null)
+        {
+            throw new InvalidOperationException("No QA judge is configured.");
+        }
+
+        var qaTarget = await _targets
+            .LoadAsync(store, id, sceneId, cancellationToken)
+            .ConfigureAwait(false);
+        var judgment = await _judge
+            .JudgeAsync(qaTarget.Brief, qaTarget.Text, target, cancellationToken)
+            .ConfigureAwait(false);
+        var artifact = ArtifactFor(qaTarget);
+        var stored = await _reports
+            .WriteAsync(
+                qaTarget.Directory,
+                artifact,
+                qaTarget.Deterministic,
+                judgment,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -91,6 +129,13 @@ public sealed class QaCommand
         return 0;
     }
 
+    private static QaArtifact ArtifactFor(QaTarget target) => QaArtifact.Create(
+        target.ArtifactId,
+        target.ArtifactType,
+        target.ContentHash,
+        target.Version,
+        target.RecordId);
+
     private static async Task PrintAsync(StoredQaReport stored, TextWriter output)
     {
         var report = stored.Report;
@@ -116,6 +161,25 @@ public sealed class QaCommand
             await output.WriteLineAsync(
                     $"finding={finding.Severity.ToString().ToLowerInvariant()} "
                     + $"{finding.Code}{scene}: {finding.Message}")
+                .ConfigureAwait(false);
+        }
+
+        if (report.Judgment is not QaJudgment judgment)
+        {
+            return;
+        }
+
+        await output.WriteLineAsync(
+                $"judge={judgment.Score:0.00} model={judgment.ProviderId}/{judgment.ModelId} "
+                + $"prompt={judgment.PromptVersion} request={judgment.RequestId}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync($"judge-summary: {judgment.Summary}")
+            .ConfigureAwait(false);
+        foreach (var dimension in judgment.Dimensions)
+        {
+            await output.WriteLineAsync(
+                    $"dimension={dimension.Name} score={dimension.Score} "
+                    + $"evidence={dimension.Evidence}")
                 .ConfigureAwait(false);
         }
     }

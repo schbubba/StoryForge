@@ -52,6 +52,8 @@ public static class Application
         + "  StoryForge.App qa report --id <id> [--scene <scene-id>]\n"
         + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa list --id <id> [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa judge --id <id> [--scene <scene-id>]\n"
+        + "      [--provider <id>] [--model <id>] [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -165,7 +167,9 @@ public static class Application
         + "or one scene from an outline-first episode, and prints its findings. The\n"
         + "report records the exact artifact content hash, word count, errors and\n"
         + "warnings. qa list prints the durable reports already stored for that\n"
-        + "artifact. A report is never overwritten; run it again to add another.\n"
+        + "artifact. qa judge evaluates the same text against a strict rubric and\n"
+        + "stores a new report with its scores, evidence, model, prompt version and\n"
+        + "token usage. A report is never overwritten; run QA again to add another.\n"
         + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
@@ -812,6 +816,9 @@ public static class Application
         builder.Services.AddSingleton<QaDeterministicChecker>();
         builder.Services.AddSingleton<QaTargetReader>();
         builder.Services.AddSingleton<QaReportStore>();
+        builder.Services.AddSingleton<QaJudge>();
+        builder.Services.AddSingleton<IQaJudge>(
+            provider => provider.GetRequiredService<QaJudge>());
         builder.Services.AddSingleton<QaCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
         builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
@@ -1058,6 +1065,15 @@ public static class Application
                         .ConfigureAwait(false),
                     QaAction.List => await command
                         .ListAsync(store, parsed.Id!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.Judge => await command
+                        .JudgeAsync(
+                            store,
+                            parsed.Id!,
+                            parsed.SceneId,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            output,
+                            cancellation.Token)
                         .ConfigureAwait(false),
                     _ => throw new InvalidOperationException(
                         $"Unhandled QA action {parsed.Action}."),
