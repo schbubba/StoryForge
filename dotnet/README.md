@@ -583,6 +583,27 @@ in `assembly.json`. Assembly never rewrites prose. Every stage artifact records
 its prompt version and hash, and an artifact naming a prompt version this build
 does not know is reported instead of guessed.
 
+### QA reports
+
+`qa` produces independent, append-only quality reports for a saved artifact.
+
+```text
+StoryForge.App qa report --id <outline-or-record-id> [--scene <scene-id>]
+StoryForge.App qa list --id <outline-or-record-id>
+```
+
+`qa report` runs deterministic checks over the exact saved text and writes a JSON
+report under `qa/` beside the episode or legacy draft record. It works on a
+complete episode (`draft.md` / `assembly.json`) or, with `--scene`, on one
+generated scene, which is checked against its own planned word target without
+requiring the episode's whole cast to appear. Reports record the artifact type,
+the artifact version or content hash, word count, target, findings and whether
+the deterministic checks passed. Report ids are unique and files are created
+exclusively, so running QA again adds a report instead of overwriting the
+previous one. `qa list` prints the durable reports already stored for that
+artifact. Deterministic findings never carry a model score; judged dimensions are added by
+the separate judge workflow.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length
