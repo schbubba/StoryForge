@@ -15,6 +15,9 @@ from ..contracts.requests import LoadModelOptions
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
+from ..security import AuthService
+from ..storage.config import RuntimeConfigStore
+from ..storage.keys import ApiKeyStore
 from .capability_service import CapabilityService
 from .inference_service import InferenceService
 from .model_registry import ModelRegistry
@@ -32,6 +35,9 @@ class ServiceContainer:
     selection: ModelSelectionService
     inference: InferenceService
     metrics: MetricsRegistry
+    config_store: RuntimeConfigStore | None = None
+    api_keys: ApiKeyStore | None = None
+    auth: AuthService | None = None
 
     async def describe_providers(self) -> list[ProviderInfo]:
         return await self.discovery.describe_all(self.providers.all())
@@ -66,6 +72,10 @@ class ServiceContainer:
 async def build_container(
     settings: ServiceSettings,
     providers: Sequence[InferenceProvider] | None = None,
+    *,
+    config_store: RuntimeConfigStore | None = None,
+    api_keys: ApiKeyStore | None = None,
+    auth: AuthService | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
     registry = ProviderRegistry()
@@ -98,6 +108,9 @@ async def build_container(
         selection=selection,
         inference=inference,
         metrics=metrics,
+        config_store=config_store,
+        api_keys=api_keys,
+        auth=auth,
     )
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()

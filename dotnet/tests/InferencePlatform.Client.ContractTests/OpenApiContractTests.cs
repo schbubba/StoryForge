@@ -85,6 +85,15 @@ public sealed class OpenApiContractTests
                     .ToPostRequestInformation())
                 .Replace("__provider__", "{provider_id}", StringComparison.Ordinal)
                 .Replace("__model__", "{model_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Auth.Me.ToGetRequestInformation()),
+            ResolvePath(api.V1.Admin.Config.ToGetRequestInformation()),
+            ResolvePath(api.V1.Admin.Config.ToPutRequestInformation(
+                new Generated.Models.RuntimeConfig())),
+            ResolvePath(api.V1.Admin.Keys.ToGetRequestInformation()),
+            ResolvePath(api.V1.Admin.Keys.ToPostRequestInformation(
+                new Generated.Models.ApiKeyCreateRequest())),
+            ResolvePath(api.V1.Admin.Keys["__key__"].ToDeleteRequestInformation())
+                .Replace("__key__", "{key_id}", StringComparison.Ordinal),
         }.ToHashSet(StringComparer.Ordinal);
 
         var publishedPaths = Document.RootElement.GetProperty("paths").EnumerateObject()
@@ -124,6 +133,13 @@ public sealed class OpenApiContractTests
             // additional-data model, so ModelScore has no standalone class. The
             // client still serialises the same wire shape through WireMapper.
             if (schema.Name == "ModelScore")
+            {
+                continue;
+            }
+
+            // The same Kiota limitation applies to the dictionary value in
+            // PricingSettings.models; the generated helper keeps the raw shape.
+            if (schema.Name == "ModelPricing")
             {
                 continue;
             }
@@ -212,7 +228,7 @@ public sealed class OpenApiContractTests
         var inline = new[]
         {
             "_structured", "_metadata", "_details", "_arguments", "_parameters",
-            "_json_schema", "_extra", "_model_scores",
+            "_json_schema", "_extra", "_model_scores", "_models",
         };
 
         var extra = ModelTypes().Keys

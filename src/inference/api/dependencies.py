@@ -1,0 +1,48 @@
+"""Shared FastAPI dependencies."""
+
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from ..security import ANONYMOUS, AuthService, Principal
+from ..services.container import ServiceContainer
+from ..storage.keys import ApiScope
+
+#: Published as the OpenAPI security scheme. ``auto_error`` is off so a disabled
+#: authenticator can treat a missing header as anonymous.
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    scheme_name="ApiKey",
+    description="Bearer API key created through /v1/admin/keys",
+)
+
+
+def get_container(request: Request) -> ServiceContainer:
+    container = getattr(request.app.state, "container", None)
+    if container is None:  # pragma: no cover - lifespan always sets this
+        raise HTTPException(status_code=503, detail="Service container is not initialized")
+    return container
+
+
+def _auth(request: Request) -> AuthService | None:
+    return get_container(request).auth
+
+
+def require_scope(scope: ApiScope):
+    """Require a bearer key with ``scope`` when authentication is enabled."""
+
+    def dependency(
+        request: Request,
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    ) -> Principal:
+        auth = _auth(request)
+        if auth is None or not auth.enabled:
+            return ANONYMOUS
+        token = credentials.credentials if credentials is not None else None
+        return auth.authorize(token, scope)
+
+    return dependency
+
+
+__all__ = ["bearer_scheme", "get_container", "require_scope"]

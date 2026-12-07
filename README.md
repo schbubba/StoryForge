@@ -9,10 +9,10 @@ inference runs through a separate Python service with provider-neutral contracts
 the same workflow can use a deterministic mock, Colibri, or AirLLM without changing
 the story pipeline.
 
-**Status:** M6 is complete. Both local engines can run together from one model root;
-models can be loaded and released over REST; selection understands locality, measured
-quality/cost/latency and explicit policies; and token cost is recorded with artifacts
-and jobs. M7 packaging and the review UI are also complete.
+**Status:** M8 is complete. The Python inference service can require Bearer API keys
+with read, inference and admin scopes, and its runtime configuration now lives in a
+local SQLite database with admin read/update endpoints. M6 model/provider management
+and M7 packaging and review UI remain complete.
 
 ## What it does
 
@@ -85,6 +85,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
 | Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
 | Inference | Mock provider, AirLLM and Colibri adapters with capability discovery |
+| Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 The CLI reports artifact identity, prompt versions and request provenance for every
 stage. Exit codes distinguish usage errors, unusable inputs, service failures and
@@ -148,6 +149,7 @@ openapi.json            Checked-in inference wire contract
 
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
+- [M8: security and runtime configuration summary](docs/m8-security-and-runtime-configuration-summary.md)
 - [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
 - [M7: packaging and interface summary](docs/m7-packaging-and-interface-summary.md)
 - [M5: jobs and batch production summary](docs/m5-jobs-and-batches-summary.md)

@@ -10,7 +10,7 @@ differs between machines is read from the environment (or a ``.env`` file):
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..contracts.models import Locality
@@ -181,6 +181,16 @@ class ServiceSettings(BaseSettings):
     log_json: bool = False
     cors_allowed_origins: list[str] = Field(default_factory=list)
 
+    #: SQLite file holding runtime configuration and API keys. The parent
+    #: directory is created on first use; an empty value disables the store.
+    database_path: str = "data/inference.db"
+    #: Opt-in request authentication. Off by default so existing loopback
+    #: deployments keep working until an operator provisions a key.
+    auth_enabled: bool = False
+    #: Seeds the first admin key when the key table is empty. Ignored once any
+    #: key exists; the value is never written to logs or API responses.
+    auth_bootstrap_token: SecretStr | None = None
+
     model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
     auto_load_models: bool = True
     #: Cache provider health reports. Concurrent probes share one request; 0
@@ -202,6 +212,19 @@ class ServiceSettings(BaseSettings):
     airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
+
+    @field_validator("database_path")
+    @classmethod
+    def _database_path(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("auth_bootstrap_token")
+    @classmethod
+    def _bootstrap_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        token = value.get_secret_value().strip()
+        return SecretStr(token) if token else None
 
     @field_validator("log_level")
     @classmethod

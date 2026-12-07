@@ -336,6 +336,9 @@ def airllm_environment(
             "http://127.0.0.1:8000"
         )
     env["INFERENCE_LOG_LEVEL"] = "INFO"
+    # This harness rewrites provider settings for each start, so it keeps the
+    # environment as the source of truth instead of reusing a persisted document.
+    env["INFERENCE_DATABASE_PATH"] = ""
     env["PYTHONPATH"] = str(PROJECT_ROOT / "src")
     return env
 
