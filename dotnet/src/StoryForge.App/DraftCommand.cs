@@ -51,9 +51,10 @@ public sealed class DraftCommand
 
     /// <summary>
     /// Streams one draft using an optional provider/model selection. When lint
-    /// fails only on typed brief constraints, makes one repair attempt with those
-    /// findings. When it fails only on length, expands the draft up to twice and
-    /// keeps the longest result. Every attempt is recorded.
+    /// fails with typed constraints, makes one repair attempt with every error
+    /// finding. If the draft is still short, expands it up to twice. Length-only
+    /// failures expand directly. The best-ranked result is kept, and every
+    /// attempt is recorded.
     /// </summary>
     public async Task<int> ExecuteAsync(
         string briefPath,
@@ -241,9 +242,10 @@ public sealed class DraftCommand
     }
 
     /// <summary>
-    /// Chooses the draft to keep and the attempts to record. Runs at most one
-    /// repair, and only when every lint error is a typed brief constraint. A
-    /// failed repair keeps the initial draft and is recorded with its reason.
+    /// Chooses the draft to keep and the attempts to record. A typed failure
+    /// gets one repair with all error findings; a length failure expands up to
+    /// twice. A failed repair keeps the initial draft and is recorded with its
+    /// reason.
     /// </summary>
     private async Task<DraftOutcome> ResolveAsync(
         EpisodeBrief brief,
@@ -255,16 +257,7 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        var errorFindings = initialLint.Findings
-            .Where(finding => finding.Severity == LintSeverity.Error)
-            .ToArray();
-        var lengthFindings = errorFindings
-            .Where(finding => string.Equals(
-                finding.Code, "length_too_short", StringComparison.Ordinal))
-            .ToArray();
-        var typedFindings = errorFindings
-            .Where(finding => finding.IsTypedConstraint)
-            .ToArray();
+        var errorFindings = ErrorFindings(initialLint);
 
         if (initialLint.Passed)
         {
@@ -272,35 +265,40 @@ public sealed class DraftCommand
                 initial, initialLint, EpisodePromptBuilder.Version, null);
         }
 
-        if (lengthFindings.Length > 0
-            && lengthFindings.Length == errorFindings.Length)
+        if (!errorFindings.Any(finding => finding.IsTypedConstraint))
         {
+            if (!HasLengthFinding(initialLint))
+            {
+                return new DraftOutcome(
+                    initial, initialLint, EpisodePromptBuilder.Version, null);
+            }
+
             return await ExpandLengthAsync(
-                    brief, plan, initial, initialLint, lengthFindings, target, context, error,
+                    brief,
+                    plan,
+                    initial,
+                    initialLint,
+                    new List<DraftAttempt> { InitialAttempt(initial, initialLint) },
+                    EpisodePromptBuilder.Version,
+                    target,
+                    context,
+                    error,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        if (typedFindings.Length == 0
-            || typedFindings.Length != errorFindings.Length)
-        {
-            return new DraftOutcome(
-                initial, initialLint, EpisodePromptBuilder.Version, null);
-        }
-
         var attempts = new List<DraftAttempt>
         {
-            DraftAttempt.Completed(
-                1, "initial", EpisodePromptBuilder.Version, initial, initialLint),
+            InitialAttempt(initial, initialLint),
         };
 
-        var findings = typedFindings
+        var findings = errorFindings
             .Select(finding => $"{finding.Code}: {finding.Message}")
             .ToArray();
 
         await error.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
-                $"repair: attempting {findings.Length} typed finding(s) once"))
+                $"repair: attempting {findings.Length} finding(s) once"))
             .ConfigureAwait(false);
 
         EpisodeDraft? repair = null;
@@ -354,48 +352,70 @@ public sealed class DraftCommand
                 + $"lint={(repairLint.Passed ? "passed" : "failed")}")
             .ConfigureAwait(false);
 
-        return new DraftOutcome(
-            repair, repairLint, EpisodePromptBuilder.RepairVersion, attempts);
+        if (repairLint.Passed || !HasLengthFinding(repairLint))
+        {
+            return new DraftOutcome(
+                repair, repairLint, EpisodePromptBuilder.RepairVersion, attempts);
+        }
+
+        await error.WriteLineAsync(
+                "length: repair is still short; expanding the repaired draft")
+            .ConfigureAwait(false);
+
+        return await ExpandLengthAsync(
+                brief,
+                plan,
+                repair,
+                repairLint,
+                attempts,
+                EpisodePromptBuilder.RepairVersion,
+                target,
+                context,
+                error,
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Expands a draft that is too short. Each request receives the latest draft
-    /// and the computed per-scene length guidance; the longest result is kept.
-    /// Two attempts are allowed, so a model that adds only part of the missing
-    /// text on the first pass can finish the job without looping indefinitely.
+    /// Expands a draft that still has a length finding. Each request receives the
+    /// best draft so far and every remaining error; two attempts are allowed.
+    /// A candidate replaces the current draft only when it ranks better, so a
+    /// longer but truncated or newly invalid draft cannot replace a passing one.
     /// </summary>
     private async Task<DraftOutcome> ExpandLengthAsync(
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         EpisodeDraft initial,
         LintReport initialLint,
-        IReadOnlyList<LintFinding> lengthFindings,
+        List<DraftAttempt> attempts,
+        string promptVersion,
         InferenceTarget target,
         EpisodeContextBundle? context,
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        var attempts = new List<DraftAttempt>
-        {
-            DraftAttempt.Completed(
-                1, "initial", EpisodePromptBuilder.Version, initial, initialLint),
-        };
         var current = initial;
         var lint = initialLint;
-        LintFinding? finding = lengthFindings[0];
+        var currentPromptVersion = promptVersion;
         var targetWords = brief.Length?.WordsAt(EpisodeLength.DefaultWordsPerMinute);
+        var nextAttemptNumber = attempts.Count + 1;
+        var lastAttempt = nextAttemptNumber + 1;
 
-        for (var attempt = 2; attempt <= 3; attempt++)
+        for (var attempt = nextAttemptNumber; attempt <= lastAttempt; attempt++)
         {
-            if (finding is null)
+            if (!HasLengthFinding(lint))
             {
                 break;
             }
 
+            var findings = ErrorFindings(lint)
+                .Select(finding => $"{finding.Code}: {finding.Message}")
+                .ToArray();
+
             await error.WriteLineAsync(string.Create(
                     CultureInfo.InvariantCulture,
                     $"length: draft is {lint.WordCount} words; expanding toward {targetWords} "
-                    + $"(attempt {attempt - 1}/2)"))
+                    + $"(attempt {attempt - nextAttemptNumber + 1}/2)"))
                 .ConfigureAwait(false);
 
             EpisodeDraft? expanded = null;
@@ -407,7 +427,7 @@ public sealed class DraftCommand
                             brief,
                             plan,
                             current,
-                            new[] { $"{finding.Code}: {finding.Message}" },
+                            findings,
                             target,
                             context,
                             cancellationToken),
@@ -433,7 +453,7 @@ public sealed class DraftCommand
                     attempt, "expand", EpisodePromptBuilder.RepairVersion, reason));
                 await error.WriteLineAsync(
                         $"length: expansion failed ({reason.Code}: {reason.Message}); "
-                        + "keeping the longest draft")
+                        + "keeping the best draft so far")
                     .ConfigureAwait(false);
                 break;
             }
@@ -442,12 +462,11 @@ public sealed class DraftCommand
             attempts.Add(DraftAttempt.Completed(
                 attempt, "expand", EpisodePromptBuilder.RepairVersion, expanded, expandedLint));
 
-            if (expandedLint.WordCount > lint.WordCount)
+            if (IsBetterExpansion(expandedLint, lint))
             {
                 current = expanded;
                 lint = expandedLint;
-                finding = lint.Findings.FirstOrDefault(item => string.Equals(
-                    item.Code, "length_too_short", StringComparison.Ordinal));
+                currentPromptVersion = EpisodePromptBuilder.RepairVersion;
             }
 
             await error.WriteLineAsync(string.Create(
@@ -456,19 +475,54 @@ public sealed class DraftCommand
                     + $"lint={(expandedLint.Passed ? "passed" : "failed")}"))
                 .ConfigureAwait(false);
 
-            if (lint.Passed || finding is null)
+            if (lint.Passed)
             {
                 break;
             }
         }
 
-        return new DraftOutcome(
-            current,
-            lint,
-            ReferenceEquals(current, initial)
-                ? EpisodePromptBuilder.Version
-                : EpisodePromptBuilder.RepairVersion,
-            attempts);
+        return new DraftOutcome(current, lint, currentPromptVersion, attempts);
+    }
+
+    private static DraftAttempt InitialAttempt(EpisodeDraft draft, LintReport lint) =>
+        DraftAttempt.Completed(1, "initial", EpisodePromptBuilder.Version, draft, lint);
+
+    private static bool HasLengthFinding(LintReport lint) =>
+        lint.Findings.Any(finding =>
+            finding.Severity == LintSeverity.Error
+            && string.Equals(finding.Code, "length_too_short", StringComparison.Ordinal));
+
+    private static LintFinding[] ErrorFindings(LintReport lint) =>
+        lint.Findings
+            .Where(finding => finding.Severity == LintSeverity.Error)
+            .ToArray();
+
+    private static bool IsBetterExpansion(LintReport candidate, LintReport current)
+    {
+        if (candidate.Passed != current.Passed)
+        {
+            return candidate.Passed;
+        }
+
+        var candidateErrors = ErrorFindings(candidate);
+        var currentErrors = ErrorFindings(current);
+        var currentCodes = currentErrors
+            .Select(finding => finding.Code)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // An expansion may fix length, but it must not introduce a new kind of
+        // failure (for example a banned term or a truncated ending).
+        if (candidateErrors.Any(finding => !currentCodes.Contains(finding.Code)))
+        {
+            return false;
+        }
+
+        if (candidateErrors.Length != currentErrors.Length)
+        {
+            return candidateErrors.Length < currentErrors.Length;
+        }
+
+        return candidate.WordCount > current.WordCount;
     }
 
     private static DraftAttemptFailure DescribeFailure(Exception exception)

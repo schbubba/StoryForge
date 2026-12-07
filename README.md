@@ -176,7 +176,9 @@ Known traps encoded by the script:
 ## Configuration
 
 All configuration comes from environment variables (a `.env` file in the working
-directory is also read). Nothing is hardcoded per machine.
+directory is also read). Copy `.env.example` to `.env` and fill in only the values
+you need; `.env` is ignored by Git, while `.env.example` stays tracked. Nothing is
+hardcoded per machine.
 
 | Variable | Default | Meaning |
 |---|---|---|
