@@ -788,7 +788,7 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Inference:BaseAddress` | `http://127.0.0.1:8080` |
 | `StoryForge:Inference:RequestTimeout` | `00:10:00` |
 | `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
-| `StoryForge:Drafting:TokensPerWord` | `1.5` |
+| `StoryForge:Drafting:TokensPerWord` | `2.0` |
 | `StoryForge:Drafting:Temperature` | unset (provider default) |
 | `StoryForge:Drafting:Seed` | unset (provider default) |
 | `StoryForge:Drafts:Directory` | `drafts` |
@@ -800,8 +800,10 @@ selection for one run without changing configuration.
 
 The request's `max_tokens` is derived from the brief so a draft can reach the requested
 runtime instead of stopping at the provider's default: `targetWords` when given,
-otherwise `targetMinutes × 140`, multiplied by `TokensPerWord` (default 1.5) and
-rounded up. The planning request adds `PlanOutlineTokens` (512) to that estimate for
+otherwise `targetMinutes × 140`, multiplied by `TokensPerWord` (default 2.0) and
+rounded up. The default leaves room for prose that needs more than 1.5 tokens per
+word; a live Colibri scene that ran past that ratio hit the token limit before it
+finished. The planning request adds `PlanOutlineTokens` (512) to that estimate for
 the outline above the final scene prose. A brief that asks for no length sends no
 budget. The estimate is not clamped to the selected model's own output limit — the
 service rejects a request above it, and that failure is better than a budget silently
