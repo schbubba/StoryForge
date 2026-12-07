@@ -77,5 +77,8 @@ public sealed class ApplicationUsageTests
         Assert.Contains("project graph backfill", usage, StringComparison.Ordinal);
         Assert.Contains("episode outline", usage, StringComparison.Ordinal);
         Assert.Contains("episode plan", usage, StringComparison.Ordinal);
+        Assert.Contains("revision request", usage, StringComparison.Ordinal);
+        Assert.Contains("revision rollback", usage, StringComparison.Ordinal);
+        Assert.Contains("revision repair", usage, StringComparison.Ordinal);
     }
 }
