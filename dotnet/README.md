@@ -1022,7 +1022,9 @@ finished. The planning request adds `PlanOutlineTokens` (512) to that estimate f
 the outline above the final scene prose. A brief that asks for no length sends no
 budget. The estimate is not clamped to the selected model's own output limit — the
 service rejects a request above it, and that failure is better than a budget silently
-cut to the point that lint reports a truncated draft.
+cut to the point that lint reports a truncated draft. If the planner still reports
+`finish=length`, it makes one compact retry with an 80-word outline and short scene
+beats before failing; a second truncation is reported as an error.
 
 Records are files, not a database; projects, revisions and model evaluation are later
 milestones.

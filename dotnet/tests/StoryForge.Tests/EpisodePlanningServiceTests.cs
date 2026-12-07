@@ -106,7 +106,37 @@ public sealed class EpisodePlanningServiceTests
     }
 
     [Fact]
-    public async Task Rejects_a_plan_that_stopped_at_the_token_limit()
+    public async Task Recovers_from_a_truncated_plan_with_a_compact_retry()
+    {
+        var requests = new List<InferenceRequest>();
+        var client = new FakeInferenceClient
+        {
+            InferHandler = (request, _) =>
+            {
+                requests.Add(request);
+                return Task.FromResult(requests.Count == 1
+                    ? SampleData.PlanResult() with { FinishReason = FinishReason.Length }
+                    : SampleData.PlanResult());
+            },
+        };
+        var service = CreateService(client);
+
+        var stage = await service.PlanAsync(SampleData.Brief());
+
+        Assert.Equal(2, client.InferCallCount);
+        Assert.Equal(SampleData.Plan().Outline, stage.Artifacts.Outline);
+        Assert.Contains(
+            "previous plan response was cut off",
+            requests[1].Messages[1].Content!,
+            StringComparison.Ordinal);
+        Assert.Contains("at most 80 words", requests[1].Messages[1].Content!);
+        Assert.Contains("each at most 25 words", requests[1].Messages[1].Content!);
+        Assert.Equal(requests[0].Parameters.MaxTokens, requests[1].Parameters.MaxTokens);
+        Assert.Equal(EpisodePromptBuilder.PlanVersion, stage.Provenance.PromptVersion);
+    }
+
+    [Fact]
+    public async Task Rejects_a_plan_still_truncated_after_a_compact_retry()
     {
         var client = new FakeInferenceClient
         {
@@ -121,6 +151,8 @@ public sealed class EpisodePlanningServiceTests
             () => service.PlanAsync(SampleData.Brief()));
 
         Assert.Contains("token limit", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("compact retry", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(2, client.InferCallCount);
     }
 
     [Fact]
