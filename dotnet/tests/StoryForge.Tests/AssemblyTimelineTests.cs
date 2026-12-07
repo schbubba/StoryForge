@@ -53,8 +53,8 @@ public sealed class AssemblyTimelineTests
                     "scene-01:line-01", "scene-01", "mara", "A line.",
                     "asset-line", "audio/line.wav", 0.5004),
             },
-            Array.Empty<TimelineMusic>(),
-            Array.Empty<TimelineEffect>());
+            Array.Empty<MusicClip>(),
+            Array.Empty<EffectClip>());
 
         Assert.Equal(1.0, timeline.DurationSeconds);
         Assert.Equal(30, timeline.FrameCount);
@@ -95,8 +95,8 @@ public sealed class AssemblyTimelineTests
                     "scene-01:line-01", "scene-01", "mara", "A line.",
                     "asset-line", "audio/line.wav", 2.21),
             },
-            Array.Empty<TimelineMusic>(),
-            Array.Empty<TimelineEffect>());
+            Array.Empty<MusicClip>(),
+            Array.Empty<EffectClip>());
 
         var clipFrames = timeline.Video.Sum(clip => (long)Math.Round(
             clip.DurationSeconds * timeline.Fps, MidpointRounding.AwayFromZero));
@@ -155,8 +155,8 @@ public sealed class AssemblyTimelineTests
                     "scene-01:line-01", "scene-01", "mara", "A long speech.",
                     "asset-2", "audio/line.wav", 10.0),
             },
-            Array.Empty<TimelineMusic>(),
-            Array.Empty<TimelineEffect>());
+            Array.Empty<MusicClip>(),
+            Array.Empty<EffectClip>());
 
         Assert.Equal(16.5, timeline.DurationSeconds);
         Assert.Equal(10.5, timeline.Video[2].StartSeconds);
@@ -182,7 +182,7 @@ public sealed class AssemblyTimelineTests
         var exception = Assert.Throws<InvalidDataException>(
             () => Build(effects: new[]
             {
-                new TimelineEffect(
+                new EffectClip(
                     "effect-1", "scene-01", "door", "asset-4", "audio/door.wav",
                     99.0, 0.5, 0.0, 0.0),
             }));
@@ -202,15 +202,15 @@ public sealed class AssemblyTimelineTests
                 shots,
                 new[] { Still("shot-scene-01-01"), Still("shot-scene-02-01") },
                 Array.Empty<TimelineDialogue>(),
-                Array.Empty<TimelineMusic>(),
-                Array.Empty<TimelineEffect>()));
+                Array.Empty<MusicClip>(),
+                Array.Empty<EffectClip>()));
 
         Assert.Contains("another scene plan", exception.Message, StringComparison.Ordinal);
     }
 
     private static EpisodeTimeline Build(
         IReadOnlyList<TimelineStill>? stills = null,
-        IReadOnlyList<TimelineEffect>? effects = null)
+        IReadOnlyList<EffectClip>? effects = null)
     {
         var plan = Plan();
         return TimelineBuilder.Create(
@@ -229,13 +229,13 @@ public sealed class AssemblyTimelineTests
             },
             new[]
             {
-                new TimelineMusic(
+                new MusicClip(
                     "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
                     0.0, 30.0, -12.0),
             },
             effects ?? new[]
             {
-                new TimelineEffect(
+                new EffectClip(
                     "effect-1", "scene-01", "door", "asset-4", "audio/door.wav",
                     2.5, 0.5, -6.0, 0.3),
             });

@@ -91,7 +91,7 @@ public sealed class AssemblyCommand
         var dialogue = Dialogue(storedPlan.Plan, storedScenes, voice, episodeScope);
 
         var musicStore = new MusicCueStore(projectDirectory, scope);
-        var music = new List<TimelineMusic>();
+        var music = new List<MusicClip>();
         if (File.Exists(musicStore.SheetPath))
         {
             var sheet = await musicStore.LoadSheetAsync(cancellationToken).ConfigureAwait(false);
@@ -120,7 +120,7 @@ public sealed class AssemblyCommand
                         $"Music cue '{cue.Id}' has no rendered audio; run 'music render' first.");
                 }
 
-                music.Add(new TimelineMusic(
+                music.Add(new MusicClip(
                     cue.Id,
                     cue.SceneId,
                     record.MediaId ?? cue.Id,
@@ -132,7 +132,7 @@ public sealed class AssemblyCommand
         }
 
         var sfxStore = new SfxPlacementStore(projectDirectory, scope);
-        var effects = new List<TimelineEffect>();
+        var effects = new List<EffectClip>();
         if (File.Exists(sfxStore.PlanPath))
         {
             var plan = await sfxStore.LoadPlanAsync(cancellationToken).ConfigureAwait(false);
@@ -156,7 +156,7 @@ public sealed class AssemblyCommand
                     ?? placement.DurationSeconds
                     ?? throw new InvalidDataException(
                         $"Sound effect '{placement.Id}' has no duration.");
-                effects.Add(new TimelineEffect(
+                effects.Add(new EffectClip(
                     placement.Id,
                     placement.SceneId,
                     placement.EffectId,
