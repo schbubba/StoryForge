@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using InferencePlatform.Client;
 using InferencePlatform.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,9 +9,11 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
+using StoryForge.App.Web;
 using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Exports;
 using StoryForge.Core.Jobs;
 using StoryForge.Core.Qa;
 using StoryForge.Core.Revisions;
@@ -99,6 +102,17 @@ public static class Application
         + "  StoryForge.App batch resume --project <slug> --id <batch-id>\n"
         + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
         + "  StoryForge.App batch list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App export episode --project <slug> --episode <slug> --out <path>\n"
+        + "      [--profile <name>] [--projects <dir>]\n"
+        + "  StoryForge.App export season --project <slug> --season <slug> --out <path>\n"
+        + "      [--profile <name>] [--projects <dir>]\n"
+        + "  StoryForge.App export settings --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App export credits --project <slug> --credit '<role>=<name>'\n"
+        + "      [--credit '<role>=<name>' ...] [--rolling] [--projects <dir>]\n"
+        + "  StoryForge.App export profile --project <slug> --name <slug>\n"
+        + "      [--format markdown|fountain] [--platform <name>] [--marker <text>]\n"
+        + "      [--no-credits] [--projects <dir>]\n"
+        + "  StoryForge.App web [--projects <dir>] [--port <n>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -358,6 +372,16 @@ public static class Application
         if (args.Length > 0 && args[0] == "batch")
         {
             return await RunBatchAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "export")
+        {
+            return await RunExportAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "web")
+        {
+            return await RunWebAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -1281,6 +1305,194 @@ public static class Application
             return 3;
         }
     }
+
+    private static async Task<int> RunExportAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        ExportCommandArguments parsed;
+        try
+        {
+            parsed = ExportCommandArguments.Parse(args.Skip(1).ToArray());
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            await error.WriteLineAsync().ConfigureAwait(false);
+            await error.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 2;
+        }
+
+        if (parsed.Action == ExportAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+            var command = new ExportCommand(
+                host.Services.GetRequiredService<SqliteProjectStore>(),
+                host.Services.GetRequiredService<TimeProvider>());
+
+            switch (parsed.Action)
+            {
+                case ExportAction.Episode:
+                {
+                    var file = await command
+                        .ExportEpisodeAsync(
+                            parsed.ProjectId!,
+                            parsed.EpisodeId!,
+                            parsed.ProfileName,
+                            parsed.OutputPath!)
+                        .ConfigureAwait(false);
+                    await output.WriteLineAsync(
+                            $"exported: {file.Path} ({file.Document.EpisodeCount} episode(s), "
+                            + $"{file.Document.Format.ToString().ToLowerInvariant()})")
+                        .ConfigureAwait(false);
+                    return 0;
+                }
+
+                case ExportAction.Season:
+                {
+                    var file = await command
+                        .ExportSeasonAsync(
+                            parsed.ProjectId!,
+                            parsed.SeasonId!,
+                            parsed.ProfileName,
+                            parsed.OutputPath!)
+                        .ConfigureAwait(false);
+                    await output.WriteLineAsync(
+                            $"exported: {file.Path} ({file.Document.EpisodeCount} episode(s), "
+                            + $"{file.Document.Format.ToString().ToLowerInvariant()})")
+                        .ConfigureAwait(false);
+                    return 0;
+                }
+
+                case ExportAction.Credits:
+                    await command
+                        .SaveCreditsAsync(
+                            parsed.ProjectId!,
+                            ProjectCredits.Create(parsed.Credits, parsed.RollingCredits))
+                        .ConfigureAwait(false);
+                    await output.WriteLineAsync("credits: saved").ConfigureAwait(false);
+                    return 0;
+
+                case ExportAction.Profile:
+                    await command
+                        .SaveProfileAsync(parsed.ProjectId!, parsed.Profile!)
+                        .ConfigureAwait(false);
+                    await output.WriteLineAsync(
+                            $"profile: saved '{parsed.Profile!.Name}'")
+                        .ConfigureAwait(false);
+                    return 0;
+
+                case ExportAction.Settings:
+                {
+                    var settings = await command
+                        .ReadSettingsAsync(parsed.ProjectId!)
+                        .ConfigureAwait(false);
+                    await output.WriteLineAsync(
+                            JsonSerializer.Serialize(settings, SettingsJsonOptions))
+                        .ConfigureAwait(false);
+                    return 0;
+                }
+
+                default:
+                    throw new InvalidOperationException(
+                        $"Unhandled export action {parsed.Action}.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException or FormatException
+            or OverflowException or InvalidCastException or InvalidOperationException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static async Task<int> RunWebAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        WebCommandOptions options;
+        try
+        {
+            options = WebCommandOptions.Parse(args.Skip(1).ToArray());
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        try
+        {
+            using var host = CreateHost(draftsPath: null, options.ProjectsDirectory);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            try
+            {
+                var command = new WebCommand(
+                    host.Services.GetRequiredService<SqliteProjectStore>(),
+                    host.Services.GetRequiredService<TimeProvider>());
+                return await command.RunAsync(options, output, cancellation.Token)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static readonly JsonSerializerOptions SettingsJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
 
     private static async Task<int> RunBatchAsync(
         string[] args,

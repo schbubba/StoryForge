@@ -34,11 +34,11 @@ public sealed class ExportCommandTests
             var result = await command.ExportEpisodeAsync(
                 "demo", "episode-1", profileName: null, Path.Combine(root, "episode.md"));
 
-            var text = await File.ReadAllTextAsync(result.Path);
+            var text = Normalize(await File.ReadAllTextAsync(result.Path));
             Assert.Equal(ExportFormat.Markdown, result.Document.Format);
             Assert.Equal(1, result.Document.EpisodeCount);
             Assert.Equal(
-                $"""
+                Normalize($"""
                 ---
                 project: "demo"
                 projectTitle: "Demo"
@@ -71,7 +71,7 @@ public sealed class ExportCommandTests
 
                 - Written by: J. Hollon
 
-                """,
+                """),
                 text);
         }
         finally
@@ -371,6 +371,9 @@ public sealed class ExportCommandTests
         await repository.SaveAsync(graph);
         return node;
     }
+
+    private static string Normalize(string value) =>
+        value.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     private static string NewRoot() =>
         Path.Combine(Path.GetTempPath(), $"storyforge-export-{Guid.NewGuid():N}");

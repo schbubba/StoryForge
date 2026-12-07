@@ -34,6 +34,9 @@ covered by the full test suite.
   interrupted work and allow cancellation from another process; `batch` runs a season
   of briefs with bounded concurrency, a durable per-item report, resume and optional
   reproducible QA sampling.
+- **Packaging and review:** approved episodes and seasons export to Markdown or
+  Fountain with project credits and destination profiles, and a loopback-only `web`
+  UI browses versions, QA evidence and approvals without calling a model.
 
 ## Architecture
 
@@ -70,6 +73,8 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Jobs | Durable checkpoints, `job` start/list/status/cancel/resume and per-stage progress |
 | Batches | Manifest-driven season production with bounded concurrency, durable reports and resume |
 | QA sampling | `first:N`, `quarters` and seeded `rate:R` plans for expensive judge review |
+| Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
+| Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
 | Inference | Mock provider, AirLLM and Colibri adapters with capability discovery |
 
 The CLI reports artifact identity, prompt versions and request provenance for every
