@@ -32,17 +32,23 @@ public sealed class EpisodePromptBuilder
     /// Identifier recorded with every initial draft. Bump it whenever the
     /// instructions or the brief rendering change, so results map to a template.
     /// </summary>
-    public const string Version = "episode-v5";
+    public const string Version = "episode-v7";
 
     /// <summary>Identifier recorded when a draft was repaired after typed lint failures.</summary>
-    public const string RepairVersion = "episode-repair-v3";
+    public const string RepairVersion = "episode-repair-v6";
+
+    /// <summary>Preferred number of words in one planned scene when distributing a target.</summary>
+    private const int PreferredWordsPerScene = 140;
+
+    /// <summary>Largest scene count a length plan will ask for without a brief limit.</summary>
+    private const int DefaultPlannedScenes = 8;
 
     private const string Instructions =
         "You are drafting one episode of an ongoing episodic drama.\n"
         +         "Write the episode as continuous prose that could be read aloud.\n"
         + "Follow the premise and tone, keep every constraint, and do not introduce events that contradict them.\n"
         + "When project context is supplied, treat its characters, locations, canon and prior events as authoritative and never contradict them.\n"
-        + "Respect the requested length.\n"
+        + "Meet the requested length: stay within the requested range and write the full episode, not a summary of it.\n"
         + "Return only the episode text: no title, headings, notes or commentary.";
 
     private const string PlanInstructions =
@@ -54,6 +60,7 @@ public sealed class EpisodePromptBuilder
         + "\"outline\": a concise prose outline of the episode.\n"
         + "\"scenes\": an array of complete scene drafts in order, each a string of prose.\n"
         + "Each scene must be complete prose, not a summary. Do not include scene dividers or headings.\n"
+        + "When the brief gives a length, the complete scenes together must meet it; give every scene its full share of the words.\n"
         + "Use no more scenes than the brief allows.";
 
     /// <summary>Builds the system and user messages for one brief.</summary>
@@ -84,6 +91,7 @@ public sealed class EpisodePromptBuilder
         return Compose(
             PlanInstructions,
             BuildBriefText(brief) + ProjectContextText(context)
+                + PlanLengthGuidance(brief)
                 + "\nCreate the episode plan now.\n",
             LimitFor(context));
     }
@@ -110,6 +118,7 @@ public sealed class EpisodePromptBuilder
             .Append(ProjectContextText(context))
             .Append('\n');
         AppendPlanText(plan, user);
+        AppendDraftLengthGuidance(brief, plan.Scenes.Count, user);
         user.Append("Draft the complete episode from this outline and these scene drafts. ")
             .Append("Keep the scene order and every event, and make the result read as continuous prose. ")
             .Append("Return only the episode text: no title, headings, notes or commentary.");
@@ -160,7 +169,8 @@ public sealed class EpisodePromptBuilder
             .Append('\n');
 
         AppendPlanText(plan, user);
-        user.Append("The previous draft failed these typed constraints:\n");
+        AppendDraftLengthGuidance(brief, plan.Scenes.Count, user);
+        user.Append("The previous draft failed these requirements:\n");
 
         foreach (var finding in findings)
         {
@@ -329,6 +339,67 @@ public sealed class EpisodePromptBuilder
                 SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))
             .ToLowerInvariant();
     }
+
+    private static string PlanLengthGuidance(EpisodeBrief brief)
+    {
+        if (TargetWords(brief) is not int target)
+        {
+            return string.Empty;
+        }
+
+        var scenes = PlannedSceneCount(brief, target);
+        var perScene = WordsPerScene(target, scenes);
+        var minimum = MinimumWords(target);
+        var maximum = MaximumWords(target);
+
+        return "\nLength plan: target " + Invariant(target) + " words ("
+            + Invariant(minimum) + " to " + Invariant(maximum) + "); plan "
+            + Invariant(scenes) + " complete scenes of about " + Invariant(perScene)
+            + " words each.\n";
+    }
+
+    private static void AppendDraftLengthGuidance(
+        EpisodeBrief brief,
+        int sceneCount,
+        StringBuilder user)
+    {
+        if (TargetWords(brief) is not int target)
+        {
+            return;
+        }
+
+        var minimum = MinimumWords(target);
+        var maximum = MaximumWords(target);
+        var perScene = WordsPerScene(target, sceneCount);
+
+        user.Append("The finished episode must be between ").Append(Invariant(minimum))
+            .Append(" and ").Append(Invariant(maximum)).Append(" words; aim for ")
+            .Append(Invariant(target)).Append(". Expand the ").Append(Invariant(sceneCount))
+            .Append(" scene drafts into full scenes of about ").Append(Invariant(perScene))
+            .Append(" words each. The scene drafts are beats, not finished prose: do not ")
+            .Append("summarize them or copy them as short paragraphs. Do not repeat a ")
+            .Append("sentence, image or event; every paragraph must add new action, dialogue ")
+            .Append("or detail. ");
+    }
+
+    private static int? TargetWords(EpisodeBrief brief) =>
+        brief.Length?.WordsAt(EpisodeLength.DefaultWordsPerMinute);
+
+    private static int MinimumWords(int target) =>
+        (int)Math.Floor(target * 0.75);
+
+    private static int MaximumWords(int target) =>
+        (int)Math.Ceiling(target * 1.25);
+
+    private static int PlannedSceneCount(EpisodeBrief brief, int target)
+    {
+        var desired = (int)Math.Ceiling(target / (double)PreferredWordsPerScene);
+        var maximum = brief.MaxScenes ?? DefaultPlannedScenes;
+        return Math.Clamp(desired, 1, Math.Min(maximum, DefaultPlannedScenes));
+    }
+
+    private static int WordsPerScene(int target, int scenes) =>
+        (int)Math.Ceiling(target / (double)scenes);
 
     private static string? DescribeLength(EpisodeLength? length)
     {

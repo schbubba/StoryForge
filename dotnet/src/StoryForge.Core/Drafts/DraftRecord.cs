@@ -66,8 +66,9 @@ public sealed record DraftRecord
     public required LintReport Lint { get; init; }
 
     /// <summary>
-    /// Per-attempt provenance when one typed repair ran. Empty for runs that did
-    /// not retry, including records written before attempts were recorded.
+    /// Per-attempt provenance when a typed repair or length expansion ran. Empty
+    /// for runs that did not retry, including records written before attempts
+    /// were recorded.
     /// </summary>
     public IReadOnlyList<DraftAttempt> Attempts { get; init; } = Array.Empty<DraftAttempt>();
 }
@@ -92,10 +93,10 @@ public sealed record DraftAttempt
     {
     }
 
-    /// <summary>One-based attempt number; the repair is attempt two.</summary>
+    /// <summary>One-based attempt number; the first retry is attempt two.</summary>
     public required int Number { get; init; }
 
-    /// <summary><c>initial</c> or <c>repair</c>.</summary>
+    /// <summary><c>initial</c>, <c>repair</c> or <c>expand</c>.</summary>
     public required string Kind { get; init; }
 
     /// <summary>Prompt template version that produced this attempt.</summary>

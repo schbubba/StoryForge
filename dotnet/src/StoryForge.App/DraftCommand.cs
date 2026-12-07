@@ -52,7 +52,8 @@ public sealed class DraftCommand
     /// <summary>
     /// Streams one draft using an optional provider/model selection. When lint
     /// fails only on typed brief constraints, makes one repair attempt with those
-    /// findings and records both attempts, including a repair that failed.
+    /// findings. When it fails only on length, expands the draft up to twice and
+    /// keeps the longest result. Every attempt is recorded.
     /// </summary>
     public async Task<int> ExecuteAsync(
         string briefPath,
@@ -139,6 +140,9 @@ public sealed class DraftCommand
         var typedConstraintsExist = brief.BannedTerms.Count > 0
             || brief.RequiredMentions.Count > 0
             || brief.MaxScenes is not null;
+        var lengthTargetExists = brief.Length?.WordsAt(
+            EpisodeLength.DefaultWordsPerMinute) is not null;
+        var bufferOutput = typedConstraintsExist || lengthTargetExists;
 
         // The outline and scene drafts are generated first and are the inputs
         // for the episode draft. The same plan is persisted unchanged with the
@@ -147,12 +151,12 @@ public sealed class DraftCommand
             .PlanAsync(brief, target, context, cancellationToken)
             .ConfigureAwait(false);
 
-        // A typed constraint can trigger a replacement draft, so hold the first
-        // attempt back until the final one is known. Briefs without typed
-        // constraints keep the normal live stream.
+        // A typed constraint or a length target can trigger a replacement draft,
+        // so hold the first attempt back until the final one is known. Briefs
+        // with neither keep the normal live stream.
         var initial = await CollectAsync(
                 _drafting.DraftAsync(brief, plan, target, context, cancellationToken),
-                typedConstraintsExist ? null : output,
+                bufferOutput ? null : output,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -169,7 +173,7 @@ public sealed class DraftCommand
                 brief, plan, initial, initialLint, target, context, error, cancellationToken)
             .ConfigureAwait(false);
 
-        if (typedConstraintsExist)
+        if (bufferOutput)
         {
             await output.WriteAsync(outcome.Draft.Text).ConfigureAwait(false);
         }
@@ -254,12 +258,30 @@ public sealed class DraftCommand
         var errorFindings = initialLint.Findings
             .Where(finding => finding.Severity == LintSeverity.Error)
             .ToArray();
+        var lengthFindings = errorFindings
+            .Where(finding => string.Equals(
+                finding.Code, "length_too_short", StringComparison.Ordinal))
+            .ToArray();
         var typedFindings = errorFindings
             .Where(finding => finding.IsTypedConstraint)
             .ToArray();
 
-        if (initialLint.Passed
-            || typedFindings.Length == 0
+        if (initialLint.Passed)
+        {
+            return new DraftOutcome(
+                initial, initialLint, EpisodePromptBuilder.Version, null);
+        }
+
+        if (lengthFindings.Length > 0
+            && lengthFindings.Length == errorFindings.Length)
+        {
+            return await ExpandLengthAsync(
+                    brief, plan, initial, initialLint, lengthFindings, target, context, error,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (typedFindings.Length == 0
             || typedFindings.Length != errorFindings.Length)
         {
             return new DraftOutcome(
@@ -334,6 +356,119 @@ public sealed class DraftCommand
 
         return new DraftOutcome(
             repair, repairLint, EpisodePromptBuilder.RepairVersion, attempts);
+    }
+
+    /// <summary>
+    /// Expands a draft that is too short. Each request receives the latest draft
+    /// and the computed per-scene length guidance; the longest result is kept.
+    /// Two attempts are allowed, so a model that adds only part of the missing
+    /// text on the first pass can finish the job without looping indefinitely.
+    /// </summary>
+    private async Task<DraftOutcome> ExpandLengthAsync(
+        EpisodeBrief brief,
+        EpisodeArtifacts plan,
+        EpisodeDraft initial,
+        LintReport initialLint,
+        IReadOnlyList<LintFinding> lengthFindings,
+        InferenceTarget target,
+        EpisodeContextBundle? context,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var attempts = new List<DraftAttempt>
+        {
+            DraftAttempt.Completed(
+                1, "initial", EpisodePromptBuilder.Version, initial, initialLint),
+        };
+        var current = initial;
+        var lint = initialLint;
+        LintFinding? finding = lengthFindings[0];
+        var targetWords = brief.Length?.WordsAt(EpisodeLength.DefaultWordsPerMinute);
+
+        for (var attempt = 2; attempt <= 3; attempt++)
+        {
+            if (finding is null)
+            {
+                break;
+            }
+
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"length: draft is {lint.WordCount} words; expanding toward {targetWords} "
+                    + $"(attempt {attempt - 1}/2)"))
+                .ConfigureAwait(false);
+
+            EpisodeDraft? expanded = null;
+            Exception? failure = null;
+            try
+            {
+                expanded = await CollectAsync(
+                        _drafting.RepairAsync(
+                            brief,
+                            plan,
+                            current,
+                            new[] { $"{finding.Code}: {finding.Message}" },
+                            target,
+                            context,
+                            cancellationToken),
+                        null,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+
+            if (expanded is null)
+            {
+                var reason = failure is null
+                    ? DraftAttemptFailure.IncompleteStream()
+                    : DescribeFailure(failure);
+                attempts.Add(DraftAttempt.Failed(
+                    attempt, "expand", EpisodePromptBuilder.RepairVersion, reason));
+                await error.WriteLineAsync(
+                        $"length: expansion failed ({reason.Code}: {reason.Message}); "
+                        + "keeping the longest draft")
+                    .ConfigureAwait(false);
+                break;
+            }
+
+            var expandedLint = _linter.Lint(brief, expanded);
+            attempts.Add(DraftAttempt.Completed(
+                attempt, "expand", EpisodePromptBuilder.RepairVersion, expanded, expandedLint));
+
+            if (expandedLint.WordCount > lint.WordCount)
+            {
+                current = expanded;
+                lint = expandedLint;
+                finding = lint.Findings.FirstOrDefault(item => string.Equals(
+                    item.Code, "length_too_short", StringComparison.Ordinal));
+            }
+
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"length: expanded to {expandedLint.WordCount} words "
+                    + $"lint={(expandedLint.Passed ? "passed" : "failed")}"))
+                .ConfigureAwait(false);
+
+            if (lint.Passed || finding is null)
+            {
+                break;
+            }
+        }
+
+        return new DraftOutcome(
+            current,
+            lint,
+            ReferenceEquals(current, initial)
+                ? EpisodePromptBuilder.Version
+                : EpisodePromptBuilder.RepairVersion,
+            attempts);
     }
 
     private static DraftAttemptFailure DescribeFailure(Exception exception)
