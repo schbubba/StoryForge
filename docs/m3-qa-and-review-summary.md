@@ -53,25 +53,16 @@ line-coverage percentage is claimed.
 - M3 does not implement revision workflows, version rollback or artifact diffs.
   Those are the next milestone.
 
-## Next goal: M4 — Versions and revisions
+## Next milestone: M4 — Versions and revisions
 
-M4 is in progress. The artifact graph and lineage work is complete; two issues
-remain:
+M4 subsequently completed with all three issues closed. The delivered graph,
+revision workflow and diff behavior are summarized in the
+[M4 capability summary](m4-versions-and-revisions-summary.md).
 
-1. **[#49 — Revision requests that create new versions](https://github.com/schbubba/StoryForge/issues/49).**
-   Add a revision request with target artifact/version, instruction, author and
-   reason; generate a linked new version while keeping the original intact;
-   support accept, reject and rollback with recorded decisions. Rejecting a
-   revision must leave the prior approved version active, and rollback must
-   restore an earlier version without deleting history.
-2. **[#50 — Artifact comparison and diff](https://github.com/schbubba/StoryForge/issues/50).**
-   Add deterministic prose and structured-artifact diffs between two versions,
-   including field-level changes and QA/length deltas, without calling a model.
-
-The sequence is #49 first, then #50. Both build on the completed artifact graph
-from [#48](https://github.com/schbubba/StoryForge/issues/48).
-
-M4 is complete when creative iteration is safe: every revision is a new linked
-version, no original is silently overwritten, rejection preserves the prior
-approved version, rollback restores history rather than erasing it, and reviewers
-can see exactly what changed between versions.
+M4 was defined by three issues: [#48](https://github.com/schbubba/StoryForge/issues/48)
+for the artifact graph and lineage, [#49](https://github.com/schbubba/StoryForge/issues/49)
+for linked revision requests and decisions, and
+[#50](https://github.com/schbubba/StoryForge/issues/50) for deterministic artifact
+diffs. Creative iteration is now versioned: no original is silently overwritten,
+rejection preserves the prior approved version, rollback restores history rather
+than erasing it, and reviewers can see what changed between versions.
