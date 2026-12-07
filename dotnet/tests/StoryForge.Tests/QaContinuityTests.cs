@@ -1,3 +1,5 @@
+using InferencePlatform.Contracts;
+using InferencePlatform.Contracts.Models;
 using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.Core.Drafts;
@@ -236,6 +238,69 @@ public sealed class QaContinuityTests
     }
 
     [Fact]
+    public async Task Judge_does_not_request_an_unsupported_seed()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = new InferenceResult
+            {
+                RequestId = "req_judge",
+                ProviderId = "mock",
+                ModelId = "mock-7b",
+                Output = new InferenceOutput
+                {
+                    Text =
+                        """
+                        {"summary":"One conflict.","findings":[{"severity":"hard","code":"canon_contradiction","message":"Wrong hand.","factId":"mara-handed","evidence":"Mara is right-handed."}]}
+                        """,
+                },
+                FinishReason = FinishReason.Stop,
+                Usage = new TokenUsage
+                {
+                    PromptTokens = 1,
+                    CompletionTokens = 1,
+                    TotalTokens = 2,
+                },
+                ContractVersion = "1.0.0",
+            },
+        };
+        var judge = new QaContinuityJudge(client, new FixedTimeProvider(Now));
+
+        var judgment = await judge.ReviewAsync(
+            Context(bible, sceneId: "scene-01"),
+            "Mara is right-handed.");
+
+        Assert.Null(client.LastInferenceRequest!.Parameters.Seed);
+        Assert.Equal(0, client.LastInferenceRequest.Parameters.Temperature);
+        Assert.Equal(QaContinuityPromptBuilder.MaxTokens, client.LastInferenceRequest.Parameters.MaxTokens);
+        Assert.Equal("mara-handed", Assert.Single(judgment.Findings).FactId);
+    }
+
+    [Fact]
+    public void Rejects_a_judge_finding_that_cites_superseded_approved_canon()
+    {
+        var oldFact = ApprovedFact("mara-handed", "Mara is left-handed.");
+        var current = CanonFact.Create(
+                "mara-handed-2", "Mara is right-handed.", "Mara", "test", Now,
+                supersedesId: "mara-handed")
+            .Decide(CanonFactStatus.Approved, Now);
+        var bible = Bible(Character.Create("mara", "Mara", Now), oldFact, current);
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            QaContinuityResponseParser.Parse(
+                """
+                {"summary":"Conflict.","findings":[{"severity":"hard","code":"canon_contradiction","message":"Wrong hand.","factId":"mara-handed","evidence":"Mara is right-handed."}]}
+                """,
+                Context(bible),
+                "Mara is right-handed."));
+
+        Assert.Contains("not approved canon", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_judge_evidence_that_is_not_in_the_artifact()
     {
         var bible = Bible(
@@ -276,6 +341,85 @@ public sealed class QaContinuityTests
             Assert.Contains("finding severity=hard", output.ToString(), StringComparison.Ordinal);
             Assert.Contains("fact=mara-handed", output.ToString(), StringComparison.Ordinal);
             Assert.Contains("continuity findings=1 hard=1", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Command_collapses_duplicate_deterministic_and_judge_findings()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var saved = await SaveDraftAsync(store, "Mara is right-handed.");
+            var bible = Bible(
+                Character.Create("mara", "Mara", Now),
+                ApprovedFact("mara-handed", "Mara is left-handed."));
+            var judge = new FakeContinuityJudge(new QaContinuityFinding(
+                "canon_contradiction",
+                QaContinuitySeverity.Hard,
+                "The judge found the same conflict.",
+                "mara-handed",
+                null,
+                "Mara is right-handed."));
+            var command = new QaContinuityCommand(
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaContinuityChecker(),
+                judge);
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                store, saved.Record.Id, null, bible, useJudge: true, null, output);
+
+            Assert.Equal(0, code);
+            var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Single(lines, line => line.StartsWith("finding severity=", StringComparison.Ordinal));
+            Assert.Contains("continuity findings=1 hard=1", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Command_orders_hard_findings_before_possible_findings()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var saved = await SaveDraftAsync(
+                store, "Mara is right-handed. Mara knows the launch date.");
+            var bible = Bible(
+                Character.Create("mara", "Mara", Now, knowledge: new[] { "the access code" }),
+                ApprovedFact("mara-handed", "Mara is left-handed."));
+            var judge = new FakeContinuityJudge(new QaContinuityFinding(
+                "unestablished_detail",
+                QaContinuitySeverity.Possible,
+                "The judge is unsure about the date.",
+                null,
+                null,
+                "Mara knows the launch date."));
+            var command = new QaContinuityCommand(
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaContinuityChecker(),
+                judge);
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                store, saved.Record.Id, null, bible, useJudge: true, null, output);
+
+            Assert.Equal(0, code);
+            var text = output.ToString();
+            var hard = text.IndexOf("finding severity=hard", StringComparison.Ordinal);
+            var possible = text.IndexOf("finding severity=possible", StringComparison.Ordinal);
+            Assert.True(hard >= 0);
+            Assert.True(possible > hard);
         }
         finally
         {
@@ -365,6 +509,11 @@ public sealed class QaContinuityTests
 
     private sealed class FakeContinuityJudge : IQaContinuityJudge
     {
+        private readonly IReadOnlyList<QaContinuityFinding>? _findings;
+
+        public FakeContinuityJudge(params QaContinuityFinding[] findings) =>
+            _findings = findings.Length == 0 ? null : findings;
+
         public bool Called { get; private set; }
 
         public Task<QaContinuityJudgment> ReviewAsync(
@@ -383,7 +532,7 @@ public sealed class QaContinuityTests
                 PromptHash = new string('a', 64),
                 JudgedAt = Now,
                 Summary = "One issue.",
-                Findings = new[]
+                Findings = _findings ?? new[]
                 {
                     new QaContinuityFinding(
                         "canon_contradiction",

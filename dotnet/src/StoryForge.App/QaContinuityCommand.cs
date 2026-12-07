@@ -66,14 +66,14 @@ public sealed class QaContinuityCommand
             findings.AddRange(judgment.Findings);
         }
 
+        var combined = Combine(findings);
+        var approvedCanon = bible.CanonFacts.Count(fact =>
+            fact.IsApproved && bible.FindSuperseding(fact.Id) is null);
         await output.WriteLineAsync(
                 $"artifact={qaTarget.ArtifactId} hash={qaTarget.ContentHash} "
-                + $"scene={sceneLabel} "
-                + $"approved-canon={bible.CanonFacts.Count(fact => fact.IsApproved)}")
+                + $"scene={sceneLabel} approved-canon={approvedCanon}")
             .ConfigureAwait(false);
-        foreach (var finding in findings
-            .OrderByDescending(finding => finding.Severity)
-            .ThenBy(finding => finding.Code, StringComparer.Ordinal))
+        foreach (var finding in combined)
         {
             var severity = finding.IsHard ? "hard" : "possible";
             var factLabel = finding.FactId ?? "-";
@@ -96,10 +96,22 @@ public sealed class QaContinuityCommand
         }
 
         await output.WriteLineAsync(
-                $"continuity findings={findings.Count} "
-                + $"hard={findings.Count(finding => finding.IsHard)} "
-                + $"possible={findings.Count(finding => !finding.IsHard)}")
+                $"continuity findings={combined.Count} "
+                + $"hard={combined.Count(finding => finding.IsHard)} "
+                + $"possible={combined.Count(finding => !finding.IsHard)}")
             .ConfigureAwait(false);
         return 0;
     }
+
+    private static IReadOnlyList<QaContinuityFinding> Combine(
+        IEnumerable<QaContinuityFinding> findings) =>
+        findings
+            .GroupBy(finding => (
+                finding.Code, finding.FactId, finding.SceneId, finding.Evidence))
+            .Select(group => group.OrderBy(finding => finding.Severity).First())
+            .OrderBy(finding => finding.Severity)
+            .ThenBy(finding => finding.Code, StringComparer.Ordinal)
+            .ThenBy(finding => finding.FactId, StringComparer.Ordinal)
+            .ThenBy(finding => finding.Evidence, StringComparer.Ordinal)
+            .ToArray();
 }
