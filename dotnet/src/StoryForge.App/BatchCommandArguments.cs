@@ -9,6 +9,7 @@ public enum BatchAction
     Start,
     Status,
     List,
+    Resume,
 }
 
 /// <summary>Parsed arguments for the <c>batch</c> command family.</summary>
@@ -31,7 +32,7 @@ public sealed record BatchCommandArguments(
 
         if (args.Count < 2 || args[0] != "batch")
         {
-            return Help("A batch action is required: start, status or list.");
+            return Help("A batch action is required: start, resume, status or list.");
         }
 
         if (args[1] is "--help" or "-h")
@@ -44,6 +45,7 @@ public sealed record BatchCommandArguments(
             "start" => BatchAction.Start,
             "status" => BatchAction.Status,
             "list" => BatchAction.List,
+            "resume" => BatchAction.Resume,
             _ => BatchAction.Help,
         };
         if (action == BatchAction.Help)
@@ -63,9 +65,9 @@ public sealed record BatchCommandArguments(
 
         var allowsManifest = action == BatchAction.Start;
         var allowsConcurrency = action == BatchAction.Start;
-        var allowsTarget = action == BatchAction.Start;
+        var allowsTarget = action is BatchAction.Start or BatchAction.Resume;
         var allowsSampling = action == BatchAction.Start;
-        var allowsBatchId = action == BatchAction.Status;
+        var allowsBatchId = action is BatchAction.Status or BatchAction.Resume;
 
         for (var index = 2; index < args.Count; index++)
         {

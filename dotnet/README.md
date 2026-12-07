@@ -260,6 +260,9 @@ dotnet run --project src/StoryForge.App -- job resume --project demo --id <job-i
 dotnet run --project src/StoryForge.App -- batch start --project demo \
   --manifest batch.json --concurrency 2 --qa-sample first:1
 
+# Resume the batch's failed or interrupted items from its saved report.
+dotnet run --project src/StoryForge.App -- batch resume --project demo --id <batch-id>
+
 # Validate existing draft records without importing them.
 dotnet run --project src/StoryForge.App -- project import --id demo --drafts drafts --dry-run
 
@@ -767,6 +770,8 @@ creation time.
 StoryForge.App batch start --project <slug> --manifest <path>
     [--concurrency <n>] [--qa-sample <plan>] [--sample-seed <n>]
     [--provider <id>] [--model <id>] [--projects <dir>]
+StoryForge.App batch resume --project <slug> --id <batch-id>
+    [--provider <id>] [--model <id>] [--projects <dir>]
 StoryForge.App batch status --project <slug> --id <batch-id> [--projects <dir>]
 StoryForge.App batch list --project <slug> [--projects <dir>]
 ```
@@ -777,9 +782,16 @@ creates a job up front with a shared `batchId`; `--concurrency` defaults to 2. W
 advertised `max_concurrency`; otherwise the service selects the provider and the
 requested limit is the only cap. A missing brief, unknown episode or failed draft is
 reported and does not cancel jobs that already completed or are still running.
-`batch status` reconstructs the report from the batch's jobs, including each
-episode's job id, status and QA sampling decision. Items that fail before a job can
-be created appear in the `batch start` output but have no job record.
+
+Every batch writes `projects/<slug>/batches/<batch-id>/batch.json` before the first
+job is created and updates it after every item. The report records the manifest
+order, brief path, job id, item status and QA sampling state, so an item that failed
+validation still appears in `batch status`. `batch start` and `batch status` print the
+report path. `batch resume` reads that report: it retries preparation when a brief was
+missing, resumes pending or failed jobs from their last checkpoint, and completes a
+sampled review left pending or failed. Completed items are left untouched, so resume
+is safe to run more than once. Batches created before reports existed still work in
+`batch status` and `batch list` by reconstructing their state from jobs.
 
 Deterministic QA always runs for every completed job. Expensive judge review is
 selected by `--qa-sample`:

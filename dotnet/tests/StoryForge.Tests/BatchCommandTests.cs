@@ -124,6 +124,40 @@ public sealed class BatchCommandTests
                 await new JobStore(workspace.Project.Directory, clock).ListAsync());
             Assert.Equal(JobStatus.Completed, job.Status);
             Assert.Equal("episode-1", job.EpisodeId);
+
+            var batchId = job.BatchId!;
+            var reports = new BatchReportStore(workspace.Project.Directory, clock);
+            var report = await reports.ReadAsync(batchId);
+            Assert.Equal(2, report.Items.Count);
+            var missing = report.Item("episode-2");
+            Assert.Equal(BatchItemStatus.Failed, missing.Status);
+            Assert.Null(missing.JobId);
+            Assert.Contains("FileNotFound", missing.Error, StringComparison.Ordinal);
+            Assert.True(File.Exists(
+                Path.Combine(reports.Directory, batchId, "batch.json")));
+
+            output = new StringWriter();
+            Assert.Equal(3, await command.StatusAsync("demo", batchId, output));
+            Assert.Contains("episode=episode-2 job=- status=failed", output.ToString(),
+                StringComparison.Ordinal);
+
+            // Fix the missing input, then resume: the report retries preparation
+            // and the new job runs to completion.
+            await File.WriteAllTextAsync(
+                Path.Combine(root, "briefs", "missing.json"), BriefJson);
+            output = new StringWriter();
+            var resumeExit = await command.ResumeAsync(
+                "demo", batchId, new InferenceTarget(), output);
+            Assert.True(resumeExit == 0, output.ToString());
+            Assert.Contains("completed=2 failed=0", output.ToString(), StringComparison.Ordinal);
+
+            var jobs = await new JobStore(workspace.Project.Directory, clock).ListAsync();
+            Assert.Equal(2, jobs.Count);
+            Assert.All(jobs, item => Assert.Equal(JobStatus.Completed, item.Status));
+            var resumed = await reports.ReadAsync(batchId);
+            Assert.All(resumed.Items, item => Assert.Equal(
+                BatchItemStatus.Completed, item.Status));
+            Assert.NotNull(resumed.Item("episode-2").JobId);
         }
         finally
         {
@@ -258,6 +292,70 @@ public sealed class BatchCommandTests
         }
     }
 
+    [Fact]
+    public async Task Resume_completes_a_failed_sampled_review_from_the_report()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-batch-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await CreateProjectAsync(projects, clock);
+            await WriteBriefsAsync(root, "episode-1");
+            var manifestPath = Path.Combine(root, "batch.json");
+            await File.WriteAllTextAsync(
+                manifestPath,
+                """
+                {
+                  "briefs": [
+                    { "episode": "episode-1", "brief": "briefs/episode-1.json" }
+                  ]
+                }
+                """);
+
+            var starting = NewCommand(
+                projects, clock, capacity: null, new FailingJudge());
+            var output = new StringWriter();
+            Assert.Equal(3, await starting.StartAsync(
+                "demo",
+                manifestPath,
+                requestedConcurrency: 1,
+                QaSamplingPlan.First(1),
+                new InferenceTarget(),
+                output,
+                TextWriter.Null));
+
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", episodeId: null, forWriting: false);
+            var job = Assert.Single(await new JobStore(workspace.Project.Directory, clock)
+                .ListAsync());
+            var batchId = job.BatchId!;
+
+            var judge = new FakeJudge();
+            var resuming = NewCommand(projects, clock, capacity: null, judge);
+            output = new StringWriter();
+            var exitCode = await resuming.ResumeAsync(
+                "demo", batchId, new InferenceTarget(), output);
+            Assert.True(exitCode == 0, output.ToString());
+            Assert.Contains("sampleFailed=0", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(1, judge.CallCount);
+
+            var report = await new BatchReportStore(workspace.Project.Directory, clock)
+                .ReadAsync(batchId);
+            var item = Assert.Single(report.Items);
+            Assert.Equal(BatchItemStatus.Completed, item.Status);
+            Assert.Equal(QaSampleStatus.Completed, item.QaSampleStatus);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static async Task CreateProjectAsync(
         SqliteProjectStore projects,
         TimeProvider clock)
@@ -307,7 +405,8 @@ public sealed class BatchCommandTests
                 new DraftStore(new DraftStoreOptions { Directory = projects.Directory }, clock)),
             targets,
             reports,
-            clock);
+            clock,
+            judge: judge);
         return new BatchCommand(
             jobCommand,
             new QaCommand(targets, reports, judge),
