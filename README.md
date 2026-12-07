@@ -10,8 +10,9 @@ the same workflow can use a deterministic mock, Colibri, or AirLLM without chang
 the story pipeline.
 
 **Status:** M8 (security) and M8 (tools and distribution) are complete. The Python
-inference service can require Bearer API keys with read, inference and admin scopes, and its runtime configuration now lives
-in a local SQLite database with admin read/update endpoints. StoryForge now has a
+inference service can require Bearer API keys with read, inference and admin
+scopes, and its runtime configuration now lives in a local SQLite database with
+admin read/update endpoints. StoryForge now has a
 small explicit tool contract, a project-draft character extraction tool, and
 deterministic placeholder media/audio output behind the same contract. M6
 model/provider management and M7 packaging and review UI remain complete.
