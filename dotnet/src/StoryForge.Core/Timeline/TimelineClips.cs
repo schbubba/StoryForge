@@ -24,8 +24,9 @@ public sealed record DialogueClip(
     double DurationSeconds);
 
 /// <summary>
-/// One music cue. A builder input carries the cue's planned start as an offset
-/// inside its scene; a placed clip carries the start as an absolute position.
+/// One music cue. The builder lays a scene's cues end to end from the scene
+/// start, so an input's start is not used; a placed clip carries the start as an
+/// absolute position in the episode.
 /// </summary>
 public sealed record MusicClip(
     string CueId,

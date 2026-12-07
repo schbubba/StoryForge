@@ -315,7 +315,10 @@ public static class TimelineBuilder
         }
     }
 
-    /// <summary>Places the scene's first music cue under its dialogue.</summary>
+    /// <summary>
+    /// Places the scene's music cues end to end from the scene start, each
+    /// clamped to the time left in the scene.
+    /// </summary>
     private static void PlaceMusic(
         EpisodeScenePlanEntry scene,
         double sceneStart,
@@ -328,15 +331,19 @@ public static class TimelineBuilder
             return;
         }
 
-        var cue = cues[0];
-        ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
-        var duration = Math.Min(cue.DurationSeconds, Math.Max(0.1, sceneEnd - sceneStart));
-        clips.Add(cue with
+        var cursor = sceneStart;
+        foreach (var cue in cues)
         {
-            StartSeconds = EpisodeTimeline.Round(sceneStart),
-            DurationSeconds = EpisodeTimeline.Round(duration),
-            DuckingDb = EpisodeTimeline.Round(cue.DuckingDb),
-        });
+            ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
+            var duration = Math.Min(cue.DurationSeconds, Math.Max(0.1, sceneEnd - cursor));
+            clips.Add(cue with
+            {
+                StartSeconds = EpisodeTimeline.Round(cursor),
+                DurationSeconds = EpisodeTimeline.Round(duration),
+                DuckingDb = EpisodeTimeline.Round(cue.DuckingDb),
+            });
+            cursor += duration;
+        }
     }
 
     /// <summary>Places the scene's sound effects at their offsets inside it.</summary>
