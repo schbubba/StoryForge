@@ -1,8 +1,7 @@
 # M8: Tools and Distribution — Capability and Coverage Summary
 
-**Status:** M8 implementation completed on 2026-12-07 with #66 and #67 implemented.
-The changes are local to the StoryForge client and are not yet merged, so both issues
-remain In progress. No model, image, voice or video provider is required.
+**Status:** M8 implementation merged on 2026-12-07 in #159; #66 and #67 are complete.
+No model, image, voice or video provider is required.
 
 ## What M8 delivered
 
