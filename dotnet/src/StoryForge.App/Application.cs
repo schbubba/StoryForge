@@ -11,6 +11,7 @@ using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Qa;
 
 namespace StoryForge.App;
 
@@ -48,6 +49,9 @@ public static class Application
         + "      [--projects <dir>]]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
+        + "  StoryForge.App qa report --id <id> [--scene <scene-id>]\n"
+        + "      [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa list --id <id> [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -157,6 +161,12 @@ public static class Application
         + "the calibration data a model judge will later be measured against, and prints\n"
         + "the record's scope, artifact type and identity, and parent lineage.\n"
         + "\n"
+        + "qa report writes an append-only deterministic QA report beside a saved draft,\n"
+        + "or one scene from an outline-first episode, and prints its findings. The\n"
+        + "report records the exact artifact content hash, word count, errors and\n"
+        + "warnings. qa list prints the durable reports already stored for that\n"
+        + "artifact. A report is never overwritten; run it again to add another.\n"
+        + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
         + "every family and head. With --artifact it lists every stored version and the\n"
@@ -248,6 +258,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "episode")
         {
             return await RunEpisodeAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "qa")
+        {
+            return await RunQaAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -794,6 +809,10 @@ public static class Application
         builder.Services.AddSingleton<ValidateCommand>();
         builder.Services.AddSingleton<CompareCommand>();
         builder.Services.AddSingleton<RateCommand>();
+        builder.Services.AddSingleton<QaDeterministicChecker>();
+        builder.Services.AddSingleton<QaTargetReader>();
+        builder.Services.AddSingleton<QaReportStore>();
+        builder.Services.AddSingleton<QaCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
         builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
         builder.Services.AddSingleton<SqliteProjectStore>();
@@ -966,6 +985,98 @@ public static class Application
             or JsonException or InvalidDataException or SqliteException
             or FormatException or OverflowException or InvalidCastException
             or InvalidOperationException or ContextBudgetExceededException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static async Task<int> RunQaAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = QaCommandArguments.Parse(args);
+        if (parsed.Action == QaAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(parsed.DraftsPath, parsed.ProjectsPath);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            try
+            {
+                ProjectWorkspace? workspace = null;
+                if (parsed.ProjectId is not null)
+                {
+                    workspace = await host.Services
+                        .GetRequiredService<ProjectWorkspaceResolver>()
+                        .ResolveAsync(
+                            parsed.ProjectId,
+                            episodeId: null,
+                            forWriting: false,
+                            cancellationToken: cancellation.Token)
+                        .ConfigureAwait(false);
+                }
+
+                var store = workspace is null
+                    ? host.Services.GetRequiredService<DraftStore>()
+                    : new DraftStore(
+                        new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+                        host.Services.GetRequiredService<TimeProvider>());
+                var command = host.Services.GetRequiredService<QaCommand>();
+
+                return parsed.Action switch
+                {
+                    QaAction.Report => await command
+                        .ReportAsync(
+                            store,
+                            parsed.Id!,
+                            parsed.SceneId,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.List => await command
+                        .ListAsync(store, parsed.Id!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    _ => throw new InvalidOperationException(
+                        $"Unhandled QA action {parsed.Action}."),
+                };
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException or FormatException
+            or OverflowException or InvalidCastException or InvalidOperationException)
         {
             await error.WriteLineAsync(
                     $"Cannot run '{args[0]}': {exception.Message}")

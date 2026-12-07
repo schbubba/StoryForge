@@ -1,0 +1,125 @@
+using StoryForge.App.Storage;
+using StoryForge.Core.Artifacts;
+using StoryForge.Core.Qa;
+
+namespace StoryForge.App;
+
+/// <summary>Produces and reads independent QA reports for saved artifacts.</summary>
+public sealed class QaCommand
+{
+    private readonly QaTargetReader _targets;
+    private readonly QaReportStore _reports;
+
+    public QaCommand(QaTargetReader targets, QaReportStore reports)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(reports);
+        _targets = targets;
+        _reports = reports;
+    }
+
+    /// <summary>Runs deterministic QA and writes a new report.</summary>
+    public async Task<int> ReportAsync(
+        DraftStore store,
+        string id,
+        string? sceneId,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var target = await _targets
+            .LoadAsync(store, id, sceneId, cancellationToken)
+            .ConfigureAwait(false);
+        var artifact = QaArtifact.Create(
+            target.ArtifactId,
+            target.ArtifactType,
+            target.ContentHash,
+            target.Version,
+            target.RecordId);
+        var stored = await _reports
+            .WriteAsync(
+                target.Directory,
+                artifact,
+                target.Deterministic,
+                judgment: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await PrintAsync(stored, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Lists the durable reports for one artifact, oldest first.</summary>
+    public async Task<int> ListAsync(
+        DraftStore store,
+        string id,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var target = await _targets
+            .LoadAsync(store, id, sceneId: null, cancellationToken)
+            .ConfigureAwait(false);
+        var reports = await _reports
+            .ReadAllAsync(target.Directory, target.ArtifactId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (reports.Count == 0)
+        {
+            await output.WriteLineAsync(
+                    $"artifact={target.ArtifactId} reports=0")
+                .ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var stored in reports)
+        {
+            var summary = QaReportSummary.From(stored.Report);
+            await output.WriteLineAsync(
+                    $"report={summary.ReportId} artifact={summary.ArtifactId} "
+                    + $"hash={summary.ContentHash} created={summary.CreatedAt:O} "
+                    + $"passed={summary.DeterministicPassed.ToString().ToLowerInvariant()} "
+                    + $"errors={summary.ErrorCount} warnings={summary.WarningCount} "
+                    + $"judge={Judge(summary.JudgeScore)}")
+                .ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private static async Task PrintAsync(StoredQaReport stored, TextWriter output)
+    {
+        var report = stored.Report;
+        var deterministic = report.Deterministic;
+        await output.WriteLineAsync(
+                $"report={stored.Path}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"artifact={report.Artifact.ArtifactId} "
+                + $"type={report.Artifact.ArtifactType} "
+                + "version=" + (report.Artifact.Version ?? "content-hash"))
+            .ConfigureAwait(false);
+        await output.WriteLineAsync(
+                $"hash={report.Artifact.ContentHash} words={deterministic.WordCount} "
+                + "target=" + (deterministic.TargetWordCount?.ToString() ?? "none") + " "
+                + $"passed={deterministic.Passed.ToString().ToLowerInvariant()} "
+                + $"errors={deterministic.ErrorCount} warnings={deterministic.WarningCount}")
+            .ConfigureAwait(false);
+
+        foreach (var finding in deterministic.Findings)
+        {
+            var scene = finding.SceneId is null ? string.Empty : $" scene={finding.SceneId}";
+            await output.WriteLineAsync(
+                    $"finding={finding.Severity.ToString().ToLowerInvariant()} "
+                    + $"{finding.Code}{scene}: {finding.Message}")
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static string Judge(double? score) =>
+        score is double value ? value.ToString("0.00") : "-";
+}
