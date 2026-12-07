@@ -1,0 +1,204 @@
+using StoryForge.App;
+using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Drafts;
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Jobs;
+using StoryForge.Core.Qa;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class BatchCommandTests
+{
+    private const string BriefJson =
+        """{ "title": "The Quiet Part", "premise": "A dispatcher waits." }""";
+
+    [Fact]
+    public async Task Runs_a_manifest_and_caps_concurrency_to_provider_capacity()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-batch-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await CreateProjectAsync(projects, clock);
+            await WriteBriefsAsync(root, "episode-1", "episode-2");
+            var manifestPath = Path.Combine(root, "batch.json");
+            await File.WriteAllTextAsync(
+                manifestPath,
+                """
+                {
+                  "season": "season-1",
+                  "briefs": [
+                    { "episode": "episode-1", "brief": "briefs/episode-1.json" },
+                    { "episode": "episode-2", "brief": "briefs/episode-2.json" }
+                  ]
+                }
+                """);
+
+            var command = NewCommand(projects, clock, capacity: 1);
+            var output = new StringWriter();
+            var exitCode = await command.StartAsync(
+                "demo",
+                manifestPath,
+                requestedConcurrency: 4,
+                new InferenceTarget(ProviderId: "local"),
+                output,
+                TextWriter.Null);
+
+            Assert.Equal(0, exitCode);
+            var text = output.ToString();
+            Assert.Contains("concurrency=1 requested=4", text, StringComparison.Ordinal);
+            Assert.Contains("completed=2 failed=0 cancelled=0", text, StringComparison.Ordinal);
+
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", episodeId: null, forWriting: false);
+            var jobs = await new JobStore(workspace.Project.Directory, clock).ListAsync();
+            Assert.Equal(2, jobs.Count);
+            Assert.All(jobs, job => Assert.Equal(JobStatus.Completed, job.Status));
+            var batchId = Assert.Single(jobs.Select(job => job.BatchId).Distinct());
+
+            output = new StringWriter();
+            Assert.Equal(0, await command.StatusAsync("demo", batchId!, output));
+            Assert.Contains("completed=2", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("episode=episode-1", output.ToString(), StringComparison.Ordinal);
+
+            output = new StringWriter();
+            Assert.Equal(0, await command.ListAsync("demo", output));
+            Assert.Contains($"batch={batchId}", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Reports_a_missing_brief_without_stopping_other_episodes()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-batch-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await CreateProjectAsync(projects, clock);
+            await WriteBriefsAsync(root, "episode-1");
+            var manifestPath = Path.Combine(root, "batch.json");
+            await File.WriteAllTextAsync(
+                manifestPath,
+                """
+                {
+                  "briefs": [
+                    { "episode": "episode-1", "brief": "briefs/episode-1.json" },
+                    { "episode": "episode-2", "brief": "briefs/missing.json" }
+                  ]
+                }
+                """);
+
+            var command = NewCommand(projects, clock, capacity: null);
+            var output = new StringWriter();
+            var exitCode = await command.StartAsync(
+                "demo",
+                manifestPath,
+                requestedConcurrency: 2,
+                new InferenceTarget(),
+                output,
+                TextWriter.Null);
+
+            Assert.Equal(3, exitCode);
+            var text = output.ToString();
+            Assert.Contains("episode=episode-2 job=- status=failed", text, StringComparison.Ordinal);
+            Assert.Contains("completed=1 failed=1 cancelled=0", text, StringComparison.Ordinal);
+
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", episodeId: null, forWriting: false);
+            var job = Assert.Single(
+                await new JobStore(workspace.Project.Directory, clock).ListAsync());
+            Assert.Equal(JobStatus.Completed, job.Status);
+            Assert.Equal("episode-1", job.EpisodeId);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private static async Task CreateProjectAsync(
+        SqliteProjectStore projects,
+        TimeProvider clock)
+    {
+        await projects.CreateAsync("demo", "Demo");
+        var hierarchy = new ProjectHierarchyCommand(projects, clock);
+        await hierarchy.CreateSeriesAsync(
+            "demo", "series-1", "Series One", TextWriter.Null);
+        await hierarchy.CreateSeasonAsync(
+            "demo", "series-1", "season-1", "Season One", TextWriter.Null);
+        await hierarchy.CreateEpisodeAsync(
+            "demo", "episode-1", "Episode One", "series-1", "season-1", TextWriter.Null);
+        await hierarchy.CreateEpisodeAsync(
+            "demo", "episode-2", "Episode Two", "series-1", "season-1", TextWriter.Null);
+    }
+
+    private static async Task WriteBriefsAsync(string root, params string[] episodes)
+    {
+        var directory = Path.Combine(root, "briefs");
+        Directory.CreateDirectory(directory);
+        foreach (var episode in episodes)
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, episode + ".json"),
+                BriefJson);
+        }
+    }
+
+    private static BatchCommand NewCommand(
+        SqliteProjectStore projects,
+        TimeProvider clock,
+        int? capacity)
+    {
+        var brief = BriefFile.Parse(BriefJson);
+        var jobCommand = new JobCommand(
+            new ProjectWorkspaceResolver(projects),
+            new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(brief)),
+                }),
+                new FakePlanningService(),
+                new DraftLinter(),
+                new DraftStore(new DraftStoreOptions { Directory = projects.Directory }, clock)),
+            new QaTargetReader(new QaDeterministicChecker()),
+            new QaReportStore(clock),
+            clock);
+        return new BatchCommand(
+            jobCommand,
+            new ProjectWorkspaceResolver(projects),
+            new FakeCapacity(capacity),
+            new BatchScheduler(),
+            clock);
+    }
+
+    private sealed class FakeCapacity : IProviderCapacityResolver
+    {
+        private readonly int? _capacity;
+
+        public FakeCapacity(int? capacity)
+        {
+            _capacity = capacity;
+        }
+
+        public Task<int?> GetMaxConcurrencyAsync(
+            InferenceTarget target,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(_capacity);
+    }
+}
