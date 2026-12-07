@@ -30,6 +30,11 @@ obj/
 # Freebuff project marker
 .freebuff/
 
+# Local secrets and per-machine configuration. Keep the placeholder example.
+.env
+.env.*
+!.env.example
+
 # OS / editors
 .DS_Store
 Thumbs.db
