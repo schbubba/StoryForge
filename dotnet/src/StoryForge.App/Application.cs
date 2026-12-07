@@ -19,6 +19,7 @@ using StoryForge.Core.Qa;
 using StoryForge.Core.Revisions;
 using StoryForge.Core.Story;
 using StoryForge.Core.Tools;
+using StoryForge.Core.Voice;
 
 namespace StoryForge.App;
 
@@ -117,6 +118,15 @@ public static class Application
         + "      [--format markdown|fountain] [--platform <name>] [--marker <text>]\n"
         + "      [--no-credits] [--projects <dir>]\n"
         + "  StoryForge.App web [--projects <dir>] [--port <n>]\n"
+        + "  StoryForge.App voice cast set --project <slug> --character <id>\n"
+        + "      --engine <id> --voice <id> [--rate <n>] [--pitch <n>] [--loudness <n>]\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App voice cast show --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App voice lexicon set --project <slug> --term <text>\n"
+        + "      --replacement <text> [--projects <dir>]\n"
+        + "  StoryForge.App voice lexicon show --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App voice render --project <slug> --outline <id>\n"
+        + "      (--line <line-id> | --all) [--episode <slug>] [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -277,6 +287,13 @@ public static class Application
         + "interruption. revision repair --discard-pending abandons a pending decision\n"
         + "that cannot be applied.\n"
         + "\n"
+        + "voice manages the project's voice cast and pronunciation lexicon, then\n"
+        + "renders dialogue line by line through the inference media contract. Speech,\n"
+        + "pitch and loudness normalization happen in the Python service; render stores\n"
+        + "each WAV under media/, links it to its scene, and rewrites voice/manifest.json.\n"
+        + "Identical text with identical voice parameters is reused from cache. An\n"
+        + "uncast character or an unknown speaker is reported with its line id.\n"
+        + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
         + "every family and head. With --artifact it lists every stored version and the\n"
@@ -403,6 +420,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "tool")
         {
             return await RunToolAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "voice")
+        {
+            return await RunVoiceAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -1895,6 +1917,107 @@ public static class Application
                     $"Cannot run '{args[0]}': {exception.Message}")
                 .ConfigureAwait(false);
             return 3;
+        }
+    }
+
+    private static async Task<int> RunVoiceAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = VoiceCommandArguments.Parse(args);
+        if (parsed.Action == VoiceAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            cancellation.Cancel();
+        };
+
+        Console.CancelKeyPress += onCancel;
+        try
+        {
+            var command = new VoiceCommand(
+                host.Services.GetRequiredService<IInferenceServiceClient>(),
+                host.Services.GetRequiredService<ProjectWorkspaceResolver>(),
+                host.Services.GetRequiredService<TimeProvider>());
+
+            return parsed.Action switch
+            {
+                VoiceAction.CastSet => await command
+                    .CastSetAsync(
+                        parsed.ProjectId!,
+                        new VoiceCastEntry
+                        {
+                            CharacterId = parsed.CharacterId!,
+                            Engine = parsed.Engine!,
+                            VoiceId = parsed.VoiceId!,
+                            Rate = parsed.Rate ?? 1.0,
+                            Pitch = parsed.Pitch ?? 0.0,
+                            LoudnessDbfs = parsed.Loudness ?? -18.0,
+                        },
+                        output,
+                        cancellation.Token)
+                    .ConfigureAwait(false),
+                VoiceAction.CastShow => await command
+                    .CastShowAsync(parsed.ProjectId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                VoiceAction.LexiconSet => await command
+                    .LexiconSetAsync(
+                        parsed.ProjectId!,
+                        parsed.Term!,
+                        parsed.Replacement!,
+                        output,
+                        cancellation.Token)
+                    .ConfigureAwait(false),
+                VoiceAction.LexiconShow => await command
+                    .LexiconShowAsync(parsed.ProjectId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                VoiceAction.Render => await command
+                    .RenderAsync(
+                        parsed.ProjectId!,
+                        parsed.EpisodeId,
+                        parsed.OutlineId!,
+                        parsed.LineId,
+                        parsed.AllLines,
+                        output,
+                        cancellation.Token)
+                    .ConfigureAwait(false),
+                _ => throw new InvalidOperationException(
+                    $"Unhandled voice action {parsed.Action}."),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            return 130;
+        }
+        catch (InvalidDataException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 3;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 4;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
         }
     }
 

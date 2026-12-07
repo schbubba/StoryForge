@@ -743,6 +743,21 @@ nodes linked to the input scene. Each result records the engine, model version,
 parameters, seed, licence and every input content hash. The artifact reader
 resolves those nodes to a path and metadata, never to base64 in memory.
 
+The `voice` command family casts a project's characters, keeps a pronunciation
+lexicon, and renders dialogue line by line. `voice cast set --project <id>
+--character <id> --engine kokoro --voice af_heart` stores `voices.json`;
+`voice lexicon set --project <id> --term <text> --replacement <text>` stores
+`lexicon.json`. `voice render --project <id> --outline <id> --all` (or `--line
+<line-id>`) extracts `character: line` dialogue from the generated scenes,
+applies the lexicon, resolves exactly one cast voice per character, and sends each
+line to the Python service. The returned WAV is stored under `media/<asset-id>/`,
+linked to its scene, and recorded in `voice/manifest.json`; identical text with
+identical voice parameters is reused from that manifest without a second request.
+An uncast character or an unknown speaker is reported with its line id and does
+not stop the other lines. Speech synthesis, pitch and loudness normalization run
+only in Python; install the optional `kokoro` and `soundfile` packages there for
+the real engine, otherwise use `--engine fake-speech` explicitly.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

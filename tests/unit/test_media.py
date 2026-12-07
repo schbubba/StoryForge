@@ -180,7 +180,11 @@ def test_fake_engines_are_deterministic_and_match_their_modality():
         (MediaModality.IMAGE, {"width": 640, "height": 360}),
         (
             MediaModality.SPEECH,
-            {"text": "Mara: hello", "voice_id": "mara", "duration_seconds": 1.5},
+            {
+                "text": "Mara: hello",
+                "voice_id": "af_heart",
+                "duration_seconds": 1.5,
+            },
         ),
         (MediaModality.MUSIC, {"duration_seconds": 2.0}),
         (MediaModality.SOUND_EFFECT, {"duration_seconds": 0.5}),
@@ -206,7 +210,7 @@ def test_service_records_complete_provenance():
     request = media_request(
         MediaModality.SPEECH,
         text="Mara: hello",
-        voice_id="mara",
+        voice_id="af_heart",
         duration_seconds=1.5,
         seed=41,
     )
@@ -221,7 +225,7 @@ def test_service_records_complete_provenance():
     assert provenance.licence == "CC0-1.0"
     assert provenance.seed == 41
     assert provenance.inputs == request.inputs
-    assert provenance.parameters["voice_id"] == "mara"
+    assert provenance.parameters["voice_id"] == "af_heart"
     assert provenance.parameters["duration_seconds"] == "1.5"
     assert provenance.completed_at >= provenance.started_at
     assert response.artifacts[0].artifact_type is MediaArtifactType.AUDIO
