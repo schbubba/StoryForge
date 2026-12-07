@@ -25,11 +25,13 @@ public sealed class ProjectMediaRunner
     private readonly MediaArtifactStore _store;
     private readonly string _projectDirectory;
     private readonly TimeProvider _clock;
+    private readonly IArtifactGraphStore? _artifacts;
 
     public ProjectMediaRunner(
         IInferenceServiceClient client,
         string projectDirectory,
-        TimeProvider clock)
+        TimeProvider clock,
+        IArtifactGraphStore? artifacts = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
@@ -39,6 +41,7 @@ public sealed class ProjectMediaRunner
         _projectDirectory = projectDirectory;
         _clock = clock;
         _store = new MediaArtifactStore(clock);
+        _artifacts = artifacts;
     }
 
     public async Task<MediaRunOutcome> RunAsync(
@@ -286,7 +289,8 @@ public sealed class ProjectMediaRunner
         IReadOnlyList<MediaAssetRecord> assets,
         CancellationToken cancellationToken)
     {
-        var repository = new ArtifactGraphRepository(database);
+        var repository = _artifacts
+            ?? new ArtifactGraphRepository(database);
         var projectId = await ReadProjectIdAsync(database, cancellationToken)
             .ConfigureAwait(false);
 

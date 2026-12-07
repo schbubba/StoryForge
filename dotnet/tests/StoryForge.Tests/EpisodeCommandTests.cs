@@ -2,9 +2,11 @@ using System.Text.Json.Nodes;
 using InferencePlatform.Contracts.Models;
 using StoryForge.App;
 using StoryForge.App.Storage;
+using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Context;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Projects;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -206,6 +208,77 @@ public sealed class EpisodeCommandTests
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
                 () => store.LoadAssemblyAsync(stored.Directory));
             Assert.Contains("retired-v0", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Generate_records_the_scene_node_linked_to_the_plan()
+    {
+        var root = NewRoot();
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            var storedProject = await projects.CreateAsync("demo", "Demo");
+            await projects.SaveHierarchyAsync("demo", new ProjectHierarchy(
+                storedProject.Project,
+                Array.Empty<Series>(),
+                Array.Empty<Season>(),
+                Array.Empty<Episode>()));
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", null, forWriting: true);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory }, clock);
+            var stored = await store.SaveOutlineStageAsync(
+                SampleData.BriefWithoutLength(),
+                SampleData.Outline(),
+                OutlineReview.Draft,
+                GenerationStageProvenance.ForDeterministic(
+                    GenerationStageKind.Outline,
+                    EpisodePromptBuilder.OutlineVersion,
+                    new string('a', 64),
+                    SampleData.Now,
+                    new[] { ArtifactTypes.Outline }),
+                workspace.DraftScope(),
+                new[] { "mara" },
+                Array.Empty<string>(),
+                Array.Empty<string>());
+            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            var artifacts = new ArtifactGraphRepository(
+                new ProjectDatabase(workspace.Project.Directory));
+            var command = new EpisodeCommand(
+                new FakeOutlineService(),
+                clock,
+                drafting: new FakeDraftingService(
+                    Array.Empty<EpisodeDraftEvent>(),
+                    sceneText: scene => $"Mara Vance speaks in scene {scene.Number}."));
+
+            await command.PlanAsync(
+                stored.Directory, store, TextWriter.Null, artifacts: artifacts);
+            await command.GenerateAsync(
+                stored.Directory,
+                "scene-01",
+                new InferenceTarget(),
+                store,
+                TextWriter.Null,
+                artifacts: artifacts);
+
+            var graph = await artifacts.LoadAsync();
+            var sceneNode = Assert.Single(
+                graph.Nodes, node => node.ArtifactType == ArtifactTypes.Scene);
+            Assert.Equal(
+                DraftArtifactFamily.For(null, "scene-1"), sceneNode.Ref.ArtifactId);
+            Assert.Equal(Path.GetFileName(stored.Directory), sceneNode.RecordId);
+            var planNode = Assert.Single(
+                graph.Nodes, node => node.ArtifactType == ArtifactTypes.ScenePlan);
+            Assert.Contains(
+                planNode.Ref.ToString(),
+                graph.Inputs(sceneNode.Ref).Select(edge => edge.Parent.ToString()));
         }
         finally
         {

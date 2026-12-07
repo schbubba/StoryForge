@@ -1,9 +1,11 @@
+using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Shots;
 
 namespace StoryForge.App;
 
@@ -19,6 +21,7 @@ public sealed class EpisodeCommand
     private readonly EpisodeContextProvider? _contexts;
     private readonly IEpisodeDraftingService? _drafting;
     private readonly DraftLinter _linter;
+    private readonly IInferenceServiceClient? _inference;
 
     public EpisodeCommand(
         IEpisodeOutlineService outlines,
@@ -26,7 +29,8 @@ public sealed class EpisodeCommand
         ProjectWorkspaceResolver? workspaces = null,
         EpisodeContextProvider? contexts = null,
         IEpisodeDraftingService? drafting = null,
-        DraftLinter? linter = null)
+        DraftLinter? linter = null,
+        IInferenceServiceClient? inference = null)
     {
         ArgumentNullException.ThrowIfNull(outlines);
         ArgumentNullException.ThrowIfNull(clock);
@@ -37,6 +41,7 @@ public sealed class EpisodeCommand
         _contexts = contexts;
         _drafting = drafting;
         _linter = linter ?? new DraftLinter();
+        _inference = inference;
     }
 
     /// <summary>Generates and stores a draft outline.</summary>
@@ -266,6 +271,298 @@ public sealed class EpisodeCommand
     }
 
     /// <summary>
+    /// Derives and stores a deterministic shot list from the approved scene plan.
+    /// The project's style bible is required, and the scene plan must already be
+    /// recorded in the project graph.
+    /// </summary>
+    public async Task<int> PlanShotsAsync(
+        string id,
+        ProjectWorkspace workspace,
+        DraftStore store,
+        IArtifactGraphStore artifacts,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(artifacts);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var (outline, scenePlan) = await LoadShotsSourceAsync(id, store, cancellationToken)
+            .ConfigureAwait(false);
+        var style = await new StyleBibleStore(workspace.Project.Directory)
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var plan = ShotPlanBuilder.Create(scenePlan.Plan, style.Bible);
+        var scenePlanRef = await FindScenePlanRefAsync(
+                artifacts, outline, scenePlan.Plan, cancellationToken)
+            .ConfigureAwait(false);
+        var stored = await new ShotPlanStore()
+            .SaveAsync(outline.Directory, plan, cancellationToken)
+            .ConfigureAwait(false);
+
+        await new ShotPlanRecorder(artifacts, _clock)
+            .RecordAsync(
+                workspace.Project.Project.Id,
+                workspace.Episode?.Id,
+                Path.GetFileName(outline.Directory),
+                plan,
+                scenePlan.Plan,
+                scenePlanRef,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync($"outline={outline.Directory}").ConfigureAwait(false);
+        await output.WriteLineAsync($"shotPlan={stored.Path}").ConfigureAwait(false);
+        await output.WriteLineAsync($"shots={plan.Shots.Count}").ConfigureAwait(false);
+        await output.WriteLineAsync($"planHash={plan.Hash()}").ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>
+    /// Generates one still per planned shot, or one selected shot. A failed shot
+    /// is reported with its id and does not stop the rest of the list.
+    /// </summary>
+    public async Task<int> GenerateStillsAsync(
+        string id,
+        ProjectWorkspace workspace,
+        DraftStore store,
+        IArtifactGraphStore artifacts,
+        string? shotId,
+        bool allShots,
+        string? engine,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(artifacts);
+        ArgumentNullException.ThrowIfNull(output);
+
+        if (_inference is null)
+        {
+            throw new InvalidOperationException(
+                "Media generation support is not configured for this episode command.");
+        }
+
+        var (outline, scenePlan) = await LoadShotsSourceAsync(id, store, cancellationToken)
+            .ConfigureAwait(false);
+        var style = await new StyleBibleStore(workspace.Project.Directory)
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var storedShots = await new ShotPlanStore()
+            .LoadAsync(outline.Directory, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(
+            storedShots.Plan.ScenePlanHash,
+            ShotPlanBuilder.ScenePlanHash(scenePlan.Plan),
+            StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The stored shot plan was built from another scene plan; run "
+                + "'episode shots plan' again.");
+        }
+
+        if (!string.Equals(
+            storedShots.Plan.StyleBibleHash, style.Hash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The style bible changed after the shot plan was written; run "
+                + "'episode shots plan' again.");
+        }
+
+        var scenePlanRef = await FindScenePlanRefAsync(
+                artifacts, outline, scenePlan.Plan, cancellationToken)
+            .ConfigureAwait(false);
+        var recorded = await new ShotPlanRecorder(artifacts, _clock)
+            .RecordAsync(
+                workspace.Project.Project.Id,
+                workspace.Episode?.Id,
+                Path.GetFileName(outline.Directory),
+                storedShots.Plan,
+                scenePlan.Plan,
+                scenePlanRef,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var result = await new ProjectStillsRunner(
+                _inference,
+                workspace.Project.Directory,
+                _clock)
+            .RunAsync(
+                storedShots.Plan,
+                style.Bible,
+                recorded,
+                workspace.Episode?.Id,
+                shotId,
+                allShots,
+                engine,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var shot in result.Shots)
+        {
+            var line = $"shot={shot.ShotId} status={shot.Status}";
+            if (shot.Run?.ResultPath is string resultPath)
+            {
+                line += $" result={resultPath}";
+            }
+
+            if (shot.Error is not null)
+            {
+                line += $" error={shot.Error}";
+            }
+
+            await output.WriteLineAsync(line).ConfigureAwait(false);
+        }
+
+        return result.FailedCount == 0 ? 0 : 3;
+    }
+
+    /// <summary>
+    /// Sets the project's style bible, or prints the stored one when no field is
+    /// given. Missing fields are taken from the stored bible.
+    /// </summary>
+    public async Task<int> StyleAsync(
+        ProjectWorkspace workspace,
+        string? visualStyle,
+        string? palette,
+        string? era,
+        string? aspectRatio,
+        IReadOnlyList<string> references,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var store = new StyleBibleStore(workspace.Project.Directory);
+        var existing = store.Exists()
+            ? (await store.LoadAsync(cancellationToken).ConfigureAwait(false)).Bible
+            : null;
+        var setting = visualStyle is not null
+            || palette is not null
+            || era is not null
+            || aspectRatio is not null
+            || references.Count > 0;
+
+        if (!setting)
+        {
+            var stored = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
+            await WriteStyleAsync(stored, output).ConfigureAwait(false);
+            return 0;
+        }
+
+        var bible = new ProjectStyleBible
+        {
+            VisualStyle = visualStyle ?? existing?.VisualStyle
+                ?? throw new InvalidDataException(
+                    "Option '--style' is required when no style bible exists."),
+            Palette = palette ?? existing?.Palette
+                ?? throw new InvalidDataException(
+                    "Option '--palette' is required when no style bible exists."),
+            Era = era ?? existing?.Era
+                ?? throw new InvalidDataException(
+                    "Option '--era' is required when no style bible exists."),
+            AspectRatio = aspectRatio ?? existing?.AspectRatio
+                ?? throw new InvalidDataException(
+                    "Option '--aspect' is required when no style bible exists."),
+            CharacterReferences = references.Count > 0
+                ? references.Select(ParseReference).ToArray()
+                : existing?.CharacterReferences ?? Array.Empty<CharacterReference>(),
+        };
+
+        var saved = await store.SaveAsync(bible, cancellationToken).ConfigureAwait(false);
+        await WriteStyleAsync(saved, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    private static async Task WriteStyleAsync(StoredStyleBible stored, TextWriter output)
+    {
+        await output.WriteLineAsync($"styleBible={stored.Path}").ConfigureAwait(false);
+        await output.WriteLineAsync($"hash={stored.Hash}").ConfigureAwait(false);
+        await output.WriteLineAsync($"visualStyle={stored.Bible.VisualStyle}")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync($"palette={stored.Bible.Palette}").ConfigureAwait(false);
+        await output.WriteLineAsync($"era={stored.Bible.Era}").ConfigureAwait(false);
+        await output.WriteLineAsync($"aspectRatio={stored.Bible.AspectRatio}")
+            .ConfigureAwait(false);
+        foreach (var reference in stored.Bible.CharacterReferences)
+        {
+            await output.WriteLineAsync(
+                    $"reference={reference.CharacterId}:{reference.ImagePath}")
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static CharacterReference ParseReference(string value)
+    {
+        var separator = value.IndexOf('=', StringComparison.Ordinal);
+        if (separator <= 0 || separator == value.Length - 1)
+        {
+            throw new InvalidDataException(
+                $"Reference '{value}' must be '<character-id>=<project-relative-path>'.");
+        }
+
+        return new CharacterReference
+        {
+            CharacterId = value[..separator].Trim(),
+            ImagePath = value[(separator + 1)..].Trim(),
+        };
+    }
+
+    private static async Task<(StoredEpisodeOutline Outline, StoredEpisodeScenePlan ScenePlan)>
+        LoadShotsSourceAsync(
+            string id,
+            DraftStore store,
+            CancellationToken cancellationToken)
+    {
+        var outline = await store.LoadOutlineAsync(id, cancellationToken)
+            .ConfigureAwait(false);
+        if (outline.Review.Status != OutlineReviewStatus.Approved)
+        {
+            throw new InvalidDataException(
+                $"Outline '{Path.GetFileName(outline.Directory)}' is "
+                + $"{outline.Review.Status.ToString().ToLowerInvariant()}; approve it "
+                + "before planning shots.");
+        }
+
+        var scenePlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(
+            scenePlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("The stored scene plan does not match the outline.");
+        }
+
+        return (outline, scenePlan);
+    }
+
+    private static async Task<ArtifactRef> FindScenePlanRefAsync(
+        IArtifactGraphStore artifacts,
+        StoredEpisodeOutline outline,
+        EpisodeScenePlan plan,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = await artifacts.LoadSnapshotAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var recordId = Path.GetFileName(outline.Directory);
+        var hash = ShotPlanBuilder.ScenePlanHash(plan);
+        var node = snapshot.Graph.Nodes.FirstOrDefault(candidate =>
+            string.Equals(candidate.ArtifactType, ArtifactTypes.ScenePlan, StringComparison.Ordinal)
+            && string.Equals(candidate.RecordId, recordId, StringComparison.Ordinal)
+            && string.Equals(candidate.ContentHash, hash, StringComparison.Ordinal));
+
+        return node?.Ref
+            ?? throw new InvalidDataException(
+                "The scene plan is not recorded in the project graph; run "
+                + "'episode plan --project <id>' first.");
+    }
+
+    /// <summary>
     /// Generates missing scenes in plan order, or regenerates one selected scene.
     /// Completed scenes are skipped, so a later failure never discards them.
     /// </summary>
@@ -275,7 +572,8 @@ public sealed class EpisodeCommand
         InferenceTarget target,
         DraftStore store,
         TextWriter output,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IArtifactGraphStore? artifacts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(target);
@@ -375,6 +673,21 @@ public sealed class EpisodeCommand
             var stored = await store
                 .SaveSceneAsync(outline, scene, draft, provenance, cancellationToken)
                 .ConfigureAwait(false);
+            if (artifacts is not null
+                && outline.Scope.ProjectId is string projectId)
+            {
+                await new EpisodeArtifactRecorder(artifacts, _clock)
+                    .RecordSceneAsync(
+                        projectId,
+                        outline.Scope,
+                        outline,
+                        storedPlan.Plan,
+                        scene,
+                        stored.Text,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             existing[scene.Id] = stored.Text;
 
             await output.WriteLineAsync(

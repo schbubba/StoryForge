@@ -194,6 +194,15 @@ public static class Application
         + "writes scene-plan.json and scene-plan.md when approved. Use --project to\n"
         + "resolve project drafts and --episode to include story-bible context.\n"
         + "\n"
+        + "episode shots breaks an approved scene plan into a deterministic shot list\n"
+        + "and generates one still per shot through the inference media contract. plan\n"
+        + "writes shots.json and shots.md beside the scene plan and records shotPlan and\n"
+        + "shot nodes; generate continues after a failed shot and reports it with its\n"
+        + "shot id; style sets or prints the project's visual style bible. All three\n"
+        + "require --project; plan and generate also need --outline, and plan requires\n"
+        + "a style bible. generate requires exactly one of --shot <shot-id> to\n"
+        + "regenerate one shot or --all for every shot.\n"
+        + "\n"
         + "draft plans an outline and scene beats, then streams one episode to stdout\n"
         + "and writes drafts/<timestamp>-<id>/ with draft.md, plan-stage.json (plan prompt\n"
         + "version, hash and request provenance), record.json (brief, request parameters,\n"
@@ -1112,7 +1121,8 @@ public static class Application
                             forWriting: parsed.Action is EpisodeAction.Outline
                                 or EpisodeAction.Approve
                                 or EpisodeAction.Reject
-                                or EpisodeAction.Plan,
+                                or EpisodeAction.Plan
+                                or EpisodeAction.Shots,
                             cancellationToken: cancellation.Token)
                         .ConfigureAwait(false);
                 }
@@ -1166,6 +1176,55 @@ public static class Application
                         .ConfigureAwait(false);
                 }
 
+                if (parsed.Action == EpisodeAction.Shots)
+                {
+                    if (workspace is null)
+                    {
+                        throw new InvalidOperationException(
+                            "Episode shots requires a project.");
+                    }
+
+                    var artifacts = new ArtifactGraphRepository(
+                        new ProjectDatabase(workspace.Project.Directory));
+                    return parsed.ShotsAction switch
+                    {
+                        EpisodeShotsAction.Plan => await command
+                            .PlanShotsAsync(
+                                parsed.Id!,
+                                workspace,
+                                store,
+                                artifacts,
+                                output,
+                                cancellation.Token)
+                            .ConfigureAwait(false),
+                        EpisodeShotsAction.Generate => await command
+                            .GenerateStillsAsync(
+                                parsed.Id!,
+                                workspace,
+                                store,
+                                artifacts,
+                                parsed.ShotId,
+                                parsed.AllShots,
+                                parsed.ShotsEngineId,
+                                output,
+                                cancellation.Token)
+                            .ConfigureAwait(false),
+                        EpisodeShotsAction.Style => await command
+                            .StyleAsync(
+                                workspace,
+                                parsed.VisualStyle,
+                                parsed.Palette,
+                                parsed.Era,
+                                parsed.AspectRatio,
+                                parsed.CharacterReferences ?? Array.Empty<string>(),
+                                output,
+                                cancellation.Token)
+                            .ConfigureAwait(false),
+                        _ => throw new InvalidOperationException(
+                            $"Unhandled episode shots action {parsed.ShotsAction}."),
+                    };
+                }
+
                 return parsed.Action switch
                 {
                     EpisodeAction.Show => await command
@@ -1212,7 +1271,11 @@ public static class Application
                                 parsed.Objective),
                             store,
                             output,
-                            cancellation.Token)
+                            cancellation.Token,
+                            workspace is null
+                                ? null
+                                : new ArtifactGraphRepository(new ProjectDatabase(
+                                    workspace.Project.Directory)))
                         .ConfigureAwait(false),
                     EpisodeAction.Assemble => await command
                         .AssembleAsync(parsed.Id!, store, output, cancellation.Token)
