@@ -643,6 +643,29 @@ split by provider, model and prompt version, so changing any of them never
 silently pools incompatible samples. `CanInfluenceRouting` and
 `CanInfluenceApproval` remain false until the minimum sample count is met.
 
+### Human review
+
+```text
+StoryForge.App qa review --id <episode-or-record-id>
+    --decision <approve|reject|revision> --reviewer <name>
+    [--notes <text>] [--scene <scene-id>]
+StoryForge.App qa status --id <episode-or-record-id> [--scene <scene-id>]
+StoryForge.App qa gate --id <episode-or-record-id> [--scene <scene-id>]
+```
+
+Reviews are append-only and bound to the exact artifact hash. With an outline
+id the reviewed artifact is the assembled episode draft, matching `qa report`;
+add `--scene` to review one generated scene. `episode approve` remains the
+separate gate for the outline itself, before a scene plan can be generated.
+`approve` accepts an artifact, while `reject` and `revision` require notes.
+Both record a revision request; the decision keeps them distinguishable. The
+newest decision for the hash is effective. `qa status` prints `pending`,
+`approved`, `rejected`, `revision-requested`, or `stale` once the artifact has
+changed, with the earlier decision as `previous`. `qa gate` is the primitive
+export and publishing must use: it exits `0` only when the current content hash
+is approved and exits `3` otherwise. Regenerating or editing an artifact
+therefore makes an old approval stale instead of silently inheriting it.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

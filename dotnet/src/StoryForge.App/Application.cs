@@ -58,6 +58,13 @@ public static class Application
         + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa calibrate [--min-samples <n>]\n"
         + "      [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa review --id <id> --decision <approve|reject|revision>\n"
+        + "      --reviewer <name> [--notes <text>] [--scene <scene-id>]\n"
+        + "      [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa status --id <id> [--scene <scene-id>]\n"
+        + "      [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa gate --id <id> [--scene <scene-id>]\n"
+        + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -176,8 +183,11 @@ public static class Application
         + "token usage. qa calibrate compares the latest judged draft with its human\n"
         + "rating and prints sample size, bias, agreement and correlation, plus an\n"
         + "explicit minimum-evidence flag. qa rate records a human score bound to\n"
-        + "the artifact content hash, so a later edit cannot inherit it. A report is\n"
-        + "never overwritten; run QA again to add another.\n"
+        + "the artifact content hash, so a later edit cannot inherit it. qa review\n"
+        + "records an append-only human decision bound to the same hash; reject and\n"
+        + "revision decisions require notes. qa status prints the effective decision\n"
+        + "or pending/stale state, and qa gate exits 3 unless the current content is\n"
+        + "approved. A report is never overwritten; run QA again to add another.\n"
         + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
@@ -825,6 +835,8 @@ public static class Application
         builder.Services.AddSingleton<QaTargetReader>();
         builder.Services.AddSingleton<QaReportStore>();
         builder.Services.AddSingleton<QaRatingStore>();
+        builder.Services.AddSingleton<QaReviewStore>();
+        builder.Services.AddSingleton<QaReviewCommand>();
         builder.Services.AddSingleton<QaJudge>();
         builder.Services.AddSingleton<IQaJudge>(
             provider => provider.GetRequiredService<QaJudge>());
@@ -1102,6 +1114,28 @@ public static class Application
                             parsed.Notes,
                             output,
                             cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.Review => await host.Services
+                        .GetRequiredService<QaReviewCommand>()
+                        .ReviewAsync(
+                            store,
+                            parsed.Id!,
+                            parsed.SceneId,
+                            parsed.ReviewDecision!.Value,
+                            parsed.Reviewer!,
+                            parsed.Notes,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.Status => await host.Services
+                        .GetRequiredService<QaReviewCommand>()
+                        .StatusAsync(
+                            store, parsed.Id!, parsed.SceneId, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.Gate => await host.Services
+                        .GetRequiredService<QaReviewCommand>()
+                        .GateAsync(
+                            store, parsed.Id!, parsed.SceneId, output, cancellation.Token)
                         .ConfigureAwait(false),
                     _ => throw new InvalidOperationException(
                         $"Unhandled QA action {parsed.Action}."),
