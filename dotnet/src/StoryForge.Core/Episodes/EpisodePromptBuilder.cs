@@ -254,30 +254,22 @@ public sealed class EpisodePromptBuilder
         StringBuilder user,
         bool compact = false)
     {
-        if (compact)
-        {
-            user.Append("Outline (abbreviated):\n")
-                .Append(Abbreviate(plan.Outline, CompactOutlineCharacters)).Append('\n')
-                .Append('\n');
-
-            for (var index = 0; index < plan.Scenes.Count; index++)
-            {
-                user.Append("Scene ").Append(Invariant(index + 1)).Append(" (abbreviated):\n")
-                    .Append(Abbreviate(plan.Scenes[index], CompactSceneCharacters)).Append('\n')
-                    .Append('\n');
-            }
-
-            return;
-        }
-
-        user.Append("Outline:\n")
-            .Append(plan.Outline).Append('\n')
+        var suffix = compact ? " (abbreviated)" : string.Empty;
+        user.Append("Outline").Append(suffix).Append(":\n")
+            .Append(compact
+                ? Abbreviate(plan.Outline, CompactOutlineCharacters)
+                : plan.Outline)
+            .Append('\n')
             .Append('\n');
 
         for (var index = 0; index < plan.Scenes.Count; index++)
         {
-            user.Append("Scene ").Append(Invariant(index + 1)).Append(":\n")
-                .Append(plan.Scenes[index]).Append('\n')
+            var scene = plan.Scenes[index];
+            user.Append("Scene ").Append(Invariant(index + 1)).Append(suffix).Append(":\n")
+                .Append(compact
+                    ? Abbreviate(scene, CompactSceneCharacters)
+                    : scene)
+                .Append('\n')
                 .Append('\n');
         }
     }

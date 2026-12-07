@@ -257,16 +257,7 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        var errorFindings = initialLint.Findings
-            .Where(finding => finding.Severity == LintSeverity.Error)
-            .ToArray();
-        var lengthFindings = errorFindings
-            .Where(finding => string.Equals(
-                finding.Code, "length_too_short", StringComparison.Ordinal))
-            .ToArray();
-        var typedFindings = errorFindings
-            .Where(finding => finding.IsTypedConstraint)
-            .ToArray();
+        var errorFindings = ErrorFindings(initialLint);
 
         if (initialLint.Passed)
         {
@@ -274,41 +265,31 @@ public sealed class DraftCommand
                 initial, initialLint, EpisodePromptBuilder.Version, null);
         }
 
-        if (typedFindings.Length == 0)
+        if (!errorFindings.Any(finding => finding.IsTypedConstraint))
         {
-            if (lengthFindings.Length > 0)
+            if (!HasLengthFinding(initialLint))
             {
-                return await ExpandLengthAsync(
-                        brief,
-                        plan,
-                        initial,
-                        initialLint,
-                        new List<DraftAttempt>
-                        {
-                            DraftAttempt.Completed(
-                                1,
-                                "initial",
-                                EpisodePromptBuilder.Version,
-                                initial,
-                                initialLint),
-                        },
-                        EpisodePromptBuilder.Version,
-                        nextAttemptNumber: 2,
-                        target,
-                        context,
-                        error,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                return new DraftOutcome(
+                    initial, initialLint, EpisodePromptBuilder.Version, null);
             }
 
-            return new DraftOutcome(
-                initial, initialLint, EpisodePromptBuilder.Version, null);
+            return await ExpandLengthAsync(
+                    brief,
+                    plan,
+                    initial,
+                    initialLint,
+                    new List<DraftAttempt> { InitialAttempt(initial, initialLint) },
+                    EpisodePromptBuilder.Version,
+                    target,
+                    context,
+                    error,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var attempts = new List<DraftAttempt>
         {
-            DraftAttempt.Completed(
-                1, "initial", EpisodePromptBuilder.Version, initial, initialLint),
+            InitialAttempt(initial, initialLint),
         };
 
         var findings = errorFindings
@@ -388,7 +369,6 @@ public sealed class DraftCommand
                 repairLint,
                 attempts,
                 EpisodePromptBuilder.RepairVersion,
-                nextAttemptNumber: 3,
                 target,
                 context,
                 error,
@@ -409,7 +389,6 @@ public sealed class DraftCommand
         LintReport initialLint,
         List<DraftAttempt> attempts,
         string promptVersion,
-        int nextAttemptNumber,
         InferenceTarget target,
         EpisodeContextBundle? context,
         TextWriter error,
@@ -419,6 +398,7 @@ public sealed class DraftCommand
         var lint = initialLint;
         var currentPromptVersion = promptVersion;
         var targetWords = brief.Length?.WordsAt(EpisodeLength.DefaultWordsPerMinute);
+        var nextAttemptNumber = attempts.Count + 1;
         var lastAttempt = nextAttemptNumber + 1;
 
         for (var attempt = nextAttemptNumber; attempt <= lastAttempt; attempt++)
@@ -504,6 +484,9 @@ public sealed class DraftCommand
         return new DraftOutcome(current, lint, currentPromptVersion, attempts);
     }
 
+    private static DraftAttempt InitialAttempt(EpisodeDraft draft, LintReport lint) =>
+        DraftAttempt.Completed(1, "initial", EpisodePromptBuilder.Version, draft, lint);
+
     private static bool HasLengthFinding(LintReport lint) =>
         lint.Findings.Any(finding =>
             finding.Severity == LintSeverity.Error
@@ -537,15 +520,6 @@ public sealed class DraftCommand
         if (candidateErrors.Length != currentErrors.Length)
         {
             return candidateErrors.Length < currentErrors.Length;
-        }
-
-        var candidateTruncated = candidateErrors.Any(finding =>
-            string.Equals(finding.Code, "truncated", StringComparison.Ordinal));
-        var currentTruncated = currentErrors.Any(finding =>
-            string.Equals(finding.Code, "truncated", StringComparison.Ordinal));
-        if (candidateTruncated != currentTruncated)
-        {
-            return !candidateTruncated;
         }
 
         return candidate.WordCount > current.WordCount;
