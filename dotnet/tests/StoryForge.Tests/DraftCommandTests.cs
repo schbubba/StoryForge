@@ -8,6 +8,7 @@ using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Story;
+using StoryForge.Core.Tools;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -126,6 +127,81 @@ public sealed class DraftCommandTests
                 workspace.DraftsDirectory,
                 error.ToString(),
                 StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Project_draft_runs_character_extraction_without_touching_the_draft()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), $"storyforge-project-tools-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var store = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await store.CreateAsync("demo", "Demo");
+            await new ProjectHierarchyCommand(store, clock).CreateEpisodeAsync(
+                "demo", "episode-1", "Episode One", null, null, TextWriter.Null);
+            await store.SaveStoryBibleAsync("demo", StoryBible.Create(new[]
+            {
+                Character.Create("mara", "Mara", SampleData.Now),
+            }));
+            var workspace = await new ProjectWorkspaceResolver(store)
+                .ResolveAsync("demo", "episode-1", forWriting: true);
+            var draftStore = new DraftStore(
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory }, clock);
+            var repository = new ArtifactGraphRepository(
+                new ProjectDatabase(workspace.Project.Directory));
+            var command = new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(
+                        SampleData.Draft(BriefFile.Parse(BriefJson)) with
+                        {
+                            Text = "Mara waits for the final call.",
+                        }),
+                }),
+                new FakePlanningService(SampleData.Plan()),
+                new DraftLinter(),
+                draftStore);
+            var toolRunner = new ProjectToolRunner(
+                new StoryToolCatalog(new IStoryTool[] { new CharacterExtractionTool() }),
+                new StoryToolRunner(clock),
+                workspace.Project.Directory,
+                clock);
+            var error = new StringWriter();
+
+            var exitCode = await command.ExecuteAsync(
+                BriefFile.Parse(BriefJson),
+                new InferenceTarget(),
+                draftStore,
+                workspace.DraftScope(),
+                new DraftArtifactRecorder(repository),
+                context: null,
+                new StringWriter(),
+                error,
+                toolRunner: toolRunner);
+
+            Assert.Equal(0, exitCode);
+            var graph = await repository.LoadAsync();
+            Assert.True(
+                graph.Versions("episode-1:toolResult").Count == 1,
+                error.ToString());
+            var toolResult = Assert.Single(graph.Versions("episode-1:toolResult"));
+            Assert.Contains(
+                "episode-1:episodeDraft@1",
+                graph.Inputs(toolResult.Ref).Select(edge => edge.Parent.ToString()));
+            Assert.Contains("tool=character-extraction status=succeeded", error.ToString());
+            Assert.True(Directory.Exists(Path.Combine(
+                workspace.Project.Directory, ToolResultStore.DirectoryName)));
         }
         finally
         {

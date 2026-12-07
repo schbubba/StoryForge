@@ -3,9 +3,11 @@ using System.Text.Json;
 using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Tools;
 
 namespace StoryForge.App;
 
@@ -16,6 +18,8 @@ namespace StoryForge.App;
 /// </summary>
 public sealed class DraftCommand
 {
+    private const string CharacterExtractionToolId = "character-extraction";
+
     private readonly IEpisodeDraftingService _drafting;
     private readonly EpisodeGenerationPipeline _pipeline;
     private readonly DraftLinter _linter;
@@ -116,10 +120,11 @@ public sealed class DraftCommand
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken = default,
-        DraftJobCheckpoint? checkpoint = null) =>
+        DraftJobCheckpoint? checkpoint = null,
+        ProjectToolRunner? toolRunner = null) =>
         ExecuteCoreAsync(
             brief, target, store, scope, artifacts, context,
-            output, error, cancellationToken, checkpoint);
+            output, error, cancellationToken, checkpoint, toolRunner);
 
     private async Task<int> ExecuteCoreAsync(
         EpisodeBrief brief,
@@ -131,7 +136,8 @@ public sealed class DraftCommand
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken,
-        DraftJobCheckpoint? checkpoint = null)
+        DraftJobCheckpoint? checkpoint = null,
+        ProjectToolRunner? toolRunner = null)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(target);
@@ -270,9 +276,54 @@ public sealed class DraftCommand
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
-            await store
+            stored = await store
                 .AttachArtifactAsync(stored, scope, artifactPlan.Ref, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        if (toolRunner is not null
+            && stored.Record.ArtifactId is string artifactId
+            && stored.Record.ArtifactVersion is int artifactVersion)
+        {
+            try
+            {
+                var toolOutcome = await toolRunner
+                    .RunAsync(
+                        CharacterExtractionToolId,
+                        new StoryToolInput
+                        {
+                            ArtifactId = artifactId,
+                            Version = artifactVersion,
+                            ArtifactType = scope.ArtifactType,
+                            ContentHash = ArtifactContentHash.OfText(outcome.Draft.Text),
+                        },
+                        outcome.Draft.Text,
+                        scope.EpisodeId,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                await error.WriteLineAsync(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"tool={toolOutcome.ToolId} status={toolOutcome.Status} "
+                        + $"result={toolOutcome.ResultRef?.ToString() ?? "unrecorded"} "
+                        + $"file={toolOutcome.ResultPath ?? "none"} "
+                        + $"media={toolOutcome.MediaRefs?.Count ?? 0}"))
+                    .ConfigureAwait(false);
+                if (toolOutcome.Error is not null)
+                {
+                    await error.WriteLineAsync(toolOutcome.Error).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                await error.WriteLineAsync(
+                        $"tool={CharacterExtractionToolId} status=unavailable "
+                        + $"error={exception.Message}")
+                    .ConfigureAwait(false);
+            }
         }
 
         if (checkpoint?.DraftCompleted is { } draftCompleted)
