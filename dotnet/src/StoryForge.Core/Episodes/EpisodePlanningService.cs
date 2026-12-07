@@ -1,6 +1,7 @@
 using System.Text.Json;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Context;
 
 namespace StoryForge.Core.Episodes;
 
@@ -40,13 +41,14 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
     public async Task<EpisodeArtifacts> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
 
         var request = new InferenceRequest
         {
-            Messages = _promptBuilder.BuildPlan(brief),
+            Messages = _promptBuilder.BuildPlan(brief, context),
             Model = target?.ModelId,
             Provider = target?.ProviderId,
             Parameters = new GenerationParameters
@@ -83,7 +85,7 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
         // generated plan cannot fit the prompt that will consume it.
         try
         {
-            _ = _promptBuilder.Build(brief, plan);
+            _ = _promptBuilder.Build(brief, plan, context);
         }
         catch (ArgumentException exception)
         {

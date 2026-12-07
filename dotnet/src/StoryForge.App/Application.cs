@@ -289,6 +289,7 @@ public static class Application
             builder.Services.AddSingleton<ProjectValidator>();
             builder.Services.AddSingleton<ProjectValidateCommand>();
             builder.Services.AddSingleton<EpisodeContextAssembler>();
+            builder.Services.AddSingleton<EpisodeContextProvider>();
             builder.Services.AddSingleton<ProjectContextCommand>();
 
             using var host = builder.Build();
@@ -325,6 +326,25 @@ public static class Application
                         .ConfigureAwait(false);
                 }
 
+                EpisodeContextBundle? draftContext = null;
+                if (parsed.Kind == CommandKind.Draft
+                    && draftBrief is not null
+                    && workspace?.Episode is not null)
+                {
+                    // Project-scoped drafting is grounded in the same assembled
+                    // context that `project context` exposes. Flat drafts keep
+                    // their brief-only prompt, and a project draft without an
+                    // episode has no episode context to assemble.
+                    draftContext = await host.Services
+                        .GetRequiredService<EpisodeContextProvider>()
+                        .LoadAsync(
+                            draftBrief,
+                            workspace.Project.Project.Id,
+                            workspace.Episode,
+                            cancellation.Token)
+                        .ConfigureAwait(false);
+                }
+
                 var draftStore = workspace is null
                     ? host.Services.GetRequiredService<DraftStore>()
                     : new DraftStore(
@@ -347,6 +367,7 @@ public static class Application
                             draftStore,
                             draftScope,
                             DraftArtifacts(),
+                            draftContext,
                             output,
                             error,
                             cancellation.Token)

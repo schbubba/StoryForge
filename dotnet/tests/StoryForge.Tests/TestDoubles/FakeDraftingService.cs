@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using StoryForge.Core.Context;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.Tests.TestDoubles;
@@ -29,6 +30,8 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 
     public InferenceTarget? LastTarget { get; private set; }
 
+    public EpisodeContextBundle? LastContext { get; private set; }
+
     public EpisodeBrief? LastRepairBrief { get; private set; }
 
     public EpisodeArtifacts? LastRepairPlan { get; private set; }
@@ -39,16 +42,20 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
 
     public InferenceTarget? LastRepairTarget { get; private set; }
 
+    public EpisodeContextBundle? LastRepairContext { get; private set; }
+
     public async IAsyncEnumerable<EpisodeDraftEvent> DraftAsync(
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         DraftCallCount++;
         LastBrief = brief;
         LastPlan = plan;
         LastTarget = target;
+        LastContext = context;
         foreach (var draftEvent in _events)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -63,6 +70,7 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
         EpisodeDraft previousDraft,
         IReadOnlyList<string> findings,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         RepairCallCount++;
@@ -71,6 +79,7 @@ internal sealed class FakeDraftingService : IEpisodeDraftingService
         LastRepairPreviousDraft = previousDraft;
         LastRepairFindings = findings.ToArray();
         LastRepairTarget = target;
+        LastRepairContext = context;
 
         if (_repairFailure is not null)
         {

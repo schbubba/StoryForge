@@ -37,6 +37,26 @@ public sealed class EpisodePlanningServiceTests
     }
 
     [Fact]
+    public async Task Sends_the_assembled_project_context_in_the_planning_prompt()
+    {
+        var client = new FakeInferenceClient
+        {
+            InferenceResult = SampleData.PlanResult(),
+        };
+        var service = CreateService(client);
+        var context = ContextSample.Create();
+
+        await service.PlanAsync(ContextSample.Brief, context: context);
+
+        var request = Assert.IsType<InferenceRequest>(client.LastInferenceRequest);
+        var user = request.Messages[1].Content!;
+        Assert.Contains("Project context:", user, StringComparison.Ordinal);
+        Assert.Contains("Mara Vance (mara)", user, StringComparison.Ordinal);
+        Assert.Contains("Keep the ending quiet.", user, StringComparison.Ordinal);
+        Assert.Equal(1, CountOccurrences(user, "Keep the ending quiet."));
+    }
+
+    [Fact]
     public async Task Uses_structured_output_when_the_service_returns_it()
     {
         var client = new FakeInferenceClient
@@ -153,4 +173,17 @@ public sealed class EpisodePlanningServiceTests
 
     private EpisodePlanningService CreateService(FakeInferenceClient client) =>
         new(client, _promptBuilder, new DraftingOptions());
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
+    }
 }

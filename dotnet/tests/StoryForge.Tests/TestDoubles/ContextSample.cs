@@ -1,0 +1,40 @@
+using StoryForge.Core.Context;
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Projects;
+using StoryForge.Core.Story;
+
+namespace StoryForge.Tests.TestDoubles;
+
+/// <summary>A small assembled episode context shared by prompt and service tests.</summary>
+internal static class ContextSample
+{
+    public static EpisodeBrief Brief { get; } = EpisodeBrief.Create(
+        "The Quiet Part",
+        "A dispatcher waits at the mill.",
+        constraints: new[] { "Keep the ending quiet." },
+        cast: new[] { CastMember.Create("Mara Vance", "Lead") });
+
+    public static EpisodeContextBundle Create()
+    {
+        var project = Project.Create("demo", "Demo", SampleData.Now);
+        var episode = Episode.Create(
+            "episode-one", "Episode One", null, null, SampleData.Now, 1);
+        var hierarchy = new ProjectHierarchy(
+            project,
+            Array.Empty<Series>(),
+            Array.Empty<Season>(),
+            new[] { episode });
+        var mara = Character.Create(
+            "mara",
+            "Mara Vance",
+            SampleData.Now,
+            background: "Eleven years on the night desk.");
+        var bible = StoryBible.Create(
+            new[] { mara },
+            Array.Empty<Location>(),
+            Array.Empty<CanonFact>());
+
+        return new EpisodeContextAssembler().Assemble(
+            Brief, episode, hierarchy, bible);
+    }
+}

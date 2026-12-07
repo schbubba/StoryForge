@@ -53,6 +53,7 @@ public sealed class EpisodeContextBundle
         IReadOnlyList<ContextOmission> omissions,
         IReadOnlyList<ContextUnresolved> unresolved,
         int maxCharacters,
+        string projectText,
         string text)
     {
         Episode = episode;
@@ -64,6 +65,7 @@ public sealed class EpisodeContextBundle
         Omissions = omissions;
         Unresolved = unresolved;
         MaxCharacters = maxCharacters;
+        ProjectText = projectText;
         Text = text;
     }
 
@@ -102,7 +104,14 @@ public sealed class EpisodeContextBundle
     /// <summary>The configured budget in characters.</summary>
     public int MaxCharacters { get; }
 
-    /// <summary>The prompt-ready context text, with no provenance lines.</summary>
+    /// <summary>
+    /// The prompt-ready project context, without brief constraints. Prompt
+    /// builders already render the brief, so including them again would repeat
+    /// the same requirements in two forms.
+    /// </summary>
+    public string ProjectText { get; }
+
+    /// <summary>The complete context text, including brief constraints.</summary>
     public string Text { get; }
 
     /// <summary>Size of <see cref="Text"/> in characters.</summary>

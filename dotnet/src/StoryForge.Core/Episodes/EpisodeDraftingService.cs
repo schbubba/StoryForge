@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Context;
 
 namespace StoryForge.Core.Episodes;
 
@@ -51,13 +52,14 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentNullException.ThrowIfNull(plan);
 
         return StreamAsync(
-            brief, _promptBuilder.Build(brief, plan), target, cancellationToken);
+            brief, _promptBuilder.Build(brief, plan, context), target, cancellationToken);
     }
 
     public IAsyncEnumerable<EpisodeDraftEvent> RepairAsync(
@@ -66,6 +68,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
         EpisodeDraft previousDraft,
         IReadOnlyList<string> findings,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(brief);
@@ -75,7 +78,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
 
         return StreamAsync(
             brief,
-            _promptBuilder.BuildRepair(brief, plan, previousDraft.Text, findings),
+            _promptBuilder.BuildRepair(brief, plan, previousDraft.Text, findings, context),
             target,
             cancellationToken);
     }

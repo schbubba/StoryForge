@@ -3,6 +3,7 @@ using System.Text.Json;
 using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 
@@ -79,7 +80,7 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken = default) =>
         ExecuteCoreAsync(
-            brief, target, store, scope, artifacts: null,
+            brief, target, store, scope, artifacts: null, context: null,
             output, error, cancellationToken);
 
     /// <summary>
@@ -96,7 +97,25 @@ public sealed class DraftCommand
         TextWriter error,
         CancellationToken cancellationToken = default) =>
         ExecuteCoreAsync(
-            brief, target, store, scope, artifacts,
+            brief, target, store, scope, artifacts, context: null,
+            output, error, cancellationToken);
+
+    /// <summary>
+    /// Streams a draft into a project scope with the episode context included in
+    /// planning, drafting and repair prompts.
+    /// </summary>
+    public Task<int> ExecuteAsync(
+        EpisodeBrief brief,
+        InferenceTarget target,
+        DraftStore store,
+        DraftRecordScope scope,
+        DraftArtifactRecorder? artifacts,
+        EpisodeContextBundle? context,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken = default) =>
+        ExecuteCoreAsync(
+            brief, target, store, scope, artifacts, context,
             output, error, cancellationToken);
 
     private async Task<int> ExecuteCoreAsync(
@@ -105,6 +124,7 @@ public sealed class DraftCommand
         DraftStore store,
         DraftRecordScope scope,
         DraftArtifactRecorder? artifacts,
+        EpisodeContextBundle? context,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
@@ -124,14 +144,14 @@ public sealed class DraftCommand
         // for the episode draft. The same plan is persisted unchanged with the
         // record, so the graph never contains a post-draft derivation.
         var plan = await _planning
-            .PlanAsync(brief, target, cancellationToken)
+            .PlanAsync(brief, target, context, cancellationToken)
             .ConfigureAwait(false);
 
         // A typed constraint can trigger a replacement draft, so hold the first
         // attempt back until the final one is known. Briefs without typed
         // constraints keep the normal live stream.
         var initial = await CollectAsync(
-                _drafting.DraftAsync(brief, plan, target, cancellationToken),
+                _drafting.DraftAsync(brief, plan, target, context, cancellationToken),
                 typedConstraintsExist ? null : output,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -146,7 +166,7 @@ public sealed class DraftCommand
 
         var initialLint = _linter.Lint(brief, initial);
         var outcome = await ResolveAsync(
-                brief, plan, initial, initialLint, target, error, cancellationToken)
+                brief, plan, initial, initialLint, target, context, error, cancellationToken)
             .ConfigureAwait(false);
 
         if (typedConstraintsExist)
@@ -227,6 +247,7 @@ public sealed class DraftCommand
         EpisodeDraft initial,
         LintReport initialLint,
         InferenceTarget target,
+        EpisodeContextBundle? context,
         TextWriter error,
         CancellationToken cancellationToken)
     {
@@ -269,7 +290,7 @@ public sealed class DraftCommand
             // output instead of a partial replacement.
             repair = await CollectAsync(
                     _drafting.RepairAsync(
-                        brief, plan, initial, findings, target, cancellationToken),
+                        brief, plan, initial, findings, target, context, cancellationToken),
                     null,
                     cancellationToken)
                 .ConfigureAwait(false);

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Context;
 
 namespace StoryForge.Core.Episodes;
 
@@ -16,28 +17,38 @@ namespace StoryForge.Core.Episodes;
 /// </remarks>
 public sealed class EpisodePromptBuilder
 {
-    /// <summary>Largest assembled prompt accepted, in characters.</summary>
+    /// <summary>Largest assembled flat prompt accepted, in characters.</summary>
     public const int MaxPromptCharacters = 12_000;
+
+    /// <summary>
+    /// Largest assembled prompt accepted when project context is included, in
+    /// characters. The context budget, the generated plan and a previous draft can
+    /// all appear in one repair prompt, so this ceiling leaves room for all three
+    /// instead of rejecting a normal repair.
+    /// </summary>
+    public const int MaxContextPromptCharacters = 24_000;
 
     /// <summary>
     /// Identifier recorded with every initial draft. Bump it whenever the
     /// instructions or the brief rendering change, so results map to a template.
     /// </summary>
-    public const string Version = "episode-v4";
+    public const string Version = "episode-v5";
 
     /// <summary>Identifier recorded when a draft was repaired after typed lint failures.</summary>
-    public const string RepairVersion = "episode-repair-v2";
+    public const string RepairVersion = "episode-repair-v3";
 
     private const string Instructions =
         "You are drafting one episode of an ongoing episodic drama.\n"
-        + "Write the episode as continuous prose that could be read aloud.\n"
+        +         "Write the episode as continuous prose that could be read aloud.\n"
         + "Follow the premise and tone, keep every constraint, and do not introduce events that contradict them.\n"
+        + "When project context is supplied, treat its characters, locations, canon and prior events as authoritative and never contradict them.\n"
         + "Respect the requested length.\n"
         + "Return only the episode text: no title, headings, notes or commentary.";
 
     private const string PlanInstructions =
         "You are planning one episode of an ongoing episodic drama.\n"
         + "Follow the premise and tone, keep every constraint, and do not introduce events that contradict them.\n"
+        + "When project context is supplied, treat its characters, locations, canon and prior events as authoritative and never contradict them.\n"
         + "Return only one JSON object with no markdown fences or commentary.\n"
         + "The object must have exactly these keys:\n"
         + "\"outline\": a concise prose outline of the episode.\n"
@@ -47,24 +58,34 @@ public sealed class EpisodePromptBuilder
 
     /// <summary>Builds the system and user messages for one brief.</summary>
     /// <exception cref="ArgumentException">
-    /// The assembled prompt exceeds <see cref="MaxPromptCharacters"/>; it is
+    /// The assembled prompt exceeds the applicable limit, <see cref="MaxPromptCharacters"/> or
+    /// <see cref="MaxContextPromptCharacters"/> when context is supplied; it is
     /// rejected rather than truncated.
     /// </exception>
-    public IReadOnlyList<ChatMessage> Build(EpisodeBrief brief)
+    public IReadOnlyList<ChatMessage> Build(
+        EpisodeBrief brief,
+        EpisodeContextBundle? context = null)
     {
         ArgumentNullException.ThrowIfNull(brief);
 
-        return Compose(Instructions, BuildBriefText(brief));
+        return Compose(
+            Instructions,
+            BuildBriefText(brief) + ProjectContextText(context),
+            LimitFor(context));
     }
 
     /// <summary>Builds the planning prompt for an episode outline and scene drafts.</summary>
-    public IReadOnlyList<ChatMessage> BuildPlan(EpisodeBrief brief)
+    public IReadOnlyList<ChatMessage> BuildPlan(
+        EpisodeBrief brief,
+        EpisodeContextBundle? context = null)
     {
         ArgumentNullException.ThrowIfNull(brief);
 
         return Compose(
             PlanInstructions,
-            BuildBriefText(brief) + "\nCreate the episode plan now.\n");
+            BuildBriefText(brief) + ProjectContextText(context)
+                + "\nCreate the episode plan now.\n",
+            LimitFor(context));
     }
 
     /// <summary>
@@ -72,23 +93,28 @@ public sealed class EpisodePromptBuilder
     /// The same values are persisted as the run's outline and scene artifacts.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// The plan has no scenes, or the assembled prompt exceeds
-    /// <see cref="MaxPromptCharacters"/>; it is rejected rather than truncated.
+    /// The plan has no scenes, or the assembled prompt exceeds the applicable limit
+    /// (<see cref="MaxPromptCharacters"/> or <see cref="MaxContextPromptCharacters"/>);
+    /// it is rejected rather than truncated.
     /// </exception>
-    public IReadOnlyList<ChatMessage> Build(EpisodeBrief brief, EpisodeArtifacts plan)
+    public IReadOnlyList<ChatMessage> Build(
+        EpisodeBrief brief,
+        EpisodeArtifacts plan,
+        EpisodeContextBundle? context = null)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ValidatePlan(plan);
 
         var user = new StringBuilder()
             .Append(BuildBriefText(brief))
+            .Append(ProjectContextText(context))
             .Append('\n');
         AppendPlanText(plan, user);
         user.Append("Draft the complete episode from this outline and these scene drafts. ")
             .Append("Keep the scene order and every event, and make the result read as continuous prose. ")
             .Append("Return only the episode text: no title, headings, notes or commentary.");
 
-        return Compose(Instructions, user.ToString());
+        return Compose(Instructions, user.ToString(), LimitFor(context));
     }
 
     /// <summary>
@@ -97,24 +123,27 @@ public sealed class EpisodePromptBuilder
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The plan is unusable, no findings were supplied, or the assembled prompt
-    /// exceeds <see cref="MaxPromptCharacters"/>.
+    /// exceeds the applicable limit (<see cref="MaxPromptCharacters"/> or
+    /// <see cref="MaxContextPromptCharacters"/>).
     /// </exception>
     public IReadOnlyList<ChatMessage> BuildRepair(
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         string previousDraft,
-        IReadOnlyList<string> findings)
+        IReadOnlyList<string> findings,
+        EpisodeContextBundle? context = null)
     {
         ValidatePlan(plan);
 
-        return BuildRepairCore(brief, plan, previousDraft, findings);
+        return BuildRepairCore(brief, plan, previousDraft, findings, context);
     }
 
     private static IReadOnlyList<ChatMessage> BuildRepairCore(
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         string previousDraft,
-        IReadOnlyList<string> findings)
+        IReadOnlyList<string> findings,
+        EpisodeContextBundle? context)
     {
         ArgumentNullException.ThrowIfNull(brief);
         ArgumentException.ThrowIfNullOrWhiteSpace(previousDraft);
@@ -127,6 +156,7 @@ public sealed class EpisodePromptBuilder
 
         var user = new StringBuilder()
             .Append(BuildBriefText(brief))
+            .Append(ProjectContextText(context))
             .Append('\n');
 
         AppendPlanText(plan, user);
@@ -145,7 +175,7 @@ public sealed class EpisodePromptBuilder
             .Append("Keep every other brief requirement, the requested length and the same tone. ")
             .Append("Return only the episode text: no title, headings, notes or commentary.");
 
-        return Compose(Instructions, user.ToString());
+        return Compose(Instructions, user.ToString(), LimitFor(context));
     }
 
     private static void ValidatePlan(EpisodeArtifacts plan)
@@ -169,6 +199,14 @@ public sealed class EpisodePromptBuilder
                 "Every planned scene must contain text.", nameof(plan));
         }
     }
+
+    private static string ProjectContextText(EpisodeContextBundle? context) =>
+        context is null
+            ? string.Empty
+            : "Project context:\n" + context.ProjectText + "\n";
+
+    private static int LimitFor(EpisodeContextBundle? context) =>
+        context is null ? MaxPromptCharacters : MaxContextPromptCharacters;
 
     private static void AppendPlanText(EpisodeArtifacts plan, StringBuilder user)
     {
@@ -252,13 +290,16 @@ public sealed class EpisodePromptBuilder
         return user.ToString();
     }
 
-    private static IReadOnlyList<ChatMessage> Compose(string system, string user)
+    private static IReadOnlyList<ChatMessage> Compose(
+        string system,
+        string user,
+        int maxCharacters)
     {
         var total = system.Length + user.Length;
-        if (total > MaxPromptCharacters)
+        if (total > maxCharacters)
         {
             throw new ArgumentException(
-                $"The assembled prompt is {total} characters; the limit is {MaxPromptCharacters}.",
+                $"The assembled prompt is {total} characters; the limit is {maxCharacters}.",
                 nameof(user));
         }
 

@@ -1,3 +1,5 @@
+using StoryForge.Core.Context;
+
 namespace StoryForge.Core.Episodes;
 
 /// <summary>Drafts one episode from a validated brief and its generated plan.</summary>
@@ -20,6 +22,7 @@ public interface IEpisodeDraftingService
         EpisodeBrief brief,
         EpisodeArtifacts plan,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -41,5 +44,6 @@ public interface IEpisodeDraftingService
         EpisodeDraft previousDraft,
         IReadOnlyList<string> findings,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default);
 }

@@ -1,3 +1,4 @@
+using StoryForge.Core.Context;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.Tests.TestDoubles;
@@ -21,14 +22,18 @@ internal sealed class FakePlanningService : IEpisodePlanningService
 
     public InferenceTarget? LastTarget { get; private set; }
 
+    public EpisodeContextBundle? LastContext { get; private set; }
+
     public Task<EpisodeArtifacts> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default)
     {
         PlanCallCount++;
         LastBrief = brief;
         LastTarget = target;
+        LastContext = context;
 
         return _failure is null
             ? Task.FromResult(_plan)
