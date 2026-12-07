@@ -181,8 +181,8 @@ public sealed class EpisodeAssemblyTests
                     "scene-01:line-01", "scene-01", "mara", "We should go.",
                     "asset-line", "audio/line.wav", 2.0),
             },
-            Array.Empty<TimelineMusic>(),
-            Array.Empty<TimelineEffect>());
+            Array.Empty<MusicClip>(),
+            Array.Empty<EffectClip>());
     }
 
     private static async Task<string> CreateProjectAsync(string root)
