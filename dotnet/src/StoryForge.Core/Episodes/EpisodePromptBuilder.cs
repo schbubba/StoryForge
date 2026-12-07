@@ -34,11 +34,17 @@ public sealed class EpisodePromptBuilder
     /// </summary>
     public const string Version = "episode-v7";
 
-    /// <summary>Identifier recorded when a draft was repaired after typed lint failures.</summary>
-    public const string RepairVersion = "episode-repair-v6";
+    /// <summary>Identifier recorded when a draft was repaired or expanded.</summary>
+    public const string RepairVersion = "episode-repair-v7";
 
     /// <summary>Preferred number of words in one planned scene when distributing a target.</summary>
     private const int PreferredWordsPerScene = 140;
+
+    /// <summary>Outline characters kept when a repair prompt must use an abbreviated plan.</summary>
+    private const int CompactOutlineCharacters = 800;
+
+    /// <summary>Scene characters kept when a repair prompt must use an abbreviated plan.</summary>
+    private const int CompactSceneCharacters = 200;
 
     /// <summary>Largest scene count a length plan will ask for without a brief limit.</summary>
     private const int DefaultPlannedScenes = 8;
@@ -128,11 +134,13 @@ public sealed class EpisodePromptBuilder
 
     /// <summary>
     /// Builds a repair prompt that keeps the generated outline and scenes as the
-    /// source of truth for the replacement draft.
+    /// source of truth for the replacement draft. When the full plan would push
+    /// the prompt past the applicable limit, the plan is abbreviated so the
+    /// repair can still run; the previous draft and findings are never truncated.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// The plan is unusable, no findings were supplied, or the assembled prompt
-    /// exceeds the applicable limit (<see cref="MaxPromptCharacters"/> or
+    /// The plan is unusable, no findings were supplied, or even the abbreviated
+    /// prompt exceeds the applicable limit (<see cref="MaxPromptCharacters"/> or
     /// <see cref="MaxContextPromptCharacters"/>).
     /// </exception>
     public IReadOnlyList<ChatMessage> BuildRepair(
@@ -163,12 +171,35 @@ public sealed class EpisodePromptBuilder
             throw new ArgumentException("At least one finding is required.", nameof(findings));
         }
 
+        var limit = LimitFor(context);
+        var full = BuildRepairUser(
+            brief, plan, previousDraft, findings, context, compactPlan: false);
+        if (Instructions.Length + full.Length <= limit)
+        {
+            return Compose(Instructions, full, limit);
+        }
+
+        // A full plan plus a long previous draft can exceed the flat ceiling.
+        // Keep the repair usable by abbreviating the plan instead of failing.
+        var compact = BuildRepairUser(
+            brief, plan, previousDraft, findings, context, compactPlan: true);
+        return Compose(Instructions, compact, limit);
+    }
+
+    private static string BuildRepairUser(
+        EpisodeBrief brief,
+        EpisodeArtifacts plan,
+        string previousDraft,
+        IReadOnlyList<string> findings,
+        EpisodeContextBundle? context,
+        bool compactPlan)
+    {
         var user = new StringBuilder()
             .Append(BuildBriefText(brief))
             .Append(ProjectContextText(context))
             .Append('\n');
 
-        AppendPlanText(plan, user);
+        AppendPlanText(plan, user, compactPlan);
         AppendDraftLengthGuidance(brief, plan.Scenes.Count, user);
         user.Append("The previous draft failed these requirements:\n");
 
@@ -185,7 +216,7 @@ public sealed class EpisodePromptBuilder
             .Append("Keep every other brief requirement, the requested length and the same tone. ")
             .Append("Return only the episode text: no title, headings, notes or commentary.");
 
-        return Compose(Instructions, user.ToString(), LimitFor(context));
+        return user.ToString();
     }
 
     private static void ValidatePlan(EpisodeArtifacts plan)
@@ -218,8 +249,27 @@ public sealed class EpisodePromptBuilder
     private static int LimitFor(EpisodeContextBundle? context) =>
         context is null ? MaxPromptCharacters : MaxContextPromptCharacters;
 
-    private static void AppendPlanText(EpisodeArtifacts plan, StringBuilder user)
+    private static void AppendPlanText(
+        EpisodeArtifacts plan,
+        StringBuilder user,
+        bool compact = false)
     {
+        if (compact)
+        {
+            user.Append("Outline (abbreviated):\n")
+                .Append(Abbreviate(plan.Outline, CompactOutlineCharacters)).Append('\n')
+                .Append('\n');
+
+            for (var index = 0; index < plan.Scenes.Count; index++)
+            {
+                user.Append("Scene ").Append(Invariant(index + 1)).Append(" (abbreviated):\n")
+                    .Append(Abbreviate(plan.Scenes[index], CompactSceneCharacters)).Append('\n')
+                    .Append('\n');
+            }
+
+            return;
+        }
+
         user.Append("Outline:\n")
             .Append(plan.Outline).Append('\n')
             .Append('\n');
@@ -230,6 +280,23 @@ public sealed class EpisodePromptBuilder
                 .Append(plan.Scenes[index]).Append('\n')
                 .Append('\n');
         }
+    }
+
+    private static string Abbreviate(string value, int maxCharacters)
+    {
+        if (value.Length <= maxCharacters)
+        {
+            return value;
+        }
+
+        var cut = maxCharacters;
+        var space = value.LastIndexOf(' ', cut);
+        if (space > maxCharacters / 2)
+        {
+            cut = space;
+        }
+
+        return value[..cut].TrimEnd() + "...";
     }
 
     private static string BuildBriefText(EpisodeBrief brief)

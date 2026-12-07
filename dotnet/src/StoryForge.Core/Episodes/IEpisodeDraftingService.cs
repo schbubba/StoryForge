@@ -26,11 +26,11 @@ public interface IEpisodeDraftingService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Streams one repair attempt for a draft that failed typed lint constraints.
+    /// Streams one repair attempt for a draft that failed lint constraints.
     /// </summary>
     /// <param name="plan">The same outline and scenes used for the failed draft.</param>
     /// <param name="previousDraft">The failed draft the repair must replace.</param>
-    /// <param name="findings">Formatted typed findings, one line each, to include in the prompt.</param>
+    /// <param name="findings">Formatted error findings, one line each, to include in the prompt.</param>
     /// <param name="target">
     /// Provider and/or model to request; unset values are chosen by the service.
     /// </param>

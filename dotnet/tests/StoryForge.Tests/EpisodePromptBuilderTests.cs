@@ -336,6 +336,31 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
+    public void Abbreviates_the_plan_when_a_flat_repair_would_exceed_the_limit()
+    {
+        var plan = new EpisodeArtifacts
+        {
+            Outline = string.Join(' ', Enumerable.Repeat("shadow", 120)),
+            Scenes = Enumerable.Repeat(
+                string.Join(' ', Enumerable.Repeat("shadow", 140)), 8).ToArray(),
+        };
+        var previousDraft = string.Join(' ', Enumerable.Repeat("shadow", 700));
+
+        var messages = _builder.BuildRepair(
+            SampleData.Brief(),
+            plan,
+            previousDraft,
+            new[] { "length_too_short: Draft is 700 words; the target is 1120 (minimum 840)." });
+
+        var total = messages[0].Content!.Length + messages[1].Content!.Length;
+        Assert.True(
+            total <= EpisodePromptBuilder.MaxPromptCharacters,
+            $"prompt was {total} characters");
+        Assert.Contains("(abbreviated)", messages[1].Content!, StringComparison.Ordinal);
+        Assert.Contains("Previous draft:\n", messages[1].Content!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_a_repair_prompt_without_findings()
     {
         Assert.Throws<ArgumentException>(() =>

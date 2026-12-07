@@ -513,7 +513,9 @@ The brief is a JSON object:
 neither may be set; up to 50 constraints of 200 characters each are accepted. `cast`
 accepts up to 24 members in billing order: `name` is required (1–100 characters), and
 `role` (100) and `description` (500) are optional. A brief whose assembled prompt would
-exceed 12,000 characters is rejected rather than truncated.
+exceed 12,000 characters is rejected rather than truncated. A repair prompt that
+would exceed the ceiling first abbreviates the generated plan; the previous draft
+and findings are never truncated.
 
 Typed constraints sit alongside the prose ones. `bannedTerms` and
 `requiredMentions` accept up to 50 entries each of 1–100 characters; they are
@@ -533,15 +535,18 @@ planning request uses the draft's token budget plus an outline allowance. The sa
 plan is supplied to the drafting prompt (and to a repair prompt) and, for
 project-scoped runs, written unchanged as `outline.md` and `scene-NN.md`.
 
-When lint fails with errors from only `banned_term`, `required_mention` or
-`too_many_scenes`, `draft` makes exactly one repair request. The repair prompt
-repeats the brief, the failed draft and those typed findings, and asks for a
-complete replacement. Prose, length, cast, truncation and mixed failures are
-never retried, and a second failure is recorded rather than retried again. If the
-repair request itself fails, the initial draft is kept and the failure is
-recorded with its reason. For a brief with typed constraints the first attempt is
-buffered so stdout and `draft.md` contain only the final attempt; briefs without
-typed constraints keep the normal live stream.
+When lint fails with errors from `banned_term`, `required_mention` or
+`too_many_scenes`, `draft` makes exactly one repair request with every error
+finding, including a length error when present. If that repair still has a length
+error, it expands the repaired draft up to twice. Length-only failures, and length
+plus non-typed errors such as a missing cast member or a truncated ending, expand
+directly. Candidates are ranked by lint result first: a longer draft never
+replaces a passing one, and an expansion that introduces a new error or a
+truncated ending is rejected. A second failure is recorded rather than retried
+indefinitely. If the repair request itself fails, the initial draft is kept and
+the failure is recorded with its reason. For a brief with typed constraints or a
+length target the first attempt is buffered so stdout and `draft.md` contain only
+the final attempt; briefs with neither keep the normal live stream.
 
 For `draft`, only the episode text goes to stdout; `validate`, `doctor` and `compare`
 write their reports there instead. Provenance (`request`, `provider`, `model`, `finish`, `tokens`),
