@@ -67,6 +67,21 @@ public sealed class EpisodeContextAssemblerTests
     }
 
     [Fact]
+    public void Keeps_brief_constraints_out_of_the_prompt_context()
+    {
+        var fixture = Fixture();
+
+        var bundle = new EpisodeContextAssembler().Assemble(
+            fixture.Brief, fixture.Episode, fixture.Hierarchy, fixture.Bible);
+
+        Assert.Contains("Constraints:", bundle.Text, StringComparison.Ordinal);
+        Assert.Contains("Keep the ending quiet.", bundle.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Constraints:", bundle.ProjectText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Keep the ending quiet.", bundle.ProjectText, StringComparison.Ordinal);
+        Assert.Contains("Mara Vance (mara)", bundle.ProjectText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Is_stable_across_repeated_assembly()
     {
         var fixture = Fixture();

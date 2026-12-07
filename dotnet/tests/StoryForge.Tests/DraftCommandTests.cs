@@ -3,8 +3,10 @@ using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
+using StoryForge.Core.Story;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -55,6 +57,14 @@ public sealed class DraftCommandTests
                 drafting, planning, new DraftLinter(), draftStore);
             var output = new StringWriter();
             var error = new StringWriter();
+            var context = new EpisodeContextAssembler().Assemble(
+                BriefFile.Parse(BriefJson),
+                workspace.Episode,
+                await store.LoadHierarchyAsync("demo"),
+                StoryBible.Create(
+                    Array.Empty<Character>(),
+                    Array.Empty<Location>(),
+                    Array.Empty<CanonFact>()));
 
             var exitCode = await command.ExecuteAsync(
                 BriefFile.Parse(BriefJson),
@@ -62,12 +72,15 @@ public sealed class DraftCommandTests
                 draftStore,
                 workspace.DraftScope(),
                 new DraftArtifactRecorder(repository),
+                context,
                 output,
                 error);
 
             Assert.Equal(0, exitCode);
             Assert.Equal(1, planning.PlanCallCount);
+            Assert.Same(context, planning.LastContext);
             Assert.Same(plan, drafting.LastPlan);
+            Assert.Same(context, drafting.LastContext);
             Assert.Equal(1, drafting.DraftCallCount);
             var recordDirectory = Assert.Single(
                 Directory.GetDirectories(workspace.DraftsDirectory));

@@ -475,8 +475,13 @@ dropped, with a reason, as soon as the rendered text would exceed `--max-charact
 (default 6000). If the required characters, canon and constraints alone exceed the
 budget, the command exits 3 with the required size instead of truncating. A brief cast
 name that is not in the story bible is reported under `unresolved` and exits 3.
-`draft` still sends the brief and plan only; the assembled context is inspectable now
-and will be wired into the drafting prompt separately.
+`draft` with both `--project` and `--episode` assembles this same context and sends
+it in the planning, drafting and repair prompts. Prompt versions `episode-v5` and
+`episode-repair-v3` identify that template. A flat draft, or a project draft without
+an episode, still sends the brief (and plan) only. Context-bearing prompts allow up
+to 24000 characters so the context, plan and any previous draft fit together;
+flat prompts retain the 12000-character limit. An oversized prompt is rejected
+rather than truncated.
 
 `project import --dry-run` reads existing `drafts/*/record.json` files, checks their
 record schema versions, ids, text paths and text, and reports what a future import

@@ -1,3 +1,5 @@
+using StoryForge.Core.Context;
+
 namespace StoryForge.Core.Episodes;
 
 /// <summary>Generates the outline and scene drafts that seed one episode draft.</summary>
@@ -15,5 +17,6 @@ public interface IEpisodePlanningService
     Task<EpisodeArtifacts> PlanAsync(
         EpisodeBrief brief,
         InferenceTarget? target = null,
+        EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default);
 }

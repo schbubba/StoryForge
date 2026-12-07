@@ -1,3 +1,4 @@
+using StoryForge.Core.Context;
 using StoryForge.Core.Episodes;
 using StoryForge.Tests.TestDoubles;
 
@@ -156,19 +157,14 @@ public sealed class EpisodePromptBuilderTests
     }
 
     [Fact]
-    public void Rejects_a_prompt_that_exceeds_the_ceiling_instead_of_truncating()
+    public void Rejects_a_repair_prompt_that_exceeds_the_ceiling_instead_of_truncating()
     {
-        var constraints = Enumerable
-            .Range(0, EpisodeBrief.MaxConstraints)
-            .Select(_ => new string('c', EpisodeBrief.ConstraintMaxLength));
-        var brief = EpisodeBrief.Create(
-            new string('t', EpisodeBrief.TitleMaxLength),
-            new string('p', EpisodeBrief.PremiseMaxLength),
-            new string('o', EpisodeBrief.ToneMaxLength),
-            new EpisodeLength(targetMinutes: 60),
-            constraints);
-
-        var exception = Assert.Throws<ArgumentException>(() => _builder.Build(brief));
+        var exception = Assert.Throws<ArgumentException>(() =>
+            _builder.BuildRepair(
+                SampleData.Brief(),
+                SampleData.Plan(),
+                new string('d', EpisodePromptBuilder.MaxPromptCharacters),
+                new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." }));
 
         Assert.Contains(
             EpisodePromptBuilder.MaxPromptCharacters.ToString(),
@@ -333,5 +329,82 @@ public sealed class EpisodePromptBuilderTests
     public void Rejects_a_null_message_list_when_hashing()
     {
         Assert.Throws<ArgumentNullException>(() => EpisodePromptBuilder.ComputeHash(null!));
+    }
+
+    [Fact]
+    public void Includes_project_context_in_plan_draft_and_repair_prompts()
+    {
+        var brief = ContextSample.Brief;
+        var context = ContextSample.Create();
+        var plan = SampleData.Plan();
+
+        var planning = _builder.BuildPlan(brief, context)[1].Content!;
+        var drafting = _builder.Build(brief, plan, context)[1].Content!;
+        var repair = _builder.BuildRepair(
+            brief,
+            plan,
+            "A draft.",
+            new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." },
+            context)[1].Content!;
+
+        foreach (var user in new[] { planning, drafting, repair })
+        {
+            Assert.Contains("Project context:", user, StringComparison.Ordinal);
+            Assert.Contains("Episode: episode-one (Episode One)", user, StringComparison.Ordinal);
+            Assert.Contains("Mara Vance (mara)", user, StringComparison.Ordinal);
+            Assert.Contains(
+                "background: Eleven years on the night desk.",
+                user,
+                StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, CountOccurrences(drafting, "Keep the ending quiet."));
+        Assert.Equal(1, CountOccurrences(repair, "Keep the ending quiet."));
+    }
+
+    [Fact]
+    public void Fits_a_context_aware_repair_with_a_full_plan_and_previous_draft()
+    {
+        var plan = new EpisodeArtifacts
+        {
+            Outline = new string('o', 7_000),
+            Scenes = new[] { "A scene." },
+        };
+
+        var messages = _builder.BuildRepair(
+            ContextSample.Brief,
+            plan,
+            new string('d', 7_000),
+            new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." },
+            ContextSample.Create());
+
+        Assert.Equal(2, messages.Count);
+        Assert.Contains("Project context:", messages[1].Content!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Leaves_the_prompt_unchanged_when_context_is_absent()
+    {
+        var brief = SampleData.Brief();
+
+        Assert.Equal(
+            _builder.Build(brief)[1].Content,
+            _builder.Build(brief, context: null)[1].Content);
+        Assert.Equal(
+            _builder.BuildPlan(brief)[1].Content,
+            _builder.BuildPlan(brief, context: null)[1].Content);
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
     }
 }

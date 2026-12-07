@@ -413,6 +413,16 @@ public sealed class EpisodeContextAssembler
             }
         }
 
+        var projectText = Render(
+            episode,
+            requiredCharacters,
+            includedSupporting,
+            includedLocations,
+            requiredCanon,
+            includedSupportingCanon,
+            includedEvents,
+            Array.Empty<ContextConstraintItem>(),
+            bible);
         var text = Render(
             episode,
             requiredCharacters,
@@ -434,6 +444,7 @@ public sealed class EpisodeContextAssembler
             omissions,
             unresolved.ToArray(),
             max,
+            projectText,
             text);
     }
 

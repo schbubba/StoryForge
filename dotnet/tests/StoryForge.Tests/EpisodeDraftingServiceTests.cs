@@ -63,6 +63,56 @@ public sealed class EpisodeDraftingServiceTests
     }
 
     [Fact]
+    public async Task Sends_project_context_in_the_draft_prompt_and_hash()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("text"),
+            SampleData.Done());
+        var service = CreateService(client);
+        var context = ContextSample.Create();
+
+        var events = await CollectAsync(service.DraftAsync(
+            ContextSample.Brief, _plan, context: context));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        var user = request.Messages[1].Content!;
+        Assert.Contains("Project context:", user, StringComparison.Ordinal);
+        Assert.Contains("Mara Vance (mara)", user, StringComparison.Ordinal);
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal(
+            EpisodePromptBuilder.ComputeHash(
+                _promptBuilder.Build(ContextSample.Brief, _plan, context)),
+            draft.PromptHash);
+    }
+
+    [Fact]
+    public async Task Sends_project_context_in_the_repair_prompt_and_hash()
+    {
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta("repaired"),
+            SampleData.Done());
+        var service = CreateService(client);
+        var context = ContextSample.Create();
+        var previous = SampleData.Draft(ContextSample.Brief) with { Text = "A ghost waits." };
+        var findings = new[] { "banned_term: Banned term 'ghost' appears 1 time(s)." };
+
+        var events = await CollectAsync(service.RepairAsync(
+            ContextSample.Brief, _plan, previous, findings, context: context));
+
+        var request = Assert.IsType<InferenceRequest>(client.LastRequest);
+        var user = request.Messages[1].Content!;
+        Assert.Contains("Project context:", user, StringComparison.Ordinal);
+        Assert.Contains("Mara Vance (mara)", user, StringComparison.Ordinal);
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal(
+            EpisodePromptBuilder.ComputeHash(_promptBuilder.BuildRepair(
+                ContextSample.Brief, _plan, previous.Text, findings, context)),
+            draft.PromptHash);
+    }
+
+    [Fact]
     public async Task Sends_the_selected_provider_and_model()
     {
         var client = new FakeInferenceClient(
