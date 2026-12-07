@@ -13,6 +13,8 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ..contracts.models import Locality
+
 
 class AirLLMModelConfig(BaseModel):
     """One AirLLM-loadable model.
@@ -91,6 +93,9 @@ class ColibriSettings(BaseSettings):
     base_url: str | None = None
     api_key: str | None = None
     display_name: str = "Colibri"
+    #: Explicit deployment posture, never inferred from base_url. A tunnel can
+    #: point at localhost and a LAN address can still be local.
+    locality: Locality = Locality.LOCAL
     request_timeout_seconds: float = Field(default=300.0, gt=0)
     #: Health probes must not inherit the long inference timeout.
     health_timeout_seconds: float = Field(default=2.0, gt=0)
@@ -104,6 +109,10 @@ class ColibriSettings(BaseSettings):
     tool_capable_models: list[str] = Field(default_factory=list)
     stop_sequence_capable_models: list[str] = Field(default_factory=list)
     structured_output_capable_models: list[str] = Field(default_factory=list)
+    #: Models whose engine build has been observed to return separate reasoning
+    #: content or token log probabilities.
+    reasoning_capable_models: list[str] = Field(default_factory=list)
+    logprob_capable_models: list[str] = Field(default_factory=list)
     message_name_capable_models: list[str] = Field(default_factory=list)
     verify_tls: bool = True
 
@@ -116,6 +125,43 @@ class ColibriSettings(BaseSettings):
         if not value.startswith(("http://", "https://")):
             raise ValueError("base_url must start with http:// or https://")
         return value
+
+
+class ModelPricing(BaseModel):
+    """Per-million-token prices in US dollars for one model entry."""
+
+    input_per_million_tokens: float = Field(default=0.0, ge=0)
+    output_per_million_tokens: float = Field(default=0.0, ge=0)
+
+
+class PricingSettings(BaseSettings):
+    """Operator-supplied price book.
+
+    Keys match a qualified ``provider:model`` id first, then a bare model id,
+    then a ``provider:*`` wildcard. A model without an entry has no cost, which
+    keeps local and unpriced deployments honest rather than defaulting to zero.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_PRICING_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    models: dict[str, ModelPricing] = Field(default_factory=dict)
+    currency: str = "USD"
+
+    def resolve(self, provider_id: str, model_id: str) -> tuple[str, ModelPricing] | None:
+        for key in (
+            f"{provider_id}:{model_id}",
+            model_id,
+            f"{provider_id}:*",
+            "*",
+        ):
+            if key in self.models:
+                return key, self.models[key]
+        return None
 
 
 class ServiceSettings(BaseSettings):
@@ -155,6 +201,7 @@ class ServiceSettings(BaseSettings):
 
     airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
+    pricing: PricingSettings = Field(default_factory=PricingSettings)
 
     @field_validator("log_level")
     @classmethod

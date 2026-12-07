@@ -1,5 +1,7 @@
 using StoryForge.Core.Qa;
 
+using InferencePlatform.Contracts.Models;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the QA command family.</summary>
@@ -33,7 +35,10 @@ public sealed record QaCommandArguments(
     string? Notes = null,
     QaReviewDecision? ReviewDecision = null,
     string? Reviewer = null,
-    bool UseAi = false)
+    bool UseAi = false,
+    Locality? RequiredLocality = null,
+    Locality? PreferredLocality = null,
+    SelectionObjective? Objective = null)
 {
     public static QaCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -80,6 +85,9 @@ public sealed record QaCommandArguments(
         QaReviewDecision? reviewDecision = null;
         string? reviewer = null;
         var useAi = false;
+        Locality? requiredLocality = null;
+        Locality? preferredLocality = null;
+        SelectionObjective? objective = null;
 
         var allowsInferenceTarget = action is QaAction.Judge or QaAction.Continuity;
         var allowsMinimumSamples = action == QaAction.Calibrate;
@@ -90,6 +98,35 @@ public sealed record QaCommandArguments(
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--policy")
+            {
+                if (!allowsInferenceTarget)
+                {
+                    return Help($"Unknown argument '{argument}' for 'qa {args[1]}'.");
+                }
+
+                if (index + 1 >= args.Count
+                    || !LocalityArguments.TryParsePolicy(args[index + 1], out var policy))
+                {
+                    return Help("Option '--policy' needs balanced, quality, cost or latency.");
+                }
+
+                objective = policy;
+                index++;
+                continue;
+            }
+
+            if (LocalityArguments.TryApply(
+                argument, ref requiredLocality, ref preferredLocality))
+            {
+                if (!allowsInferenceTarget)
+                {
+                    return Help($"Unknown argument '{argument}' for 'qa {args[1]}'.");
+                }
+
+                continue;
+            }
+
             if (argument == "--ai")
             {
                 if (!allowsAi)
@@ -211,10 +248,15 @@ public sealed record QaCommandArguments(
             return Help("'qa review' requires '--decision' and '--reviewer'.");
         }
 
+        if (LocalityArguments.Validate(requiredLocality, preferredLocality) is { } error)
+        {
+            return Help(error);
+        }
+
         return new QaCommandArguments(
             action, id, sceneId, draftsPath, projectId, projectsPath, Error: null,
             providerId, modelId, minimumSamples, score, notes, reviewDecision, reviewer,
-            useAi);
+            useAi, requiredLocality, preferredLocality, objective);
     }
 
     private static QaCommandArguments Help(string error) =>

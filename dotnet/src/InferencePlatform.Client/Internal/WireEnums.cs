@@ -21,6 +21,13 @@ internal static class WireEnums
         _ => Contract.ModelState.Unknown,
     };
 
+    public static Contract.Locality ToContract(Wire.Locality? value) => value switch
+    {
+        Wire.Locality.Local => Contract.Locality.Local,
+        Wire.Locality.Cloud => Contract.Locality.Cloud,
+        _ => Contract.Locality.Unknown,
+    };
+
     public static Contract.ProviderStatus ToContract(Wire.ProviderStatus? value) => value switch
     {
         Wire.ProviderStatus.Available => Contract.ProviderStatus.Available,
@@ -53,6 +60,31 @@ internal static class WireEnums
         Wire.Modality.Image => Contract.Modality.Image,
         Wire.Modality.Audio => Contract.Modality.Audio,
         _ => Contract.Modality.Text,
+    };
+
+    public static Wire.Locality ToWire(Contract.Locality value) => value switch
+    {
+        Contract.Locality.Local => Wire.Locality.Local,
+        Contract.Locality.Cloud => Wire.Locality.Cloud,
+        Contract.Locality.Unknown => Wire.Locality.Unknown,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown locality."),
+    };
+
+    public static Contract.SelectionObjective ToContract(Wire.SelectionObjective? value) => value switch
+    {
+        Wire.SelectionObjective.Quality => Contract.SelectionObjective.Quality,
+        Wire.SelectionObjective.Cost => Contract.SelectionObjective.Cost,
+        Wire.SelectionObjective.Latency => Contract.SelectionObjective.Latency,
+        _ => Contract.SelectionObjective.Balanced,
+    };
+
+    public static Wire.SelectionObjective ToWire(Contract.SelectionObjective value) => value switch
+    {
+        Contract.SelectionObjective.Balanced => Wire.SelectionObjective.Balanced,
+        Contract.SelectionObjective.Quality => Wire.SelectionObjective.Quality,
+        Contract.SelectionObjective.Cost => Wire.SelectionObjective.Cost,
+        Contract.SelectionObjective.Latency => Wire.SelectionObjective.Latency,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown objective."),
     };
 
     public static Wire.MessageRole ToWire(Contract.MessageRole value) => value switch
@@ -89,6 +121,7 @@ internal static class WireEnums
         Contract.Capability.ToolCalling => Wire.Capability.Tool_calling,
         Contract.Capability.MessageNames => Wire.Capability.Message_names,
         Contract.Capability.ModelLoading => Wire.Capability.Model_loading,
+        Contract.Capability.Reasoning => Wire.Capability.Reasoning,
         Contract.Capability.Logprobs => Wire.Capability.Logprobs,
         Contract.Capability.StopSequences => Wire.Capability.Stop_sequences,
         Contract.Capability.Seed => Wire.Capability.Seed,

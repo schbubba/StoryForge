@@ -11,6 +11,27 @@ namespace InferencePlatform.Client.Internal;
 /// </summary>
 internal static class WireMapper
 {
+    public static G.LoadModelOptions ToWire(ModelLoadOptions? options)
+    {
+        options ??= new ModelLoadOptions();
+        return new G.LoadModelOptions
+        {
+            Device = options.Device,
+            Dtype = options.Dtype,
+            MaxSequenceLength = options.MaxSequenceLength,
+            Quantization = options.Quantization,
+            Extra = options.Extra.Count == 0
+                ? null
+                : new G.LoadModelOptions_extra
+                {
+                    AdditionalData = options.Extra.ToDictionary(
+                        pair => pair.Key,
+                        pair => (object?)JsonSerializer.Deserialize<object>(
+                            pair.Value.GetRawText()) ?? pair.Value.GetRawText()),
+                },
+        };
+    }
+
     public static G.InferenceRequest ToWire(InferenceRequest request)
     {
         return new G.InferenceRequest
@@ -71,6 +92,9 @@ internal static class WireMapper
             FrequencyPenalty = parameters.FrequencyPenalty,
             ToolChoice = WireEnums.ToWire(parameters.ToolChoice),
             Tools = parameters.Tools.Select(ToWire).ToList(),
+            IncludeReasoning = parameters.IncludeReasoning,
+            IncludeLogprobs = parameters.IncludeLogprobs,
+            TopLogprobs = parameters.TopLogprobs,
         };
 
         if (parameters.ResponseFormat is { } format)
@@ -110,11 +134,36 @@ internal static class WireMapper
             MinContextWindow = selection.MinContextWindow,
             PreferredModels = selection.PreferredModels.ToList(),
             PreferredProviders = selection.PreferredProviders.ToList(),
+            PreferredLocality = selection.PreferredLocality is null
+                ? null
+                : WireEnums.ToWire(selection.PreferredLocality.Value),
+            RequiredLocality = selection.RequiredLocality is null
+                ? null
+                : WireEnums.ToWire(selection.RequiredLocality.Value),
             RequireProviderAvailability = selection.RequireProviderAvailability,
             RequireHardwareFit = selection.RequireHardwareFit,
             MaxModelSizeBytes = selection.MaxModelSizeBytes,
             AllowLoading = selection.AllowLoading,
+            Objective = WireEnums.ToWire(selection.Objective),
+            ModelScores = ToWireScores(selection.ModelScores),
+            MinQualityScore = selection.MinQualityScore,
         };
+    }
+
+    private static G.ModelSelectionCriteria_model_scores? ToWireScores(
+        IReadOnlyDictionary<string, ModelScore> scores)
+    {
+        if (scores.Count == 0)
+        {
+            return null;
+        }
+
+        var model = new G.ModelSelectionCriteria_model_scores();
+        UntypedJson.FillObject(
+            model.AdditionalData,
+            JsonSerializer.SerializeToElement(scores),
+            "model_scores");
+        return model;
     }
 
     public static IReadOnlyList<ProviderDescriptor> ToContract(G.ProviderListResponse list) =>
@@ -131,6 +180,7 @@ internal static class WireMapper
             DisplayName = Required(info.DisplayName, "display_name"),
             Version = info.Version ?? "unknown",
             Transport = info.Transport ?? "unknown",
+            Locality = WireEnums.ToContract(info.Locality),
             Status = WireEnums.ToContract(info.Status),
             Description = info.Description,
             Capabilities = ToContract(info.Capabilities),
@@ -302,8 +352,25 @@ internal static class WireMapper
                 ? null
                 : ToJsonObject(UntypedJson.ToDetails(output.Structured.AdditionalData)),
             ToolCalls = Map(output.ToolCalls, item => ToContract(item)),
+            Reasoning = output.Reasoning,
+            Logprobs = output.Logprobs is null
+                ? null
+                : MapLogprobs(output.Logprobs),
         };
     }
+
+    private static IReadOnlyList<TokenLogprob> MapLogprobs(
+        IEnumerable<G.TokenLogprob> entries) =>
+        Map(entries, entry => new TokenLogprob
+        {
+            Token = entry.Token ?? string.Empty,
+            Logprob = entry.Logprob ?? 0,
+            TopLogprobs = Map(entry.TopLogprobs, alternative => new TokenAlternative
+            {
+                Token = alternative.Token ?? string.Empty,
+                Logprob = alternative.Logprob ?? 0,
+            }),
+        });
 
     private static ToolCall ToContract(G.ToolCall call)
     {
@@ -324,6 +391,8 @@ internal static class WireMapper
             PromptTokens = usage?.PromptTokens ?? 0,
             CompletionTokens = usage?.CompletionTokens ?? 0,
             TotalTokens = usage?.TotalTokens ?? 0,
+            EstimatedCostUsd = usage?.EstimatedCostUsd,
+            PricingModel = usage?.PricingModel,
         };
     }
 

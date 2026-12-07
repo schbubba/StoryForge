@@ -1,0 +1,83 @@
+"""Verify Colibri's optional capabilities against the configured live engine.
+
+Examples:
+    python scripts/verify_colibri_capabilities.py
+    python scripts/verify_colibri_capabilities.py --model glm-4.6 --output evidence.json
+
+The output is evidence only. It does not edit configuration or advertise
+anything; copy passing model patterns into the matching
+``INFERENCE_COLIBRI_*_CAPABLE_MODELS`` settings.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from inference.configuration.settings import ServiceSettings  # noqa: E402
+from inference.providers.colibri.client import ColibriHTTPClient  # noqa: E402
+from inference.providers.colibri.verification import verify_model  # noqa: E402
+
+
+async def run(args: argparse.Namespace) -> int:
+    settings = ServiceSettings()
+    client = ColibriHTTPClient(
+        base_url=settings.colibri.base_url,
+        api_key=settings.colibri.api_key,
+        timeout=settings.colibri.request_timeout_seconds,
+        connect_timeout=settings.colibri.connect_timeout_seconds,
+        health_timeout=settings.colibri.health_timeout_seconds,
+        discovery_timeout=settings.colibri.discovery_timeout_seconds,
+        verify_tls=settings.colibri.verify_tls,
+    )
+    if not client.configured:
+        print(
+            "INFERENCE_COLIBRI_BASE_URL is not configured; nothing to verify.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        health = await client.health()
+        version = str(health.body.get("version") or "unknown")
+        models = (
+            [args.model]
+            if args.model
+            else [str(entry["id"]) for entry in await client.list_models()]
+        )
+        records = [
+            (
+                await verify_model(client, model_id, engine_version=version)
+            ).as_dict()
+            for model_id in models
+        ]
+    finally:
+        await client.aclose()
+
+    payload = {"engine_version": version, "models": records}
+    text = json.dumps(payload, indent=2)
+    if args.output:
+        Path(args.output).write_text(text + "\n", encoding="utf-8")
+        print(f"Wrote {args.output}")
+    else:
+        print(text)
+    return 0 if all(
+        result["passed"]
+        for record in records
+        for result in record["results"]
+    ) else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", help="Verify one model id instead of every model")
+    parser.add_argument("--output", help="Write JSON evidence to this path")
+    return asyncio.run(run(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

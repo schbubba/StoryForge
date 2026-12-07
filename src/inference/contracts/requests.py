@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any
 
 from pydantic import Field, model_validator
@@ -13,11 +14,35 @@ from .models import (
     ChatMessage,
     GenerationParameters,
     InferenceBaseModel,
+    Locality,
     new_request_id,
 )
 
 #: Byte counts exceed 32 bits; see ``contracts.models`` for why this is published.
 _INT64 = {"format": "int64"}
+
+
+class SelectionObjective(str, Enum):
+    """What a caller wants selection to optimise, given measured scores."""
+
+    BALANCED = "balanced"
+    QUALITY = "quality"
+    COST = "cost"
+    LATENCY = "latency"
+
+
+class ModelScore(InferenceBaseModel):
+    """Caller-supplied measurements for one model.
+
+    The service does not invent quality, price or latency. A model without a
+    score remains eligible for balanced selection and is excluded by a quality
+    threshold.
+    """
+
+    quality: float | None = Field(default=None, ge=0.0, le=1.0)
+    input_cost_per_million: float | None = Field(default=None, ge=0)
+    output_cost_per_million: float | None = Field(default=None, ge=0)
+    latency_ms: float | None = Field(default=None, ge=0)
 
 
 class ModelSelectionCriteria(InferenceBaseModel):
@@ -33,6 +58,10 @@ class ModelSelectionCriteria(InferenceBaseModel):
     )
     preferred_models: list[str] = Field(default_factory=list)
     preferred_providers: list[str] = Field(default_factory=list)
+    #: Soft locality preference: matching providers rank first, others remain eligible.
+    preferred_locality: Locality | None = None
+    #: Hard locality constraint: non-matching providers are excluded.
+    required_locality: Locality | None = None
     #: Skip providers whose health check does not report them available.
     require_provider_availability: bool = True
     #: Skip models whose known memory requirement exceeds known free memory.
@@ -42,6 +71,14 @@ class ModelSelectionCriteria(InferenceBaseModel):
     )
     #: Allow selecting a model that is not resident yet, if the provider can load it.
     allow_loading: bool = True
+    #: Ranking objective. Balanced preserves the original scoring when no scores
+    #: are supplied; quality never silently falls back to a cheaper model.
+    objective: SelectionObjective = SelectionObjective.BALANCED
+    #: Measured scores keyed by ``provider:model`` or ``model``.
+    model_scores: dict[str, ModelScore] = Field(default_factory=dict)
+    #: When set with the quality objective, unscored or below-threshold models
+    #: are hard exclusions rather than quiet fallbacks.
+    min_quality_score: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class RequestExtensions(InferenceBaseModel):

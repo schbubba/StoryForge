@@ -48,6 +48,7 @@ public sealed class QaJudge : IQaJudge
             Messages = messages,
             Model = target?.ModelId,
             Provider = target?.ProviderId,
+            Selection = target?.SelectionCriteria,
             Parameters = new GenerationParameters
             {
                 MaxTokens = QaJudgePromptBuilder.MaxTokens,

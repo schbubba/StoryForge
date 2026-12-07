@@ -31,6 +31,7 @@ from ...contracts.models import (
     FinishReason,
     HealthReport,
     HealthStatus,
+    Locality,
     ModelInfo,
     ModelState,
     ProviderInfo,
@@ -39,7 +40,13 @@ from ...contracts.models import (
     Usage,
 )
 from ...contracts.requests import InferenceRequest
-from ...contracts.responses import InferenceOutput, InferenceResponse, StreamChunk
+from ...contracts.responses import (
+    InferenceOutput,
+    InferenceResponse,
+    StreamChunk,
+    TokenAlternative,
+    TokenLogprob,
+)
 from ...monitoring.logging import get_logger
 from ..base import InferenceProvider, require_request_supported
 from .client import COLIBRI_BASE_URL_ENV, ColibriHTTPClient
@@ -63,6 +70,47 @@ def _map_finish(reason: str | None) -> FinishReason | None:
     if reason is None:
         return None
     return _FINISH_REASONS.get(reason, FinishReason.UNKNOWN)
+
+
+def _parse_logprobs(payload: Any) -> list[TokenLogprob]:
+    """Parse OpenAI-style content logprobs, bounded and never guessing."""
+    if not isinstance(payload, dict):
+        return []
+    content = payload.get("content")
+    if not isinstance(content, list):
+        return []
+    tokens: list[TokenLogprob] = []
+    for entry in content[:64]:
+        if not isinstance(entry, dict):
+            continue
+        token = entry.get("token")
+        logprob = entry.get("logprob")
+        if not isinstance(token, str) or not isinstance(logprob, (int, float)):
+            continue
+        alternatives: list[TokenAlternative] = []
+        for alternative in (entry.get("top_logprobs") or [])[:8]:
+            if not isinstance(alternative, dict):
+                continue
+            alt_token = alternative.get("token")
+            alt_logprob = alternative.get("logprob")
+            if isinstance(alt_token, str) and isinstance(alt_logprob, (int, float)):
+                alternatives.append(
+                    TokenAlternative(token=alt_token[:256], logprob=float(alt_logprob))
+                )
+        tokens.append(
+            TokenLogprob(
+                token=token[:256], logprob=float(logprob), top_logprobs=alternatives
+            )
+        )
+    return tokens
+
+
+def _reasoning_text(message: dict[str, Any]) -> str | None:
+    for key in ("reasoning_content", "reasoning"):
+        value = message.get(key)
+        if isinstance(value, str) and value:
+            return value[:32768]
+    return None
 
 
 def _parse_usage(payload: Any) -> Usage | None:
@@ -89,6 +137,7 @@ class ColibriProvider(InferenceProvider):
         client: ColibriHTTPClient | None = None,
     ) -> None:
         self._settings = settings
+        self._locality = settings.locality
         self.display_name = settings.display_name
         self._client = client or ColibriHTTPClient(
             base_url=settings.base_url,
@@ -110,6 +159,10 @@ class ColibriProvider(InferenceProvider):
     def version(self) -> str:
         return self._server_version or "external"
 
+    @property
+    def locality(self) -> Locality:
+        return self._locality
+
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(
             values=sorted(self._model_capabilities),
@@ -128,7 +181,8 @@ class ColibriProvider(InferenceProvider):
                 "Provider-level capability values follow the latest successful "
                 "model discovery, so nothing is claimed before the first list "
                 "and an empty list clears them.",
-                "Provider token log probabilities are not exposed through this adapter.",
+                "Reasoning content and token log probabilities are enabled per model "
+                "and returned only when requested.",
                 _NO_TOOL_NOTE,
             ],
         )
@@ -307,6 +361,12 @@ class ColibriProvider(InferenceProvider):
             values.add(Capability.MESSAGE_NAMES.value)
         if tools:
             values.add(Capability.TOOL_CALLING.value)
+        if self._enabled(model_id, self._settings.reasoning_capable_models):
+            values.add(Capability.REASONING.value)
+            notes.append("Separate reasoning content enabled by configuration.")
+        if self._enabled(model_id, self._settings.logprob_capable_models):
+            values.add(Capability.LOGPROBS.value)
+            notes.append("Token log probabilities enabled by configuration.")
         capabilities = ModelCapabilities(values=sorted(values), notes=notes)
         context_window = entry.get("context_length") or entry.get("max_model_len")
         max_output = entry.get("max_tokens")
@@ -397,9 +457,25 @@ class ColibriProvider(InferenceProvider):
                     continue
                 delta = choice.get("delta")
                 content = delta.get("content") if isinstance(delta, dict) else None
+                reasoning = (
+                    _reasoning_text(delta)
+                    if isinstance(delta, dict) and request.parameters.include_reasoning
+                    else None
+                )
+                logprobs = (
+                    _parse_logprobs(choice.get("logprobs"))
+                    if request.parameters.include_logprobs
+                    else []
+                )
                 finish = _map_finish(choice.get("finish_reason"))
                 if isinstance(content, str) and content:
                     yield StreamChunk(delta=content, index=index)
+                    index += 1
+                if reasoning:
+                    yield StreamChunk(reasoning_delta=reasoning, index=index)
+                    index += 1
+                if logprobs:
+                    yield StreamChunk(logprobs=logprobs, index=index)
                     index += 1
                 if finish is not None or usage is not None:
                     yield StreamChunk(index=index, finish_reason=finish, usage=usage)
@@ -446,6 +522,10 @@ class ColibriProvider(InferenceProvider):
                 for tool in parameters.tools
             ]
             payload["tool_choice"] = parameters.tool_choice.value
+        if parameters.include_logprobs:
+            payload["logprobs"] = True
+            if parameters.top_logprobs:
+                payload["top_logprobs"] = parameters.top_logprobs
         if stream:
             payload["stream_options"] = {"include_usage": True}
         return payload
@@ -513,12 +593,32 @@ class ColibriProvider(InferenceProvider):
             "finish_reason_raw": choice.get("finish_reason"),
             "usage_reported_by_provider": body.get("usage") is not None,
         }
+        reasoning = (
+            _reasoning_text(message)
+            if request.parameters.include_reasoning
+            else None
+        )
+        logprobs = (
+            _parse_logprobs(choice.get("logprobs"))
+            if request.parameters.include_logprobs
+            else None
+        )
+        if reasoning is not None:
+            metadata["reasoning_surfaced"] = True
+        if logprobs:
+            metadata["logprobs_surfaced"] = len(logprobs)
 
         return InferenceResponse(
             request_id=request.request_id,
             provider_id=self.provider_id,
             model_id=model.model_id,
-            output=InferenceOutput(text=text, structured=structured, tool_calls=tool_calls),
+            output=InferenceOutput(
+                text=text,
+                structured=structured,
+                tool_calls=tool_calls,
+                reasoning=reasoning,
+                logprobs=logprobs,
+            ),
             finish_reason=finish,
             usage=usage,
             latency_ms=round((time.perf_counter() - started) * 1000, 2),
@@ -593,6 +693,7 @@ class ColibriProvider(InferenceProvider):
             display_name=self.display_name,
             version=self.version,
             transport=self.transport,
+            locality=self.locality,
             status=status,
             description=self.description,
             capabilities=self.capabilities(),

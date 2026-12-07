@@ -19,10 +19,26 @@ from .models import (
 from .version import CONTRACT_VERSION
 
 
+class TokenLogprob(InferenceBaseModel):
+    """One generated token's log probability and bounded alternatives."""
+
+    token: str = Field(max_length=256)
+    logprob: float
+    top_logprobs: list[TokenAlternative] = Field(default_factory=list, max_length=8)
+
+
+class TokenAlternative(InferenceBaseModel):
+    token: str = Field(max_length=256)
+    logprob: float
+
+
 class InferenceOutput(InferenceBaseModel):
     text: str = ""
     structured: dict[str, Any] | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    #: Provider reasoning, kept apart from user-visible prose and capped below.
+    reasoning: str | None = Field(default=None, max_length=32768)
+    logprobs: list[TokenLogprob] | None = Field(default=None, max_length=64)
 
 
 class InferenceResponse(InferenceBaseModel):
@@ -51,6 +67,8 @@ class StreamChunk(InferenceBaseModel):
     """
 
     delta: str = ""
+    reasoning_delta: str = ""
+    logprobs: list[TokenLogprob] = Field(default_factory=list)
     index: int = 0
     finish_reason: FinishReason | None = None
     usage: Usage | None = None
@@ -74,7 +92,10 @@ class StreamEvent(InferenceBaseModel):
     delta: str = ""
     finish_reason: FinishReason | None = None
     usage: Usage | None = None
+    reasoning_delta: str = ""
+    logprobs: list[TokenLogprob] = Field(default_factory=list)
     error: ErrorDetail | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utc_now)
     contract_version: str = CONTRACT_VERSION
 

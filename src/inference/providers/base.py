@@ -21,6 +21,7 @@ from ..contracts.models import (
     GenerationParameters,
     HealthReport,
     HealthStatus,
+    Locality,
     MessageRole,
     ModelInfo,
     ProviderInfo,
@@ -69,6 +70,22 @@ def require_parameters_supported(model: ModelInfo, parameters: GenerationParamet
             provider_id=model.provider_id,
             model_id=model.model_id,
             details={"unsupported": Capability.TOOL_CALLING.value},
+        )
+    if parameters.include_reasoning and not capabilities.supports(Capability.REASONING):
+        raise CapabilityNotSupportedError(
+            f"{model.provider_id} model '{model.model_id}' does not expose reasoning",
+            provider_id=model.provider_id,
+            model_id=model.model_id,
+            details={"unsupported": Capability.REASONING.value},
+        )
+    if (
+        parameters.include_logprobs or parameters.top_logprobs
+    ) and not capabilities.supports(Capability.LOGPROBS):
+        raise CapabilityNotSupportedError(
+            f"{model.provider_id} model '{model.model_id}' does not expose log probabilities",
+            provider_id=model.provider_id,
+            model_id=model.model_id,
+            details={"unsupported": Capability.LOGPROBS.value},
         )
     if parameters.seed is not None and not capabilities.supports(Capability.SEED):
         raise CapabilityNotSupportedError(
@@ -208,6 +225,11 @@ class InferenceProvider(ABC):
         """Provider or engine version, when knowable."""
         return "unknown"
 
+    @property
+    def locality(self) -> Locality:
+        """Where this provider runs. Unknown until a provider says otherwise."""
+        return Locality.UNKNOWN
+
     @abstractmethod
     def capabilities(self) -> ProviderCapabilities:
         """Static description of what this provider can do in principle."""
@@ -288,6 +310,7 @@ class InferenceProvider(ABC):
             display_name=self.display_name,
             version=self.version,
             transport=self.transport,
+            locality=self.locality,
             status=_HEALTH_TO_STATUS.get(health.status, ProviderStatus.UNKNOWN),
             description=self.description or None,
             capabilities=self.capabilities(),

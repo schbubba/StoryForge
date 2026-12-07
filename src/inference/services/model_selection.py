@@ -13,10 +13,15 @@ from ..contracts.capabilities import Capability
 from ..contracts.exceptions import (
     CapabilityNotSupportedError,
     InferenceError,
+    InvalidRequestError,
     ProviderUnavailableError,
 )
 from ..contracts.models import HealthReport, ModelInfo, ModelState, ResourceInfo
-from ..contracts.requests import ModelSelectionCriteria
+from ..contracts.requests import (
+    ModelScore,
+    ModelSelectionCriteria,
+    SelectionObjective,
+)
 from ..monitoring.logging import get_logger
 from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
@@ -65,7 +70,30 @@ class ModelSelectionService:
             else self._providers.all()
         )
 
+        if provider_id is not None and criteria.required_locality is not None:
+            pinned = providers[0]
+            if pinned.locality is not criteria.required_locality:
+                raise InvalidRequestError(
+                    f"Provider '{provider_id}' is {pinned.locality.value}, not "
+                    f"{criteria.required_locality.value}",
+                    provider_id=provider_id,
+                    details={
+                        "required_locality": criteria.required_locality.value,
+                        "provider_locality": pinned.locality.value,
+                    },
+                )
+
         for provider in providers:
+            if (
+                criteria.required_locality is not None
+                and provider.locality is not criteria.required_locality
+            ):
+                exclusions.append(
+                    f"{provider.provider_id}: locality {provider.locality.value} "
+                    f"!= {criteria.required_locality.value}"
+                )
+                continue
+
             report: HealthReport | None = None
             if criteria.require_provider_availability:
                 report = (
@@ -153,6 +181,23 @@ class ModelSelectionService:
         provider: InferenceProvider,
         criteria: ModelSelectionCriteria,
     ) -> str | None:
+        measured = self._measured_score(model, criteria)
+        if (
+            criteria.objective is SelectionObjective.QUALITY
+            and criteria.min_quality_score is not None
+        ):
+            quality = measured.quality if measured is not None else None
+            if quality is None:
+                return (
+                    f"{model.qualified_id}: no measured quality score for "
+                    "the quality-first policy"
+                )
+            if quality < criteria.min_quality_score:
+                return (
+                    f"{model.qualified_id}: quality {quality:.3f} < "
+                    f"{criteria.min_quality_score:.3f}"
+                )
+
         if criteria.min_context_window is not None:
             if model.context_window is None or model.context_window < criteria.min_context_window:
                 return (
@@ -224,6 +269,39 @@ class ModelSelectionService:
             reasons.append("preferred provider (+2.0)")
 
         if (
+            criteria.preferred_locality is not None
+            and provider.locality is criteria.preferred_locality
+        ):
+            score += 2.0
+            reasons.append(f"preferred locality {provider.locality.value} (+2.0)")
+
+        measured = self._measured_score(model, criteria)
+        if measured is not None:
+            if criteria.objective is SelectionObjective.QUALITY and measured.quality is not None:
+                bonus = 5.0 * measured.quality
+                score += bonus
+                reasons.append(f"quality {measured.quality:.3f} (+{bonus:.2f})")
+            elif criteria.objective is SelectionObjective.COST:
+                total_cost = sum(
+                    value
+                    for value in (
+                        measured.input_cost_per_million,
+                        measured.output_cost_per_million,
+                    )
+                    if value is not None
+                )
+                if measured.input_cost_per_million is not None \
+                        or measured.output_cost_per_million is not None:
+                    bonus = 5.0 / (1.0 + total_cost)
+                    score += bonus
+                    reasons.append(f"cost {total_cost:.4f}/M (+{bonus:.2f})")
+            elif criteria.objective is SelectionObjective.LATENCY \
+                    and measured.latency_ms is not None:
+                bonus = 5.0 / (1.0 + measured.latency_ms / 1000.0)
+                score += bonus
+                reasons.append(f"latency {measured.latency_ms:.0f}ms (+{bonus:.2f})")
+
+        if (
             criteria.min_context_window is not None
             and model.context_window is not None
             and model.context_window > criteria.min_context_window
@@ -239,3 +317,11 @@ class ModelSelectionService:
         reasons.append(f"capability breadth (+{breadth_bonus:.2f})")
 
         return round(score, 4), reasons
+
+    @staticmethod
+    def _measured_score(
+        model: ModelInfo, criteria: ModelSelectionCriteria
+    ) -> ModelScore | None:
+        return criteria.model_scores.get(model.qualified_id) or criteria.model_scores.get(
+            model.model_id
+        )

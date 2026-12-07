@@ -13,6 +13,23 @@ public enum ModelState
     Error,
 }
 
+/// <summary>Where a provider runs. Never inferred from a URL.</summary>
+public enum Locality
+{
+    Unknown = 0,
+    Local,
+    Cloud,
+}
+
+/// <summary>Ranking objective for model selection, given measured scores.</summary>
+public enum SelectionObjective
+{
+    Balanced = 0,
+    Quality,
+    Cost,
+    Latency,
+}
+
 /// <summary>Availability of a registered provider.</summary>
 public enum ProviderStatus
 {
@@ -85,6 +102,7 @@ public enum Capability
     ToolCalling,
     MessageNames,
     ModelLoading,
+    Reasoning,
     Logprobs,
     StopSequences,
     Seed,

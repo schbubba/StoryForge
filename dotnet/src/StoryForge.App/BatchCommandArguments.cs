@@ -1,5 +1,7 @@
 using StoryForge.Core.Jobs;
 
+using InferencePlatform.Contracts.Models;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the batch command family.</summary>
@@ -24,7 +26,10 @@ public sealed record BatchCommandArguments(
     string? ModelId,
     string QaSample,
     int QaSampleSeed,
-    string? Error)
+    string? Error,
+    Locality? RequiredLocality = null,
+    Locality? PreferredLocality = null,
+    SelectionObjective? Objective = null)
 {
     public static BatchCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -62,6 +67,9 @@ public sealed record BatchCommandArguments(
         string? modelId = null;
         var qaSample = "none";
         var qaSampleSeed = 0;
+        Locality? requiredLocality = null;
+        Locality? preferredLocality = null;
+        SelectionObjective? objective = null;
 
         var allowsManifest = action == BatchAction.Start;
         var allowsConcurrency = action == BatchAction.Start;
@@ -72,6 +80,25 @@ public sealed record BatchCommandArguments(
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--policy")
+            {
+                if (index + 1 >= args.Count
+                    || !LocalityArguments.TryParsePolicy(args[index + 1], out var policy))
+                {
+                    return Help("Option '--policy' needs balanced, quality, cost or latency.");
+                }
+
+                objective = policy;
+                index++;
+                continue;
+            }
+
+            if (LocalityArguments.TryApply(
+                argument, ref requiredLocality, ref preferredLocality))
+            {
+                continue;
+            }
+
             if (argument is not ("--project" or "--projects" or "--manifest" or "--id"
                     or "--concurrency" or "--provider" or "--model" or "--qa-sample"
                     or "--sample-seed")
@@ -157,6 +184,11 @@ public sealed record BatchCommandArguments(
             }
         }
 
+        if (LocalityArguments.Validate(requiredLocality, preferredLocality) is { } error)
+        {
+            return Help(error);
+        }
+
         return new BatchCommandArguments(
             action,
             projectId,
@@ -168,7 +200,10 @@ public sealed record BatchCommandArguments(
             modelId,
             qaSample,
             qaSampleSeed,
-            Error: null);
+            Error: null,
+            RequiredLocality: requiredLocality,
+            PreferredLocality: preferredLocality,
+            Objective: objective);
     }
 
     private static BatchCommandArguments Help(string error) =>

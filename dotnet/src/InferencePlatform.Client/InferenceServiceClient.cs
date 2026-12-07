@@ -157,6 +157,42 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
         return WireMapper.ToContract(model);
     }
 
+    public async Task<ModelDescriptor> LoadModelAsync(
+        string providerId,
+        string modelId,
+        ModelLoadOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+
+        var request = _api.V1.Providers[providerId].Models[modelId].Load
+            .ToPostRequestInformation(WireMapper.ToWire(options));
+        var model = await GetJsonAsync<G.ModelInfo>(
+            request, "load model", cancellationToken).ConfigureAwait(false);
+        return WireMapper.ToContract(model);
+    }
+
+    public async Task UnloadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+
+        var request = _api.V1.Providers[providerId].Models[modelId].Unload
+            .ToPostRequestInformation();
+        using var timeout = CreateTimeout(_options.RequestTimeout, cancellationToken);
+        using var response = await SendCoreAsync(
+            request, "unload model", timeout.Token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw await CreateExceptionAsync(
+                response, "unload model", timeout.Token).ConfigureAwait(false);
+        }
+    }
+
     public async Task<CapabilityReport> GetCapabilitiesAsync(
         CancellationToken cancellationToken = default)
     {

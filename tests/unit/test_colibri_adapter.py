@@ -65,6 +65,40 @@ def _request(model: str = "glm-5.2-colibri", **parameters) -> InferenceRequest:
     )
 
 
+def _optional_router(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/health":
+        return httpx.Response(200, json={"status": "ok"})
+    if request.url.path == "/v1/models":
+        return httpx.Response(200, json=MODELS)
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "message": {
+                        "content": "Paris",
+                        "reasoning_content": "France's capital is Paris.",
+                    },
+                    "finish_reason": "stop",
+                    "logprobs": {
+                        "content": [
+                            {
+                                "token": "Paris",
+                                "logprob": -0.2,
+                                "top_logprobs": [
+                                    {"token": "Paris", "logprob": -0.2},
+                                    {"token": "Lyon", "logprob": -2.0},
+                                ],
+                            }
+                        ]
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 4, "completion_tokens": 1},
+        },
+    )
+
+
 def _router(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/health":
         return httpx.Response(200, json={"status": "ok"})
@@ -81,6 +115,43 @@ def _router(request: httpx.Request) -> httpx.Response:
             },
         )
     return httpx.Response(404, json={"error": {"message": "not found"}})
+
+
+@pytest.mark.asyncio
+async def test_reasoning_and_logprobs_are_opt_in_and_capability_gated():
+    provider = _provider(
+        _optional_router,
+        reasoning_capable_models=["glm-*"],
+        logprob_capable_models=["glm-*"],
+    )
+    model = next(
+        item for item in await provider.discover_models() if item.model_id == "glm-5.2-colibri"
+    )
+    assert model.capabilities.supports(Capability.REASONING)
+    assert model.capabilities.supports(Capability.LOGPROBS)
+
+    result = await provider.infer(
+        _request(include_reasoning=True, include_logprobs=True, top_logprobs=2), model
+    )
+    assert result.output.text == "Paris"
+    assert result.output.reasoning == "France's capital is Paris."
+    assert result.output.logprobs is not None
+    assert result.output.logprobs[0].token == "Paris"
+    assert result.output.logprobs[0].top_logprobs[1].token == "Lyon"
+
+    plain = await provider.infer(_request(), model)
+    assert plain.output.reasoning is None
+    assert plain.output.logprobs is None
+
+
+@pytest.mark.asyncio
+async def test_reasoning_request_is_rejected_when_not_advertised():
+    provider = _provider(_optional_router)
+    model = next(
+        item for item in await provider.discover_models() if item.model_id == "glm-5.2-colibri"
+    )
+    with pytest.raises(CapabilityNotSupportedError):
+        await provider.infer(_request(include_reasoning=True), model)
 
 
 @pytest.mark.asyncio

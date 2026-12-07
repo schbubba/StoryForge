@@ -56,6 +56,7 @@
           "tool_calling",
           "message_names",
           "model_loading",
+          "reasoning",
           "logprobs",
           "stop_sequences",
           "seed",
@@ -224,6 +225,16 @@
               "null"
             ]
           },
+          "include_logprobs": {
+            "default": false,
+            "title": "Include Logprobs",
+            "type": "boolean"
+          },
+          "include_reasoning": {
+            "default": false,
+            "title": "Include Reasoning",
+            "type": "boolean"
+          },
           "max_tokens": {
             "minimum": 1.0,
             "title": "Max Tokens",
@@ -294,6 +305,13 @@
               "null"
             ]
           },
+          "top_logprobs": {
+            "default": 0,
+            "maximum": 8.0,
+            "minimum": 0.0,
+            "title": "Top Logprobs",
+            "type": "integer"
+          },
           "top_p": {
             "exclusiveMinimum": 0.0,
             "maximum": 1.0,
@@ -355,6 +373,25 @@
       "InferenceOutput": {
         "additionalProperties": false,
         "properties": {
+          "logprobs": {
+            "items": {
+              "$ref": "#/components/schemas/TokenLogprob"
+            },
+            "maxItems": 64,
+            "title": "Logprobs",
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reasoning": {
+            "maxLength": 32768,
+            "title": "Reasoning",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "structured": {
             "additionalProperties": true,
             "title": "Structured",
@@ -493,6 +530,58 @@
         ],
         "title": "InferenceResponse",
         "type": "object"
+      },
+      "LoadModelOptions": {
+        "additionalProperties": false,
+        "description": "Provider-agnostic load options; providers ignore what they cannot honour.",
+        "properties": {
+          "device": {
+            "title": "Device",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dtype": {
+            "title": "Dtype",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extra": {
+            "additionalProperties": true,
+            "title": "Extra",
+            "type": "object"
+          },
+          "max_sequence_length": {
+            "minimum": 1.0,
+            "title": "Max Sequence Length",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quantization": {
+            "title": "Quantization",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "LoadModelOptions",
+        "type": "object"
+      },
+      "Locality": {
+        "description": "Where a provider runs. Never inferred from a URL.",
+        "enum": [
+          "local",
+          "cloud",
+          "unknown"
+        ],
+        "title": "Locality",
+        "type": "string"
       },
       "MessageRole": {
         "enum": [
@@ -708,6 +797,47 @@
         "title": "ModelListResponse",
         "type": "object"
       },
+      "ModelScore": {
+        "additionalProperties": false,
+        "description": "Caller-supplied measurements for one model.\n\nThe service does not invent quality, price or latency. A model without a\nscore remains eligible for balanced selection and is excluded by a quality\nthreshold.",
+        "properties": {
+          "input_cost_per_million": {
+            "minimum": 0.0,
+            "title": "Input Cost Per Million",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "latency_ms": {
+            "minimum": 0.0,
+            "title": "Latency Ms",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "output_cost_per_million": {
+            "minimum": 0.0,
+            "title": "Output Cost Per Million",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "quality": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Quality",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "title": "ModelScore",
+        "type": "object"
+      },
       "ModelSelectionCriteria": {
         "additionalProperties": false,
         "description": "Criteria for the model-selection service.\n\nThis is deliberately a filter-and-rank mechanism, not speculative automatic\noptimisation. Unknown weights are not guessed.",
@@ -733,6 +863,36 @@
             "type": [
               "integer",
               "null"
+            ]
+          },
+          "min_quality_score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Quality Score",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "model_scores": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelScore"
+            },
+            "title": "Model Scores",
+            "type": "object"
+          },
+          "objective": {
+            "$ref": "#/components/schemas/SelectionObjective",
+            "default": "balanced"
+          },
+          "preferred_locality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locality"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "preferred_models": {
@@ -765,6 +925,16 @@
             },
             "title": "Required Capabilities",
             "type": "array"
+          },
+          "required_locality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locality"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "ModelSelectionCriteria",
@@ -904,6 +1074,10 @@
                 "type": "null"
               }
             ]
+          },
+          "locality": {
+            "$ref": "#/components/schemas/Locality",
+            "default": "unknown"
           },
           "metadata": {
             "additionalProperties": true,
@@ -1075,6 +1249,17 @@
         "title": "ResponseFormatType",
         "type": "string"
       },
+      "SelectionObjective": {
+        "description": "What a caller wants selection to optimise, given measured scores.",
+        "enum": [
+          "balanced",
+          "quality",
+          "cost",
+          "latency"
+        ],
+        "title": "SelectionObjective",
+        "type": "string"
+      },
       "ServiceHealthResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1166,6 +1351,18 @@
             "title": "Index",
             "type": "integer"
           },
+          "logprobs": {
+            "items": {
+              "$ref": "#/components/schemas/TokenLogprob"
+            },
+            "title": "Logprobs",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
           "model_id": {
             "default": null,
             "title": "Model Id",
@@ -1181,6 +1378,11 @@
               "string",
               "null"
             ]
+          },
+          "reasoning_delta": {
+            "default": "",
+            "title": "Reasoning Delta",
+            "type": "string"
           },
           "request_id": {
             "title": "Request Id",
@@ -1217,6 +1419,55 @@
         ],
         "title": "StreamEventType",
         "type": "string"
+      },
+      "TokenAlternative": {
+        "additionalProperties": false,
+        "properties": {
+          "logprob": {
+            "title": "Logprob",
+            "type": "number"
+          },
+          "token": {
+            "maxLength": 256,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "logprob"
+        ],
+        "title": "TokenAlternative",
+        "type": "object"
+      },
+      "TokenLogprob": {
+        "additionalProperties": false,
+        "description": "One generated token's log probability and bounded alternatives.",
+        "properties": {
+          "logprob": {
+            "title": "Logprob",
+            "type": "number"
+          },
+          "token": {
+            "maxLength": 256,
+            "title": "Token",
+            "type": "string"
+          },
+          "top_logprobs": {
+            "items": {
+              "$ref": "#/components/schemas/TokenAlternative"
+            },
+            "maxItems": 8,
+            "title": "Top Logprobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "token",
+          "logprob"
+        ],
+        "title": "TokenLogprob",
+        "type": "object"
       },
       "ToolCall": {
         "additionalProperties": false,
@@ -1294,6 +1545,21 @@
             "minimum": 0.0,
             "title": "Completion Tokens",
             "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "minimum": 0.0,
+            "title": "Estimated Cost Usd",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pricing_model": {
+            "title": "Pricing Model",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "prompt_tokens": {
             "default": 0,
@@ -2005,6 +2271,212 @@
           }
         },
         "summary": "List Provider Models"
+      }
+    },
+    "/v1/providers/{provider_id}/models/{model_id}/load": {
+      "post": {
+        "operationId": "load_model_v1_providers__provider_id__models__model_id__load_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LoadModelOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Options"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "summary": "Load a model through its provider"
+      }
+    },
+    "/v1/providers/{provider_id}/models/{model_id}/unload": {
+      "post": {
+        "operationId": "unload_model_v1_providers__provider_id__models__model_id__unload_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "summary": "Unload a model through its provider"
       }
     }
   }

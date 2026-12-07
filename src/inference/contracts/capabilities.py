@@ -28,6 +28,7 @@ class Capability(str, Enum):
     TOOL_CALLING = "tool_calling"
     MESSAGE_NAMES = "message_names"
     MODEL_LOADING = "model_loading"
+    REASONING = "reasoning"
     LOGPROBS = "logprobs"
     STOP_SEQUENCES = "stop_sequences"
     SEED = "seed"

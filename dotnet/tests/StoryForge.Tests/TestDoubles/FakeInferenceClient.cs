@@ -118,6 +118,17 @@ internal sealed class FakeInferenceClient : IInferenceServiceClient
                 : throw new NotSupportedException();
     }
 
+    public Task<ModelDescriptor> LoadModelAsync(
+        string providerId,
+        string modelId,
+        ModelLoadOptions? options = null,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task UnloadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     public Task<CapabilityReport> GetCapabilitiesAsync(CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 

@@ -1,3 +1,5 @@
+using InferencePlatform.Contracts.Models;
+
 namespace StoryForge.Core.Jobs;
 
 /// <summary>The durable lifecycle of a background production job.</summary>
@@ -49,6 +51,9 @@ public sealed record JobStage
     public DateTimeOffset? CompletedAt { get; init; }
 
     public string? Error { get; init; }
+
+    /// <summary>Tokens and cost for this stage, once it has produced usage.</summary>
+    public TokenUsage? Usage { get; init; }
 
     public static JobStage Pending(JobStageKind kind) => new()
     {
@@ -113,6 +118,48 @@ public sealed record DraftJob
 
     /// <summary>A cancellation request recorded by another command.</summary>
     public bool CancelRequested { get; init; }
+
+    /// <summary>Tokens across completed stages.</summary>
+    public TokenUsage TotalUsage => Stages.Aggregate(
+        new TokenUsage(),
+        (total, stage) => stage.Usage is null
+            ? total
+            : new TokenUsage
+            {
+                PromptTokens = total.PromptTokens + stage.Usage.PromptTokens,
+                CompletionTokens = total.CompletionTokens + stage.Usage.CompletionTokens,
+                TotalTokens = total.TotalTokens + stage.Usage.TotalTokens,
+                EstimatedCostUsd = total.EstimatedCostUsd is not null
+                    && stage.Usage.EstimatedCostUsd is not null
+                        ? total.EstimatedCostUsd + stage.Usage.EstimatedCostUsd
+                        : null,
+                PricingModel = stage.Usage.PricingModel ?? total.PricingModel,
+            });
+
+    /// <summary>Unknown when any completed stage lacked pricing, never zero.</summary>
+    public double? EstimatedCostUsd
+    {
+        get
+        {
+            var priced = Stages
+                .Where(stage => stage.Usage is not null)
+                .Select(stage => stage.Usage!)
+                .ToArray();
+            return priced.Length > 0
+                && priced.All(usage => usage.EstimatedCostUsd is not null)
+                    ? priced.Sum(usage => usage.EstimatedCostUsd!.Value)
+                    : null;
+        }
+    }
+
+    public string? PricingModel => string.Join(
+        ",",
+        Stages.Select(stage => stage.Usage?.PricingModel)
+            .Where(model => !string.IsNullOrWhiteSpace(model))
+            .Distinct()
+            .OrderBy(model => model)) is { Length: > 0 } models
+        ? models
+        : null;
 
     public string? Error { get; init; }
 

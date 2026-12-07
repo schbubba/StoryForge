@@ -19,6 +19,20 @@ namespace InferencePlatform.Generated.Models
         public long? MaxModelSizeBytes { get; set; }
         /// <summary>The min_context_window property</summary>
         public long? MinContextWindow { get; set; }
+        /// <summary>The min_quality_score property</summary>
+        public double? MinQualityScore { get; set; }
+        /// <summary>The model_scores property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.ModelSelectionCriteria_model_scores? ModelScores { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.ModelSelectionCriteria_model_scores ModelScores { get; set; }
+#endif
+        /// <summary>What a caller wants selection to optimise, given measured scores.</summary>
+        public global::InferencePlatform.Generated.Models.SelectionObjective? Objective { get; set; }
+        /// <summary>The preferred_locality property</summary>
+        public global::InferencePlatform.Generated.Models.Locality? PreferredLocality { get; set; }
         /// <summary>The preferred_models property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -43,6 +57,8 @@ namespace InferencePlatform.Generated.Models
 #else
         public List<global::InferencePlatform.Generated.Models.Capability?> RequiredCapabilities { get; set; }
 #endif
+        /// <summary>The required_locality property</summary>
+        public global::InferencePlatform.Generated.Models.Locality? RequiredLocality { get; set; }
         /// <summary>The require_hardware_fit property</summary>
         public bool? RequireHardwareFit { get; set; }
         /// <summary>The require_provider_availability property</summary>
@@ -53,6 +69,7 @@ namespace InferencePlatform.Generated.Models
         public ModelSelectionCriteria()
         {
             AllowLoading = true;
+            Objective = global::InferencePlatform.Generated.Models.SelectionObjective.Balanced;
             RequireHardwareFit = true;
             RequireProviderAvailability = true;
         }
@@ -77,11 +94,16 @@ namespace InferencePlatform.Generated.Models
                 { "allow_loading", n => { AllowLoading = n.GetBoolValue(); } },
                 { "max_model_size_bytes", n => { MaxModelSizeBytes = n.GetLongValue(); } },
                 { "min_context_window", n => { MinContextWindow = n.GetLongValue(); } },
+                { "min_quality_score", n => { MinQualityScore = n.GetDoubleValue(); } },
+                { "model_scores", n => { ModelScores = n.GetObjectValue<global::InferencePlatform.Generated.Models.ModelSelectionCriteria_model_scores>(global::InferencePlatform.Generated.Models.ModelSelectionCriteria_model_scores.CreateFromDiscriminatorValue); } },
+                { "objective", n => { Objective = n.GetEnumValue<global::InferencePlatform.Generated.Models.SelectionObjective>(); } },
+                { "preferred_locality", n => { PreferredLocality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
                 { "preferred_models", n => { PreferredModels = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "preferred_providers", n => { PreferredProviders = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "require_hardware_fit", n => { RequireHardwareFit = n.GetBoolValue(); } },
                 { "require_provider_availability", n => { RequireProviderAvailability = n.GetBoolValue(); } },
                 { "required_capabilities", n => { RequiredCapabilities = n.GetCollectionOfEnumValues<global::InferencePlatform.Generated.Models.Capability>()?.AsList(); } },
+                { "required_locality", n => { RequiredLocality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
             };
         }
         /// <summary>
@@ -94,9 +116,14 @@ namespace InferencePlatform.Generated.Models
             writer.WriteBoolValue("allow_loading", AllowLoading);
             writer.WriteLongValue("max_model_size_bytes", MaxModelSizeBytes);
             writer.WriteLongValue("min_context_window", MinContextWindow);
+            writer.WriteDoubleValue("min_quality_score", MinQualityScore);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ModelSelectionCriteria_model_scores>("model_scores", ModelScores);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.SelectionObjective>("objective", Objective);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("preferred_locality", PreferredLocality);
             writer.WriteCollectionOfPrimitiveValues<string>("preferred_models", PreferredModels);
             writer.WriteCollectionOfPrimitiveValues<string>("preferred_providers", PreferredProviders);
             writer.WriteCollectionOfEnumValues<global::InferencePlatform.Generated.Models.Capability>("required_capabilities", RequiredCapabilities);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("required_locality", RequiredLocality);
             writer.WriteBoolValue("require_hardware_fit", RequireHardwareFit);
             writer.WriteBoolValue("require_provider_availability", RequireProviderAvailability);
         }

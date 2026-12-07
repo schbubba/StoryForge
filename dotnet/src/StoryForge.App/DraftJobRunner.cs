@@ -153,6 +153,7 @@ public sealed class DraftJobRunner
                                         Status = JobStageStatus.Completed,
                                         StartedAt = current.Stage(JobStageKind.Draft).StartedAt,
                                         CompletedAt = timestamp,
+                                        Usage = stored.Record.TotalUsage,
                                     },
                                     timestamp) with
                                 {

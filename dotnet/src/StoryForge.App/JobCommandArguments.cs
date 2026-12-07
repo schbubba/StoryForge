@@ -1,3 +1,5 @@
+using InferencePlatform.Contracts.Models;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the job command family.</summary>
@@ -21,7 +23,10 @@ public sealed record JobCommandArguments(
     string? ProjectsPath,
     string? ProviderId,
     string? ModelId,
-    string? Error)
+    string? Error,
+    Locality? RequiredLocality = null,
+    Locality? PreferredLocality = null,
+    SelectionObjective? Objective = null)
 {
     public static JobCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -58,6 +63,9 @@ public sealed record JobCommandArguments(
         string? projectsPath = null;
         string? providerId = null;
         string? modelId = null;
+        Locality? requiredLocality = null;
+        Locality? preferredLocality = null;
+        SelectionObjective? objective = null;
 
         var allowsBrief = action == JobAction.Start;
         var allowsEpisode = action == JobAction.Start;
@@ -68,6 +76,25 @@ public sealed record JobCommandArguments(
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--policy")
+            {
+                if (index + 1 >= args.Count
+                    || !LocalityArguments.TryParsePolicy(args[index + 1], out var policy))
+                {
+                    return Help("Option '--policy' needs balanced, quality, cost or latency.");
+                }
+
+                objective = policy;
+                index++;
+                continue;
+            }
+
+            if (LocalityArguments.TryApply(
+                argument, ref requiredLocality, ref preferredLocality))
+            {
+                continue;
+            }
+
             if (argument is not ("--project" or "--projects" or "--episode" or "--brief"
                     or "--id" or "--provider" or "--model")
                 || (argument == "--brief" && !allowsBrief)
@@ -126,6 +153,11 @@ public sealed record JobCommandArguments(
             return Help($"Option '--id' is required for 'job {args[1]}'.");
         }
 
+        if (LocalityArguments.Validate(requiredLocality, preferredLocality) is { } error)
+        {
+            return Help(error);
+        }
+
         return new JobCommandArguments(
             action,
             projectId,
@@ -135,7 +167,10 @@ public sealed record JobCommandArguments(
             projectsPath,
             providerId,
             modelId,
-            Error: null);
+            Error: null,
+            RequiredLocality: requiredLocality,
+            PreferredLocality: preferredLocality,
+            Objective: objective);
     }
 
     private static JobCommandArguments Help(string error) =>

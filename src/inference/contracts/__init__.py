@@ -35,6 +35,7 @@ from .models import (
     MessageRole,
     ModelInfo,
     ModelState,
+    Locality,
     ProviderInfo,
     ProviderStatus,
     ResourceInfo,
@@ -47,7 +48,13 @@ from .models import (
     new_request_id,
     utc_now,
 )
-from .requests import InferenceRequest, LoadModelOptions, ModelSelectionCriteria
+from .requests import (
+    InferenceRequest,
+    LoadModelOptions,
+    ModelScore,
+    ModelSelectionCriteria,
+    SelectionObjective,
+)
 from .responses import (
     CapabilityReport,
     ErrorDetail,
@@ -59,6 +66,8 @@ from .responses import (
     StreamChunk,
     StreamEvent,
     StreamEventType,
+    TokenAlternative,
+    TokenLogprob,
 )
 from .version import CONTRACT_VERSION
 
@@ -92,13 +101,16 @@ __all__ = [
     "ModelInfo",
     "ModelLoadError",
     "ModelNotFoundError",
+    "ModelScore",
     "ModelSelectionCriteria",
+    "SelectionObjective",
     "ModelState",
     "Modality",
     "ProviderAlreadyRegisteredError",
     "ProviderAuthenticationError",
     "ProviderCapabilities",
     "ProviderExecutionError",
+    "Locality",
     "ProviderInfo",
     "ProviderNotFoundError",
     "ProviderProtocolError",
@@ -112,6 +124,8 @@ __all__ = [
     "StreamChunk",
     "StreamEvent",
     "StreamEventType",
+    "TokenAlternative",
+    "TokenLogprob",
     "ToolCall",
     "ToolChoice",
     "ToolDefinition",

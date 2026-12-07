@@ -51,6 +51,11 @@ public sealed record DraftRecordSummary
 
     public int? TotalTokens { get; init; }
 
+    /// <summary>Estimated spend; null means pricing is unknown, never zero.</summary>
+    public double? EstimatedCostUsd { get; init; }
+
+    public string? PricingModel { get; init; }
+
     /// <summary>Requested output budget; absent in records written before schema 2.</summary>
     public int? MaxTokens { get; init; }
 

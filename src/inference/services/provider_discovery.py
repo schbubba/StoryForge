@@ -125,6 +125,7 @@ class ProviderDiscoveryService:
                 provider_id=provider.provider_id,
                 display_name=provider.display_name,
                 transport=provider.transport,
+                locality=provider.locality,
                 status=ProviderStatus.ERROR,
                 description=provider.description or None,
                 capabilities=capabilities,

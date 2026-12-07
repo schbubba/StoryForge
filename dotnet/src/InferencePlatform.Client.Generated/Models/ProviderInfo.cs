@@ -45,6 +45,8 @@ namespace InferencePlatform.Generated.Models
 #else
         public global::InferencePlatform.Generated.Models.HealthReport Health { get; set; }
 #endif
+        /// <summary>Where a provider runs. Never inferred from a URL.</summary>
+        public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
         /// <summary>The metadata property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -92,6 +94,7 @@ namespace InferencePlatform.Generated.Models
         /// </summary>
         public ProviderInfo()
         {
+            Locality = global::InferencePlatform.Generated.Models.Locality.Unknown;
             Status = global::InferencePlatform.Generated.Models.ProviderStatus.Unknown;
             Transport = "unknown";
             Version = "unknown";
@@ -118,6 +121,7 @@ namespace InferencePlatform.Generated.Models
                 { "description", n => { Description = n.GetStringValue(); } },
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
                 { "health", n => { Health = n.GetObjectValue<global::InferencePlatform.Generated.Models.HealthReport>(global::InferencePlatform.Generated.Models.HealthReport.CreateFromDiscriminatorValue); } },
+                { "locality", n => { Locality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
                 { "metadata", n => { Metadata = n.GetObjectValue<global::InferencePlatform.Generated.Models.ProviderInfo_metadata>(global::InferencePlatform.Generated.Models.ProviderInfo_metadata.CreateFromDiscriminatorValue); } },
                 { "provider_id", n => { ProviderId = n.GetStringValue(); } },
                 { "resources", n => { Resources = n.GetObjectValue<global::InferencePlatform.Generated.Models.ResourceInfo>(global::InferencePlatform.Generated.Models.ResourceInfo.CreateFromDiscriminatorValue); } },
@@ -137,6 +141,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteStringValue("description", Description);
             writer.WriteStringValue("display_name", DisplayName);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.HealthReport>("health", Health);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("locality", Locality);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ProviderInfo_metadata>("metadata", Metadata);
             writer.WriteStringValue("provider_id", ProviderId);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ResourceInfo>("resources", Resources);

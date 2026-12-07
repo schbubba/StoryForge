@@ -12,6 +12,22 @@ namespace InferencePlatform.Generated.Models
     public partial class InferenceOutput : IParsable
     #pragma warning restore CS1591
     {
+        /// <summary>The logprobs property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.TokenLogprob>? Logprobs { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.TokenLogprob> Logprobs { get; set; }
+#endif
+        /// <summary>The reasoning property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? Reasoning { get; set; }
+#nullable restore
+#else
+        public string Reasoning { get; set; }
+#endif
         /// <summary>The structured property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -54,6 +70,8 @@ namespace InferencePlatform.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "logprobs", n => { Logprobs = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.TokenLogprob>(global::InferencePlatform.Generated.Models.TokenLogprob.CreateFromDiscriminatorValue)?.AsList(); } },
+                { "reasoning", n => { Reasoning = n.GetStringValue(); } },
                 { "structured", n => { Structured = n.GetObjectValue<global::InferencePlatform.Generated.Models.InferenceOutput_structured>(global::InferencePlatform.Generated.Models.InferenceOutput_structured.CreateFromDiscriminatorValue); } },
                 { "text", n => { Text = n.GetStringValue(); } },
                 { "tool_calls", n => { ToolCalls = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ToolCall>(global::InferencePlatform.Generated.Models.ToolCall.CreateFromDiscriminatorValue)?.AsList(); } },
@@ -66,6 +84,8 @@ namespace InferencePlatform.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.TokenLogprob>("logprobs", Logprobs);
+            writer.WriteStringValue("reasoning", Reasoning);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.InferenceOutput_structured>("structured", Structured);
             writer.WriteStringValue("text", Text);
             writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ToolCall>("tool_calls", ToolCalls);

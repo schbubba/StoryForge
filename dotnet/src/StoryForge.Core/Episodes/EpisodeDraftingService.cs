@@ -129,6 +129,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
             Messages = messages,
             Model = target?.ModelId,
             Provider = target?.ProviderId,
+            Selection = target?.SelectionCriteria,
             Parameters = parameters,
         };
 
