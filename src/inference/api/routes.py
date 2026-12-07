@@ -18,6 +18,7 @@ from ..configuration.runtime import (
     runtime_settings_from_document,
 )
 from ..contracts.exceptions import ConfigurationError, InferenceError, InvalidRequestError
+from ..contracts.media import MediaRequest, MediaResponse
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
 from ..contracts.requests import InferenceRequest, LoadModelOptions
 from ..contracts.responses import (
@@ -296,6 +297,32 @@ async def infer(
     _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
 ) -> InferenceResponse:
     return await container.inference.infer(_correlate_request_id(request, http_request))
+
+
+@router.post(
+    "/media/generate",
+    response_model=MediaResponse,
+    summary="Generate an image, speech, music, effect or video asset",
+    responses=_error_responses(400, 401, 403, 404, 413, 422, 500, 502, 503),
+)
+async def generate_media(
+    request: MediaRequest,
+    http_request: Request,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
+) -> MediaResponse:
+    # One id for the header, the logs and the body, as the inference route does.
+    if "request_id" in request.model_fields_set:
+        http_request.state.request_id = request.request_id
+    else:
+        request = request.model_copy(
+            update={
+                "request_id": getattr(
+                    http_request.state, "request_id", request.request_id
+                )
+            }
+        )
+    return await container.media.generate(request)
 
 
 def _encode_event(event: StreamEvent) -> str:

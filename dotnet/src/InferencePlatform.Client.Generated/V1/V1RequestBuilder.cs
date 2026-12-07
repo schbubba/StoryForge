@@ -5,6 +5,7 @@ using InferencePlatform.Generated.V1.Auth;
 using InferencePlatform.Generated.V1.Capabilities;
 using InferencePlatform.Generated.V1.Health;
 using InferencePlatform.Generated.V1.Inference;
+using InferencePlatform.Generated.V1.Media;
 using InferencePlatform.Generated.V1.Metrics;
 using InferencePlatform.Generated.V1.ModelsRequests;
 using InferencePlatform.Generated.V1.Providers;
@@ -46,6 +47,11 @@ namespace InferencePlatform.Generated.V1
         public global::InferencePlatform.Generated.V1.Inference.InferenceRequestBuilder Inference
         {
             get => new global::InferencePlatform.Generated.V1.Inference.InferenceRequestBuilder(PathParameters, RequestAdapter);
+        }
+        /// <summary>The media property</summary>
+        public global::InferencePlatform.Generated.V1.Media.MediaRequestBuilder Media
+        {
+            get => new global::InferencePlatform.Generated.V1.Media.MediaRequestBuilder(PathParameters, RequestAdapter);
         }
         /// <summary>The metrics property</summary>
         public global::InferencePlatform.Generated.V1.Metrics.MetricsRequestBuilder Metrics

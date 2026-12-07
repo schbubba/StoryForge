@@ -27,6 +27,7 @@ from .contracts.exceptions import ConfigurationError, InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
 from .contracts.version import CONTRACT_VERSION
+from .media import MediaEngine
 from .monitoring.logging import (
     bind_log_context,
     clear_log_context,
@@ -67,6 +68,7 @@ def create_app(
     settings: ServiceSettings | None = None,
     providers: Sequence[InferenceProvider] | None = None,
     *,
+    media_engines: Sequence[MediaEngine] | None = None,
     enable_database: bool | None = None,
     config_store: RuntimeConfigStore | None = None,
     api_keys: ApiKeyStore | None = None,
@@ -126,6 +128,7 @@ def create_app(
         container: ServiceContainer = await build_container(
             effective,
             providers,
+            media_engines=media_engines,
             config_store=resolved_config_store,
             api_keys=resolved_api_keys,
             auth=auth,

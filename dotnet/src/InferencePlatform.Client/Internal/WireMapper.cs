@@ -414,6 +414,138 @@ internal static class WireMapper
         };
     }
 
+    public static G.MediaRequest ToWire(MediaGenerationRequest request)
+    {
+        var wire = new G.MediaRequest
+        {
+            Modality = WireEnums.ToWire(request.Modality),
+            Prompt = request.Prompt,
+            Text = request.Text,
+            Inputs = request.Inputs.Select(ToWire).ToList(),
+            Engine = request.Engine,
+            Seed = request.Seed,
+            DurationSeconds = request.DurationSeconds,
+            Width = request.Width,
+            Height = request.Height,
+            SampleRateHz = request.SampleRateHz,
+            VoiceId = request.VoiceId,
+            Style = request.Style,
+        };
+        if (request.Parameters.Count > 0)
+        {
+            var parameters = new G.MediaRequest_parameters();
+            foreach (var pair in request.Parameters)
+            {
+                parameters.AdditionalData[pair.Key] = pair.Value;
+            }
+
+            wire.Parameters = parameters;
+        }
+
+        return wire;
+    }
+
+    private static G.MediaInput ToWire(MediaGenerationInput input) => new()
+    {
+        ArtifactId = input.ArtifactId,
+        Version = input.Version,
+        ArtifactType = input.ArtifactType,
+        ContentHash = input.ContentHash,
+    };
+
+    public static MediaGenerationResult ToContract(G.MediaResponse response)
+    {
+        var provenance = response.Provenance ?? throw new InferenceServiceException(
+            "The media response is missing its 'provenance' object.");
+        if (response.Artifacts is null || response.Artifacts.Count == 0)
+        {
+            throw new InferenceServiceException(
+                "The media response is missing its 'artifacts' array.");
+        }
+
+        return new MediaGenerationResult
+        {
+            RequestId = Required(response.RequestId, "request_id"),
+            Status = WireEnums.ToContract(response.Status),
+            Modality = WireEnums.ToContract(response.Modality),
+            Artifacts = Map(response.Artifacts, item => ToContract(item)),
+            Provenance = new MediaGenerationProvenance
+            {
+                EngineId = Required(provenance.EngineId, "provenance.engine_id"),
+                EngineVersion = Required(
+                    provenance.EngineVersion, "provenance.engine_version"),
+                ModelId = Required(provenance.ModelId, "provenance.model_id"),
+                Licence = Required(provenance.Licence, "provenance.licence"),
+                Attribution = provenance.Attribution,
+                Execution = WireEnums.ToContract(provenance.Execution),
+                Seed = provenance.Seed ?? 0,
+                Parameters = provenance.Parameters?.AdditionalData is { } values
+                    ? values.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value?.ToString() ?? string.Empty)
+                    : new Dictionary<string, string>(StringComparer.Ordinal),
+                Inputs = Map(provenance.Inputs, item => ToContract(item)),
+                StartedAt = provenance.StartedAt ?? throw new InferenceServiceException(
+                    "The media response is missing 'provenance.started_at'."),
+                CompletedAt = provenance.CompletedAt ?? throw new InferenceServiceException(
+                    "The media response is missing 'provenance.completed_at'."),
+            },
+            CreatedAt = response.CreatedAt ?? throw new InferenceServiceException(
+                "The media response is missing 'created_at'."),
+            ContractVersion = response.ContractVersion ?? InferenceContract.Version,
+        };
+    }
+
+    private static MediaGenerationInput ToContract(G.MediaInput input) => new()
+    {
+        ArtifactId = Required(input.ArtifactId, "input.artifact_id"),
+        Version = input.Version ?? throw new InferenceServiceException(
+            "The media response input is missing 'version'."),
+        ArtifactType = Required(input.ArtifactType, "input.artifact_type"),
+        ContentHash = Required(input.ContentHash, "input.content_hash"),
+    };
+
+    private static GeneratedMediaAsset ToContract(G.MediaArtifact artifact)
+    {
+        var encoded = Required(artifact.ContentBase64, "artifact.content_base64");
+        byte[] content;
+        try
+        {
+            content = Convert.FromBase64String(encoded);
+        }
+        catch (FormatException exception)
+        {
+            throw new InferenceServiceException(
+                "The media response contains an artifact whose 'content_base64' is not valid base64.",
+                innerException: exception);
+        }
+
+        if ((artifact.ByteLength ?? content.Length) != content.Length)
+        {
+            throw new InferenceServiceException(
+                $"The media response declares {artifact.ByteLength} bytes but carries "
+                + $"{content.Length}.");
+        }
+
+        return new GeneratedMediaAsset
+        {
+            ArtifactType = artifact.ArtifactType switch
+            {
+                G.MediaArtifactType.Image => "image",
+                G.MediaArtifactType.Audio => "audio",
+                G.MediaArtifactType.Video => "video",
+                _ => throw new InferenceServiceException(
+                    "The media response contains an unknown artifact_type."),
+            },
+            MediaType = Required(artifact.MediaType, "artifact.media_type"),
+            FileName = Required(artifact.FileName, "artifact.file_name"),
+            Content = content,
+            DurationSeconds = artifact.DurationSeconds,
+            Width = artifact.Width,
+            Height = artifact.Height,
+        };
+    }
+
     private static IReadOnlyList<TTarget> Map<TSource, TTarget>(
         IEnumerable<TSource>? source,
         Func<TSource, TTarget> map) =>

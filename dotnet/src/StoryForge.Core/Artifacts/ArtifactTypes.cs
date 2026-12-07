@@ -27,6 +27,19 @@ public static class ArtifactTypes
     /// <summary>A generated image or audio artifact linked to a text artifact.</summary>
     public const string Media = "media";
 
+    /// <summary>A generated still image, such as a shot or a character portrait.</summary>
+    public const string Image = "image";
+
+    /// <summary>A generated audio asset: dialogue, music or a sound effect.</summary>
+    public const string Audio = "audio";
+
+    /// <summary>A generated video clip.</summary>
+    public const string Video = "video";
+
+    /// <summary>Whether the type is one of the generated media kinds.</summary>
+    public static bool IsMedia(string artifactType) =>
+        artifactType is Image or Audio or Video;
+
     /// <summary>Longest accepted type name.</summary>
     public const int MaxLength = 64;
 
