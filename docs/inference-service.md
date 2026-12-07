@@ -1,0 +1,663 @@
+# Python Inference Provider Layer
+
+> Detailed README for the inference service. For the project overview, see
+> [StoryForge](../README.md). Paths and commands in this document are relative to the
+> repository root.
+
+Provider-independent inference infrastructure for a larger production system whose
+primary application is C#/.NET. This service receives inference requests, executes them
+through a selected inference engine, and returns results. It deliberately owns **no**
+production state, story/character data, episode management or workflow orchestration.
+
+**Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
+provider and model discovery, capability advertisement, basic model selection, and an
+automated test suite that needs no GPU and no inference engine. AirLLM and Colibri
+adapters are implemented against their real APIs; Colibri has been exercised against a
+live engine (see [Live engine validation](#live-engine-validation)).
+
+## Layout
+
+```text
+python-inference/
+    pyproject.toml
+    README.md
+    openapi.json                 # generated wire contract for the C# client
+    scripts/export_openapi.py    # regenerates openapi.json
+    scripts/colibri_smoke.py     # live Colibri health/model/inference/streaming check
+    src/inference/
+        __init__.py
+        main.py                  # app factory + lifespan + entrypoint
+        contracts/               # Pydantic data contracts (no engine code)
+            models.py  requests.py  responses.py  capabilities.py
+            exceptions.py  version.py
+        providers/
+            base.py              # InferenceProvider ABC + parameter/capability checks
+            registry.py           # provider lookup and lifecycle
+            airllm/  adapter.py, client.py
+            colibri/ adapter.py, client.py
+        services/
+            inference_service.py  # resolve → validate → load → execute → normalize
+            model_registry.py     # cached model discovery + reference resolution
+            provider_discovery.py # provider construction + descriptor aggregation
+            capability_service.py # capability aggregation and enforcement
+            model_selection.py    # filter-and-rank selection
+            container.py          # composition root (also the test injection point)
+        api/  routes.py, schemas.py
+        configuration/ settings.py
+        monitoring/ logging.py, metrics.py
+    tests/
+        unit/  integration/  mocks/
+```
+
+The workspace root is the `python-inference` project root.
+
+### Deliberate structural additions
+
+Three small additions beyond the requested tree, each with a reason:
+
+1. `services/model_selection.py` — section 6 asks for a model-selection service; a
+   separate module keeps `inference_service.py` focused on execution.
+2. `services/container.py` — one composition root. It is also the injection point that
+   lets the whole API be tested with mock providers.
+3. `GET /metrics` — `monitoring/metrics.py` is required, and this is the only way to
+   consume the counters it records. It is a plain Prometheus exposition endpoint and is
+   not part of the inference contract.
+
+No contract, endpoint shape or provider boundary was changed.
+
+## Quick start
+
+```bash
+python -m venv .venv
+# Windows (Git Bash): .venv/Scripts/python -m pip install -e ".[dev]"
+# macOS/Linux:        .venv/bin/python     -m pip install -e ".[dev]"
+
+.venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8080
+# or
+.venv/Scripts/python -m inference.main
+```
+
+Run the tests:
+
+```bash
+.venv/Scripts/python -m pytest
+```
+
+No provider is required: with no configuration, both providers register as unavailable
+and `/v1/providers` explains why. Mock providers are used by the tests.
+
+### Colibri live smoke test
+
+With `coli serve` running, verify the live engine without starting the Python service:
+
+```bash
+.venv/Scripts/python scripts/colibri_smoke.py
+```
+
+The script checks `GET /health`, `GET /v1/models`, non-streaming
+`POST /v1/chat/completions`, and the same endpoint with `stream: true`. It exits 0 only
+when all four checks pass. A stream must return at least one data frame with delta
+content and then close cleanly; whether the engine sent the `[DONE]` terminator is
+reported but not required, matching the Colibri provider's behaviour. Use `--base-url`,
+`--model`, `--api-key`, or `--timeout` to override the defaults; without `--model`, it
+uses the first discovered model. The base URL defaults to
+`INFERENCE_COLIBRI_BASE_URL`, then `http://127.0.0.1:8000`.
+
+### Local engine setup (Colibri and AirLLM)
+
+`scripts/engines.py` is an operator script, kept outside `src/`, for installing,
+starting, stopping and checking the two locally validated engines. It pins the
+versions that were tested on this machine; `install` never downloads model
+weights unless `--download-models` is passed, and that flag still requires an
+interactive `download` confirmation (or `--yes`).
+
+| Engine | Pin | Model |
+|---|---|---|
+| Colibri | `v2.3.0` Windows x86_64, SHA-256 `541ea0a8f268ef6eabfb73a579123a9180ffdabe3b8a47c8c449c4d1883fec7b` | `inkling2-mini-iq2` (9.1 GB), API id `inkling-2-mini-colibri` |
+| AirLLM | `4.0.1`, torch `2.5.1+cu121`, transformers `4.49.0`, accelerate `1.2.1` | `qwen25-15b-instruct` -> `Qwen/Qwen2.5-1.5B-Instruct` |
+
+Install the engine runtime only:
+
+```bash
+.venv/Scripts/python scripts/engines.py install colibri
+.venv/Scripts/python scripts/engines.py install airllm
+```
+
+Fetch weights explicitly after reviewing the source and size:
+
+```bash
+.venv/Scripts/python scripts/engines.py install colibri --download-models
+.venv/Scripts/python scripts/engines.py install airllm --download-models
+# Non-interactive: --download-models --yes
+```
+
+The Colibri install puts the pinned release in `--colibri-home`
+(default `C:/tools/colibri`) and verifies its SHA-256. `--download-models` runs
+`coli setup --model inkling2-mini-iq2 --backend vulkan --no-start` into
+`--colibri-models` (default `C:/colibri-models`). The AirLLM install creates
+`.venv` if needed, installs the pinned dependency set in the order that repairs
+AirLLM's unpinned requirements, and verifies `torch.cuda.is_available()`.
+
+```bash
+# Start and check the Colibri engine on 127.0.0.1:8000.
+.venv/Scripts/python scripts/engines.py start colibri
+.venv/Scripts/python scripts/engines.py status colibri
+
+# AirLLM is in-process: this starts the Python service on 127.0.0.1:8098.
+# Starting it does not load weights; the first inference request does.
+.venv/Scripts/python scripts/engines.py start airllm
+.venv/Scripts/python scripts/engines.py status airllm
+
+# Check both, then stop only the processes this script started.
+.venv/Scripts/python scripts/engines.py status
+.venv/Scripts/python scripts/engines.py stop all
+```
+
+`start` waits for the engine's health endpoint, and `status` checks `/health` or
+`/v1/health` plus `/v1/models`. `status` exits 0 only when every selected engine
+is healthy; `--json` prints the same information for tooling. PIDs and logs live
+in `.engine-state/`, which is gitignored. `stop` uses the recorded PID and its
+process tree, so it does not kill an engine started outside the script.
+
+Known traps encoded by the script:
+
+- Colibri `start` always sets `COLI_VULKAN=1` and
+  `COLI_VK_SHADERS=<colibri-home>/shaders`. Without the first, `coli serve` logs
+  that Vulkan stays unused and falls back to CPU. The shipped CUDA DLL requires
+  compute 8.0+; the validated RTX 2080 SUPER is compute 7.5, so Vulkan is the
+  supported backend.
+- Colibri `/health` can report `gpus: 0` and `vram_total_gb: 0.0` while Vulkan is
+  active. `status` treats that as a warning and looks for the Vulkan line in the
+  log rather than declaring the engine unhealthy.
+- AirLLM's own requirements pull a CPU torch wheel and transformers 5.x, which
+  fails on import. The install order ends by repinning torch
+  `2.5.1+cu121`, transformers `4.49.0` and accelerate `1.2.1`; `status` reports
+  any drift.
+- Only Qwen2.5-1.5B is validated here. 0.5B fails with
+  `tensor a (32) must match tensor b (28)`, and 3B decodes at about 0.07
+  tokens/s. AirLLM is integration-only on this machine.
+
+## Configuration
+
+All configuration comes from environment variables (a `.env` file in the working
+directory is also read). Copy `.env.example` to `.env` and fill in only the values
+you need; `.env` is ignored by Git, while `.env.example` stays tracked. Nothing is
+hardcoded per machine.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address |
+| `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging |
+| `INFERENCE_SERVICE_NAME` | `python-inference` | Name reported by `/v1/health` |
+| `INFERENCE_MODEL_CACHE_TTL_SECONDS` | `30` | Model-list cache |
+| `INFERENCE_PROVIDER_HEALTH_CACHE_SECONDS` | `2` | Provider health-report cache; concurrent probes share one request |
+| `INFERENCE_AUTO_LOAD_MODELS` | `true` | Load a NOT_LOADED model before inference |
+| `INFERENCE_EXPOSE_METRICS` | `true` | Enable `GET /v1/metrics` |
+| `INFERENCE_CORS_ALLOWED_ORIGINS` | `[]` | JSON array of allowed origins; empty leaves CORS disabled |
+| `INFERENCE_ADMISSION_QUEUE_DEPTH` | `2` | Waiters allowed behind a busy engine before `429` |
+| `INFERENCE_ADMISSION_WAIT_SECONDS` | `5` | Longest a waiter stays queued before `429` |
+| `INFERENCE_ADMISSION_RETRY_AFTER_SECONDS` | `5` | `Retry-After` value (seconds) sent with a `429` |
+| `INFERENCE_MAX_REQUEST_BYTES` | `1048576` | Largest accepted request body, checked before parsing |
+| `INFERENCE_AIRLLM_ENABLED` | `true` | Register the AirLLM provider |
+| `INFERENCE_AIRLLM_MODELS` | `[]` | JSON array of model entries (see below) |
+| `INFERENCE_AIRLLM_DEVICE` | unset | e.g. `cuda:0`; unset lets AirLLM choose |
+| `INFERENCE_AIRLLM_COMPRESSION` | unset | `4bit` or `8bit` |
+| `INFERENCE_AIRLLM_LAYER_SHARDS_PATH` | unset | AirLLM shard cache directory |
+| `INFERENCE_AIRLLM_HF_TOKEN` | unset | Hugging Face token for gated models |
+| `INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS` | `600` | Generation timeout |
+| `INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS` | `900` | Model load timeout |
+| `INFERENCE_COLIBRI_ENABLED` | `true` | Register the Colibri provider |
+| `INFERENCE_COLIBRI_BASE_URL` | unset | `coli serve` root, e.g. `http://127.0.0.1:8000` |
+| `INFERENCE_COLIBRI_API_KEY` | unset | Bearer token, if `COLI_API_KEY` is set |
+| `INFERENCE_COLIBRI_DISPLAY_NAME` | `Colibri` | Display name in provider descriptors |
+| `INFERENCE_COLIBRI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP/stream read timeout |
+| `INFERENCE_COLIBRI_HEALTH_TIMEOUT_SECONDS` | `2` | Short health-probe timeout, independent of inference |
+| `INFERENCE_COLIBRI_DISCOVERY_TIMEOUT_SECONDS` | `5` | Model-list timeout used by discovery and startup |
+| `INFERENCE_COLIBRI_CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect timeout, capped by the shorter probe timeouts |
+| `INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS` | `[]` | fnmatch patterns for tool-capable models |
+| `INFERENCE_COLIBRI_STOP_SEQUENCE_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to honour a stop list |
+| `INFERENCE_COLIBRI_STRUCTURED_OUTPUT_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to return a JSON object |
+| `INFERENCE_COLIBRI_MESSAGE_NAME_CAPABLE_MODELS` | `[]` | fnmatch patterns for models whose template uses message `name` |
+| `INFERENCE_COLIBRI_VERIFY_TLS` | `true` | Verify TLS certificates for an `https://` Colibri endpoint |
+
+Provider health reports are cached briefly; concurrent callers still share a single
+in-flight probe when caching is disabled with `0`. Colibri health and model discovery
+use their own short timeouts, so a hung server cannot make `/v1/health`, provider
+metadata, or startup wait for the 300-second inference timeout.
+
+AirLLM model catalogue example:
+
+```json
+[
+  {
+    "model_id": "qwen3-32b",
+    "reference": "Qwen/Qwen3-32B",
+    "display_name": "Qwen3 32B (AirLLM)",
+    "context_window": 4096,
+    "max_output_tokens": 256,
+    "parameter_count": 32000000000,
+    "memory_requirement_bytes": 8000000000
+  }
+]
+```
+
+AirLLM has **no model registry and no HTTP API**; `reference` is a Hugging Face repo id or
+a local checkpoint path. The catalogue is therefore configuration, not discovery. This
+service does not pretend otherwise.
+
+## Contracts and capabilities
+
+`contracts/` contains Pydantic models only. Requests and responses are provider-neutral:
+`InferenceRequest`, `InferenceResponse`, `StreamChunk`/`StreamEvent`, `ModelInfo`,
+`ProviderInfo`, `HealthReport`, `ResourceInfo`, `ErrorDetail`.
+
+Capabilities are an **open set of identifiers**, not fixed booleans:
+
+```json
+"capabilities": {"values": ["chat", "streaming", "text_generation"]}
+```
+
+`CapabilitySet` accepts any identifier and preserves ones this service does not know,
+so adding a capability is additive for the C# client and for future providers. The
+`Capability` enum lists the identifiers this service currently understands; it is not a
+closed wire schema. **Nothing is claimed by default**, and a request that needs a
+capability the selected model does not advertise is rejected with HTTP 400
+`capability_not_supported` — never silently ignored.
+
+Self-contradictory requests are rejected before execution (422 `invalid_request`):
+`tool_choice: "required"` without `tools`, and `model` together with `selection`
+(selection used to be ignored whenever a model was named). Colibri's provider-level
+`values` follow the latest successful model discovery: nothing is claimed before the
+first model list, model-specific features disappear when their model does, and an
+empty model list clears the provider capabilities. Optional Colibri features are
+gated per model by configuration, so a model is described as supporting stop
+sequences, JSON object output or message names only when an operator has enabled that
+claim for it.
+
+A value the selected model cannot honour is rejected, never silently dropped:
+`max_tokens` above the model's advertised maximum returns 400 `invalid_request`, and
+`seed`/`top_k` on a model that does not advertise them returns 400
+`capability_not_supported`.
+
+The same strict check (`require_request_supported`) runs in the service and at every
+adapter boundary, so a direct provider call cannot bypass it. Tool conversation history
+and message names are rejected unless the model advertises `tool_calling` /
+`message_names`; streaming rejects tools and structured output; and AirLLM rejects
+`top_p`/`top_k` unless `temperature` is positive, because it would otherwise decode
+greedily and drop them. Colibri raises a protocol error when a `json_object` request
+comes back as non-JSON instead of returning text labelled as structured output.
+
+| Capability | AirLLM | Colibri |
+|---|---|---|
+| `text_generation`, `chat` | yes (tokenizer chat template, plain transcript fallback) | yes |
+| `streaming` | yes (`transformers.TextIteratorStreamer`) | yes (SSE) |
+| `stop_sequences` | no | per model, opt-in via configuration |
+| `seed`, `top_k` | yes | no (rejected, not dropped) |
+| `structured_output` | no | per model, opt-in; JSON object only (`json_schema` rejected) |
+| `tool_calling` | no | per model, opt-in via configuration (also gates tool history) |
+| `message_names` | no | per model, opt-in via configuration |
+| `penalties` | no | no (Colibri refuses token penalties) |
+| `model_loading` | yes | no (the Colibri process owns its model) |
+| `logprobs` | no | no (not exposed by this adapter) |
+
+### Wire contract for the .NET client
+
+- **OpenAPI 3.1.0, pinned:** FastAPI/Pydantic v2 emit JSON Schema 2020-12, so the
+  document is intentionally 3.1 rather than a version string pasted onto 3.0-
+  incompatible schemas. Generate the C# client with Kiota, which supports 3.1; NSwag's
+  3.1 support is partial and is not the supported generation path for this artifact.
+- **Contract version:** `CONTRACT_VERSION` is also the OpenAPI `info.version`, so the
+  generated client is named and versioned by the wire contract. `/v1` is the major
+  compatibility boundary: bump `CONTRACT_VERSION` and add a new route namespace only
+  for a breaking schema change (a removed or renamed field, a narrower type, a new
+  required field). Additive response fields keep the version; C# clients must tolerate
+  unknown response fields. `/v1/health.version` remains the service build version.
+- **Generated client shape:** nullable scalars are emitted as JSON Schema type arrays
+  (`"type": ["string", "null"]`), which Kiota maps to `string?`, instead of
+  `anyOf: [T, null]`, which produces one wrapper class per field. `$ref` nullables keep
+  `anyOf` because a reference cannot carry a type array. `StreamEvent` is published in
+  `components` and referenced by the streaming operation's 200 response, but Kiota only
+  emits models reachable from a JSON media type, so it does **not** generate that frame
+  DTO. The C# client mirrors the frame shape by hand and pins it against `openapi.json`
+  in a contract test. `scripts/kiota_smoke.py` generates and compiles the client from
+  the committed document.
+- **64-bit counts:** byte counts, model sizes and token-adjacent counts publish
+  `"format": "int64"` in the schema. Without it a generated client maps them to 32-bit
+  integers, which cannot represent a real 30B model (~17 GB). The JSON value and the
+  Python types are unchanged; only the published metadata is more precise.
+- **Correlation id:** one id per request. The service accepts `x-request-id` (bounded to
+  `[A-Za-z0-9._:-]{1,128}`) or generates `req_<uuid>`; a body `request_id` overrides
+  both. The same value appears in the response `x-request-id`, the log context, the
+  non-streaming `request_id`, and every stream frame. A malformed incoming header is
+  replaced rather than logged.
+- **Rolling upgrades:** requests reject unknown fields (`extra="forbid"`), so a newer
+  client sending a field the deployed server does not know receives 422. Deploy the
+  server before any client that uses a new request field; a client is never rolled
+  forward first. Response objects may gain fields without a version bump, and clients
+  must ignore unknown ones; capability identifiers are an open string set, so new
+  capability names are additive. Closed enums are the exception: a new `finish_reason`,
+  `status`, `role`, `state` or `response_format` value can fail to deserialize in an
+  already-deployed C# client, so treat a response enum addition as breaking — bump
+  `CONTRACT_VERSION` and add a route namespace — unless every deployed client is known
+  to parse unknown values defensively.
+- **Namespaced:** every route is served under `/v1`, so a future `/v2` can run beside a
+  deployed client instead of breaking it.
+- **Error envelope:** every declared non-2xx JSON operation response references
+  `ErrorResponse` (`error` plus `contract_version`), including 422 validation failures
+  instead of FastAPI's default `HTTPValidationError`. `/v1/health` is the exception on
+  503 because its body is the health report itself.
+- **Request extensions:** `RequestExtensions` explicitly recognizes `trace_id` (bound
+  into logs and echoed in non-streaming response metadata). Unknown extension keys are
+  rejected (422 `invalid_request`), so forward compatibility is a new optional field
+  plus the code that honours it, never a free-form bag. Unknown top-level fields are
+  rejected too, so typos stay visible. A request field can only be used once the server
+  that accepts it is deployed (see **Rolling upgrades** above).
+- **Checked-in OpenAPI document:** `openapi.json` is generated, committed and diffed by a
+  test — the C# client is generated from an artifact under review, not from a running
+  server.
+
+Regenerate the artifact after any contract or route change:
+
+```bash
+.venv/Scripts/python scripts/export_openapi.py
+```
+
+Generate a C# client from the checked-in document and compile it as an opt-in
+contract smoke test (requires the .NET SDK and NuGet access):
+
+```bash
+.venv/Scripts/python scripts/kiota_smoke.py
+```
+
+The reusable C# client lives in `dotnet/`; see
+[`dotnet/README.md`](../dotnet/README.md) for its structure, generation command and
+test matrix. Its generated project is committed, and CI
+regenerates it from this document and fails on any drift.
+
+## Provider integration
+
+The two engines are integrated without knowing about each other. `InferenceProvider` is
+the only shared surface; each adapter has a private `client.py` that contains every
+engine-specific detail (imports, wire format, error vocabulary). Neither adapter imports
+the other, and the service layer imports neither engine.
+
+### AirLLM (in-process Python library)
+
+Investigated behaviour (`airllm >= 3.0`):
+
+- `pip install airllm`; `from airllm import AutoModel`;
+  `AutoModel.from_pretrained(repo_id_or_path, max_seq_len=..., device=..., compression=...)`.
+- `model.generate(...)` delegates directly to `transformers`, so ordinary `generate`
+  keyword arguments and `TextIteratorStreamer` apply. Streaming is therefore real
+  token streaming, not simulated.
+- `model.tokenizer` is a normal Hugging Face tokenizer; chat prompts use its chat
+  template when the checkpoint ships one.
+- One model is resident at a time and generation is serialised behind a lock.
+
+`providers/airllm/client.py` is the only module that imports `airllm`/`torch`
+(lazily). The adapter depends on the `AirLLMRuntime` protocol, so the full adapter is
+tested with a fake runtime.
+
+### Colibri (external HTTP engine)
+
+Investigated behaviour of `coli serve`:
+
+- `GET /health` (503 `{"status":"restarting"}` while the engine reloads),
+  `GET /v1/models` (includes `context_length`/`max_model_len`),
+  `POST /v1/chat/completions` with SSE when `stream: true`.
+- OpenAI-shaped errors (`{"error": {"message", "type", "code"}}`), 429 for a saturated
+  admission queue, `context_length_exceeded` for oversized prompts.
+- Authentication via `Authorization: Bearer` or `x-api-key`.
+- The server serves one generation at a time and owns its model process.
+
+The adapter only calls those endpoints. It never starts the engine, never loads or
+unloads models, and never reimplements generation. Health, models and per-model
+capabilities are discovered from the running service. The engine is only assumed to do
+what every Colibri model does: text generation, chat and streaming. Optional features
+(tool calling, stop sequences, JSON object output, message names) are claimed per model
+only when an operator enables that model with an `INFERENCE_COLIBRI_*_CAPABLE_MODELS`
+pattern, because support depends on the engine build and the model's chat template. An
+unverified feature is never advertised.
+
+#### Live engine validation
+
+Colibri was run against a real `coli serve` process with:
+
+- **Model:** `inkling-2-mini-colibri` (`Inkling-2-Mini UD-IQ2_XXS`, 9.1 GB,
+  16,384-token context).
+- **Runtime:** Colibri v2.3.0 Windows release, **Vulkan** backend on an NVIDIA RTX 2080
+  SUPER (compute 7.5). The prebuilt CUDA DLL requires compute 8.0 or newer, so CUDA was
+  not available for this card.
+- **Engine endpoints verified:** `GET /health` (200), `GET /v1/models` (200), and
+  `POST /v1/chat/completions` (200; non-streaming directly, and SSE streaming through the
+  adapter).
+- **Provider endpoints verified:** `GET /v1/health`, `GET /v1/providers/colibri`,
+  `GET /v1/models`, `POST /v1/inference`, and `POST /v1/inference/stream`; inference
+  returned normalized text and token usage.
+- **Hardware-reporting caveat:** the startup plan warned that the VRAM tier was not
+  applied and that the engine had no GPU backend, while the Vulkan log showed the device
+  initialized and the expert tier active. `/health` reported `gpus: 0` and
+  `vram_total_gb: 0.0` on the same run. Treat Colibri's `/health` hardware fields as
+  unreliable for placement or scheduling decisions; verify the backend from the server
+  log instead.
+
+### Errors
+
+Each adapter maps its engine's failures onto one hierarchy in
+`contracts/exceptions.py` (`provider_unavailable`, `provider_timeout`,
+`provider_authentication_failed`, `provider_protocol_error`, `provider_error`,
+`provider_resource_exhausted`, `context_length_exceeded`, ...). The API returns a stable
+envelope:
+
+```json
+{"error": {"code": "provider_error", "message": "The inference provider failed", "provider_id": "colibri", "model_id": "glm-5.2-colibri", "retryable": false, "details": {}}, "contract_version": "1.0.0"}
+```
+
+Upstream bodies, stack traces and provider messages that may contain paths are logged,
+not returned. Every declared error status is described by the same `ErrorResponse`
+schema in `openapi.json`. Admission rejections are `429` with that envelope, a
+`Retry-After` header in whole seconds, and `details.reason` of `queue_full` or
+`wait_timeout`. Oversized bodies are `413` `request_too_large`.
+
+## API
+
+All routes are served under `/v1`. `/v1/openapi.json` is the generated document;
+the committed `openapi.json` is the same schema.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available |
+| GET | `/v1/providers` | Descriptors with capabilities, health, resources |
+| GET | `/v1/providers/{provider_id}` | 404 `provider_not_found` |
+| GET | `/v1/providers/{provider_id}/models` | `?refresh=true` bypasses the cache; concurrent refreshes coalesce unless invalidation supersedes the discovery |
+| GET | `/v1/models` | `?provider_id=`, `?refresh=` |
+| GET | `/v1/models/{model_id}` | Accepts `model`, `provider:model`, `provider/model` |
+| GET | `/v1/capabilities` | Aggregated provider/model capability report |
+| POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
+| POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
+| GET | `/v1/metrics` | Prometheus text exposition |
+
+Inference request:
+
+```json
+{
+  "model": "colibri:glm-5.2-colibri",
+  "messages": [{"role": "user", "content": "Hello"}],
+  "parameters": {"temperature": 0.2, "max_tokens": 128, "stop": ["\n\n"]}
+}
+```
+
+Send `model` or `selection`, never both. `max_tokens` must stay within the selected
+model's advertised maximum. `extensions` accepts only explicitly recognized keys
+(`trace_id`); anything else is rejected. Omit `model` to let the selection service choose; supply `selection` to
+constrain it.
+
+Streaming emits one SSE event per frame:
+
+```text
+event: metadata
+data: {"type":"metadata","request_id":"req_...","provider_id":"colibri","model_id":"glm-5.2-colibri",...}
+
+event: delta
+data: {"type":"delta","delta":"Hel","index":0,...}
+
+event: done
+data: {"type":"done","finish_reason":"stop","usage":{...},...}
+```
+
+Requests are resolved and validated before the stream starts, so an unknown model, an
+unadvertised capability, or an unsupported parameter returns the same 404/400 JSON
+error envelope as `/v1/inference` — the status code means the same thing on both
+endpoints. Once the response has started (`200` plus `text/event-stream`), a failure
+arrives as a terminal `error` event carrying the same normalized detail object as the
+JSON error envelope, so clients must dispatch on the event type as well as the status.
+Each `data:` line is a `StreamEvent`, published in the OpenAPI components for client
+generation.
+
+## Model selection
+
+`ModelSelectionService` filters then ranks, with every score component recorded in the
+candidate's `reasons`:
+
+1. Provider availability (health), unless disabled.
+2. Required capabilities, derived from the request shape and parameters.
+3. Minimum context window, maximum model size, hardware fit (only when the provider
+   reports both a memory requirement and free memory).
+4. Load state, preferred models, preferred providers, context headroom, capability
+   breadth.
+
+There is no speculative performance prediction or automatic optimisation. Bare model ids
+that exist on more than one provider are reported as ambiguous rather than guessed.
+
+## Admission control
+
+Both engines serve one generation at a time, which is what they advertise through
+`max_concurrency`. `InferenceService` enforces that advertisement with one gate per
+provider, so the service cannot pile requests onto an engine whose own queue it does
+not control:
+
+- Capacity is the provider's advertised `max_concurrency`, read when its gate is
+  created.
+- At most `INFERENCE_ADMISSION_QUEUE_DEPTH` requests wait for a slot, and a waiter
+  gives up after `INFERENCE_ADMISSION_WAIT_SECONDS`.
+- A rejected request receives `429` `admission_rejected` with a `Retry-After` header and
+  `details.reason` of `queue_full` or `wait_timeout`, instead of timing out behind a
+  generation that may run for minutes.
+- A stream holds its slot until its last frame or until the client disconnects.
+
+## Request limits
+
+Ingress is bounded before a prompt reaches an engine or a log line:
+
+- Request bodies above `INFERENCE_MAX_REQUEST_BYTES` (default 1 MiB) are rejected with
+  `413` `request_too_large` before parsing. `Content-Length` is checked first, and a
+  receive counter covers chunked uploads that declare no length.
+- A request carries at most 256 messages, and each message `content` is at most 100,000
+  characters. Both limits are published in the OpenAPI schema as `maxItems` /
+  `maxLength`; a larger request is a 422 `invalid_request`.
+- `request_id` and `trace_id` are capped at 128 characters, and `request_id` is
+  restricted to `[A-Za-z0-9._:-]` because it is echoed into headers and logs.
+
+## Testing
+
+```bash
+.venv/Scripts/python -m pytest
+```
+
+CI installs `requirements-ci.txt`, which pins every dependency including transitive
+ones, instead of resolving `pyproject.toml`; a new upstream release therefore cannot
+change a gate's outcome. To reproduce CI's environment, install that file instead of
+the `dev` extra. Regenerate and commit it after changing dependencies:
+
+```bash
+.venv/Scripts/python scripts/lock_requirements.py
+```
+
+Covered without a GPU or any inference engine:
+
+- provider registration, lookup, lifecycle, duplicate/unknown providers
+- provider construction and discovery failure isolation
+- model discovery, caching/refresh, qualified and ambiguous references
+- capability aggregation and enforcement
+- admission control: capacity from the provider, bounded queue, wait timeout, and
+  `429` + `Retry-After` over HTTP for both inference endpoints
+- request limits: body size including chunked uploads, message count, content length,
+  and the `request_id`/`trace_id` bounds
+- normal inference and streaming (metadata/delta/done, usage, finish reasons)
+- unsupported capabilities, invalid requests, provider unavailable, provider errors
+- model selection filtering/ranking and hardware-fit exclusion
+- AirLLM adapter against a fake runtime, including the "not installed" path
+- Colibri client and adapter against `httpx.MockTransport` (models, chat, SSE, error
+  mapping, health states)
+- concurrency exclusivity: a generation timeout cannot overlap a second generation, and
+  `shutdown()` cannot deadlock behind one
+- stream cancellation and bounded shutdown: a timed-out or closed stream leaves no
+  non-daemon thread, shutdown returns even while a generation is stuck, and a paused
+  client does not hold the engine lock once generation has finished
+- the full REST surface under `/v1` including SSE and Prometheus output
+- the checked-in `openapi.json` against the live application schema
+- the CI dependency lock against `pyproject.toml`'s version ranges, offline
+- two-provider integration flows and a Colibri end-to-end flow
+
+## Branch and pull request workflow
+
+`main` is protected by the ruleset **Protect main**. Every change lands through a pull
+request:
+
+1. Branch from an up-to-date `main` and push the branch.
+2. Open a pull request. Three required checks must pass: `Python tests`,
+   `OpenAPI drift` and `C# client` (the last also builds the solution and runs the
+   stub-server and contract tests).
+3. Keep the branch current with `main`; the ruleset requires a pull request to be
+   tested against the latest `main` before it can merge.
+4. Merge once the run is green. No approving review is required (solo repository), and
+   deletions and force pushes to `main` are blocked.
+
+A push to a feature branch does not start CI: the pull request does, and a merge to
+`main` builds the merged commit once. Repository admins are on the ruleset's bypass
+list, so they are exempt from all of these rules and can push to `main` directly; every
+other account must use a pull request.
+
+## Adding a provider
+
+1. Create `providers/<id>/` with `client.py` (the only engine-specific code) and
+   `adapter.py` implementing `InferenceProvider`.
+2. Advertise capabilities truthfully per model; leave unsupported flags `False`.
+3. Add settings with an `INFERENCE_<ID>_` prefix.
+4. Add a factory and register it in `ProviderDiscoveryService.DEFAULT_FACTORIES`.
+5. Add adapter tests with a fake runtime/transport.
+
+No contract, service or API change is required.
+
+## Known limitations
+
+- **AirLLM live coverage is one small model on one machine.** The adapter was validated
+  with `Qwen/Qwen2.5-1.5B-Instruct` via AirLLM 4.0.1, but it streams layers from disk at
+  about 0.15 tokens/s here, so it is integration-only. The 0.5B model fails with a
+  tensor-shape error, 3B decodes at about 0.07 tokens/s, and 7B was not downloaded.
+  Token counts for AirLLM come from its tokenizer and are labelled
+  `usage_source: tokenizer`.
+- **AirLLM cancellation is cooperative.** A timed-out generation runs in a daemon worker
+  thread that cannot be force-killed. The provider runs the engine on that single-owner
+  worker, so a timed-out `generate` keeps the model busy and the next request queues behind
+  it (and may itself time out) instead of overlapping it. Streaming does not hold the
+  asyncio engine lock while a client consumes, and cancellation/shutdown stop the producer;
+  shutdown waits at most one second for an unload rather than blocking on a stuck
+  generation. A stuck native call remains on a daemon thread, so it cannot by itself keep
+  the process alive; the underlying `generate` still finishes on its own.
+- **Colibri live coverage is one model on one backend.** The
+  [live validation](#live-engine-validation) covers `inkling-2-mini-colibri` on Vulkan
+  only; image input, tool calling, stop sequences, structured output, message names,
+  long-context limits and live error mapping remain unverified. The optional features
+  are advertised only for models an operator explicitly enables. The adapter's
+  automated tests still use a mock HTTP transport that follows the documented API.
+  Colibri's `/health` hardware fields can
+  contradict the actual backend (see [Live engine validation](#live-engine-validation)).
+- Colibri tool calling is opt-in per model (`INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`);
+  streaming tool calls are rejected rather than half-parsed.
+- Colibri reasoning content and log probabilities are not surfaced by this adapter.
+- Model load/unload exists in the provider contract but has no REST endpoint yet.
+- No authentication or rate limiting on this service; it is intended to run as an
+  internal sidecar behind the .NET application. Do not expose it directly.
+- No batching, persistent queues or multi-tenant scheduling: those belong to the C#
+  orchestrator, not to inference infrastructure.

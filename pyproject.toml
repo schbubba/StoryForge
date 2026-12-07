@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "python-inference"
 version = "0.1.0"
 description = "Provider-independent inference infrastructure for pluggable AI inference engines."
-readme = "README.md"
+readme = "docs/inference-service.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.110",
