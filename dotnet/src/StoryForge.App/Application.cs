@@ -12,6 +12,7 @@ using StoryForge.Core.Context;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Qa;
+using StoryForge.Core.Revisions;
 using StoryForge.Core.Story;
 
 namespace StoryForge.App;
@@ -68,6 +69,19 @@ public static class Application
         + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa continuity --project <slug> --id <id> [--scene <scene-id>]\n"
         + "      [--ai] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App revision request --project <slug> --artifact <artifact-id>\n"
+        + "      --version <n> --instruction <text> --author <name> --reason <text>\n"
+        + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
+        + "  StoryForge.App revision list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App revision show --project <slug> --id <revision-id> [--projects <dir>]\n"
+        + "  StoryForge.App revision accept --project <slug> --id <revision-id>\n"
+        + "      --reviewer <name> [--notes <text>] [--projects <dir>]\n"
+        + "  StoryForge.App revision reject --project <slug> --id <revision-id>\n"
+        + "      --reviewer <name> --notes <text> [--projects <dir>]\n"
+        + "  StoryForge.App revision rollback --project <slug> --id <revision-id>\n"
+        + "      --reviewer <name> [--notes <text>] [--projects <dir>]\n"
+        + "  StoryForge.App revision repair --project <slug> [--discard-pending]\n"
+        + "      [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -195,6 +209,21 @@ public static class Application
         + "never create or approve canon. A report is never overwritten; run QA\n"
         + "again to add another.\n"
         + "\n"
+        + "revision request generates a complete replacement for one existing project\n"
+        + "artifact version and writes it as the next version of the same family, with\n"
+        + "a primary edge to the target and draft status. The original version and\n"
+        + "record are never rewritten. revision list and show read the durable request\n"
+        + "and append-only decision log. accept approves the generated version and\n"
+        + "supersedes every other approved version in that artifact family; reject\n"
+        + "marks only the generated version rejected; rollback supersedes the accepted\n"
+        + "revision and restores the version approved when the request was made, or\n"
+        + "the recorded target status when no version was approved. It refuses when\n"
+        + "another version is currently approved. Rejection notes are required.\n"
+        + "A decision is marked pending before the graph is updated; revision repair\n"
+        + "restores a missing request node or finishes a pending decision after an\n"
+        + "interruption. revision repair --discard-pending abandons a pending decision\n"
+        + "that cannot be applied.\n"
+        + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
         + "every family and head. With --artifact it lists every stored version and the\n"
@@ -291,6 +320,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "qa")
         {
             return await RunQaAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "revision")
+        {
+            return await RunRevisionAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -853,6 +887,12 @@ public static class Application
             provider => provider.GetRequiredService<QaContinuityJudge>());
         builder.Services.AddSingleton<QaCommand>();
         builder.Services.AddSingleton<QaCalibrationCommand>();
+        builder.Services.AddSingleton<RevisionStore>();
+        builder.Services.AddSingleton<ProjectArtifactContentReader>();
+        builder.Services.AddSingleton<ArtifactRevisionService>();
+        builder.Services.AddSingleton<IArtifactRevisionService>(
+            provider => provider.GetRequiredService<ArtifactRevisionService>());
+        builder.Services.AddSingleton<RevisionCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
         builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
         builder.Services.AddSingleton<SqliteProjectStore>();
@@ -1025,6 +1065,141 @@ public static class Application
             or JsonException or InvalidDataException or SqliteException
             or FormatException or OverflowException or InvalidCastException
             or InvalidOperationException or ContextBudgetExceededException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static async Task<int> RunRevisionAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = RevisionCommandArguments.Parse(args);
+        if (parsed.Action == RevisionAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            try
+            {
+                var command = host.Services.GetRequiredService<RevisionCommand>();
+                return parsed.Action switch
+                {
+                    RevisionAction.Request => await command
+                        .RequestAsync(
+                            parsed.ProjectId!,
+                            parsed.ArtifactId!,
+                            parsed.Version!.Value,
+                            parsed.Instruction!,
+                            parsed.Author!,
+                            parsed.Reason!,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    RevisionAction.List => await command
+                        .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    RevisionAction.Show => await command
+                        .ShowAsync(
+                            parsed.ProjectId!,
+                            parsed.RevisionId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    RevisionAction.Accept => await command
+                        .AcceptAsync(
+                            parsed.ProjectId!,
+                            parsed.RevisionId!,
+                            parsed.Reviewer!,
+                            parsed.Notes,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    RevisionAction.Reject => await command
+                        .RejectAsync(
+                            parsed.ProjectId!,
+                            parsed.RevisionId!,
+                            parsed.Reviewer!,
+                            parsed.Notes!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    RevisionAction.Rollback => await command
+                        .RollbackAsync(
+                            parsed.ProjectId!,
+                            parsed.RevisionId!,
+                            parsed.Reviewer!,
+                            parsed.Notes,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    RevisionAction.Repair => await command
+                        .RepairAsync(
+                            parsed.ProjectId!,
+                            output,
+                            parsed.DiscardPendingDecision,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    _ => throw new InvalidOperationException(
+                        $"Unhandled revision action {parsed.Action}."),
+                };
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Inference failed: {exception.Message} "
+                    + $"(code={exception.ErrorCode ?? "none"}, status={exception.StatusCode?.ToString() ?? "none"}, "
+                    + $"retryable={exception.Retryable})"))
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
+        {
+            await error.WriteLineAsync(
+                    $"Inference service unavailable: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException or FormatException
+            or OverflowException or InvalidCastException or InvalidOperationException)
         {
             await error.WriteLineAsync(
                     $"Cannot run '{args[0]}': {exception.Message}")

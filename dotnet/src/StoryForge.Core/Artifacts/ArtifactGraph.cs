@@ -154,6 +154,19 @@ public sealed class ArtifactGraph
                 $"Artifact '{reference}' is not recorded.", nameof(artifactRef));
     }
 
+    /// <summary>
+    /// Replaces one node's review status without changing its identity, content
+    /// hash or edges. A revision decision updates status on the immutable version.
+    /// </summary>
+    public ArtifactNode SetStatus(ArtifactRef artifactRef, string status)
+    {
+        var reference = ArtifactNode.RequireRef(artifactRef, nameof(artifactRef));
+        var current = GetNode(reference);
+        var updated = current with { Status = ArtifactStatus.Validate(status) };
+        _nodes[reference] = updated;
+        return updated;
+    }
+
     /// <summary>Tries to get one node.</summary>
     public bool TryGetNode(ArtifactRef artifactRef, out ArtifactNode? node)
     {
