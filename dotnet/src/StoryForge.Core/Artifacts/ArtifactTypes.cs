@@ -21,6 +21,12 @@ public static class ArtifactTypes
     /// <summary>A complete episode draft.</summary>
     public const string EpisodeDraft = "episodeDraft";
 
+    /// <summary>A durable result produced by a registered story tool.</summary>
+    public const string ToolResult = "toolResult";
+
+    /// <summary>A generated image or audio artifact linked to a text artifact.</summary>
+    public const string Media = "media";
+
     /// <summary>Longest accepted type name.</summary>
     public const int MaxLength = 64;
 

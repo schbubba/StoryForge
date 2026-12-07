@@ -704,6 +704,35 @@ quote from the artifact, and no finding is promoted to canon. `--project` is
 required: continuity without a project story bible is an error, not a silent
 empty check.
 
+### Tools
+
+```text
+StoryForge.App tool list
+StoryForge.App tool run --project <slug> --artifact <artifact-id> --version <n>
+    [--tool <id>] [--projects <dir>]
+```
+
+Tools are an explicit, compile-time set in `StoryForge.Core/Tools`; there is no
+plugin discovery or loading from disk. `tool list` prints each tool's id, version
+and declared capabilities. `tool run` reads one exact graph artifact, runs the
+selected tool, writes a JSON result under the project's `tools/` directory and
+records a `toolResult` graph node linked to the input version. The result includes
+the tool id/version, start and completion times, input artifact hashes and any
+parameters. A failing tool still writes a `failed` result and does not change the
+input artifact.
+
+`character-extraction` is deterministic and reads the project story bible. It
+finds canon character names in the text, counts mentions and keeps short evidence
+spans. Project-scoped `draft` runs it automatically after recording the draft; the
+tool result is additional lineage and never rewrites the draft. Flat drafts and
+existing artifacts can be processed explicitly with `tool run`.
+
+`media-generation` is a fake provider used to prove the media seam, not a live
+image, voice or video engine. It writes a deterministic SVG still and a one-second
+WAV tone under `media/`, with `media` graph nodes linked to the input scene and the
+`toolResult`. Select it explicitly with `--tool media-generation`; no media tool
+runs as part of the text pipeline.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

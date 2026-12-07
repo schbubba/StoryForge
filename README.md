@@ -9,10 +9,14 @@ inference runs through a separate Python service with provider-neutral contracts
 the same workflow can use a deterministic mock, Colibri, or AirLLM without changing
 the story pipeline.
 
-**Status:** M8 is complete. The Python inference service can require Bearer API keys
-with read, inference and admin scopes, and its runtime configuration now lives in a
-local SQLite database with admin read/update endpoints. M6 model/provider management
-and M7 packaging and review UI remain complete.
+**Status:** M8 (security) is complete. The M8 (tools and distribution)
+implementation is complete and verified locally; its two issues remain In progress
+until the changes are merged. The Python inference service can require Bearer API
+keys with read, inference and admin scopes, and its runtime configuration now lives
+in a local SQLite database with admin read/update endpoints. StoryForge now has a
+small explicit tool contract, a project-draft character extraction tool, and
+deterministic placeholder media/audio output behind the same contract. M6
+model/provider management and M7 packaging and review UI remain complete.
 
 ## What it does
 
@@ -31,6 +35,10 @@ and M7 packaging and review UI remain complete.
   are recorded without deleting history.
 - **Deterministic comparison:** run-level `compare` reports and artifact `diff` show
   prose or field-level changes with QA and length deltas, without calling a model.
+- **Explicit tools:** a small compile-time tool contract stores results with
+  provenance and graph links. Project drafts run deterministic character extraction,
+  and `tool run` can process any recorded artifact; the media seam has a deterministic
+  fake SVG/WAV provider.
 - **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
   interrupted work and allow cancellation from another process; `batch` runs a season
   of briefs with bounded concurrency, a durable per-item report, resume and optional
@@ -150,6 +158,7 @@ openapi.json            Checked-in inference wire contract
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
 - [M8: security and runtime configuration summary](docs/m8-security-and-runtime-configuration-summary.md)
+- [M8: tools and distribution summary](docs/m8-tools-and-distribution-summary.md)
 - [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
 - [M7: packaging and interface summary](docs/m7-packaging-and-interface-summary.md)
 - [M5: jobs and batch production summary](docs/m5-jobs-and-batches-summary.md)

@@ -1,7 +1,9 @@
+using System.Text;
 using System.Text.Json;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Qa;
+using StoryForge.App.Storage.Projects;
 
 namespace StoryForge.App.Storage;
 
@@ -88,6 +90,57 @@ public sealed class ProjectArtifactContentReader
             return await ReadBriefAsync(
                     projectDirectory, node, recordId, contentHash, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        if (string.Equals(node.ArtifactType, ArtifactTypes.Media, StringComparison.Ordinal))
+        {
+            foreach (var path in MediaStore.CandidatePaths(projectDirectory, recordId))
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                var bytes = await File.ReadAllBytesAsync(path, cancellationToken)
+                    .ConfigureAwait(false);
+                if (!string.Equals(
+                        MediaStore.Sha256(bytes), contentHash, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        $"Media '{recordId}' does not match artifact '{node.Ref}'.");
+                }
+
+                var text = string.Equals(
+                    Path.GetExtension(path), ".svg", StringComparison.OrdinalIgnoreCase)
+                    ? Encoding.UTF8.GetString(bytes)
+                    : Convert.ToBase64String(bytes);
+                return new ProjectArtifactContent(node, text, Revision: null);
+            }
+
+            throw new InvalidDataException(
+                $"Media '{recordId}' is missing for artifact '{node.Ref}'.");
+        }
+
+        if (string.Equals(node.ArtifactType, ArtifactTypes.ToolResult, StringComparison.Ordinal))
+        {
+            var path = Path.Combine(
+                projectDirectory, ToolResultStore.DirectoryName, $"{recordId}.json");
+            if (!File.Exists(path))
+            {
+                throw new InvalidDataException(
+                    $"Tool result '{recordId}' is missing for artifact '{node.Ref}'.");
+            }
+
+            var text = await File.ReadAllTextAsync(path, cancellationToken)
+                .ConfigureAwait(false);
+            if (!string.Equals(
+                    ArtifactContentHash.OfText(text), contentHash, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException(
+                    $"Tool result '{recordId}' does not match artifact '{node.Ref}'.");
+            }
+
+            return new ProjectArtifactContent(node, text, Revision: null);
         }
 
         var episode = await TryReadEpisodeArtifactAsync(

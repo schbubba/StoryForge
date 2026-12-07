@@ -18,6 +18,7 @@ using StoryForge.Core.Jobs;
 using StoryForge.Core.Qa;
 using StoryForge.Core.Revisions;
 using StoryForge.Core.Story;
+using StoryForge.Core.Tools;
 
 namespace StoryForge.App;
 
@@ -75,6 +76,9 @@ public static class Application
         + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa continuity --project <slug> --id <id> [--scene <scene-id>]\n"
         + "      [--ai] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App tool list\n"
+        + "  StoryForge.App tool run --project <slug> --artifact <artifact-id> --version <n>\n"
+        + "      [--tool <id>] [--projects <dir>]\n"
         + "  StoryForge.App revision request --project <slug> --artifact <artifact-id>\n"
         + "      --version <n> --instruction <text> --author <name> --reason <text>\n"
         + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
@@ -387,6 +391,11 @@ public static class Application
             return await RunWebAsync(args, output, error).ConfigureAwait(false);
         }
 
+        if (args.Length > 0 && args[0] == "tool")
+        {
+            return await RunToolAsync(args, output, error).ConfigureAwait(false);
+        }
+
         var parsed = CommandArguments.Parse(args);
         if (parsed.Kind == CommandKind.Help)
         {
@@ -474,6 +483,14 @@ public static class Application
                     : new DraftArtifactRecorder(new ArtifactGraphRepository(
                         new ProjectDatabase(workspace.Project.Directory)));
 
+                ProjectToolRunner? ProjectTools() => workspace is null
+                    ? null
+                    : new ProjectToolRunner(
+                        host.Services.GetRequiredService<StoryToolCatalog>(),
+                        host.Services.GetRequiredService<StoryToolRunner>(),
+                        workspace.Project.Directory,
+                        host.Services.GetRequiredService<TimeProvider>());
+
                 return parsed.Kind switch
                 {
                     CommandKind.Draft => await host.Services
@@ -487,7 +504,8 @@ public static class Application
                             draftContext,
                             output,
                             error,
-                            cancellation.Token)
+                            cancellation.Token,
+                            toolRunner: ProjectTools())
                         .ConfigureAwait(false),
 
                     CommandKind.Doctor => await host.Services
@@ -992,8 +1010,62 @@ public static class Application
         builder.Services.AddSingleton<EpisodeContextAssembler>();
         builder.Services.AddSingleton<EpisodeContextProvider>();
         builder.Services.AddSingleton<ProjectContextCommand>();
+        builder.Services.AddSingleton(new StoryToolCatalog(new IStoryTool[]
+        {
+            new CharacterExtractionTool(),
+            new MediaGenerationTool(),
+        }));
+        builder.Services.AddSingleton<StoryToolRunner>();
+        builder.Services.AddSingleton<ToolCommand>();
 
         return builder.Build();
+    }
+
+    private static async Task<int> RunToolAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = ToolCommandArguments.Parse(args);
+        if (parsed.Action == ToolAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(
+                    "Use 'tool list' or 'tool run --project <slug> --artifact <id> "
+                    + "--version <n> [--tool <id>] [--projects <dir>]'.")
+                .ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            return await host.Services
+                .GetRequiredService<ToolCommand>()
+                .ExecuteAsync(parsed, output, error, cancellation.Token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or InvalidDataException or InvalidOperationException or IOException
+            or JsonException or SqliteException or KeyNotFoundException)
+        {
+            await error.WriteLineAsync($"Cannot run 'tool': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
     }
 
     private static async Task<int> RunEpisodeAsync(
