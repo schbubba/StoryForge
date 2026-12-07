@@ -1,5 +1,6 @@
 using StoryForge.App;
 using StoryForge.App.Storage;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Drafts;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Qa;
@@ -162,6 +163,74 @@ public sealed class QaReviewTests
                 () => command.ReviewAsync(
                     store, saved.Record.Id, null, QaReviewDecision.Rejected,
                     "editor", null, TextWriter.Null));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reviews_one_generated_scene_by_its_scene_id()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var stored = await store.SaveOutlineStageAsync(
+                SampleData.Brief(),
+                SampleData.Outline(),
+                OutlineReview.Draft,
+                GenerationStageProvenance.ForDeterministic(
+                    GenerationStageKind.Outline,
+                    EpisodePromptBuilder.OutlineVersion,
+                    new string('a', 64),
+                    SampleData.Now,
+                    new[] { ArtifactTypes.Outline }),
+                DraftRecordScope.Flat,
+                new[] { "mara" },
+                Array.Empty<string>(),
+                Array.Empty<string>());
+            var approved = await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            var plan = EpisodeScenePlanBuilder.Create(
+                approved.Outline,
+                approved.Brief,
+                approved.AllowedCharacterIds.ToHashSet(StringComparer.Ordinal),
+                approved.AllowedLocationIds.ToHashSet(StringComparer.Ordinal));
+            await store.SaveScenePlanAsync(
+                approved,
+                plan,
+                GenerationStageProvenance.ForDeterministic(
+                    GenerationStageKind.ScenePlan,
+                    EpisodePromptBuilder.ScenePlanVersion,
+                    new string('b', 64),
+                    SampleData.Now,
+                    new[] { ArtifactTypes.ScenePlan }));
+            var scene = plan.Scenes[0];
+            await store.SaveSceneAsync(
+                approved,
+                scene,
+                SampleData.Draft(approved.Brief) with
+                {
+                    Text = "The switchboard hums.",
+                    PromptHash = new string('c', 64),
+                },
+                GenerationStageProvenance.ForDeterministic(
+                    GenerationStageKind.SceneGeneration,
+                    EpisodePromptBuilder.SceneVersion,
+                    new string('c', 64),
+                    SampleData.Now,
+                    new[] { ArtifactTypes.Scene }));
+            var command = NewCommand();
+
+            Assert.Equal(0, await command.ReviewAsync(
+                store, approved.Directory, scene.Id, QaReviewDecision.Approved,
+                "editor", null, TextWriter.Null));
+            var status = new StringWriter();
+            Assert.Equal(0, await command.StatusAsync(
+                store, approved.Directory, scene.Id, status));
+            Assert.Contains("status=approved current=true", status.ToString(), StringComparison.Ordinal);
+            Assert.Contains(scene.Id, status.ToString(), StringComparison.Ordinal);
         }
         finally
         {
