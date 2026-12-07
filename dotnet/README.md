@@ -809,6 +809,44 @@ is already durable, so a judge failure does not remove mandatory checks. `batch 
 and `batch status` print `sampled`, `unsampled` and `sampleFailed` counts, and exit `3`
 when any item failed or a sampled review failed.
 
+### Exports and review UI
+
+`export` turns an approved artifact into a deterministic file without calling a
+model. An episode or a whole season can be written as Markdown or Fountain; an
+unapproved draft is refused rather than exported.
+
+```text
+StoryForge.App export episode --project <slug> --episode <slug> --out <path>
+    [--profile <name>] [--projects <dir>]
+StoryForge.App export season --project <slug> --season <slug> --out <path>
+    [--profile <name>] [--projects <dir>]
+StoryForge.App export settings --project <slug> [--projects <dir>]
+StoryForge.App export credits --project <slug> --credit '<role>=<name>'
+    [--credit '<role>=<name>' ...] [--rolling] [--projects <dir>]
+StoryForge.App export profile --project <slug> --name <slug>
+    [--format markdown|fountain] [--platform <name>] [--marker <text>]
+    [--no-credits] [--projects <dir>]
+```
+
+A season export preserves hierarchy order and includes each episode's metadata; it
+fails before writing anything if one episode has no approved draft. Credits and
+custom profiles are stored in `projects/<slug>/export-settings.json`, separate from
+technical provenance. A profile can add a destination platform and an optional
+one-line insertion marker, and can omit credits. Missing optional credits never
+block an export.
+
+`web` serves a loopback-only review page over the same project storage and services
+as the CLI:
+
+```text
+StoryForge.App web [--projects <dir>] [--host 127.0.0.1] [--port 5180]
+```
+
+It can browse projects, episodes, artifacts, versions, QA evidence and jobs, show
+the deterministic diff between two artifact versions, and approve or reject an
+artifact. It never calls an inference provider. The page has no authentication and
+refuses to bind to a non-loopback host.
+
 ### Draft records
 
 Every completed flat run writes one directory under `drafts/` (or `--drafts`).
