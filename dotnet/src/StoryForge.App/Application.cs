@@ -127,6 +127,12 @@ public static class Application
         + "  StoryForge.App voice lexicon show --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App voice render --project <slug> --outline <id>\n"
         + "      (--line <line-id> | --all) [--episode <slug>] [--projects <dir>]\n"
+        + "  StoryForge.App music plan --project <slug> --outline <id>\n"
+        + "      [--projects <dir>]\n"
+        + "  StoryForge.App music cues --project <slug> --outline <id> [--projects <dir>]\n"
+        + "  StoryForge.App music render --project <slug> --outline <id>\n"
+        + "      (--cue <cue-id> | --all) [--engine <id>] [--episode <slug>]\n"
+        + "      [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -425,6 +431,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "voice")
         {
             return await RunVoiceAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "music")
+        {
+            return await RunMusicAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -1999,6 +2010,85 @@ public static class Application
                     .ConfigureAwait(false),
                 _ => throw new InvalidOperationException(
                     $"Unhandled voice action {parsed.Action}."),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            return 130;
+        }
+        catch (InvalidDataException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 3;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 4;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
+        }
+    }
+
+    private static async Task<int> RunMusicAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = MusicCommandArguments.Parse(args);
+        if (parsed.Action == MusicAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            cancellation.Cancel();
+        };
+
+        Console.CancelKeyPress += onCancel;
+        try
+        {
+            var command = new MusicCommand(
+                host.Services.GetRequiredService<IInferenceServiceClient>(),
+                host.Services.GetRequiredService<ProjectWorkspaceResolver>(),
+                host.Services.GetRequiredService<TimeProvider>());
+
+            return parsed.Action switch
+            {
+                MusicAction.Plan => await command
+                    .PlanAsync(parsed.ProjectId!, parsed.OutlineId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                MusicAction.Cues => await command
+                    .CuesAsync(parsed.ProjectId!, parsed.OutlineId!, output, cancellation.Token)
+                    .ConfigureAwait(false),
+                MusicAction.Render => await command
+                    .RenderAsync(
+                        parsed.ProjectId!,
+                        parsed.EpisodeId,
+                        parsed.OutlineId!,
+                        parsed.CueId,
+                        parsed.AllCues,
+                        parsed.Engine,
+                        output,
+                        cancellation.Token)
+                    .ConfigureAwait(false),
+                _ => throw new InvalidOperationException(
+                    $"Unhandled music action {parsed.Action}."),
             };
         }
         catch (OperationCanceledException)

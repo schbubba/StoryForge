@@ -15,6 +15,12 @@ from .fakes import (
     default_media_engines,
 )
 from .hosted import DeepgramSpeechEngine, deepgram_available
+from .music import (
+    AceStepMusicEngine,
+    acestep_available,
+    parse_music_parameters,
+    render_cue_wav,
+)
 from .service import MediaService
 from .speech import (
     KOKORO_VOICES,
@@ -32,15 +38,19 @@ __all__ = [
     "FakeSpeechEngine",
     "DeepgramSpeechEngine",
     "FakeVideoEngine",
+    "AceStepMusicEngine",
     "KOKORO_VOICES",
     "KokoroSpeechEngine",
     "MediaEngine",
     "MediaEngineCatalog",
     "MediaService",
+    "acestep_available",
     "deepgram_available",
     "default_media_engines",
     "kokoro_available",
     "normalize_rms",
+    "parse_music_parameters",
     "pcm16_samples",
+    "render_cue_wav",
     "rms_dbfs",
 ]
