@@ -133,6 +133,37 @@ public sealed class QaReportStore
             .ToArray();
     }
 
+    /// <summary>Loads every report under a drafts root, oldest first.</summary>
+    public async Task<IReadOnlyList<StoredQaReport>> ReadAllUnderAsync(
+        string draftsRoot,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(draftsRoot);
+        var root = Path.GetFullPath(draftsRoot);
+        if (!System.IO.Directory.Exists(root))
+        {
+            return Array.Empty<StoredQaReport>();
+        }
+
+        var reports = new List<StoredQaReport>();
+        foreach (var directory in System.IO.Directory
+            .EnumerateDirectories(root, QaDirectoryName, SearchOption.AllDirectories))
+        {
+            foreach (var path in System.IO.Directory
+                .EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                reports.Add(await ReadFileAsync(directory, path, cancellationToken)
+                    .ConfigureAwait(false));
+            }
+        }
+
+        return reports
+            .OrderBy(stored => stored.Report.CreatedAt)
+            .ThenBy(stored => stored.Report.ReportId, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     /// <summary>Loads the newest report for one artifact id, or null.</summary>
     public async Task<StoredQaReport?> ReadLatestAsync(
         string artifactDirectory,

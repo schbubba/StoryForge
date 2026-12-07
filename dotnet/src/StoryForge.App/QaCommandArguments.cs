@@ -1,3 +1,5 @@
+using StoryForge.Core.Qa;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the QA command family.</summary>
@@ -7,6 +9,8 @@ public enum QaAction
     Report,
     List,
     Judge,
+    Calibrate,
+    Rate,
 }
 
 /// <summary>Parsed arguments for the <c>qa</c> command family.</summary>
@@ -19,7 +23,10 @@ public sealed record QaCommandArguments(
     string? ProjectsPath,
     string? Error,
     string? ProviderId = null,
-    string? ModelId = null)
+    string? ModelId = null,
+    int MinimumSamples = QaCalibrationReport.DefaultMinimumSamples,
+    int? Score = null,
+    string? Notes = null)
 {
     public static QaCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -40,6 +47,8 @@ public sealed record QaCommandArguments(
             "report" => QaAction.Report,
             "list" => QaAction.List,
             "judge" => QaAction.Judge,
+            "calibrate" => QaAction.Calibrate,
+            "rate" => QaAction.Rate,
             _ => QaAction.Help,
         };
         if (action == QaAction.Help)
@@ -54,15 +63,24 @@ public sealed record QaCommandArguments(
         string? projectsPath = null;
         string? providerId = null;
         string? modelId = null;
+        var minimumSamples = QaCalibrationReport.DefaultMinimumSamples;
+        int? score = null;
+        string? notes = null;
 
         var allowsInferenceTarget = action == QaAction.Judge;
+        var allowsMinimumSamples = action == QaAction.Calibrate;
+        var allowsRating = action == QaAction.Rate;
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
             if (argument is not ("--id" or "--scene" or "--drafts" or "--project"
-                    or "--projects" or "--provider" or "--model")
-                || (argument == "--scene" && action is not (QaAction.Report or QaAction.Judge))
-                || ((argument is "--provider" or "--model") && !allowsInferenceTarget))
+                    or "--projects" or "--provider" or "--model" or "--min-samples"
+                    or "--score" or "--notes")
+                || (argument == "--scene"
+                    && action is not (QaAction.Report or QaAction.Judge or QaAction.Rate))
+                || ((argument is "--provider" or "--model") && !allowsInferenceTarget)
+                || (argument == "--min-samples" && !allowsMinimumSamples)
+                || ((argument is "--score" or "--notes") && !allowsRating))
             {
                 return Help($"Unknown argument '{argument}' for 'qa {args[1]}'.");
             }
@@ -96,10 +114,29 @@ public sealed record QaCommandArguments(
                 case "--model":
                     modelId = value;
                     break;
+                case "--min-samples":
+                    if (!int.TryParse(value, out minimumSamples) || minimumSamples < 1)
+                    {
+                        return Help("Option '--min-samples' needs a positive integer.");
+                    }
+
+                    break;
+                case "--score":
+                    if (!int.TryParse(value, out var parsedScore)
+                        || parsedScore is < 1 or > 5)
+                    {
+                        return Help("Option '--score' needs an integer from 1 to 5.");
+                    }
+
+                    score = parsedScore;
+                    break;
+                case "--notes":
+                    notes = value;
+                    break;
             }
         }
 
-        if (id is null)
+        if (id is null && action != QaAction.Calibrate)
         {
             return Help($"Option '--id' is required for 'qa {args[1]}'.");
         }
@@ -114,9 +151,14 @@ public sealed record QaCommandArguments(
             return Help("Option '--projects' requires '--project'.");
         }
 
+        if (action == QaAction.Rate && score is null)
+        {
+            return Help("Option '--score' is required for 'qa rate'.");
+        }
+
         return new QaCommandArguments(
             action, id, sceneId, draftsPath, projectId, projectsPath, Error: null,
-            providerId, modelId);
+            providerId, modelId, minimumSamples, score, notes);
     }
 
     private static QaCommandArguments Help(string error) =>

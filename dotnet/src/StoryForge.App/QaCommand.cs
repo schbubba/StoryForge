@@ -12,17 +12,20 @@ public sealed class QaCommand
     private readonly QaTargetReader _targets;
     private readonly QaReportStore _reports;
     private readonly IQaJudge? _judge;
+    private readonly QaRatingStore? _ratings;
 
     public QaCommand(
         QaTargetReader targets,
         QaReportStore reports,
-        IQaJudge? judge = null)
+        IQaJudge? judge = null,
+        QaRatingStore? ratings = null)
     {
         ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(reports);
         _targets = targets;
         _reports = reports;
         _judge = judge;
+        _ratings = ratings;
     }
 
     /// <summary>Runs deterministic QA and writes a new report.</summary>
@@ -86,6 +89,48 @@ public sealed class QaCommand
             .ConfigureAwait(false);
 
         await PrintAsync(stored, output).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Records a hash-bound human rating for one artifact.</summary>
+    public async Task<int> RateAsync(
+        DraftStore store,
+        string id,
+        string? sceneId,
+        int score,
+        string? notes,
+        TextWriter output,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(output);
+        if (_ratings is null)
+        {
+            throw new InvalidOperationException("No QA rating store is configured.");
+        }
+
+        var target = await _targets
+            .LoadAsync(store, id, sceneId, cancellationToken)
+            .ConfigureAwait(false);
+        var stored = await _ratings
+            .WriteAsync(
+                target.Directory,
+                target.ArtifactId,
+                target.ContentHash,
+                score,
+                notes,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await output.WriteLineAsync(
+                $"rating={stored.Path} artifact={stored.Rating.ArtifactId} "
+                + $"hash={stored.Rating.ContentHash} score={stored.Rating.Score}")
+            .ConfigureAwait(false);
+        if (stored.Rating.Notes is string ratingNotes)
+        {
+            await output.WriteLineAsync($"notes={ratingNotes}").ConfigureAwait(false);
+        }
+
         return 0;
     }
 

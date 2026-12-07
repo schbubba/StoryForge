@@ -54,6 +54,10 @@ public static class Application
         + "  StoryForge.App qa list --id <id> [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa judge --id <id> [--scene <scene-id>]\n"
         + "      [--provider <id>] [--model <id>] [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa rate --id <id> --score <1-5> [--notes <text>] [--scene <scene-id>]\n"
+        + "      [--drafts <dir> | --project <slug>]\n"
+        + "  StoryForge.App qa calibrate [--min-samples <n>]\n"
+        + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -169,7 +173,11 @@ public static class Application
         + "warnings. qa list prints the durable reports already stored for that\n"
         + "artifact. qa judge evaluates the same text against a strict rubric and\n"
         + "stores a new report with its scores, evidence, model, prompt version and\n"
-        + "token usage. A report is never overwritten; run QA again to add another.\n"
+        + "token usage. qa calibrate compares the latest judged draft with its human\n"
+        + "rating and prints sample size, bias, agreement and correlation, plus an\n"
+        + "explicit minimum-evidence flag. qa rate records a human score bound to\n"
+        + "the artifact content hash, so a later edit cannot inherit it. A report is\n"
+        + "never overwritten; run QA again to add another.\n"
         + "\n"
         + "graph reads a project's persisted artifact graph without scanning draft\n"
         + "records. It opens the project read-only once; without --artifact it lists\n"
@@ -816,10 +824,12 @@ public static class Application
         builder.Services.AddSingleton<QaDeterministicChecker>();
         builder.Services.AddSingleton<QaTargetReader>();
         builder.Services.AddSingleton<QaReportStore>();
+        builder.Services.AddSingleton<QaRatingStore>();
         builder.Services.AddSingleton<QaJudge>();
         builder.Services.AddSingleton<IQaJudge>(
             provider => provider.GetRequiredService<QaJudge>());
         builder.Services.AddSingleton<QaCommand>();
+        builder.Services.AddSingleton<QaCalibrationCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
         builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
         builder.Services.AddSingleton<SqliteProjectStore>();
@@ -1072,6 +1082,24 @@ public static class Application
                             parsed.Id!,
                             parsed.SceneId,
                             new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.Calibrate => await host.Services
+                        .GetRequiredService<QaCalibrationCommand>()
+                        .ExecuteAsync(
+                            store,
+                            parsed.MinimumSamples,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    QaAction.Rate => await command
+                        .RateAsync(
+                            store,
+                            parsed.Id!,
+                            parsed.SceneId,
+                            parsed.Score!.Value,
+                            parsed.Notes,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
