@@ -52,6 +52,34 @@ public sealed class QaReviewArgumentsTests
     }
 
     [Fact]
+    public void Continuity_accepts_a_bare_ai_flag()
+    {
+        var parsed = QaCommandArguments.Parse(new[]
+        {
+            "qa", "continuity", "--id", "episode", "--scene", "scene-01", "--ai",
+            "--provider", "mock", "--model", "model-1",
+        });
+
+        Assert.Null(parsed.Error);
+        Assert.Equal(QaAction.Continuity, parsed.Action);
+        Assert.True(parsed.UseAi);
+        Assert.Equal("mock", parsed.ProviderId);
+        Assert.Equal("scene-01", parsed.SceneId);
+    }
+
+    [Fact]
+    public void Ai_flag_is_rejected_for_non_continuity_actions()
+    {
+        var parsed = QaCommandArguments.Parse(new[]
+        {
+            "qa", "review", "--id", "episode", "--decision", "approve",
+            "--reviewer", "editor", "--ai",
+        });
+
+        Assert.Contains("Unknown argument '--ai'", parsed.Error);
+    }
+
+    [Fact]
     public void Invalid_decision_and_gate_notes_are_rejected()
     {
         var invalid = QaCommandArguments.Parse(new[]

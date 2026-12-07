@@ -15,7 +15,13 @@ public sealed record QaTarget(
     string Text,
     string ContentHash,
     EpisodeBrief Brief,
-    QaDeterministicReport Deterministic);
+    QaDeterministicReport Deterministic,
+    string? EpisodeId = null,
+    int? SceneNumber = null,
+    string? SceneId = null,
+    IReadOnlyList<string>? SceneCharacterIds = null,
+    string? LocationId = null,
+    IReadOnlyList<string>? SceneProps = null);
 
 /// <summary>
 /// Resolves a saved episode or legacy draft into the text QA can evaluate.
@@ -109,7 +115,13 @@ public sealed class QaTargetReader
                 scene.Text,
                 ArtifactContentHash.OfText(scene.Text),
                 outline.Brief,
-                deterministic);
+                deterministic,
+                EpisodeId: outline.Scope.EpisodeId,
+                SceneNumber: planned.Number,
+                SceneId: planned.Id,
+                SceneCharacterIds: planned.CharacterIds,
+                LocationId: planned.LocationId,
+                SceneProps: planned.Props);
         }
 
         var assembly = await store.LoadAssemblyAsync(directory, cancellationToken)
@@ -138,7 +150,8 @@ public sealed class QaTargetReader
             assembly.Assembly.Text,
             assembly.Assembly.ContentHash,
             outline.Brief,
-            result);
+            result,
+            EpisodeId: outline.Scope.EpisodeId);
     }
 
     private async Task<QaTarget> LoadLegacyAsync(
@@ -187,7 +200,8 @@ public sealed class QaTargetReader
             text,
             ArtifactContentHash.OfText(text),
             brief,
-            _checker.Check(brief, text));
+            _checker.Check(brief, text),
+            EpisodeId: summary.EpisodeId);
     }
 
     private static string ResolveDirectory(string root, string id)

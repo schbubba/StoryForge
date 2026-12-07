@@ -1,0 +1,399 @@
+using StoryForge.App;
+using StoryForge.App.Storage;
+using StoryForge.Core.Drafts;
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Qa;
+using StoryForge.Core.Story;
+using StoryForge.Tests.TestDoubles;
+
+namespace StoryForge.Tests;
+
+public sealed class QaContinuityTests
+{
+    private static readonly DateTimeOffset Now =
+        new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Reports_an_approved_canon_contradiction_with_the_fact_and_scene()
+    {
+        var fact = ApprovedFact("mara-handed", "Mara is left-handed.");
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now, knowledge: new[] { "the access code" }),
+            fact);
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is right-handed.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+        Assert.Equal("mara-handed", finding.FactId);
+        Assert.Equal("scene-01", finding.SceneId);
+        Assert.Contains("Mara is left-handed", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("right-handed", finding.Evidence, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ignores_proposed_canon_and_accepts_the_approved_statement()
+    {
+        var proposed = CanonFact.Create(
+            "mara-handed", "Mara is left-handed.", "Mara", "test", Now);
+        var bible = Bible(Character.Create("mara", "Mara", Now), proposed);
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is right-handed.",
+            Context(bible));
+
+        Assert.Empty(findings);
+        Assert.Equal(CanonFactStatus.Proposed, proposed.Status);
+    }
+
+    [Fact]
+    public void Reports_a_negated_approved_claim()
+    {
+        var fact = ApprovedFact("mara-handed", "Mara is left-handed.");
+        var bible = Bible(Character.Create("mara", "Mara", Now), fact);
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is not left-handed.",
+            Context(bible));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+    }
+
+    [Fact]
+    public void Does_not_flag_matching_or_more_specific_canon_text()
+    {
+        var fact = ApprovedFact("mara-handed", "Mara is left-handed.");
+        var bible = Bible(Character.Create("mara", "Mara", Now), fact);
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is left-handed and tired.",
+            Context(bible));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Reports_planned_references_missing_from_the_bible()
+    {
+        var bible = Bible(Character.Create("mara", "Mara", Now));
+
+        var findings = new QaContinuityChecker().Check(
+            "The room is empty.",
+            Context(
+                bible,
+                sceneId: "scene-02",
+                characterIds: new[] { "mara", "ghost" },
+                locationId: "moon-base",
+                props: new[] { "lamp" }));
+
+        Assert.Contains(findings, finding =>
+            finding.Code == "unknown_character"
+            && finding.IsHard
+            && finding.SceneId == "scene-02");
+        Assert.Contains(findings, finding =>
+            finding.Code == "unknown_location"
+            && finding.IsHard
+            && finding.SceneId == "scene-02");
+    }
+
+    [Fact]
+    public void Reports_a_negated_knowledge_state_as_hard()
+    {
+        var bible = Bible(Character.Create(
+            "mara", "Mara", Now, knowledge: new[] { "the access code" }));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara does not know the access code.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("knowledge_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+    }
+
+    [Fact]
+    public void Reports_new_knowledge_as_a_possible_issue()
+    {
+        var bible = Bible(Character.Create(
+            "mara", "Mara", Now, knowledge: new[] { "the access code" }));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara knows the launch date.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("unapproved_knowledge", finding.Code);
+        Assert.False(finding.IsHard);
+    }
+
+    [Fact]
+    public void Parses_judge_findings_and_binds_the_scene_id()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        var response = QaContinuityResponseParser.Parse(
+            """
+            {"summary":"One conflict.","findings":[{"severity":"hard","code":"canon_contradiction","message":"Mara uses the wrong hand.","factId":"mara-handed","evidence":"Mara is right-handed."}]}
+            """,
+            Context(bible, sceneId: "scene-03"),
+            "Mara is right-handed.");
+
+        Assert.Single(response.Findings);
+        Assert.Equal("scene-03", response.Findings[0].SceneId);
+        Assert.Equal("mara-handed", response.Findings[0].FactId);
+    }
+
+    [Fact]
+    public void Rejects_a_judge_finding_that_cites_proposed_canon()
+    {
+        var proposed = CanonFact.Create(
+            "mara-handed", "Mara is left-handed.", "Mara", "test", Now);
+        var bible = Bible(Character.Create("mara", "Mara", Now), proposed);
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            QaContinuityResponseParser.Parse(
+                """
+                {"summary":"Conflict.","findings":[{"severity":"hard","code":"canon_contradiction","message":"Wrong hand.","factId":"mara-handed","evidence":"Mara is right-handed."}]}
+                """,
+                Context(bible),
+                "Mara is right-handed."));
+
+        Assert.Contains("not approved canon", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_hard_contradiction_without_a_fact_id()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        Assert.Throws<InvalidDataException>(() =>
+            QaContinuityResponseParser.Parse(
+                """
+                {"summary":"Conflict.","findings":[{"severity":"hard","code":"canon_contradiction","message":"Wrong hand.","factId":null,"evidence":"Mara is right-handed."}]}
+                """,
+                Context(bible),
+                "Mara is right-handed."));
+    }
+
+    [Fact]
+    public void Does_not_treat_an_unrelated_clause_after_the_subject_as_canon()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara sees that the door is locked.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Ignores_a_superseded_approved_fact()
+    {
+        var oldFact = ApprovedFact("mara-handed", "Mara is left-handed.");
+        var current = CanonFact.Create(
+                "mara-handed-2", "Mara is right-handed.", "Mara", "test", Now,
+                supersedesId: "mara-handed")
+            .Decide(CanonFactStatus.Approved, Now);
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            oldFact,
+            current);
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is right-handed.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Orders_hard_findings_before_possible_findings()
+    {
+        var fact = ApprovedFact("mara-handed", "Mara is left-handed.");
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now, knowledge: new[] { "the code" }),
+            fact);
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is right-handed. Mara knows the launch date.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.Equal(2, findings.Count);
+        Assert.True(findings[0].IsHard);
+        Assert.False(findings[1].IsHard);
+    }
+
+    [Fact]
+    public void Rejects_judge_evidence_that_is_not_in_the_artifact()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            QaContinuityResponseParser.Parse(
+                """
+                {"summary":"Conflict.","findings":[{"severity":"hard","code":"canon_contradiction","message":"Wrong hand.","factId":"mara-handed","evidence":"A quote that is not there."}]}
+                """,
+                Context(bible),
+                "Mara is right-handed."));
+
+        Assert.Contains("exact quote", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Command_reports_a_canon_contradiction_from_a_saved_draft()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var saved = await SaveDraftAsync(store, "Mara is right-handed.");
+            var bible = Bible(
+                Character.Create("mara", "Mara", Now),
+                ApprovedFact("mara-handed", "Mara is left-handed."));
+            var command = new QaContinuityCommand(
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaContinuityChecker());
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                store, saved.Record.Id, null, bible, useJudge: false, null, output);
+
+            Assert.Equal(0, code);
+            Assert.Contains("finding severity=hard", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("fact=mara-handed", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("continuity findings=1 hard=1", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Command_runs_the_optional_continuity_judge()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var saved = await SaveDraftAsync(store, "Mara waits by the switchboard.");
+            var judge = new FakeContinuityJudge();
+            var command = new QaContinuityCommand(
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaContinuityChecker(),
+                judge);
+            var output = new StringWriter();
+
+            var code = await command.ExecuteAsync(
+                store, saved.Record.Id, null, StoryBible.Empty,
+                useJudge: true, null, output);
+
+            Assert.Equal(0, code);
+            Assert.True(judge.Called);
+            Assert.Contains("judge provider=fake", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("code=canon_contradiction", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    private static QaContinuityContext Context(
+        StoryBible bible,
+        string? sceneId = null,
+        IReadOnlyList<string>? characterIds = null,
+        string? locationId = null,
+        IReadOnlyList<string>? props = null) =>
+        new(
+            SampleData.Brief(),
+            bible,
+            EpisodeId: "episode-1",
+            SceneNumber: 1,
+            SceneId: sceneId,
+            SceneCharacterIds: characterIds,
+            LocationId: locationId,
+            SceneProps: props);
+
+    private static StoryBible Bible(params object[] entries)
+    {
+        var characters = entries.OfType<Character>().ToArray();
+        var facts = entries.OfType<CanonFact>().ToArray();
+        return StoryBible.Create(characters, canonFacts: facts);
+    }
+
+    private static CanonFact ApprovedFact(string id, string statement) =>
+        CanonFact.Create(id, statement, "Mara", "test", Now)
+            .Decide(CanonFactStatus.Approved, Now);
+
+    private static DraftStore NewStore(string root) =>
+        new(new DraftStoreOptions { Directory = root },
+            new FixedTimeProvider(Now));
+
+    private static async Task<StoredDraft> SaveDraftAsync(DraftStore store, string text)
+    {
+        var brief = SampleData.Brief();
+        var draft = SampleData.Draft(brief) with { Text = text };
+        var lint = new DraftLinter().Lint(brief, draft);
+        return await store.SaveAsync(brief, draft, lint, EpisodePromptBuilder.Version);
+    }
+
+    private static string NewRoot() =>
+        Path.Combine(Path.GetTempPath(), $"storyforge-continuity-{Guid.NewGuid():N}");
+
+    private static void DeleteRoot(string root)
+    {
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class FakeContinuityJudge : IQaContinuityJudge
+    {
+        public bool Called { get; private set; }
+
+        public Task<QaContinuityJudgment> ReviewAsync(
+            QaContinuityContext context,
+            string text,
+            InferenceTarget? target = null,
+            CancellationToken cancellationToken = default)
+        {
+            Called = true;
+            return Task.FromResult(new QaContinuityJudgment
+            {
+                ProviderId = "fake",
+                ModelId = "fake-model",
+                RequestId = "request-1",
+                PromptVersion = QaContinuityPromptBuilder.Version,
+                PromptHash = new string('a', 64),
+                JudgedAt = Now,
+                Summary = "One issue.",
+                Findings = new[]
+                {
+                    new QaContinuityFinding(
+                        "canon_contradiction",
+                        QaContinuitySeverity.Hard,
+                        "Mara contradicts canon.",
+                        "mara-handed",
+                        context.SceneId,
+                        "Mara is right-handed."),
+                },
+            });
+        }
+    }
+}

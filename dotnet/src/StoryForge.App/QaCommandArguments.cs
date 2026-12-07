@@ -14,6 +14,7 @@ public enum QaAction
     Review,
     Status,
     Gate,
+    Continuity,
 }
 
 /// <summary>Parsed arguments for the <c>qa</c> command family.</summary>
@@ -31,7 +32,8 @@ public sealed record QaCommandArguments(
     int? Score = null,
     string? Notes = null,
     QaReviewDecision? ReviewDecision = null,
-    string? Reviewer = null)
+    string? Reviewer = null,
+    bool UseAi = false)
 {
     public static QaCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -57,6 +59,7 @@ public sealed record QaCommandArguments(
             "review" => QaAction.Review,
             "status" => QaAction.Status,
             "gate" => QaAction.Gate,
+            "continuity" => QaAction.Continuity,
             _ => QaAction.Help,
         };
         if (action == QaAction.Help)
@@ -76,21 +79,35 @@ public sealed record QaCommandArguments(
         string? notes = null;
         QaReviewDecision? reviewDecision = null;
         string? reviewer = null;
+        var useAi = false;
 
-        var allowsInferenceTarget = action == QaAction.Judge;
+        var allowsInferenceTarget = action is QaAction.Judge or QaAction.Continuity;
         var allowsMinimumSamples = action == QaAction.Calibrate;
         var allowsRating = action == QaAction.Rate;
         var allowsReview = action == QaAction.Review;
         var allowsNotes = allowsRating || allowsReview;
+        var allowsAi = action == QaAction.Continuity;
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--ai")
+            {
+                if (!allowsAi)
+                {
+                    return Help($"Unknown argument '{argument}' for 'qa {args[1]}'.");
+                }
+
+                useAi = true;
+                continue;
+            }
+
             if (argument is not ("--id" or "--scene" or "--drafts" or "--project"
                     or "--projects" or "--provider" or "--model" or "--min-samples"
                     or "--score" or "--notes" or "--decision" or "--reviewer")
                 || (argument == "--scene"
                     && action is not (QaAction.Report or QaAction.Judge or QaAction.Rate
-                        or QaAction.Review or QaAction.Status or QaAction.Gate))
+                        or QaAction.Review or QaAction.Status or QaAction.Gate
+                        or QaAction.Continuity))
                 || ((argument is "--provider" or "--model") && !allowsInferenceTarget)
                 || (argument == "--min-samples" && !allowsMinimumSamples)
                 || (argument == "--score" && !allowsRating)
@@ -196,7 +213,8 @@ public sealed record QaCommandArguments(
 
         return new QaCommandArguments(
             action, id, sceneId, draftsPath, projectId, projectsPath, Error: null,
-            providerId, modelId, minimumSamples, score, notes, reviewDecision, reviewer);
+            providerId, modelId, minimumSamples, score, notes, reviewDecision, reviewer,
+            useAi);
     }
 
     private static QaCommandArguments Help(string error) =>
