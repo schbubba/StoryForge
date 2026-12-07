@@ -84,6 +84,13 @@ public static class Application
         + "      --reviewer <name> [--notes <text>] [--projects <dir>]\n"
         + "  StoryForge.App revision repair --project <slug> [--discard-pending]\n"
         + "      [--projects <dir>]\n"
+        + "  StoryForge.App job start --project <slug> [--episode <slug>] --brief <path>\n"
+        + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
+        + "  StoryForge.App job list --project <slug> [--projects <dir>]\n"
+        + "  StoryForge.App job status --project <slug> --id <job-id> [--projects <dir>]\n"
+        + "  StoryForge.App job cancel --project <slug> --id <job-id> [--projects <dir>]\n"
+        + "  StoryForge.App job resume --project <slug> --id <job-id>\n"
+        + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -333,6 +340,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "revision")
         {
             return await RunRevisionAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "job")
+        {
+            return await RunJobAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -913,6 +925,7 @@ public static class Application
         builder.Services.AddSingleton<IArtifactRevisionService>(
             provider => provider.GetRequiredService<ArtifactRevisionService>());
         builder.Services.AddSingleton<RevisionCommand>();
+        builder.Services.AddSingleton<JobCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
         builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
         builder.Services.AddSingleton<SqliteProjectStore>();
@@ -1210,6 +1223,121 @@ public static class Application
                         .ConfigureAwait(false),
                     _ => throw new InvalidOperationException(
                         $"Unhandled revision action {parsed.Action}."),
+                };
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Inference failed: {exception.Message} "
+                    + $"(code={exception.ErrorCode ?? "none"}, status={exception.StatusCode?.ToString() ?? "none"}, "
+                    + $"retryable={exception.Retryable})"))
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
+        {
+            await error.WriteLineAsync(
+                    $"Inference service unavailable: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException or FormatException
+            or OverflowException or InvalidCastException or InvalidOperationException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static async Task<int> RunJobAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = JobCommandArguments.Parse(args);
+        if (parsed.Action == JobAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            try
+            {
+                var command = host.Services.GetRequiredService<JobCommand>();
+                return parsed.Action switch
+                {
+                    JobAction.Start => await command
+                        .StartAsync(
+                            parsed.ProjectId!,
+                            parsed.EpisodeId,
+                            parsed.BriefPath!,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            output,
+                            error,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    JobAction.List => await command
+                        .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    JobAction.Status => await command
+                        .StatusAsync(
+                            parsed.ProjectId!,
+                            parsed.JobId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    JobAction.Cancel => await command
+                        .CancelAsync(
+                            parsed.ProjectId!,
+                            parsed.JobId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    JobAction.Resume => await command
+                        .ResumeAsync(
+                            parsed.ProjectId!,
+                            parsed.JobId!,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            output,
+                            error,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    _ => throw new InvalidOperationException(
+                        $"Unhandled job action {parsed.Action}."),
                 };
             }
             finally
