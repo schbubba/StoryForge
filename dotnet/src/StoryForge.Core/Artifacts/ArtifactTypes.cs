@@ -27,6 +27,12 @@ public static class ArtifactTypes
     /// <summary>A generated image or audio artifact linked to a text artifact.</summary>
     public const string Media = "media";
 
+    /// <summary>A deterministic shot list derived from a scene plan.</summary>
+    public const string ShotPlan = "shotPlan";
+
+    /// <summary>One planned camera setup within a shot plan.</summary>
+    public const string Shot = "shot";
+
     /// <summary>A generated still image, such as a shot or a character portrait.</summary>
     public const string Image = "image";
 

@@ -13,6 +13,15 @@ public enum EpisodeAction
     Plan,
     Generate,
     Assemble,
+    Shots,
+}
+
+/// <summary>One action of the <c>episode shots</c> command.</summary>
+public enum EpisodeShotsAction
+{
+    Plan = 0,
+    Generate,
+    Style,
 }
 
 /// <summary>Parsed arguments for the <c>episode</c> command family.</summary>
@@ -32,7 +41,16 @@ public sealed record EpisodeCommandArguments(
     string? SceneId = null,
     Locality? RequiredLocality = null,
     Locality? PreferredLocality = null,
-    SelectionObjective? Objective = null)
+    SelectionObjective? Objective = null,
+    EpisodeShotsAction? ShotsAction = null,
+    string? ShotId = null,
+    string? ShotsEngineId = null,
+    string? VisualStyle = null,
+    string? Palette = null,
+    string? Era = null,
+    string? AspectRatio = null,
+    IReadOnlyList<string>? CharacterReferences = null,
+    bool AllShots = false)
 {
     /// <summary>Parses one <c>episode</c> command.</summary>
     public static EpisodeCommandArguments Parse(IReadOnlyList<string> args)
@@ -71,12 +89,37 @@ public sealed record EpisodeCommandArguments(
             "plan" => EpisodeAction.Plan,
             "generate" => EpisodeAction.Generate,
             "assemble" => EpisodeAction.Assemble,
+            "shots" => EpisodeAction.Shots,
             _ => EpisodeAction.Help,
         };
 
         if (action == EpisodeAction.Help)
         {
             return Help($"Unknown episode action '{args[1]}'.");
+        }
+
+        EpisodeShotsAction? shotsAction = null;
+        var start = 2;
+        if (action == EpisodeAction.Shots)
+        {
+            if (args.Count < 3)
+            {
+                return Help("An episode shots action is required: plan, generate or style.");
+            }
+
+            shotsAction = args[2] switch
+            {
+                "plan" => EpisodeShotsAction.Plan,
+                "generate" => EpisodeShotsAction.Generate,
+                "style" => EpisodeShotsAction.Style,
+                _ => null,
+            };
+            if (shotsAction is null)
+            {
+                return Help($"Unknown episode shots action '{args[2]}'.");
+            }
+
+            start = 3;
         }
 
         string? briefPath = null;
@@ -93,10 +136,29 @@ public sealed record EpisodeCommandArguments(
         Locality? requiredLocality = null;
         Locality? preferredLocality = null;
         SelectionObjective? objective = null;
+        string? shotId = null;
+        string? shotsEngineId = null;
+        string? visualStyle = null;
+        string? palette = null;
+        string? era = null;
+        string? aspectRatio = null;
+        var references = new List<string>();
+        var allShots = false;
 
-        for (var index = 2; index < args.Count; index++)
+        for (var index = start; index < args.Count; index++)
         {
             var argument = args[index];
+            if (argument == "--all")
+            {
+                if (action != EpisodeAction.Shots
+                    || shotsAction != EpisodeShotsAction.Generate)
+                {
+                    return Help($"Unknown argument '--all' for 'episode {args[1]}'.");
+                }
+
+                allShots = true;
+                continue;
+            }
             if (argument == "--policy")
             {
                 if (index + 1 >= args.Count
@@ -116,7 +178,7 @@ public sealed record EpisodeCommandArguments(
                 continue;
             }
 
-            if (!IsAllowed(action, argument))
+            if (!IsAllowed(action, argument, shotsAction))
             {
                 return Help(
                     $"Unknown argument '{argument}' for 'episode {args[1]}'.");
@@ -163,7 +225,53 @@ public sealed record EpisodeCommandArguments(
                 case "--scene":
                     sceneId = value;
                     break;
+                case "--outline":
+                    id = value;
+                    break;
+                case "--shot":
+                    shotId = value;
+                    break;
+                case "--engine":
+                    shotsEngineId = value;
+                    break;
+                case "--style":
+                    visualStyle = value;
+                    break;
+                case "--palette":
+                    palette = value;
+                    break;
+                case "--era":
+                    era = value;
+                    break;
+                case "--aspect":
+                    aspectRatio = value;
+                    break;
+                case "--reference":
+                    references.Add(value);
+                    break;
             }
+        }
+
+        if (action == EpisodeAction.Shots && projectId is null)
+        {
+            return Help($"Option '--project' is required for 'episode shots {args[2]}'.");
+        }
+
+        if (action == EpisodeAction.Shots && shotsAction != EpisodeShotsAction.Style && id is null)
+        {
+            return Help($"Option '--outline' is required for 'episode shots {args[2]}'.");
+        }
+
+        if (allShots && shotId is not null)
+        {
+            return Help("Options '--shot' and '--all' cannot be used together.");
+        }
+
+        if (shotsAction == EpisodeShotsAction.Generate && !allShots && shotId is null)
+        {
+            return Help(
+                "Specify exactly one of '--shot <shot-id>' or '--all' for "
+                + "'episode shots generate'.");
         }
 
         if (action == EpisodeAction.Outline && briefPath is null)
@@ -171,7 +279,7 @@ public sealed record EpisodeCommandArguments(
             return Help("Option '--brief' is required for 'episode outline'.");
         }
 
-        if (action != EpisodeAction.Outline && id is null)
+        if (action is not (EpisodeAction.Outline or EpisodeAction.Shots) && id is null)
         {
             return Help($"Option '--id' is required for 'episode {args[1]}'.");
         }
@@ -212,18 +320,45 @@ public sealed record EpisodeCommandArguments(
             SceneId: sceneId,
             RequiredLocality: requiredLocality,
             PreferredLocality: preferredLocality,
-            Objective: objective);
+            Objective: objective,
+            ShotsAction: shotsAction,
+            ShotId: shotId,
+            ShotsEngineId: shotsEngineId,
+            VisualStyle: visualStyle,
+            Palette: palette,
+            Era: era,
+            AspectRatio: aspectRatio,
+            CharacterReferences: references,
+            AllShots: allShots);
     }
 
-    private static bool IsAllowed(EpisodeAction action, string argument) =>
+    private static bool IsAllowed(
+        EpisodeAction action,
+        string argument,
+        EpisodeShotsAction? shotsAction = null) =>
         argument switch
         {
             "--brief" => action == EpisodeAction.Outline,
             "--id" => action != EpisodeAction.Outline,
             "--drafts" => true,
             "--project" => true,
-            "--episode" => action == EpisodeAction.Outline,
+            "--episode" => action is EpisodeAction.Outline or EpisodeAction.Shots,
             "--projects" => true,
+            "--outline" => action == EpisodeAction.Shots,
+            "--shot" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Generate,
+            "--engine" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Generate,
+            "--style" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Style,
+            "--palette" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Style,
+            "--era" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Style,
+            "--aspect" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Style,
+            "--reference" => action == EpisodeAction.Shots
+                && shotsAction == EpisodeShotsAction.Style,
             "--provider" => action is EpisodeAction.Outline or EpisodeAction.Generate,
             "--model" => action is EpisodeAction.Outline or EpisodeAction.Generate,
             "--approver" => action is EpisodeAction.Approve or EpisodeAction.Reject,

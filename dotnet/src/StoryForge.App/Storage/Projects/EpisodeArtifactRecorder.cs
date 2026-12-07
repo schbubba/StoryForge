@@ -1,3 +1,4 @@
+using System.Globalization;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Episodes;
 
@@ -100,6 +101,100 @@ public sealed class EpisodeArtifactRecorder
     {
         _ = await RecordAsync(projectId, scope, outline, plan, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Appends or reuses the graph node for one generated scene, linked to the
+    /// scene plan and outline it was written from. A scene recorded twice with the
+    /// same text keeps its existing version.
+    /// </summary>
+    public async Task<ArtifactRef> RecordSceneAsync(
+        string projectId,
+        DraftRecordScope scope,
+        StoredEpisodeOutline outline,
+        EpisodeScenePlan plan,
+        EpisodeScenePlanEntry scene,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(outline);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        var recordId = Path.GetFileName(outline.Directory);
+        var planHash = ArtifactContentHash.OfText(plan.RenderMarkdown());
+        var planFamily = DraftArtifactFamily.For(scope.EpisodeId, ArtifactTypes.ScenePlan);
+        var outlineFamily = DraftArtifactFamily.For(scope.EpisodeId, ArtifactTypes.Outline);
+        var sceneFamily = DraftArtifactFamily.For(
+            scope.EpisodeId,
+            $"{ArtifactTypes.Scene}-{scene.Number.ToString(CultureInfo.InvariantCulture)}");
+        var sceneHash = ArtifactContentHash.OfText(text);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var snapshot = await _repository
+                .LoadSnapshotAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var graph = snapshot.Graph;
+            var planNode = graph.Versions(planFamily).LastOrDefault(node =>
+                string.Equals(node.RecordId, recordId, StringComparison.Ordinal)
+                && string.Equals(node.ContentHash, planHash, StringComparison.Ordinal))
+                ?? throw new InvalidDataException(
+                    "The scene plan is not recorded in the project graph; run "
+                    + "'episode plan --project <id>' first.");
+            var outlineNode = graph.Versions(outlineFamily).LastOrDefault(node =>
+                string.Equals(node.RecordId, recordId, StringComparison.Ordinal)
+                && string.Equals(
+                    node.ContentHash, outline.OutlineHash, StringComparison.Ordinal));
+            var existing = graph.Versions(sceneFamily).LastOrDefault(node =>
+                string.Equals(node.RecordId, recordId, StringComparison.Ordinal)
+                && string.Equals(node.ContentHash, sceneHash, StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                return existing.Ref;
+            }
+
+            var sceneHead = graph.Head(sceneFamily);
+            var sceneRef = new ArtifactRef(
+                sceneFamily, (sceneHead?.Ref.Version ?? 0) + 1);
+            graph.AddNode(ArtifactNode.Create(
+                projectId,
+                sceneRef,
+                ArtifactTypes.Scene,
+                ArtifactStatus.Draft,
+                _clock.GetUtcNow(),
+                scope.EpisodeId,
+                recordId,
+                sceneHash));
+            graph.AddEdge(ArtifactEdge.Create(
+                projectId, sceneRef, planNode.Ref, ArtifactEdgeRole.Primary));
+            if (outlineNode is not null)
+            {
+                graph.AddEdge(ArtifactEdge.Create(
+                    projectId, sceneRef, outlineNode.Ref, ArtifactEdgeRole.Primary));
+            }
+
+            if (sceneHead is not null)
+            {
+                graph.AddEdge(ArtifactEdge.Create(
+                    projectId, sceneRef, sceneHead.Ref, ArtifactEdgeRole.Primary));
+            }
+
+            try
+            {
+                await _repository
+                    .SaveAsync(graph, snapshot.Revision, cancellationToken)
+                    .ConfigureAwait(false);
+                return sceneRef;
+            }
+            catch (ArtifactGraphConflictException) when (attempt < MaxAttempts)
+            {
+                // Another writer changed the graph; reload and retry.
+            }
+        }
     }
 
     private async Task<ArtifactRef> RecordAsync(
