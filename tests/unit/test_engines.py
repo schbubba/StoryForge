@@ -52,6 +52,70 @@ def test_colibri_environment_forces_vulkan() -> None:
     assert env["COLI_VK_SHADERS"].endswith("/shaders")
 
 
+def test_models_root_layout_and_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("INFERENCE_MODELS_ROOT", raising=False)
+    monkeypatch.delenv("MODELS_ROOT", raising=False)
+    monkeypatch.delenv("HF_HOME", raising=False)
+    monkeypatch.delenv("INFERENCE_AIRLLM_LAYER_SHARDS_PATH", raising=False)
+    monkeypatch.delenv("INFERENCE_COLIBRI_MODELS_DIR", raising=False)
+    monkeypatch.delenv("COLIBRI_MODELS_DIR", raising=False)
+
+    root = tmp_path / "models"
+    assert engines.default_hf_home(root) == root / "hf"
+    assert engines.default_airllm_shards(root) == root / "airllm"
+    assert engines.default_colibri_models(root) == root / "colibri"
+
+    monkeypatch.setenv("MODELS_ROOT", str(tmp_path / "configured"))
+    assert engines.default_models_root() == tmp_path / "configured"
+    assert engines.default_airllm_shards() == tmp_path / "configured" / "airllm"
+
+
+def test_airllm_environment_can_enable_colibri(tmp_path: Path) -> None:
+    env = engines.airllm_environment(
+        tmp_path / "shards",
+        base={},
+        hf_home=tmp_path / "models" / "hf",
+        models_root=tmp_path / "models",
+        colibri_enabled=True,
+        colibri_base_url="http://127.0.0.1:8123",
+    )
+
+    assert env["HF_HOME"].endswith("/models/hf")
+    assert env["INFERENCE_MODELS_ROOT"].endswith("/models")
+    assert env["INFERENCE_COLIBRI_ENABLED"] == "true"
+    assert env["INFERENCE_COLIBRI_BASE_URL"] == "http://127.0.0.1:8123"
+
+
+def test_start_all_starts_colibri_then_airllm_with_both_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        engines, "start_colibri", lambda opts: calls.append(("colibri", opts))
+    )
+    monkeypatch.setattr(
+        engines,
+        "start_airllm",
+        lambda opts, **kwargs: calls.append(("airllm", kwargs)),
+    )
+
+    code = engines.main(
+        [
+            "start",
+            "all",
+            "--dry-run",
+            "--models-root",
+            str(tmp_path / "models"),
+            "--state-dir",
+            str(tmp_path / "state"),
+        ]
+    )
+
+    assert code == 0
+    assert [name for name, _ in calls] == ["colibri", "airllm"]
+    assert calls[1][1] == {"with_colibri": True}
+
+
 def test_airllm_environment_uses_pinned_catalogue(tmp_path: Path) -> None:
     env = engines.airllm_environment(tmp_path / "shards", base={})
     catalogue = json.loads(env["INFERENCE_AIRLLM_MODELS"])
@@ -62,6 +126,8 @@ def test_airllm_environment_uses_pinned_catalogue(tmp_path: Path) -> None:
     assert env["INFERENCE_AIRLLM_DEVICE"] == "cuda:0"
     assert env["INFERENCE_AIRLLM_LAYER_SHARDS_PATH"].endswith("/shards")
     assert env["INFERENCE_COLIBRI_ENABLED"] == "false"
+    assert env["HF_HOME"].endswith("/hf")
+    assert env["INFERENCE_MODELS_ROOT"].endswith("/models")
 
 
 @pytest.mark.parametrize("status", ["restarting", "unhealthy", "degraded"])
