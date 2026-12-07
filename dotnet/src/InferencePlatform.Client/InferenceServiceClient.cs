@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -383,6 +384,12 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
             {
                 message.Content?.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_options.BearerToken))
+        {
+            message.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _options.BearerToken);
         }
 
         try

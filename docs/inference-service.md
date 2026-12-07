@@ -266,6 +266,10 @@ public for liveness probes. Missing, unknown and revoked tokens all return the s
 without the required scope gets `403 forbidden`. Tokens are returned once when a key
 is created and are never logged or exposed again.
 
+The reusable .NET client sends a configured `StoryForge:Inference:BearerToken` as
+`Authorization: Bearer <token>` on every request, so StoryForge works unchanged when
+authentication is enabled. The token is never logged.
+
 `GET /v1/admin/config` redacts `airllm.hf_token` and `colibri.api_key` as `********`.
 `PUT /v1/admin/config` accepts the complete document; sending the placeholder back
 preserves the stored secret, while `null` clears it. Both operations require the
@@ -730,7 +734,7 @@ No contract, service or API change is required.
   secrets and key hashes, so protect it like a credential store.
 - Runtime configuration is applied at startup. The admin API persists changes but
   reports `restart_required: true`.
-- The generated .NET client does not attach API keys automatically yet; this change
-  covers the Python service contract.
+- The .NET client attaches a key only when `StoryForge:Inference:BearerToken` is set;
+  a caller using the generated Kiota client directly must add the header itself.
 - No batching, persistent queues or multi-tenant scheduling: those belong to the C#
   orchestrator, not to inference infrastructure.

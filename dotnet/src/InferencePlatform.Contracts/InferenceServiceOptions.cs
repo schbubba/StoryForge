@@ -15,6 +15,16 @@ public sealed class InferenceServiceOptions
     public Uri BaseAddress { get; set; } = new("http://127.0.0.1:8080");
 
     /// <summary>
+    /// API key sent as a Bearer token when the inference service has
+    /// authentication enabled. Unset leaves requests anonymous.
+    /// </summary>
+    /// <remarks>
+    /// Keep this value in the environment or another secret source rather than
+    /// in committed configuration. It is never logged by the client.
+    /// </remarks>
+    public string? BearerToken { get; set; }
+
+    /// <summary>
     /// Upper bound for a non-streaming request, including reading the response
     /// body. Long generations need this raised deliberately; the default matches
     /// the service's own generous provider timeout rather than a fast path.
@@ -42,6 +52,16 @@ public sealed class InferenceServiceOptions
             throw new ArgumentException(
                 $"BaseAddress scheme '{BaseAddress.Scheme}' is not supported; use http or https.",
                 nameof(BaseAddress));
+        }
+
+        if (!string.IsNullOrWhiteSpace(BearerToken))
+        {
+            if (BearerToken.Any(char.IsWhiteSpace) || BearerToken.Any(char.IsControl))
+            {
+                throw new ArgumentException(
+                    "BearerToken must not contain whitespace or control characters.",
+                    nameof(BearerToken));
+            }
         }
 
         if (RequestTimeout <= TimeSpan.Zero && RequestTimeout != Timeout.InfiniteTimeSpan)

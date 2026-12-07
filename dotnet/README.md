@@ -1041,10 +1041,18 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Inference:BaseAddress` | `http://127.0.0.1:8080` |
 | `StoryForge:Inference:RequestTimeout` | `00:10:00` |
 | `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
+| `StoryForge:Inference:BearerToken` | unset |
 | `StoryForge:Drafting:TokensPerWord` | `2.0` |
 | `StoryForge:Drafting:Temperature` | unset (provider default) |
 | `StoryForge:Drafting:Seed` | unset (provider default) |
 | `StoryForge:Drafts:Directory` | `drafts` |
+
+If the Python service has `INFERENCE_AUTH_ENABLED=true`, set
+`StoryForge:Inference:BearerToken` (for example
+`STORYFORGE__INFERENCE__BEARERTOKEN`) to an API key created by the service. The client
+sends it as `Authorization: Bearer <token>` on every request and never logs it. A key
+with the `inference` scope covers health, model discovery and drafting; `read` is
+enough for doctor-only use. Leave it unset when authentication is disabled.
 
 By default the provider and model are not chosen here: the request leaves them unset so
 the service selects from what is available, and the record captures which model
