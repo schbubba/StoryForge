@@ -44,6 +44,7 @@ public sealed class BatchCommandTests
                 "demo",
                 manifestPath,
                 requestedConcurrency: 4,
+                QaSamplingPlan.None,
                 new InferenceTarget(ProviderId: "local"),
                 output,
                 TextWriter.Null);
@@ -107,6 +108,7 @@ public sealed class BatchCommandTests
                 "demo",
                 manifestPath,
                 requestedConcurrency: 2,
+                QaSamplingPlan.None,
                 new InferenceTarget(),
                 output,
                 TextWriter.Null);
@@ -122,6 +124,130 @@ public sealed class BatchCommandTests
                 await new JobStore(workspace.Project.Directory, clock).ListAsync());
             Assert.Equal(JobStatus.Completed, job.Status);
             Assert.Equal("episode-1", job.EpisodeId);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Samples_the_first_n_and_records_why()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-batch-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await CreateProjectAsync(projects, clock);
+            await WriteBriefsAsync(root, "episode-1", "episode-2");
+            var manifestPath = Path.Combine(root, "batch.json");
+            await File.WriteAllTextAsync(
+                manifestPath,
+                """
+                {
+                  "briefs": [
+                    { "episode": "episode-1", "brief": "briefs/episode-1.json" },
+                    { "episode": "episode-2", "brief": "briefs/episode-2.json" }
+                  ]
+                }
+                """);
+
+            var judge = new FakeJudge();
+            var command = NewCommand(projects, clock, capacity: null, judge);
+            var output = new StringWriter();
+            var exitCode = await command.StartAsync(
+                "demo",
+                manifestPath,
+                requestedConcurrency: 2,
+                QaSamplingPlan.First(1),
+                new InferenceTarget(),
+                output,
+                TextWriter.Null);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains(
+                "sampled=1 unsampled=1 sampleFailed=0",
+                output.ToString(),
+                StringComparison.Ordinal);
+            Assert.Contains("qaSampleReason=first:1", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(1, judge.CallCount);
+
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", episodeId: null, forWriting: false);
+            var jobs = await new JobStore(workspace.Project.Directory, clock).ListAsync();
+            var sampled = jobs.Single(job => job.EpisodeId == "episode-1");
+            var unsampled = jobs.Single(job => job.EpisodeId == "episode-2");
+            Assert.Equal(QaSampleStatus.Completed, sampled.QaSampleStatus);
+            Assert.Equal(QaSampleStatus.NotSampled, unsampled.QaSampleStatus);
+            Assert.NotNull(sampled.QaReportPath);
+            Assert.NotNull(unsampled.QaReportPath);
+            Assert.True(File.Exists(sampled.QaReportPath));
+            Assert.True(File.Exists(unsampled.QaReportPath));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_sampled_review_is_reported_separately()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-batch-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await CreateProjectAsync(projects, clock);
+            await WriteBriefsAsync(root, "episode-1");
+            var manifestPath = Path.Combine(root, "batch.json");
+            await File.WriteAllTextAsync(
+                manifestPath,
+                """
+                {
+                  "briefs": [
+                    { "episode": "episode-1", "brief": "briefs/episode-1.json" }
+                  ]
+                }
+                """);
+
+            var command = NewCommand(
+                projects, clock, capacity: null, new FailingJudge());
+            var output = new StringWriter();
+            var exitCode = await command.StartAsync(
+                "demo",
+                manifestPath,
+                requestedConcurrency: 1,
+                QaSamplingPlan.First(1),
+                new InferenceTarget(),
+                output,
+                TextWriter.Null);
+
+            Assert.Equal(3, exitCode);
+            Assert.Contains("sampleFailed=1", output.ToString(), StringComparison.Ordinal);
+
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", episodeId: null, forWriting: false);
+            var job = Assert.Single(await new JobStore(workspace.Project.Directory, clock)
+                .ListAsync());
+            Assert.Equal(JobStatus.Completed, job.Status);
+            Assert.Equal(QaSampleStatus.Failed, job.QaSampleStatus);
+            Assert.Contains("judge unavailable", job.QaSampleError, StringComparison.Ordinal);
+            Assert.NotNull(job.QaReportPath);
+            Assert.True(File.Exists(job.QaReportPath));
+
+            output = new StringWriter();
+            Assert.Equal(3, await command.StatusAsync("demo", job.BatchId!, output));
+            Assert.Contains("sampleFailed=1", output.ToString(), StringComparison.Ordinal);
         }
         finally
         {
@@ -163,9 +289,12 @@ public sealed class BatchCommandTests
     private static BatchCommand NewCommand(
         SqliteProjectStore projects,
         TimeProvider clock,
-        int? capacity)
+        int? capacity,
+        IQaJudge? judge = null)
     {
         var brief = BriefFile.Parse(BriefJson);
+        var targets = new QaTargetReader(new QaDeterministicChecker());
+        var reports = new QaReportStore(clock);
         var jobCommand = new JobCommand(
             new ProjectWorkspaceResolver(projects),
             new DraftCommand(
@@ -176,15 +305,55 @@ public sealed class BatchCommandTests
                 new FakePlanningService(),
                 new DraftLinter(),
                 new DraftStore(new DraftStoreOptions { Directory = projects.Directory }, clock)),
-            new QaTargetReader(new QaDeterministicChecker()),
-            new QaReportStore(clock),
+            targets,
+            reports,
             clock);
         return new BatchCommand(
             jobCommand,
+            new QaCommand(targets, reports, judge),
             new ProjectWorkspaceResolver(projects),
             new FakeCapacity(capacity),
             new BatchScheduler(),
             clock);
+    }
+
+    private sealed class FailingJudge : IQaJudge
+    {
+        public Task<QaJudgment> JudgeAsync(
+            EpisodeBrief brief,
+            string text,
+            InferenceTarget? target = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<QaJudgment>(
+                new InvalidDataException("judge unavailable"));
+    }
+
+    private sealed class FakeJudge : IQaJudge
+    {
+        public int CallCount { get; private set; }
+
+        public Task<QaJudgment> JudgeAsync(
+            EpisodeBrief brief,
+            string text,
+            InferenceTarget? target = null,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(new QaJudgment
+            {
+                ProviderId = "mock",
+                ModelId = "judge",
+                RequestId = "req-1",
+                PromptVersion = "qa-judge-v1",
+                PromptHash = new string('a', 64),
+                JudgedAt = SampleData.Now,
+                Summary = "Looks coherent.",
+                Dimensions = new[]
+                {
+                    QaJudgeDimension.Create("coherence", 4, "Clear cause and effect."),
+                },
+            });
+        }
     }
 
     private sealed class FakeCapacity : IProviderCapacityResolver

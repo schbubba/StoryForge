@@ -157,4 +157,105 @@ public sealed class JobCommandTests
             }
         }
     }
+
+    [Fact]
+    public async Task Resume_completes_a_pending_sampled_review()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-jobs-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await projects.CreateAsync("demo", "Demo");
+            var briefPath = Path.Combine(root, "brief.json");
+            await File.WriteAllTextAsync(briefPath, BriefJson);
+            var brief = BriefFile.Parse(BriefJson);
+            var targets = new QaTargetReader(new QaDeterministicChecker());
+            var reports = new QaReportStore(clock);
+            var drafting = new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(brief)),
+                }),
+                new FakePlanningService(),
+                new DraftLinter(),
+                new DraftStore(new DraftStoreOptions { Directory = root }, clock));
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", null, forWriting: false);
+            var jobs = new JobStore(workspace.Project.Directory, clock);
+            var started = new JobCommand(
+                new ProjectWorkspaceResolver(projects),
+                drafting,
+                targets,
+                reports,
+                clock);
+            await started.StartAsync(
+                "demo",
+                null,
+                briefPath,
+                new InferenceTarget(),
+                new StringWriter(),
+                TextWriter.Null);
+            var job = Assert.Single(await jobs.ListAsync());
+            await jobs.UpdateAsync(job.Id, current => current with
+            {
+                QaSampleStatus = QaSampleStatus.Pending,
+                QaSampleReason = "first:1",
+            });
+
+            var judge = new CountingJudge();
+            var resumed = new JobCommand(
+                new ProjectWorkspaceResolver(projects),
+                drafting,
+                targets,
+                reports,
+                clock,
+                judge: judge);
+            var output = new StringWriter();
+            Assert.Equal(0, await resumed.ResumeAsync(
+                "demo", job.Id, new InferenceTarget(), output, TextWriter.Null));
+
+            Assert.Equal(1, judge.CallCount);
+            Assert.Contains("qaSample=completed", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(
+                QaSampleStatus.Completed,
+                (await jobs.ReadAsync(job.Id)).QaSampleStatus);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private sealed class CountingJudge : IQaJudge
+    {
+        public int CallCount { get; private set; }
+
+        public Task<QaJudgment> JudgeAsync(
+            EpisodeBrief brief,
+            string text,
+            InferenceTarget? target = null,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(new QaJudgment
+            {
+                ProviderId = "mock",
+                ModelId = "judge",
+                RequestId = "req-1",
+                PromptVersion = "qa-judge-v1",
+                PromptHash = new string('a', 64),
+                JudgedAt = SampleData.Now,
+                Summary = "Looks coherent.",
+                Dimensions = new[]
+                {
+                    QaJudgeDimension.Create("coherence", 4, "Clear cause and effect."),
+                },
+            });
+        }
+    }
 }

@@ -13,6 +13,7 @@ namespace StoryForge.App;
 public sealed class BatchCommand
 {
     private readonly JobCommand _jobs;
+    private readonly QaCommand _qa;
     private readonly ProjectWorkspaceResolver _workspaces;
     private readonly IProviderCapacityResolver _capacity;
     private readonly BatchScheduler _scheduler;
@@ -20,18 +21,21 @@ public sealed class BatchCommand
 
     public BatchCommand(
         JobCommand jobs,
+        QaCommand qa,
         ProjectWorkspaceResolver workspaces,
         IProviderCapacityResolver capacity,
         BatchScheduler scheduler,
         TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(jobs);
+        ArgumentNullException.ThrowIfNull(qa);
         ArgumentNullException.ThrowIfNull(workspaces);
         ArgumentNullException.ThrowIfNull(capacity);
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(clock);
 
         _jobs = jobs;
+        _qa = qa;
         _workspaces = workspaces;
         _capacity = capacity;
         _scheduler = scheduler;
@@ -43,6 +47,7 @@ public sealed class BatchCommand
         string projectId,
         string manifestPath,
         int requestedConcurrency,
+        QaSamplingPlan qaSampling,
         InferenceTarget target,
         TextWriter output,
         TextWriter error,
@@ -50,6 +55,7 @@ public sealed class BatchCommand
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
+        ArgumentNullException.ThrowIfNull(qaSampling);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         if (requestedConcurrency < 1)
@@ -81,7 +87,14 @@ public sealed class BatchCommand
         await output.WriteLineAsync(
                 $"concurrency={concurrency} requested={requestedConcurrency}")
             .ConfigureAwait(false);
+        await output.WriteLineAsync($"qaSample={qaSampling.Label}").ConfigureAwait(false);
 
+        var decisions = qaSampling
+            .Select(manifest.Briefs.Select(brief => brief.EpisodeId).ToArray())
+            .ToDictionary(decision => decision.ItemId, StringComparer.Ordinal);
+        var drafts = new DraftStore(
+            new DraftStoreOptions { Directory = workspace.DraftsDirectory },
+            _clock);
         var prepared = new List<PreparedBatchItem>(manifest.Briefs.Count);
         foreach (var brief in manifest.Briefs)
         {
@@ -96,7 +109,19 @@ public sealed class BatchCommand
                         batchId,
                         cancellationToken)
                     .ConfigureAwait(false);
-                prepared.Add(new PreparedBatchItem(brief, job, Error: null));
+                var decision = decisions[brief.EpisodeId];
+                job = await jobs.UpdateAsync(
+                        job.Id,
+                        current => current with
+                        {
+                            QaSampleStatus = decision.Sampled
+                                ? QaSampleStatus.Pending
+                                : QaSampleStatus.NotSampled,
+                            QaSampleReason = decision.Reason,
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                prepared.Add(new PreparedBatchItem(brief, job, decision, Error: null));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -107,6 +132,7 @@ public sealed class BatchCommand
                 prepared.Add(new PreparedBatchItem(
                     brief,
                     Job: null,
+                    decisions[brief.EpisodeId],
                     $"{exception.GetType().Name}: {exception.Message}"));
             }
         }
@@ -120,9 +146,68 @@ public sealed class BatchCommand
                 concurrency,
                 async (item, token) =>
                 {
-                    await _jobs
+                    var completed = await _jobs
                         .RunAsync(projectId, item.Job!, target, TextWriter.Null, token)
                         .ConfigureAwait(false);
+                    if (!item.Decision.Sampled)
+                    {
+                        return;
+                    }
+
+                    if (completed.Status != JobStatus.Completed)
+                    {
+                        await jobs.UpdateAsync(
+                                completed.Id,
+                                current => current with
+                                {
+                                    QaSampleStatus = QaSampleStatus.Failed,
+                                    QaSampleError =
+                                        "The draft job failed before sampled review.",
+                                },
+                                token)
+                            .ConfigureAwait(false);
+                        return;
+                    }
+
+                    try
+                    {
+                        await _qa
+                            .JudgeAsync(
+                                drafts,
+                                completed.RecordId!,
+                                sceneId: null,
+                                target,
+                                TextWriter.Null,
+                                token)
+                            .ConfigureAwait(false);
+                        await jobs.UpdateAsync(
+                                completed.Id,
+                                current => current with
+                                {
+                                    QaSampleStatus = QaSampleStatus.Completed,
+                                    QaSampleError = null,
+                                },
+                                token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                        when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        await jobs.UpdateAsync(
+                                completed.Id,
+                                current => current with
+                                {
+                                    QaSampleStatus = QaSampleStatus.Failed,
+                                    QaSampleError =
+                                        $"{exception.GetType().Name}: {exception.Message}",
+                                },
+                                CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
                 },
                 cancellationToken)
             .ConfigureAwait(false);
@@ -134,6 +219,9 @@ public sealed class BatchCommand
         var completed = 0;
         var failed = 0;
         var cancelled = 0;
+        var sampled = 0;
+        var unsampled = 0;
+        var sampleFailed = 0;
         foreach (var item in prepared)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -147,6 +235,19 @@ public sealed class BatchCommand
 
             var current = await jobs.ReadAsync(item.Job.Id, cancellationToken)
                 .ConfigureAwait(false);
+            if (current.QaSampleStatus == QaSampleStatus.NotSampled)
+            {
+                unsampled++;
+            }
+            else
+            {
+                sampled++;
+                if (current.QaSampleStatus == QaSampleStatus.Failed)
+                {
+                    sampleFailed++;
+                }
+            }
+
             switch (current.Status)
             {
                 case JobStatus.Completed:
@@ -168,9 +269,10 @@ public sealed class BatchCommand
         }
 
         await output.WriteLineAsync(
-                $"completed={completed} failed={failed} cancelled={cancelled}")
+                $"completed={completed} failed={failed} cancelled={cancelled} "
+                + $"sampled={sampled} unsampled={unsampled} sampleFailed={sampleFailed}")
             .ConfigureAwait(false);
-        return failed == 0 && cancelled == 0 ? 0 : 3;
+        return failed == 0 && cancelled == 0 && sampleFailed == 0 ? 0 : 3;
     }
 
     /// <summary>Prints every job in one batch and its aggregate counts.</summary>
@@ -199,7 +301,10 @@ public sealed class BatchCommand
                 .ConfigureAwait(false);
         }
 
-        return 0;
+        var unhealthy = jobs.Any(job =>
+            job.Status is JobStatus.Failed or JobStatus.Cancelled
+            || job.QaSampleStatus == QaSampleStatus.Failed);
+        return unhealthy ? 3 : 0;
     }
 
     /// <summary>Lists batches in a project, oldest first.</summary>
@@ -264,9 +369,12 @@ public sealed class BatchCommand
         var completed = jobs.Count(job => job.Status == JobStatus.Completed);
         var failed = jobs.Count(job => job.Status == JobStatus.Failed);
         var cancelled = jobs.Count(job => job.Status == JobStatus.Cancelled);
+        var sampled = jobs.Count(job => job.QaSampleStatus != QaSampleStatus.NotSampled);
+        var sampleFailed = jobs.Count(job => job.QaSampleStatus == QaSampleStatus.Failed);
         await output.WriteLineAsync(
                 $"batch={batchId} jobs={jobs.Count} completed={completed} "
-                + $"failed={failed} cancelled={cancelled}")
+                + $"failed={failed} cancelled={cancelled} sampled={sampled} "
+                + $"unsampled={jobs.Count - sampled} sampleFailed={sampleFailed}")
             .ConfigureAwait(false);
     }
 
@@ -279,9 +387,17 @@ public sealed class BatchCommand
         var error = detail ?? job.Error;
         var suffix = error is null ? string.Empty : $" error={error}";
         var jobId = job.Id;
+        var sample = job.QaSampleStatus.ToString().ToLowerInvariant();
+        var reason = job.QaSampleReason is null
+            ? string.Empty
+            : $" qaSampleReason={job.QaSampleReason}";
+        var sampleError = job.QaSampleError is null
+            ? string.Empty
+            : $" qaSampleError={job.QaSampleError}";
         await output.WriteLineAsync(
                 $"episode={episodeId} job={jobId} "
-                + $"status={job.Status.ToString().ToLowerInvariant()}{suffix}")
+                + $"status={job.Status.ToString().ToLowerInvariant()} "
+                + $"qaSample={sample}{reason}{sampleError}{suffix}")
             .ConfigureAwait(false);
     }
 
@@ -299,5 +415,9 @@ public sealed class BatchCommand
         return $"batch-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid():N}";
     }
 
-    private sealed record PreparedBatchItem(BatchBrief Brief, DraftJob? Job, string? Error);
+    private sealed record PreparedBatchItem(
+        BatchBrief Brief,
+        DraftJob? Job,
+        QaSampleDecision Decision,
+        string? Error);
 }

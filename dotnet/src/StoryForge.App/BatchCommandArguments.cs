@@ -1,3 +1,5 @@
+using StoryForge.Core.Jobs;
+
 namespace StoryForge.App;
 
 /// <summary>One action of the batch command family.</summary>
@@ -19,6 +21,8 @@ public sealed record BatchCommandArguments(
     string? ProjectsPath,
     string? ProviderId,
     string? ModelId,
+    string QaSample,
+    int QaSampleSeed,
     string? Error)
 {
     public static BatchCommandArguments Parse(IReadOnlyList<string> args)
@@ -54,20 +58,25 @@ public sealed record BatchCommandArguments(
         string? projectsPath = null;
         string? providerId = null;
         string? modelId = null;
+        var qaSample = "none";
+        var qaSampleSeed = 0;
 
         var allowsManifest = action == BatchAction.Start;
         var allowsConcurrency = action == BatchAction.Start;
         var allowsTarget = action == BatchAction.Start;
+        var allowsSampling = action == BatchAction.Start;
         var allowsBatchId = action == BatchAction.Status;
 
         for (var index = 2; index < args.Count; index++)
         {
             var argument = args[index];
             if (argument is not ("--project" or "--projects" or "--manifest" or "--id"
-                    or "--concurrency" or "--provider" or "--model")
+                    or "--concurrency" or "--provider" or "--model" or "--qa-sample"
+                    or "--sample-seed")
                 || (argument == "--manifest" && !allowsManifest)
                 || (argument == "--concurrency" && !allowsConcurrency)
                 || ((argument is "--provider" or "--model") && !allowsTarget)
+                || ((argument is "--qa-sample" or "--sample-seed") && !allowsSampling)
                 || (argument == "--id" && !allowsBatchId))
             {
                 return Help($"Unknown argument '{argument}' for 'batch {args[1]}'.");
@@ -106,6 +115,16 @@ public sealed record BatchCommandArguments(
                 case "--model":
                     modelId = value;
                     break;
+                case "--qa-sample":
+                    qaSample = value;
+                    break;
+                case "--sample-seed":
+                    if (!int.TryParse(value, out qaSampleSeed))
+                    {
+                        return Help("Option '--sample-seed' needs an integer.");
+                    }
+
+                    break;
             }
         }
 
@@ -124,6 +143,18 @@ public sealed record BatchCommandArguments(
             return Help($"Option '--id' is required for 'batch {args[1]}'.");
         }
 
+        if (allowsSampling)
+        {
+            try
+            {
+                _ = QaSamplingPlan.Parse(qaSample);
+            }
+            catch (FormatException exception)
+            {
+                return Help(exception.Message);
+            }
+        }
+
         return new BatchCommandArguments(
             action,
             projectId,
@@ -133,6 +164,8 @@ public sealed record BatchCommandArguments(
             projectsPath,
             providerId,
             modelId,
+            qaSample,
+            qaSampleSeed,
             Error: null);
     }
 
@@ -146,6 +179,8 @@ public sealed record BatchCommandArguments(
             null,
             null,
             null,
+            "none",
+            0,
             error);
 
     private static BatchCommandArguments ShowHelp() =>
@@ -158,5 +193,7 @@ public sealed record BatchCommandArguments(
             null,
             null,
             null,
+            "none",
+            0,
             Error: null);
 }
