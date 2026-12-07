@@ -76,7 +76,6 @@ public sealed class QaContinuityJudge : IQaContinuityJudge
             {
                 MaxTokens = QaContinuityPromptBuilder.MaxTokens,
                 Temperature = 0,
-                Seed = 0,
             },
         };
 
@@ -116,7 +115,7 @@ public sealed class QaContinuityJudge : IQaContinuityJudge
 /// <summary>The continuity prompt and its stable version.</summary>
 public static class QaContinuityPromptBuilder
 {
-    public const string Version = "qa-continuity-v1";
+    public const string Version = "qa-continuity-v2";
 
     public const int MaxTokens = 1800;
 
@@ -136,9 +135,13 @@ public static class QaContinuityPromptBuilder
             + "Never rewrite the artifact, never propose canon, and never mark canon approved.\n"
             + "Return only one JSON object with no markdown fences or commentary:\n"
             + "{\"summary\":\"...\",\"findings\":[{\"severity\":\"hard|possible\","
-            + "\"code\":\"lowercase_slug\",\"message\":\"...\",\"factId\":\"approved-id or null\","
-            + "\"evidence\":\"exact quote\"}]}\n"
-            + "A hard canon contradiction must name the approved fact id in factId.\n"
+            + "\"code\":\"canon_contradiction\",\"message\":\"...\","
+            + "\"factId\":\"approved-id or null\",\"evidence\":\"exact quote\"}]}\n"
+            + "The code must use only lowercase letters, digits and underscores; never spaces, "
+            + "hyphens or uppercase.\n"
+            + "A hard canon contradiction must name the approved fact id in factId. factId must\n"
+            + "be exactly one of the bracketed ids under APPROVED CANON, never a character or\n"
+            + "location id; use null when the finding is not a hard canon contradiction.\n"
             + "Do not add keys. Use an empty findings array when nothing conflicts.";
 
         var user = new StringBuilder()
@@ -315,7 +318,8 @@ public static class QaContinuityResponseParser
             }
 
             var approvedIds = context.Bible.CanonFacts
-                .Where(fact => fact.IsApproved)
+                .Where(fact => fact.IsApproved
+                    && context.Bible.FindSuperseding(fact.Id) is null)
                 .Select(fact => fact.Id)
                 .ToHashSet(StringComparer.Ordinal);
             var findings = new List<QaContinuityFinding>();

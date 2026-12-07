@@ -52,7 +52,6 @@ public sealed class QaJudge : IQaJudge
             {
                 MaxTokens = QaJudgePromptBuilder.MaxTokens,
                 Temperature = 0,
-                Seed = 0,
             },
         };
 

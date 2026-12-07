@@ -1170,6 +1170,23 @@ public static class Application
             await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
             return 130;
         }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Inference failed: {exception.Message} "
+                    + $"(code={exception.ErrorCode ?? "none"}, status={exception.StatusCode?.ToString() ?? "none"}, "
+                    + $"retryable={exception.Retryable})"))
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
+        {
+            await error.WriteLineAsync(
+                    $"Inference service unavailable: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or UnauthorizedAccessException
             or JsonException or InvalidDataException or FormatException

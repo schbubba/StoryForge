@@ -50,6 +50,7 @@ public sealed class QaJudgeTests
         Assert.Equal(42, judgment.Usage?.TotalTokens);
         Assert.NotNull(client.LastInferenceRequest);
         Assert.Equal(0, client.LastInferenceRequest!.Parameters.Temperature);
+        Assert.Null(client.LastInferenceRequest.Parameters.Seed);
         Assert.Equal(QaJudgePromptBuilder.MaxTokens, client.LastInferenceRequest.Parameters.MaxTokens);
         Assert.Equal("mock-7b", client.LastInferenceRequest.Model);
         Assert.Contains(
