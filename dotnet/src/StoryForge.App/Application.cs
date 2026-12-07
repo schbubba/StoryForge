@@ -91,6 +91,10 @@ public static class Application
         + "  StoryForge.App job cancel --project <slug> --id <job-id> [--projects <dir>]\n"
         + "  StoryForge.App job resume --project <slug> --id <job-id>\n"
         + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
+        + "  StoryForge.App batch start --project <slug> --manifest <path>\n"
+        + "      [--concurrency <n>] [--provider <id>] [--model <id>] [--projects <dir>]\n"
+        + "  StoryForge.App batch status --project <slug> --id <batch-id> [--projects <dir>]\n"
+        + "  StoryForge.App batch list --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
         + "  StoryForge.App project create --id <slug> --title <title> [--projects <dir>]\n"
@@ -345,6 +349,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "job")
         {
             return await RunJobAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "batch")
+        {
+            return await RunBatchAsync(args, output, error).ConfigureAwait(false);
         }
 
         var parsed = CommandArguments.Parse(args);
@@ -926,6 +935,11 @@ public static class Application
             provider => provider.GetRequiredService<ArtifactRevisionService>());
         builder.Services.AddSingleton<RevisionCommand>();
         builder.Services.AddSingleton<JobCommand>();
+        builder.Services.AddSingleton<BatchScheduler>();
+        builder.Services.AddSingleton<ProviderCapacityResolver>();
+        builder.Services.AddSingleton<IProviderCapacityResolver>(
+            provider => provider.GetRequiredService<ProviderCapacityResolver>());
+        builder.Services.AddSingleton<BatchCommand>();
         builder.Services.AddSingleton<ArtifactGraphCommand>();
         builder.Services.AddSingleton(new ProjectStoreOptions { Directory = projectsDirectory });
         builder.Services.AddSingleton<SqliteProjectStore>();
@@ -1223,6 +1237,105 @@ public static class Application
                         .ConfigureAwait(false),
                     _ => throw new InvalidOperationException(
                         $"Unhandled revision action {parsed.Action}."),
+                };
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+        catch (InferenceServiceException exception)
+        {
+            await error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Inference failed: {exception.Message} "
+                    + $"(code={exception.ErrorCode ?? "none"}, status={exception.StatusCode?.ToString() ?? "none"}, "
+                    + $"retryable={exception.Retryable})"))
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
+        {
+            await error.WriteLineAsync(
+                    $"Inference service unavailable: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException or FormatException
+            or OverflowException or InvalidCastException or InvalidOperationException)
+        {
+            await error.WriteLineAsync(
+                    $"Cannot run '{args[0]}': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private static async Task<int> RunBatchAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = BatchCommandArguments.Parse(args);
+        if (parsed.Action == BatchAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                await error.WriteLineAsync().ConfigureAwait(false);
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            using var host = CreateHost(draftsPath: null, parsed.ProjectsPath);
+            using var cancellation = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += onCancel;
+            try
+            {
+                var command = host.Services.GetRequiredService<BatchCommand>();
+                return parsed.Action switch
+                {
+                    BatchAction.Start => await command
+                        .StartAsync(
+                            parsed.ProjectId!,
+                            parsed.ManifestPath!,
+                            parsed.Concurrency,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
+                            output,
+                            error,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    BatchAction.Status => await command
+                        .StatusAsync(
+                            parsed.ProjectId!,
+                            parsed.BatchId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    BatchAction.List => await command
+                        .ListAsync(parsed.ProjectId!, output, cancellation.Token)
+                        .ConfigureAwait(false),
+                    _ => throw new InvalidOperationException(
+                        $"Unhandled batch action {parsed.Action}."),
                 };
             }
             finally

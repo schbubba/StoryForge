@@ -48,45 +48,30 @@ public sealed class JobCommand
         TextWriter error,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
 
-        var briefJson = await File.ReadAllTextAsync(briefPath, cancellationToken)
-            .ConfigureAwait(false);
-        _ = BriefFile.Parse(briefJson);
-
-        var workspace = await _workspaces
-            .ResolveAsync(projectId, episodeId, forWriting: true, cancellationToken)
-            .ConfigureAwait(false);
-        var jobs = new JobStore(workspace.Project.Directory, _clock);
-        var job = await jobs
-            .CreateAsync(
-                workspace.Project.Project.Id,
-                workspace.Episode?.Id,
+        var job = await CreateAsync(
+                projectId,
+                episodeId,
                 briefPath,
-                briefJson,
-                cancellationToken: cancellationToken)
+                batchId: null,
+                cancellationToken)
             .ConfigureAwait(false);
-
         await output.WriteLineAsync($"job={job.Id}").ConfigureAwait(false);
         await output.WriteLineAsync("status=pending").ConfigureAwait(false);
 
-        var runner = NewRunner(jobs);
         try
         {
-            job = await RunAsync(
-                    runner,
-                    job,
-                    workspace,
-                    target,
-                    error,
-                    cancellationToken)
+            job = await RunAsync(projectId, job, target, error, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch
         {
+            var workspace = await _workspaces
+                .ResolveAsync(projectId, episodeId, forWriting: false, CancellationToken.None)
+                .ConfigureAwait(false);
+            var jobs = new JobStore(workspace.Project.Directory, _clock);
             await WriteSummaryAsync(
                     job.Id,
                     await jobs.ReadAsync(job.Id, CancellationToken.None).ConfigureAwait(false),
@@ -97,6 +82,62 @@ public sealed class JobCommand
 
         await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
         return 0;
+    }
+
+    /// <summary>Creates a pending job without starting it.</summary>
+    public async Task<DraftJob> CreateAsync(
+        string projectId,
+        string? episodeId,
+        string briefPath,
+        string? batchId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(briefPath);
+
+        var briefJson = await File.ReadAllTextAsync(briefPath, cancellationToken)
+            .ConfigureAwait(false);
+        _ = BriefFile.Parse(briefJson);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, episodeId, forWriting: true, cancellationToken)
+            .ConfigureAwait(false);
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        return await jobs
+            .CreateAsync(
+                workspace.Project.Project.Id,
+                workspace.Episode?.Id,
+                briefPath,
+                briefJson,
+                batchId,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a pending job and returns its durable final state.</summary>
+    public async Task<DraftJob> RunAsync(
+        string projectId,
+        DraftJob job,
+        InferenceTarget target,
+        TextWriter error,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var workspace = await _workspaces
+            .ResolveAsync(projectId, job.EpisodeId, forWriting: true, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(job.ProjectId, workspace.Project.Project.Id, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Job '{job.Id}' belongs to project '{job.ProjectId}', not '{projectId}'.");
+        }
+
+        var jobs = new JobStore(workspace.Project.Directory, _clock);
+        return await RunStoredAsync(jobs, job, workspace, target, error, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Resumes a pending, running or failed job from its last checkpoint.</summary>
@@ -131,23 +172,7 @@ public sealed class JobCommand
             return 0;
         }
 
-        var episodeWorkspace = job.EpisodeId is null
-            ? workspace
-            : await _workspaces
-                .ResolveAsync(
-                    projectId,
-                    job.EpisodeId,
-                    forWriting: true,
-                    cancellationToken)
-                .ConfigureAwait(false);
-        var runner = NewRunner(jobs);
-        job = await RunAsync(
-                runner,
-                job,
-                episodeWorkspace,
-                target,
-                error,
-                cancellationToken)
+        job = await RunAsync(projectId, job, target, error, cancellationToken)
             .ConfigureAwait(false);
         await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
         return 0;
@@ -229,14 +254,15 @@ public sealed class JobCommand
         return 0;
     }
 
-    private async Task<DraftJob> RunAsync(
-        DraftJobRunner runner,
+    private async Task<DraftJob> RunStoredAsync(
+        JobStore jobs,
         DraftJob job,
         ProjectWorkspace workspace,
         InferenceTarget target,
         TextWriter error,
         CancellationToken cancellationToken)
     {
+        var runner = NewRunner(jobs);
         var drafts = new DraftStore(
             new DraftStoreOptions { Directory = workspace.DraftsDirectory },
             _clock);
