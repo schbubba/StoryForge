@@ -182,6 +182,45 @@ public sealed class QaTests
     }
 
     [Fact]
+    public async Task Records_a_human_rating_bound_to_the_artifact_hash()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.BriefWithoutLength();
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+            var saved = await store.SaveAsync(
+                brief, draft, lint, EpisodePromptBuilder.Version);
+            var ratings = new QaRatingStore(new FixedTimeProvider(SampleData.Now));
+            var command = new QaCommand(
+                new QaTargetReader(new QaDeterministicChecker()),
+                new QaReportStore(new FixedTimeProvider(SampleData.Now)),
+                ratings: ratings);
+            var output = new StringWriter();
+
+            var exitCode = await command.RateAsync(
+                store, saved.Record.Id, sceneId: null, score: 4, "  Tight middle.  ", output);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("score=4", output.ToString(), StringComparison.Ordinal);
+            var stored = Assert.Single(await ratings.ReadAllAsync(saved.Directory));
+            Assert.Equal(4, stored.Rating.Score);
+            Assert.Equal("Tight middle.", stored.Rating.Notes);
+            Assert.Equal(
+                ArtifactContentHash.OfText("The switchboard hums."),
+                stored.Rating.ContentHash);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Refuses_to_read_a_report_whose_file_name_does_not_match_its_id()
     {
         var root = NewRoot();

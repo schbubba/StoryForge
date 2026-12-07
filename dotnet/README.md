@@ -619,6 +619,30 @@ provider, model, request id, prompt version and hash, token usage, and the time
 of judgment. The judge only scores: it cannot approve, reject or rewrite the
 artifact. The deterministic report written by `qa report` is never updated.
 
+`qa rate` records a human score for either workflow and binds it to the exact
+artifact content hash:
+
+```text
+StoryForge.App qa rate --id <outline-or-record-id> --score <1-5>
+    [--notes <text>] [--scene <scene-id>]
+```
+
+Ratings are stored append-only under `qa/ratings/`, so an edited artifact gets a
+new hash and does not inherit the old score. The legacy `rate` command still
+writes its rating into `record.json` for old drafts.
+
+Calibration compares the latest judge report with the human rating for the same
+content hash. `qa calibrate` prints the sample count, mean judge and human
+scores, signed bias, mean absolute difference, a 95% interval for the bias, and
+Pearson correlation. It also prints each rubric dimension against the human
+overall score. `--min-samples` defaults to 10; `meets-minimum=false` means the
+sample is not strong enough to justify routing or approval on the judge alone.
+A report whose text no longer matches its hash is skipped, and multiple
+judgments of one artifact hash count once per judge configuration. Output is
+split by provider, model and prompt version, so changing any of them never
+silently pools incompatible samples. `CanInfluenceRouting` and
+`CanInfluenceApproval` remain false until the minimum sample count is met.
+
 When lint fails with errors from `banned_term`, `required_mention` or
 `too_many_scenes`, `draft` makes exactly one repair request with every error
 finding, including a length error when present. If that repair still has a length

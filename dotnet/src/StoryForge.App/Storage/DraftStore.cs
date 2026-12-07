@@ -666,6 +666,44 @@ public sealed partial class DraftStore
         return new StoredRating(recordPath, rating);
     }
 
+    /// <summary>Reads a human rating, or null when the record has none.</summary>
+    public async Task<DraftRating?> ReadRatingAsync(
+        string recordId,
+        CancellationToken cancellationToken = default)
+    {
+        var recordPath = RecordPath(recordId);
+        if (!File.Exists(recordPath))
+        {
+            throw new FileNotFoundException(
+                $"No draft record '{recordId}' under '{_root}'.", recordPath);
+        }
+
+        var record = await ReadRecordObjectAsync(recordPath, cancellationToken)
+            .ConfigureAwait(false);
+        if (record["rating"] is not JsonObject rating)
+        {
+            return null;
+        }
+
+        var score = rating["score"]?.GetValue<int>()
+            ?? throw new InvalidDataException(
+                $"Draft record '{recordId}' has a rating without a score.");
+        var ratedAt = rating["ratedAt"]?.GetValue<DateTimeOffset>()
+            ?? throw new InvalidDataException(
+                $"Draft record '{recordId}' has a rating without a timestamp.");
+        var notes = rating["notes"]?.GetValue<string>();
+        try
+        {
+            return new DraftRating(score, notes, ratedAt);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidDataException(
+                $"Draft record '{recordId}' has an invalid rating: {exception.Message}",
+                exception);
+        }
+    }
+
     private static async Task<JsonObject> ReadRecordObjectAsync(
         string recordPath,
         CancellationToken cancellationToken)
