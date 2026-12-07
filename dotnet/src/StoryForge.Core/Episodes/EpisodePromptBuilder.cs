@@ -109,6 +109,34 @@ public sealed partial class EpisodePromptBuilder
     }
 
     /// <summary>
+    /// Builds a compact planning prompt for the one retry allowed after the model
+    /// truncated its first plan. It keeps the same JSON shape and scene count but
+    /// sets hard bounds on the outline and each beat so the retry fits the budget.
+    /// </summary>
+    public IReadOnlyList<ChatMessage> BuildPlanRecovery(
+        EpisodeBrief brief,
+        EpisodeContextBundle? context = null)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+
+        var scenes = TargetWords(brief) is int target
+            ? PlannedSceneCount(brief, target)
+            : Math.Clamp(brief.MaxScenes ?? DefaultPlannedScenes, 1, DefaultPlannedScenes);
+        var recovery = "\nThe previous plan response was cut off by the output limit. "
+            + "Return a complete but compact plan: the outline must be at most 80 words. "
+            + "Return at most " + Invariant(scenes) + " scene beats, each at most 25 words. "
+            + "Do not repeat the brief and do not add commentary.\n";
+
+        return Compose(
+            PlanInstructions,
+            BuildBriefText(brief) + ProjectContextText(context)
+                + PlanLengthGuidance(brief)
+                + recovery
+                + "\nCreate the compact episode plan now.\n",
+            LimitFor(context));
+    }
+
+    /// <summary>
     /// Builds the drafting prompt from the generated outline and scene beats.
     /// The same values are persisted as the run's outline and scene artifacts.
     /// </summary>

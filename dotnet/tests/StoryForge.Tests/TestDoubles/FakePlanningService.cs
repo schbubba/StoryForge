@@ -1,3 +1,4 @@
+using System.Globalization;
 using StoryForge.Core.Context;
 using StoryForge.Core.Episodes;
 
@@ -7,6 +8,7 @@ internal sealed class FakePlanningService : IEpisodePlanningService
 {
     private readonly EpisodePlanStageResult _plan;
     private readonly Exception? _failure;
+    private int _requestCount;
 
     public FakePlanningService(
         EpisodeArtifacts? plan = null,
@@ -30,13 +32,25 @@ internal sealed class FakePlanningService : IEpisodePlanningService
         EpisodeContextBundle? context = null,
         CancellationToken cancellationToken = default)
     {
-        PlanCallCount++;
+        var call = Interlocked.Increment(ref _requestCount);
+        PlanCallCount = call;
         LastBrief = brief;
         LastTarget = target;
         LastContext = context;
 
+        // Concurrent batch jobs share this fake and can reach the draft store
+        // in the same clock tick; distinct request ids keep their directories
+        // apart, as a real inference service would.
+        var plan = _plan with
+        {
+            Provenance = _plan.Provenance with
+            {
+                RequestId = $"req_plan_{call.ToString(CultureInfo.InvariantCulture)}",
+            },
+        };
+
         return _failure is null
-            ? Task.FromResult(_plan)
+            ? Task.FromResult(plan)
             : Task.FromException<EpisodePlanStageResult>(_failure);
     }
 }

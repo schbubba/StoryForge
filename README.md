@@ -16,7 +16,8 @@ covered by the full test suite.
 ## What it does
 
 - **Brief to episode:** validates a brief, builds the planning prompt, generates an
-  outline and scene beats, then drafts and assembles the episode.
+  outline and scene beats, then drafts and assembles the episode. A plan cut off by
+  the model's output limit gets one compact retry before the stage fails.
 - **Reviewable stages:** the outline-first workflow supports outline approval,
   deterministic scene planning, per-scene generation and assembly without rewriting
   approved content.

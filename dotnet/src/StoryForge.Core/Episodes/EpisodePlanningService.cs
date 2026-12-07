@@ -10,11 +10,11 @@ namespace StoryForge.Core.Episodes;
 /// inference request, then reports the plan stage's provenance.
 /// </summary>
 /// <remarks>
-/// The planner output is parsed before drafting starts. A plan that was cut off
-/// by the output limit, did not finish normally, has no scenes, exceeds the
-/// brief's scene limit, or cannot fit the drafting prompt is rejected rather than
-/// silently repaired by this layer; orchestration decides what to do with the
-/// failure.
+/// The planner output is parsed before drafting starts. A plan cut off by the
+/// output limit gets one compact retry; a plan that is still truncated, did not
+/// finish normally, has no scenes, exceeds the brief's scene limit, or cannot fit
+/// the drafting prompt is rejected rather than silently repaired by this layer;
+/// orchestration decides what to do with the failure.
 /// </remarks>
 public sealed class EpisodePlanningService : IEpisodePlanningService
 {
@@ -65,12 +65,25 @@ public sealed class EpisodePlanningService : IEpisodePlanningService
         };
 
         var result = await _client.InferAsync(request, cancellationToken).ConfigureAwait(false);
+        if (result.FinishReason == FinishReason.Length)
+        {
+            // A verbose model can spend the whole plan budget on the outline.
+            // Retry once with hard size limits instead of failing the job.
+            messages = _promptBuilder.BuildPlanRecovery(brief, context);
+            request = request with { Messages = messages };
+            result = await _client.InferAsync(request, cancellationToken).ConfigureAwait(false);
+            if (result.FinishReason == FinishReason.Length)
+            {
+                throw new InvalidDataException(
+                    "The episode plan still stopped at the token limit after a compact "
+                    + "retry; increase the output budget.");
+            }
+        }
+
         if (result.FinishReason is not (FinishReason.Stop or FinishReason.Unknown))
         {
             throw new InvalidDataException(
-                result.FinishReason == FinishReason.Length
-                    ? "The episode plan stopped at the token limit; increase the output budget."
-                    : $"The episode plan ended with finish reason {result.FinishReason}.");
+                $"The episode plan ended with finish reason {result.FinishReason}.");
         }
 
         var payload = result.Output.Structured is JsonElement structured

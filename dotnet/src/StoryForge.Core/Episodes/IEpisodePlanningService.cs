@@ -12,8 +12,9 @@ public interface IEpisodePlanningService
     /// <remarks>
     /// The returned artifacts are the drafting inputs and are persisted unchanged.
     /// The stage result also carries the prompt version, prompt hash and request
-    /// provenance. Service failures propagate unchanged; a malformed or truncated
-    /// plan is reported as <see cref="InvalidDataException"/>.
+    /// provenance. Service failures propagate unchanged; a plan cut off by the
+    /// output limit gets one compact retry, and a malformed or still-truncated plan
+    /// is reported as <see cref="InvalidDataException"/>.
     /// </remarks>
     Task<EpisodePlanStageResult> PlanAsync(
         EpisodeBrief brief,
