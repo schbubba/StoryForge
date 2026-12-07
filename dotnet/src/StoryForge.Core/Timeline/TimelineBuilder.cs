@@ -41,214 +41,56 @@ public static class TimelineBuilder
 
         options ??= new TimelineOptions();
         options.Validate();
+        var scenePlanHash = ValidatePlans(plan, shots, cueSheet, sfxPlan);
+        var fps = options.Fps;
 
-        var scenePlanHash = ShotPlanBuilder.ScenePlanHash(plan);
-        if (!string.Equals(shots.ScenePlanHash, scenePlanHash, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                "The shot plan was built from another scene plan; regenerate the shots.");
-        }
-
-        if (cueSheet is not null
-            && !string.Equals(cueSheet.ScenePlanHash, scenePlanHash, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                "The cue sheet was built from another scene plan; run 'music plan' again.");
-        }
-
-        if (sfxPlan is not null
-            && !string.Equals(sfxPlan.ScenePlanHash, scenePlanHash, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                "The sound-effect plan was built from another scene plan; run 'sfx plan' again.");
-        }
-
-        var stillByShot = stills
-            .GroupBy(item => item.ShotId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
-        var dialogueByScene = dialogue
-            .GroupBy(item => item.SceneId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(item => item.LineId, StringComparer.Ordinal).ToArray(),
-                StringComparer.Ordinal);
-        var musicByScene = music
-            .GroupBy(item => item.SceneId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(item => item.CueId, StringComparer.Ordinal).ToArray(),
-                StringComparer.Ordinal);
-        var effectsByScene = effects
-            .GroupBy(item => item.SceneId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group
-                    .OrderBy(item => item.StartSeconds)
-                    .ThenBy(item => item.PlacementId, StringComparer.Ordinal)
-                    .ToArray(),
-                StringComparer.Ordinal);
+        // A shot's last still wins when several were generated for it.
+        var stillByShot = IndexBy(stills, item => item.ShotId, group => group.Last());
+        var dialogueByScene = IndexBy(
+            dialogue,
+            item => item.SceneId,
+            group => group.OrderBy(item => item.LineId, StringComparer.Ordinal).ToArray());
+        var musicByScene = IndexBy(
+            music,
+            item => item.SceneId,
+            group => group.OrderBy(item => item.CueId, StringComparer.Ordinal).ToArray());
+        var effectsByScene = IndexBy(
+            effects,
+            item => item.SceneId,
+            group => group
+                .OrderBy(item => item.StartSeconds)
+                .ThenBy(item => item.PlacementId, StringComparer.Ordinal)
+                .ToArray());
 
         var video = new List<VideoClip>();
         var dialogueClips = new List<DialogueClip>();
         var musicClips = new List<MusicClip>();
         var effectClips = new List<EffectClip>();
         var subtitles = new List<SubtitleCue>();
+
         var cursor = 0.0;
         long totalFrames = 0;
-
         foreach (var scene in plan.Scenes)
         {
             var sceneStart = cursor;
-            var planned = SceneSeconds(scene);
-            var sceneEnd = sceneStart + planned;
-
-            var sceneShots = shots.Shots
-                .Where(shot => string.Equals(shot.SceneId, scene.Id, StringComparison.Ordinal))
-                .OrderBy(shot => shot.Number)
-                .ToArray();
-            if (sceneShots.Length == 0)
-            {
-                throw new InvalidDataException(
-                    $"Scene '{scene.Id}' has no shots; run 'episode shots plan' again.");
-            }
-
-            var lineCursor = sceneStart + options.DialogueLeadInSeconds;
-            if (dialogueByScene.TryGetValue(scene.Id, out var lines))
-            {
-                for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
-                {
-                    var line = lines[lineIndex];
-                    ValidatePath(line.Path, $"dialogue line '{line.LineId}'");
-                    if (line.DurationSeconds <= 0)
-                    {
-                        throw new InvalidDataException(
-                            $"Dialogue line '{line.LineId}' has no positive duration.");
-                    }
-
-                    dialogueClips.Add(new DialogueClip(
-                        line.LineId,
-                        line.SceneId,
-                        line.CharacterId,
-                        line.Text,
-                        line.AssetId,
-                        line.Path,
-                        EpisodeTimeline.Round(lineCursor),
-                        EpisodeTimeline.Round(line.DurationSeconds)));
-                    subtitles.Add(new SubtitleCue(
-                        EpisodeTimeline.Round(lineCursor),
-                        EpisodeTimeline.Round(lineCursor + line.DurationSeconds),
-                        line.Text));
-                    lineCursor += line.DurationSeconds
-                        + (lineIndex == lines.Length - 1 ? 0 : options.DialogueGapSeconds);
-                }
-            }
+            var sceneShots = ShotsFor(scene, shots);
+            var dialogueEnd = PlaceDialogue(
+                scene, sceneStart, dialogueByScene, options, dialogueClips, subtitles);
 
             // Dialogue can run past the planned scene length. The scene, and so
             // every shot that fills it, grows before video is laid out; otherwise
             // concat would compress the gap between scenes.
-            sceneEnd = Math.Max(sceneEnd, lineCursor + 0.25);
+            var frames = Quantise(
+                sceneStart,
+                Math.Max(sceneStart + SceneSeconds(scene), dialogueEnd + 0.25),
+                fps);
+            PlaceShots(scene, sceneShots, stillByShot, frames, fps, video);
+            PlaceMusic(scene, sceneStart, frames.EndSeconds, musicByScene, musicClips);
+            PlaceEffects(
+                scene, sceneStart, frames.EndSeconds, effectsByScene, fps, effectClips);
 
-            // Quantise the scene to whole frames. ffmpeg emits each shot's frames
-            // separately, so the declared frame count must be the sum of those
-            // whole-frame durations rather than a rounded total.
-            var sceneStartFrame = (long)Math.Round(
-                sceneStart * options.Fps, MidpointRounding.AwayFromZero);
-            var sceneFrames = Math.Max(
-                1,
-                (long)Math.Round(sceneEnd * options.Fps, MidpointRounding.AwayFromZero)
-                - sceneStartFrame);
-            sceneEnd = sceneStart + sceneFrames / (double)options.Fps;
-            cursor = sceneEnd;
-            totalFrames += sceneFrames;
-
-            var targets = sceneShots.Sum(shot => Math.Max(0.1, shot.TargetSeconds));
-            var shotFrame = sceneStartFrame;
-            var remainingFrames = sceneFrames;
-            for (var index = 0; index < sceneShots.Length; index++)
-            {
-                var shot = sceneShots[index];
-                if (!stillByShot.TryGetValue(shot.Id, out var still))
-                {
-                    throw new InvalidDataException(
-                        $"Shot '{shot.Id}' has no stored still; generate it before assembly.");
-                }
-
-                ValidatePath(still.Path, $"still for shot '{shot.Id}'");
-                var share = Math.Max(0.1, shot.TargetSeconds) / targets;
-                var last = index == sceneShots.Length - 1;
-                var shotFrames = last
-                    ? remainingFrames
-                    : Math.Max(1, (long)Math.Round(
-                        sceneFrames * share, MidpointRounding.AwayFromZero));
-                // Every later shot keeps at least one frame, so the last shot
-                // always absorbs the remainder instead of going negative.
-                shotFrames = Math.Min(
-                    shotFrames, remainingFrames - (sceneShots.Length - index - 1));
-                if (shotFrames < 1)
-                {
-                    throw new InvalidDataException(
-                        $"Shot '{shot.Id}' has no usable duration in scene '{scene.Id}'.");
-                }
-
-                video.Add(new VideoClip(
-                    shot.Id,
-                    scene.Id,
-                    still.AssetId,
-                    still.Path,
-                    EpisodeTimeline.Round(shotFrame / (double)options.Fps),
-                    EpisodeTimeline.Round(shotFrames / (double)options.Fps),
-                    shot.CameraMove,
-                    FadeIn: index == 0,
-                    FadeOut: index == sceneShots.Length - 1));
-                shotFrame += shotFrames;
-                remainingFrames -= shotFrames;
-            }
-
-            if (musicByScene.TryGetValue(scene.Id, out var cues))
-            {
-                var cue = cues[0];
-                ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
-                var duration = Math.Min(
-                    cue.DurationSeconds,
-                    Math.Max(0.1, sceneEnd - sceneStart));
-                musicClips.Add(cue with
-                {
-                    StartSeconds = EpisodeTimeline.Round(sceneStart),
-                    DurationSeconds = EpisodeTimeline.Round(duration),
-                    DuckingDb = EpisodeTimeline.Round(cue.DuckingDb),
-                });
-            }
-
-            if (effectsByScene.TryGetValue(scene.Id, out var placed))
-            {
-                foreach (var effect in placed)
-                {
-                    ValidatePath(effect.Path, $"sound effect '{effect.PlacementId}'");
-                    var start = sceneStart + effect.StartSeconds;
-                    // Frame quantisation can move a scene end by up to one frame,
-                    // so a marker at the planned end is still inside the scene.
-                    if (start < sceneStart - 0.001
-                        || start > sceneEnd + 1.0 / options.Fps + 0.001)
-                    {
-                        throw new InvalidDataException(
-                            $"Effect '{effect.PlacementId}' starts outside scene '{scene.Id}'.");
-                    }
-
-                    if (effect.DurationSeconds <= 0)
-                    {
-                        throw new InvalidDataException(
-                            $"Effect '{effect.PlacementId}' has no positive duration.");
-                    }
-
-                    effectClips.Add(effect with
-                    {
-                        StartSeconds = EpisodeTimeline.Round(start),
-                        DurationSeconds = EpisodeTimeline.Round(effect.DurationSeconds),
-                        GainDb = EpisodeTimeline.Round(effect.GainDb),
-                        Pan = EpisodeTimeline.Round(effect.Pan),
-                    });
-                }
-            }
+            cursor = frames.EndSeconds;
+            totalFrames += frames.FrameCount;
         }
 
         var durationSeconds = EpisodeTimeline.Round(cursor);
@@ -261,7 +103,7 @@ public static class TimelineBuilder
         {
             ScenePlanHash = scenePlanHash,
             ShotPlanHash = shots.Hash(),
-            Fps = options.Fps,
+            Fps = fps,
             Width = options.Width,
             Height = options.Height,
             DurationSeconds = durationSeconds,
@@ -283,6 +125,260 @@ public static class TimelineBuilder
         return scene.TargetWords is int words && words > 0
             ? Math.Max(1.0, words / music.WordsPerMinute * 60.0)
             : music.DefaultSceneSeconds;
+    }
+
+    /// <summary>
+    /// Groups items by <paramref name="key"/>, with each bucket built by
+    /// <paramref name="bucket"/>.
+    /// </summary>
+    private static Dictionary<string, TValue> IndexBy<T, TValue>(
+        IEnumerable<T> items,
+        Func<T, string> key,
+        Func<IEnumerable<T>, TValue> bucket)
+    {
+        return items
+            .GroupBy(key, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => bucket(group),
+                StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Checks that every plan came from the same scene plan, and returns that
+    /// scene plan's hash.
+    /// </summary>
+    private static string ValidatePlans(
+        EpisodeScenePlan plan,
+        ShotPlan shots,
+        CueSheet? cueSheet,
+        SfxPlan? sfxPlan)
+    {
+        var scenePlanHash = ShotPlanBuilder.ScenePlanHash(plan);
+        if (!string.Equals(shots.ScenePlanHash, scenePlanHash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The shot plan was built from another scene plan; regenerate the shots.");
+        }
+
+        if (cueSheet is not null
+            && !string.Equals(cueSheet.ScenePlanHash, scenePlanHash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The cue sheet was built from another scene plan; run 'music plan' again.");
+        }
+
+        if (sfxPlan is not null
+            && !string.Equals(sfxPlan.ScenePlanHash, scenePlanHash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The sound-effect plan was built from another scene plan; run 'sfx plan' again.");
+        }
+
+        return scenePlanHash;
+    }
+
+    /// <summary>One scene's shots in play order.</summary>
+    private static Shot[] ShotsFor(EpisodeScenePlanEntry scene, ShotPlan shots)
+    {
+        var sceneShots = shots.Shots
+            .Where(shot => string.Equals(shot.SceneId, scene.Id, StringComparison.Ordinal))
+            .OrderBy(shot => shot.Number)
+            .ToArray();
+        if (sceneShots.Length == 0)
+        {
+            throw new InvalidDataException(
+                $"Scene '{scene.Id}' has no shots; run 'episode shots plan' again.");
+        }
+
+        return sceneShots;
+    }
+
+    /// <summary>
+    /// Lays the scene's dialogue and subtitles out in line order and returns
+    /// where the last line ends.
+    /// </summary>
+    private static double PlaceDialogue(
+        EpisodeScenePlanEntry scene,
+        double sceneStart,
+        IReadOnlyDictionary<string, TimelineDialogue[]> dialogueByScene,
+        TimelineOptions options,
+        List<DialogueClip> clips,
+        List<SubtitleCue> subtitles)
+    {
+        var lineCursor = sceneStart + options.DialogueLeadInSeconds;
+        if (!dialogueByScene.TryGetValue(scene.Id, out var lines))
+        {
+            return lineCursor;
+        }
+
+        for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+        {
+            var line = lines[lineIndex];
+            ValidatePath(line.Path, $"dialogue line '{line.LineId}'");
+            if (line.DurationSeconds <= 0)
+            {
+                throw new InvalidDataException(
+                    $"Dialogue line '{line.LineId}' has no positive duration.");
+            }
+
+            clips.Add(new DialogueClip(
+                line.LineId,
+                line.SceneId,
+                line.CharacterId,
+                line.Text,
+                line.AssetId,
+                line.Path,
+                EpisodeTimeline.Round(lineCursor),
+                EpisodeTimeline.Round(line.DurationSeconds)));
+            subtitles.Add(new SubtitleCue(
+                EpisodeTimeline.Round(lineCursor),
+                EpisodeTimeline.Round(lineCursor + line.DurationSeconds),
+                line.Text));
+            lineCursor += line.DurationSeconds
+                + (lineIndex == lines.Length - 1 ? 0 : options.DialogueGapSeconds);
+        }
+
+        return lineCursor;
+    }
+
+    /// <summary>A scene's extent on the frame grid.</summary>
+    private readonly record struct SceneFrames(
+        long StartFrame,
+        long FrameCount,
+        double EndSeconds);
+
+    /// <summary>
+    /// Snaps a scene to whole frames. ffmpeg emits each shot's frames separately,
+    /// so the declared frame count must be the sum of those whole-frame durations
+    /// rather than a rounded total.
+    /// </summary>
+    private static SceneFrames Quantise(double sceneStart, double sceneEnd, int fps)
+    {
+        var startFrame = (long)Math.Round(sceneStart * fps, MidpointRounding.AwayFromZero);
+        var frameCount = Math.Max(
+            1,
+            (long)Math.Round(sceneEnd * fps, MidpointRounding.AwayFromZero) - startFrame);
+        return new SceneFrames(startFrame, frameCount, sceneStart + frameCount / (double)fps);
+    }
+
+    /// <summary>Splits a scene's frames between its shots by target length.</summary>
+    private static void PlaceShots(
+        EpisodeScenePlanEntry scene,
+        IReadOnlyList<Shot> sceneShots,
+        IReadOnlyDictionary<string, TimelineStill> stillByShot,
+        SceneFrames frames,
+        int fps,
+        List<VideoClip> video)
+    {
+        var targets = sceneShots.Sum(shot => Math.Max(0.1, shot.TargetSeconds));
+        var shotFrame = frames.StartFrame;
+        var remainingFrames = frames.FrameCount;
+        for (var index = 0; index < sceneShots.Count; index++)
+        {
+            var shot = sceneShots[index];
+            if (!stillByShot.TryGetValue(shot.Id, out var still))
+            {
+                throw new InvalidDataException(
+                    $"Shot '{shot.Id}' has no stored still; generate it before assembly.");
+            }
+
+            ValidatePath(still.Path, $"still for shot '{shot.Id}'");
+            var share = Math.Max(0.1, shot.TargetSeconds) / targets;
+            var last = index == sceneShots.Count - 1;
+            var shotFrames = last
+                ? remainingFrames
+                : Math.Max(1, (long)Math.Round(
+                    frames.FrameCount * share, MidpointRounding.AwayFromZero));
+            // Every later shot keeps at least one frame, so the last shot
+            // always absorbs the remainder instead of going negative.
+            shotFrames = Math.Min(
+                shotFrames, remainingFrames - (sceneShots.Count - index - 1));
+            if (shotFrames < 1)
+            {
+                throw new InvalidDataException(
+                    $"Shot '{shot.Id}' has no usable duration in scene '{scene.Id}'.");
+            }
+
+            video.Add(new VideoClip(
+                shot.Id,
+                scene.Id,
+                still.AssetId,
+                still.Path,
+                EpisodeTimeline.Round(shotFrame / (double)fps),
+                EpisodeTimeline.Round(shotFrames / (double)fps),
+                shot.CameraMove,
+                FadeIn: index == 0,
+                FadeOut: index == sceneShots.Count - 1));
+            shotFrame += shotFrames;
+            remainingFrames -= shotFrames;
+        }
+    }
+
+    /// <summary>Places the scene's first music cue under its dialogue.</summary>
+    private static void PlaceMusic(
+        EpisodeScenePlanEntry scene,
+        double sceneStart,
+        double sceneEnd,
+        IReadOnlyDictionary<string, MusicClip[]> musicByScene,
+        List<MusicClip> clips)
+    {
+        if (!musicByScene.TryGetValue(scene.Id, out var cues))
+        {
+            return;
+        }
+
+        var cue = cues[0];
+        ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
+        var duration = Math.Min(cue.DurationSeconds, Math.Max(0.1, sceneEnd - sceneStart));
+        clips.Add(cue with
+        {
+            StartSeconds = EpisodeTimeline.Round(sceneStart),
+            DurationSeconds = EpisodeTimeline.Round(duration),
+            DuckingDb = EpisodeTimeline.Round(cue.DuckingDb),
+        });
+    }
+
+    /// <summary>Places the scene's sound effects at their offsets inside it.</summary>
+    private static void PlaceEffects(
+        EpisodeScenePlanEntry scene,
+        double sceneStart,
+        double sceneEnd,
+        IReadOnlyDictionary<string, EffectClip[]> effectsByScene,
+        int fps,
+        List<EffectClip> clips)
+    {
+        if (!effectsByScene.TryGetValue(scene.Id, out var placed))
+        {
+            return;
+        }
+
+        foreach (var effect in placed)
+        {
+            ValidatePath(effect.Path, $"sound effect '{effect.PlacementId}'");
+            var start = sceneStart + effect.StartSeconds;
+            // Frame quantisation can move a scene end by up to one frame,
+            // so a marker at the planned end is still inside the scene.
+            if (start < sceneStart - 0.001 || start > sceneEnd + 1.0 / fps + 0.001)
+            {
+                throw new InvalidDataException(
+                    $"Effect '{effect.PlacementId}' starts outside scene '{scene.Id}'.");
+            }
+
+            if (effect.DurationSeconds <= 0)
+            {
+                throw new InvalidDataException(
+                    $"Effect '{effect.PlacementId}' has no positive duration.");
+            }
+
+            clips.Add(effect with
+            {
+                StartSeconds = EpisodeTimeline.Round(start),
+                DurationSeconds = EpisodeTimeline.Round(effect.DurationSeconds),
+                GainDb = EpisodeTimeline.Round(effect.GainDb),
+                Pan = EpisodeTimeline.Round(effect.Pan),
+            });
+        }
     }
 
     private static void ValidatePath(string path, string what)
