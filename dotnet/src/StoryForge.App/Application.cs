@@ -50,6 +50,8 @@ public static class Application
         + "  StoryForge.App validate --brief <path> [--project <slug> [--episode <slug>]\n"
         + "      [--projects <dir>]]\n"
         + "  StoryForge.App compare [--drafts <dir>]\n"
+        + "  StoryForge.App diff --project <slug> --artifact <artifact-id>\n"
+        + "      --from <n> --to <n> [--projects <dir>]\n"
         + "  StoryForge.App rate --id <id> --score <1-5> [--notes <text>] [--drafts <dir>]\n"
         + "  StoryForge.App qa report --id <id> [--scene <scene-id>]\n"
         + "      [--drafts <dir> | --project <slug>]\n"
@@ -186,6 +188,12 @@ public static class Application
         + "type and identity, parent artifact version, words against target, lint\n"
         + "verdict, human rating, finish reason, tokens, budget, model, engine\n"
         + "provenance, speed and prompt version.\n"
+        + "\n"
+        + "diff compares two versions of one project artifact by version number.\n"
+        + "Prose is shown as a deterministic line diff; an outline or scene plan\n"
+        + "uses its structured JSON sidecar and reports field-level changes. Word\n"
+        + "count, target and the latest matching QA report are shown for both\n"
+        + "versions; no model is called.\n"
         + "\n"
         + "rate writes a 1-5 score and optional notes into an existing record, which is\n"
         + "the calibration data a model judge will later be measured against, and prints\n"
@@ -456,6 +464,17 @@ public static class Application
                     CommandKind.Compare => await host.Services
                         .GetRequiredService<CompareCommand>()
                         .ExecuteAsync(output, cancellation.Token)
+                        .ConfigureAwait(false),
+
+                    CommandKind.Diff => await host.Services
+                        .GetRequiredService<ArtifactDiffCommand>()
+                        .ExecuteAsync(
+                            parsed.ProjectId!,
+                            parsed.ArtifactId!,
+                            parsed.FromArtifactVersion!.Value,
+                            parsed.ToArtifactVersion!.Value,
+                            output,
+                            cancellation.Token)
                         .ConfigureAwait(false),
 
                     CommandKind.Rate => await host.Services
@@ -870,6 +889,7 @@ public static class Application
         builder.Services.AddSingleton<BriefValidator>();
         builder.Services.AddSingleton<ValidateCommand>();
         builder.Services.AddSingleton<CompareCommand>();
+        builder.Services.AddSingleton<ArtifactDiffCommand>();
         builder.Services.AddSingleton<RateCommand>();
         builder.Services.AddSingleton<QaDeterministicChecker>();
         builder.Services.AddSingleton<QaTargetReader>();
@@ -954,7 +974,10 @@ public static class Application
                         .ResolveAsync(
                             parsed.ProjectId,
                             parsed.EpisodeId,
-                            forWriting: false,
+                            forWriting: parsed.Action is EpisodeAction.Outline
+                                or EpisodeAction.Approve
+                                or EpisodeAction.Reject
+                                or EpisodeAction.Plan,
                             cancellationToken: cancellation.Token)
                         .ConfigureAwait(false);
                 }
@@ -995,7 +1018,11 @@ public static class Application
                             workspace?.DraftScope() ?? DraftRecordScope.Flat,
                             context,
                             output,
-                            cancellation.Token)
+                            cancellation.Token,
+                            workspace is null
+                                ? null
+                                : new ArtifactGraphRepository(new ProjectDatabase(
+                                    workspace.Project.Directory)))
                         .ConfigureAwait(false);
                 }
 
@@ -1007,15 +1034,31 @@ public static class Application
                     EpisodeAction.Approve => await command
                         .ApproveAsync(
                             parsed.Id!, parsed.Approver, parsed.Notes, store, output,
-                            cancellation.Token)
+                            cancellation.Token,
+                            workspace is null
+                                ? null
+                                : new ArtifactGraphRepository(new ProjectDatabase(
+                                    workspace.Project.Directory)))
                         .ConfigureAwait(false),
                     EpisodeAction.Reject => await command
                         .RejectAsync(
                             parsed.Id!, parsed.Approver, parsed.Notes, store, output,
-                            cancellation.Token)
+                            cancellation.Token,
+                            workspace is null
+                                ? null
+                                : new ArtifactGraphRepository(new ProjectDatabase(
+                                    workspace.Project.Directory)))
                         .ConfigureAwait(false),
                     EpisodeAction.Plan => await command
-                        .PlanAsync(parsed.Id!, store, output, cancellation.Token)
+                        .PlanAsync(
+                            parsed.Id!,
+                            store,
+                            output,
+                            cancellation.Token,
+                            workspace is null
+                                ? null
+                                : new ArtifactGraphRepository(new ProjectDatabase(
+                                    workspace.Project.Directory)))
                         .ConfigureAwait(false),
                     EpisodeAction.Generate => await command
                         .GenerateAsync(

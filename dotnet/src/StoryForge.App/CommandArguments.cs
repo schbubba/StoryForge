@@ -17,6 +17,8 @@ public enum CommandKind
 
     Compare,
 
+    Diff,
+
     Rate,
 
     Graph,
@@ -141,7 +143,9 @@ public sealed record CommandArguments(
     string? CanonSource = null,
     string? CanonSupersedesId = null,
     string? CanonDecisionNote = null,
-    int? MaxCharacters = null)
+    int? MaxCharacters = null,
+    int? FromArtifactVersion = null,
+    int? ToArtifactVersion = null)
 {
     /// <summary>
     /// Parses the drafting commands, the artifact graph query, the project
@@ -174,6 +178,7 @@ public sealed record CommandArguments(
             "doctor" => CommandKind.Doctor,
             "validate" => CommandKind.Validate,
             "compare" => CommandKind.Compare,
+            "diff" => CommandKind.Diff,
             "rate" => CommandKind.Rate,
             "graph" => CommandKind.Graph,
             _ => (CommandKind?)null,
@@ -196,6 +201,8 @@ public sealed record CommandArguments(
         string? projectsPath = null;
         string? artifactId = null;
         int? artifactVersion = null;
+        int? fromArtifactVersion = null;
+        int? toArtifactVersion = null;
         var smoke = false;
         var trace = false;
         var inputs = false;
@@ -261,6 +268,20 @@ public sealed record CommandArguments(
                 case "--artifact":
                     artifactId = value;
                     break;
+                case "--from" when int.TryParse(
+                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedFrom)
+                    && parsedFrom >= 1:
+                    fromArtifactVersion = parsedFrom;
+                    break;
+                case "--from":
+                    return Help("Option '--from' must be a positive integer.");
+                case "--to" when int.TryParse(
+                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedTo)
+                    && parsedTo >= 1:
+                    toArtifactVersion = parsedTo;
+                    break;
+                case "--to":
+                    return Help("Option '--to' must be a positive integer.");
                 case "--version" when int.TryParse(
                     value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedVersion)
                     && parsedVersion >= 1:
@@ -347,6 +368,29 @@ public sealed record CommandArguments(
             }
         }
 
+        if (kind.Value == CommandKind.Diff)
+        {
+            if (projectId is null)
+            {
+                return Help("Option '--project' is required.");
+            }
+
+            if (artifactId is null)
+            {
+                return Help("Option '--artifact' is required.");
+            }
+
+            if (fromArtifactVersion is null)
+            {
+                return Help("Option '--from' is required.");
+            }
+
+            if (toArtifactVersion is null)
+            {
+                return Help("Option '--to' is required.");
+            }
+        }
+
         if (kind.Value == CommandKind.Rate && recordId is null)
         {
             return Help("Option '--id' is required.");
@@ -363,7 +407,9 @@ public sealed record CommandArguments(
             ArtifactId: artifactId,
             ArtifactVersion: artifactVersion,
             Trace: trace,
-            Inputs: inputs);
+            Inputs: inputs,
+            FromArtifactVersion: fromArtifactVersion,
+            ToArtifactVersion: toArtifactVersion);
     }
 
     private static CommandArguments ParseProject(IReadOnlyList<string> args)
@@ -1338,6 +1384,8 @@ public sealed record CommandArguments(
         CommandKind.Validate => argument is "--brief" or "--project" or "--episode"
             or "--projects",
         CommandKind.Compare => argument is "--drafts",
+        CommandKind.Diff => argument is "--project" or "--projects" or "--artifact"
+            or "--from" or "--to",
         CommandKind.Rate => argument is "--id" or "--score" or "--notes" or "--drafts",
         CommandKind.Graph => argument is "--project" or "--projects" or "--artifact"
             or "--version" or "--trace" or "--inputs",

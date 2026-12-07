@@ -871,6 +871,17 @@ schema 7 show `-` for artifact type and lineage; flat drafts and records from be
 schema 8 show `-` for artifact identity. A malformed record fails the command with its
 path instead of being skipped silently.
 
+`diff --project <slug> --artifact <id> --from <n> --to <n>` compares two recorded graph
+versions without calling a model. `episode outline` and `episode plan` record those
+stages in the project graph, so generated outlines and their scene plans can be
+selected by version. Prose and scenes use a deterministic line diff; a one-line prose
+change also shows the changed words. An `episode outline` or scene plan stage uses its
+structured JSON sidecar for a path-level field diff, so a changed scene objective, cast
+list or beat is shown by field rather than as one rewritten block. An outline planned
+by `draft` has no JSON sidecar and is compared as planner prose. The command prints word-count and target deltas beside the latest QA
+report for each exact content hash; versions without QA show `none`. `diff` is
+read-only, and it leaves the run-level `compare` table unchanged.
+
 ### Ratings
 
 `rate --id <id> --score <1-5> [--notes <text>]` writes a writer's verdict into an
