@@ -63,6 +63,35 @@ public sealed class BatchCommandArgumentsTests
     }
 
     [Fact]
+    public void Parses_resume_options_without_a_manifest()
+    {
+        var parsed = BatchCommandArguments.Parse(new[]
+        {
+            "batch", "resume", "--project", "demo", "--id", "batch-1",
+            "--provider", "local", "--model", "small",
+        });
+
+        Assert.Equal(BatchAction.Resume, parsed.Action);
+        Assert.Equal("demo", parsed.ProjectId);
+        Assert.Equal("batch-1", parsed.BatchId);
+        Assert.Equal("local", parsed.ProviderId);
+        Assert.Equal("small", parsed.ModelId);
+        Assert.Null(parsed.ManifestPath);
+    }
+
+    [Fact]
+    public void Resume_requires_a_batch_id()
+    {
+        var parsed = BatchCommandArguments.Parse(new[]
+        {
+            "batch", "resume", "--project", "demo",
+        });
+
+        Assert.Equal(BatchAction.Help, parsed.Action);
+        Assert.Contains("--id", parsed.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Start_requires_a_manifest()
     {
         var parsed = BatchCommandArguments.Parse(new[]

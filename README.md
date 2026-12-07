@@ -10,7 +10,8 @@ the same workflow can use a deterministic mock, Colibri, or AirLLM without chang
 the story pipeline.
 
 **Status:** M5 is complete. Persistent draft jobs, resume, CLI job control, batch
-production and QA sampling are implemented and covered by the full test suite.
+production with durable reports and resume, and QA sampling are implemented and
+covered by the full test suite.
 
 ## What it does
 
@@ -30,7 +31,8 @@ production and QA sampling are implemented and covered by the full test suite.
   prose or field-level changes with QA and length deltas, without calling a model.
 - **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
   interrupted work and allow cancellation from another process; `batch` runs a season
-  of briefs with bounded concurrency and optional reproducible QA sampling.
+  of briefs with bounded concurrency, a durable per-item report, resume and optional
+  reproducible QA sampling.
 
 ## Architecture
 
@@ -65,7 +67,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | QA | `qa report`, `judge`, `rate`, `calibrate`, `review`, `status`, `gate` and `continuity` |
 | Versions | `graph` lineage queries, `revision` request/accept/reject/rollback and `diff` |
 | Jobs | Durable checkpoints, `job` start/list/status/cancel/resume and per-stage progress |
-| Batches | Manifest-driven season production with bounded concurrency and per-episode reports |
+| Batches | Manifest-driven season production with bounded concurrency, durable reports and resume |
 | QA sampling | `first:N`, `quarters` and seeded `rate:R` plans for expensive judge review |
 | Inference | Mock provider, AirLLM and Colibri adapters with capability discovery |
 
@@ -154,6 +156,7 @@ defines the gates; the detailed branch workflow is in the
   remote worker handoff or retry scheduler yet.
 - Batch concurrency is capped by the provider's advertised `max_concurrency` only when
   `--provider` is explicit; otherwise the service chooses the provider and the locally
-  configured limit is the only cap.
+  configured limit is the only cap. Batch resume is manual; batches do not retry in the
+  background.
 - Sampled QA review runs after the deterministic job completes. A judge failure is
   reported by the batch and leaves the deterministic report and completed draft intact.

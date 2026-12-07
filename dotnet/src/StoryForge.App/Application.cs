@@ -96,6 +96,8 @@ public static class Application
         + "      [--concurrency <n>] [--qa-sample <plan>] [--sample-seed <n>]\n"
         + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
         + "  StoryForge.App batch status --project <slug> --id <batch-id> [--projects <dir>]\n"
+        + "  StoryForge.App batch resume --project <slug> --id <batch-id>\n"
+        + "      [--provider <id>] [--model <id>] [--projects <dir>]\n"
         + "  StoryForge.App batch list --project <slug> [--projects <dir>]\n"
         + "  StoryForge.App graph --project <slug> [--artifact <artifact-id>\n"
         + "      [--version <n>] [--trace | --inputs]] [--projects <dir>]\n"
@@ -1334,6 +1336,14 @@ public static class Application
                         .StatusAsync(
                             parsed.ProjectId!,
                             parsed.BatchId!,
+                            output,
+                            cancellation.Token)
+                        .ConfigureAwait(false),
+                    BatchAction.Resume => await command
+                        .ResumeAsync(
+                            parsed.ProjectId!,
+                            parsed.BatchId!,
+                            new InferenceTarget(parsed.ProviderId, parsed.ModelId),
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
