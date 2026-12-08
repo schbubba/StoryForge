@@ -533,3 +533,202 @@ async def test_model_lifecycle_is_not_owned_by_this_service():
         await provider.load_model(model.model_id)
     with pytest.raises(CapabilityNotSupportedError):
         await provider.unload_model(model.model_id)
+
+
+def _completion_handler(body: dict[str, object]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json=MODELS)
+        return httpx.Response(200, json=body)
+
+    return handler
+
+
+def _stream_handler(body: str):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json=MODELS)
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    return handler
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"choices": ["Paris"]},
+        {"choices": [{"finish_reason": "stop"}]},
+        {"choices": [{"message": "Paris", "finish_reason": "stop"}]},
+        {"choices": [{"message": {"content": 42}, "finish_reason": "stop"}]},
+        {"choices": [{"message": {"content": [{"type": "text"}]}, "finish_reason": "stop"}]},
+    ],
+)
+async def test_malformed_completion_bodies_fail_instead_of_returning_empty_success(body):
+    provider = _provider(_completion_handler(body))
+    model = next(
+        item for item in await provider.discover_models() if item.model_id == "glm-5.2-colibri"
+    )
+
+    with pytest.raises(ProviderProtocolError) as excinfo:
+        await provider.infer(_request(), model)
+    assert excinfo.value.code == "provider_protocol_error"
+    assert excinfo.value.details["response_keys"] == ["choices"]
+
+
+@pytest.mark.asyncio
+async def test_malformed_completion_details_bound_the_reported_keys():
+    body = {"choices": ["Paris"], **{f"extra_{index}": index for index in range(50)}}
+    provider = _provider(_completion_handler(body))
+    model = (await provider.discover_models())[0]
+
+    with pytest.raises(ProviderProtocolError) as excinfo:
+        await provider.infer(_request(), model)
+    assert len(excinfo.value.details["response_keys"]) == 20
+
+
+@pytest.mark.asyncio
+async def test_null_content_with_tool_calls_is_not_a_protocol_error():
+    body = {
+        "choices": [
+            {
+                "message": {
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "lookup", "arguments": "{\"q\": 1}"},
+                        }
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ]
+    }
+    provider = _provider(_completion_handler(body))
+    model = next(
+        item for item in await provider.discover_models() if item.model_id == "glm-5.2-colibri"
+    )
+
+    response = await provider.infer(_request(), model)
+
+    assert response.output.text == ""
+    assert response.output.tool_calls[0].name == "lookup"
+    assert response.finish_reason is FinishReason.TOOL_CALLS
+
+
+@pytest.mark.asyncio
+async def test_streaming_rejects_non_object_choices():
+    body = 'data: {"choices": ["Paris"]}\n\ndata: [DONE]\n\n'
+    provider = _provider(_stream_handler(body))
+    model = (await provider.discover_models())[0]
+
+    with pytest.raises(ProviderProtocolError) as excinfo:
+        _ = [chunk async for chunk in provider.stream(_request(), model)]
+    assert excinfo.value.code == "provider_protocol_error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("engine exploded", "engine exploded"),
+        (["boom"], "boom"),
+        ({"message": "engine exploded", "code": "internal"}, "engine exploded"),
+        (7, "7"),
+    ],
+)
+async def test_streaming_surfaces_error_frames_of_any_json_shape(error, expected):
+    body = f"data: {json.dumps({'error': error})}\n\ndata: [DONE]\n\n"
+    provider = _provider(_stream_handler(body))
+    model = (await provider.discover_models())[0]
+
+    with pytest.raises(ProviderExecutionError) as excinfo:
+        _ = [chunk async for chunk in provider.stream(_request(), model)]
+    assert expected in excinfo.value.message
+
+
+@pytest.mark.asyncio
+async def test_streaming_accepts_an_explicitly_null_error_frame():
+    body = (
+        'data: {"error": null, "choices": [{"delta": {"content": "Par"}}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+    provider = _provider(_stream_handler(body))
+    model = (await provider.discover_models())[0]
+
+    chunks = [chunk async for chunk in provider.stream(_request(), model)]
+    assert "".join(chunk.delta for chunk in chunks) == "Par"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"content": None},
+        {"content": None, "tool_calls": "abc"},
+        {"content": None, "tool_calls": {"name": "lookup"}},
+        {"content": None, "tool_calls": [1, 2]},
+    ],
+)
+async def test_a_reply_with_neither_text_nor_usable_tool_calls_is_rejected(message):
+    body = {"choices": [{"message": message, "finish_reason": "stop"}]}
+    provider = _provider(_completion_handler(body))
+    model = (await provider.discover_models())[0]
+
+    with pytest.raises(ProviderProtocolError) as excinfo:
+        await provider.infer(_request(), model)
+    assert excinfo.value.code == "provider_protocol_error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "frame",
+    [
+        {"choices": "nope"},
+        {"choices": [{"delta": "Par"}]},
+        {"choices": [{"delta": ["Par"]}]},
+        {"choices": [{"delta": {"content": 42}}]},
+        {"choices": [{"delta": {"content": ["Par"]}}]},
+    ],
+)
+async def test_malformed_stream_frames_are_rejected(frame):
+    body = f"data: {json.dumps(frame)}\n\ndata: [DONE]\n\n"
+    provider = _provider(_stream_handler(body))
+    model = (await provider.discover_models())[0]
+
+    with pytest.raises(ProviderProtocolError) as excinfo:
+        _ = [chunk async for chunk in provider.stream(_request(), model)]
+    assert excinfo.value.code == "provider_protocol_error"
+
+
+@pytest.mark.asyncio
+async def test_streaming_still_skips_frames_without_choices():
+    body = (
+        "data: {}\n\n"
+        'data: {"choices": [], "usage": {"completion_tokens": 1}}\n\n'
+        'data: {"choices": [{"delta": {"content": ""}}]}\n\n'
+        'data: {"choices": [{"delta": {"content": "Par"}}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+    provider = _provider(_stream_handler(body))
+    model = (await provider.discover_models())[0]
+
+    chunks = [chunk async for chunk in provider.stream(_request(), model)]
+    assert "".join(chunk.delta for chunk in chunks) == "Par"
+    assert any(chunk.usage is not None for chunk in chunks)
+
+
+@pytest.mark.asyncio
+async def test_a_completion_body_carrying_an_error_is_rejected():
+    body = {
+        "choices": [{"message": {"content": "Paris"}, "finish_reason": "stop"}],
+        "error": "engine restarted mid-request",
+    }
+    provider = _provider(_completion_handler(body))
+    model = (await provider.discover_models())[0]
+
+    with pytest.raises(ProviderExecutionError) as excinfo:
+        await provider.infer(_request(), model)
+    assert "engine restarted mid-request" in excinfo.value.message
