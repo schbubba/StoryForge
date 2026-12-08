@@ -9,6 +9,7 @@ from inference.configuration.runtime import (
     load_runtime_settings,
     runtime_document,
     runtime_settings_from_document,
+    with_config_version,
 )
 from inference.configuration.settings import ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
@@ -46,7 +47,7 @@ def _admin_client(
     config = RuntimeConfigStore(database)
     _, token = keys.create(name="test", scopes=scopes)
     settings = _secure_settings(tmp_path)
-    config.save(runtime_document(settings))
+    config.save(with_config_version(runtime_document(settings)))
     app = create_app(
         settings,
         [MockProvider()],
@@ -73,7 +74,9 @@ def test_environment_seeds_the_store_and_stored_values_win(tmp_path):
     seeded, document = load_runtime_settings(base, store)
     assert seeded.service_name == "from-environment"
     assert document["service_name"] == "from-environment"
+    assert document["config_version"] == 2
     assert store.load()["service_name"] == "from-environment"
+    assert store.load()["config_version"] == 2
 
     store.save(store.load() | {"service_name": "from-database"})
     effective, _ = load_runtime_settings(base, store)
@@ -101,6 +104,93 @@ def test_runtime_document_rejects_unknown_settings():
         runtime_settings_from_document(base, {"not_a_setting": True})
 
     assert excinfo.value.details["setting"] == "not_a_setting"
+
+
+def test_legacy_document_cannot_keep_on_demand_model_loading(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    # Documents written before the setting became opt-in carry the old default,
+    # which was not an operator decision.
+    store.save({"service_name": "stored", "auto_load_models": True})
+
+    effective, _ = load_runtime_settings(
+        make_settings(database_path=str(tmp_path / "x")), store
+    )
+
+    assert effective.auto_load_models is False
+    # The upgrade is written back once, so the old value cannot return.
+    stored = store.load()
+    assert stored["config_version"] == 2
+    assert "auto_load_models" not in stored
+
+
+def test_environment_can_still_opt_in_for_a_legacy_document(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save({"auto_load_models": True})
+
+    effective, _ = load_runtime_settings(
+        make_settings(database_path=str(tmp_path / "x"), auto_load_models=True), store
+    )
+
+    assert effective.auto_load_models is True
+
+
+def test_versioned_document_keeps_an_explicit_opt_in(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    base = make_settings(database_path=str(tmp_path / "x"))
+    store.save(
+        with_config_version(
+            runtime_document(base.model_copy(update={"auto_load_models": True}))
+        )
+    )
+
+    effective, _ = load_runtime_settings(base, store)
+
+    assert effective.auto_load_models is True
+
+
+def test_a_failed_start_does_not_rewrite_the_stored_document(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    legacy = {"admission_queue_depth": -1, "auto_load_models": True}
+    store.save(legacy)
+
+    with pytest.raises(ConfigurationError):
+        load_runtime_settings(
+            make_settings(database_path=str(tmp_path / "x")), store
+        )
+
+    assert store.load() == legacy
+
+
+def test_admin_opt_in_survives_a_restart_and_a_settled_config_is_quiet(tmp_path):
+    config = RuntimeConfigStore(_database(tmp_path))
+    keys = ApiKeyStore(_database(tmp_path))
+    _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
+    settings = _secure_settings(tmp_path)
+    config.save(with_config_version(runtime_document(settings)))
+
+    with TestClient(
+        create_app(settings, [MockProvider()], enable_database=True)
+    ) as client:
+        current = client.get("/v1/admin/config", headers=_auth(token)).json()
+        # An unchanged document must not read as a pending restart.
+        assert current["restart_required"] is False
+        payload = current["config"]
+        payload["auto_load_models"] = True
+        updated = client.put("/v1/admin/config", headers=_auth(token), json=payload)
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    # The running process still has the startup value, so it must say so.
+    assert after["restart_required"] is True
+
+    assert updated.status_code == 200
+    stored = config.load()
+    assert stored["config_version"] == 2
+    assert stored["auto_load_models"] is True
+
+    with TestClient(
+        create_app(settings, [MockProvider()], enable_database=True)
+    ) as restarted:
+        assert restarted.app.state.settings.auto_load_models is True
 
 
 def test_health_stays_public_when_auth_is_enabled(tmp_path):

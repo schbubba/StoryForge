@@ -425,11 +425,25 @@ class InferenceService:
                 model_id=model.model_id,
             )
         if not self._settings.auto_load_models:
+            # On-demand loading can download multi-gigabyte weights, so the
+            # refusal must name both ways an operator can make the model usable.
             raise ModelLoadError(
-                f"Model '{model.model_id}' is not loaded and automatic loading is disabled",
+                (
+                    f"Model '{model.model_id}' is not loaded, and on-demand loading "
+                    "is disabled. Prefetch its weights with `scripts/engines.py "
+                    "install <engine> --download-models`, load it explicitly with "
+                    f"`POST /v1/providers/{provider.provider_id}/models/"
+                    f"{model.model_id}/load`, or set "
+                    "INFERENCE_AUTO_LOAD_MODELS=true to allow loading (and any "
+                    "resulting download) on request."
+                ),
                 provider_id=provider.provider_id,
                 model_id=model.model_id,
-                details={"setting": "INFERENCE_AUTO_LOAD_MODELS"},
+                details={
+                    "setting": "INFERENCE_AUTO_LOAD_MODELS",
+                    "environment_variable": "INFERENCE_AUTO_LOAD_MODELS",
+                    "install": "scripts/engines.py install <engine> --download-models",
+                },
             )
         logger.info(
             "Loading model for inference",

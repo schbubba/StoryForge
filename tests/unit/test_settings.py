@@ -17,6 +17,14 @@ def test_defaults_do_not_hardcode_endpoints_or_models():
     assert settings.colibri.message_name_capable_models == []
 
 
+def test_auto_loading_models_is_opt_in(monkeypatch):
+    monkeypatch.delenv("INFERENCE_AUTO_LOAD_MODELS", raising=False)
+    settings = ServiceSettings(_env_file=None)
+    # Loading an AirLLM model can download gigabytes; a request must never take
+    # that decision on the operator's behalf.
+    assert settings.auto_load_models is False
+
+
 def test_environment_variables_are_read(monkeypatch):
     monkeypatch.setenv("INFERENCE_PORT", "9099")
     monkeypatch.setenv("INFERENCE_LOG_LEVEL", "debug")

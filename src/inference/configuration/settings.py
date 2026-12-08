@@ -192,7 +192,12 @@ class ServiceSettings(BaseSettings):
     auth_bootstrap_token: SecretStr | None = None
 
     model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
-    auto_load_models: bool = True
+    #: Loading a NOT_LOADED model can download multi-gigabyte weights: an AirLLM
+    #: model is fetched from Hugging Face when it is first loaded. The service
+    #: therefore never loads on a request's behalf unless the operator opts in.
+    #: Prefetch with ``scripts/engines.py install <engine> --download-models`` or
+    #: warm one model through the explicit load endpoint instead.
+    auto_load_models: bool = False
     #: Cache provider health reports. Concurrent probes share one request; 0
     #: disables caching but not single-flight coalescing.
     provider_health_cache_seconds: float = Field(default=2.0, ge=0)

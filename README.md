@@ -199,6 +199,10 @@ defines the gates; the detailed branch workflow is in the
   limiting, so it must not be exposed directly.
 - AirLLM and Colibri live coverage is limited to the models and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
+- Inference-time model loading is off by default (`INFERENCE_AUTO_LOAD_MODELS=false`):
+  a request naming an unprefetched AirLLM model is refused instead of downloading
+  multi-gigabyte weights. Prefetch with `scripts/engines.py install airllm
+  --download-models`, or opt in explicitly.
 - Jobs and batches are file-backed and single-project. There is no multi-tenant queue,
   remote worker handoff or retry scheduler yet.
 - Batch concurrency is capped by the provider's advertised `max_concurrency` only when

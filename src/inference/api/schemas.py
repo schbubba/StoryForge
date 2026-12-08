@@ -61,7 +61,8 @@ class RuntimeConfig(InferenceBaseModel):
     service_name: str = Field(default="python-inference", min_length=1)
     cors_allowed_origins: list[str] = Field(default_factory=list)
     model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
-    auto_load_models: bool = True
+    #: Opt-in: on-demand loading can download multi-gigabyte model weights.
+    auto_load_models: bool = False
     provider_health_cache_seconds: float = Field(default=2.0, ge=0)
     expose_metrics: bool = True
     admission_queue_depth: int = Field(default=2, ge=0)

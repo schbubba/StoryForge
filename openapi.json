@@ -2120,7 +2120,7 @@
             "$ref": "#/components/schemas/AirLLMSettings"
           },
           "auto_load_models": {
-            "default": true,
+            "default": false,
             "title": "Auto Load Models",
             "type": "boolean"
           },

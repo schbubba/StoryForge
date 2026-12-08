@@ -14,7 +14,10 @@ pins, not defaults to drift with upstream releases:
 
 Large model weights are never downloaded by ``install`` unless
 ``--download-models`` is passed. Even then the script asks for interactive
-confirmation unless ``--yes`` is also supplied.
+confirmation unless ``--yes`` is also supplied. The service does not download
+them on a request's behalf either: on-demand loading stays off unless the
+operator sets ``INFERENCE_AUTO_LOAD_MODELS=true``, so an unprefetched model is
+refused rather than fetched.
 
 Examples::
 
@@ -27,7 +30,8 @@ Examples::
 
 The AirLLM engine is in-process: ``start airllm`` starts the Python service on
 127.0.0.1:8098 with the pinned catalogue entry. Starting it does not load or
-download weights; the first inference request does that.
+download weights, and the service refuses to load a model that was not
+prefetched unless ``INFERENCE_AUTO_LOAD_MODELS=true`` is set in the environment.
 
 Model storage is rooted at ``MODELS_ROOT`` (or ``INFERENCE_MODELS_ROOT``),
 defaulting to ``<project>/models``::
@@ -670,8 +674,10 @@ def install_airllm(options: Options) -> None:
         options.run([python, "-c", AIRLLM_PREFETCH], cwd=options.project_root)
     else:
         print(
-            "model weights were not downloaded; the first inference request fetches "
-            f"{AIRLLM_MODEL_REFERENCE} ({AIRLLM_MODEL_SIZE}), or rerun with --download-models",
+            "model weights were not downloaded; requests for "
+            f"{AIRLLM_MODEL_REFERENCE} ({AIRLLM_MODEL_SIZE}) are refused until they "
+            "are prefetched with --download-models (or INFERENCE_AUTO_LOAD_MODELS=true "
+            "allows an on-demand load)",
             flush=True,
         )
 
@@ -924,7 +930,8 @@ def start_airllm(options: Options, *, with_colibri: bool = False) -> None:
 
     print(
         "starting the Python service with AirLLM; this does not load or download "
-        "weights until the first inference request",
+        "weights. Unprefetched models are refused unless "
+        "INFERENCE_AUTO_LOAD_MODELS=true",
         flush=True,
     )
     state = _spawn(

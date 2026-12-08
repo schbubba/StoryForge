@@ -130,9 +130,9 @@ async def test_unexpected_provider_exceptions_are_normalized():
 
 
 @pytest.mark.asyncio
-async def test_not_loaded_model_is_loaded_on_demand():
+async def test_not_loaded_model_is_loaded_after_explicit_opt_in():
     provider = MockProvider(models=[make_model("cold", state=ModelState.NOT_LOADED)])
-    container = await _container(provider)
+    container = await _container(provider, auto_load_models=True)
 
     response = await container.inference.infer(_request("cold"))
     assert provider.load_calls == 1
@@ -140,13 +140,17 @@ async def test_not_loaded_model_is_loaded_on_demand():
 
 
 @pytest.mark.asyncio
-async def test_auto_load_can_be_disabled():
+async def test_auto_load_is_off_by_default():
     provider = MockProvider(models=[make_model("cold", state=ModelState.NOT_LOADED)])
-    container = await _container(provider, auto_load_models=False)
+    container = await _container(provider)
 
-    with pytest.raises(ModelLoadError):
+    with pytest.raises(ModelLoadError) as excinfo:
         await container.inference.infer(_request("cold"))
     assert provider.load_calls == 0
+    assert excinfo.value.details["setting"] == "INFERENCE_AUTO_LOAD_MODELS"
+    # The refusal has to name the ways an operator can make the model usable.
+    assert "--download-models" in excinfo.value.message
+    assert "INFERENCE_AUTO_LOAD_MODELS=true" in excinfo.value.message
 
 
 @pytest.mark.asyncio

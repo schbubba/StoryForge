@@ -131,6 +131,13 @@ def test_airllm_environment_uses_pinned_catalogue(tmp_path: Path) -> None:
     assert env["INFERENCE_MODELS_ROOT"].endswith("/models")
 
 
+def test_airllm_start_never_enables_runtime_downloads(tmp_path: Path) -> None:
+    # The harness passes the operator's environment through untouched: opting in
+    # to inference-time downloads is their decision, never the script's.
+    env = engines.airllm_environment(tmp_path / "shards", base={})
+    assert "INFERENCE_AUTO_LOAD_MODELS" not in env
+
+
 @pytest.mark.parametrize("status", ["restarting", "unhealthy", "degraded"])
 def test_health_rejects_explicit_unhealthy_state(status: str) -> None:
     probe = engines.HttpProbe(
