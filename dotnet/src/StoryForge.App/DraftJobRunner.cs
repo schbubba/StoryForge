@@ -10,9 +10,15 @@ namespace StoryForge.App;
 
 /// <summary>
 /// Runs one durable draft job. The plan and draft stages are checkpointed, so a
-/// resumed job skips completed work. QA always runs deterministic checks after a
-/// completed draft; the report is append-only.
+/// resumed job skips completed work; only the first incomplete stage and what
+/// follows it run. QA always runs deterministic checks after a completed draft;
+/// the report is append-only.
 /// </summary>
+/// <remarks>
+/// One process owns a job at a time: the run holds the job's execution lease
+/// until it reaches a terminal state, so a second resume is refused instead of
+/// racing the first through the same checkpoints.
+/// </remarks>
 public sealed class DraftJobRunner
 {
     private readonly DraftCommand _drafting;
@@ -77,14 +83,55 @@ public sealed class DraftJobRunner
                 .ConfigureAwait(false);
         }
 
+        using var lease = _jobs.AcquireExecutionLease(job.Id);
+        return await RunLeasedAsync(
+                job, store, scope, artifacts, context, target, error, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<DraftJob> RunLeasedAsync(
+        DraftJob job,
+        DraftStore store,
+        DraftRecordScope scope,
+        DraftArtifactRecorder? artifacts,
+        EpisodeContextBundle? context,
+        InferenceTarget target,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        // Compare-and-set: the claim only lands on the state this runner read, so a
+        // job changed by another writer is not silently overwritten.
+        var claimed = job;
         job = await UpdateAsync(
                 job.Id,
-                current => current.CancelRequested
-                    ? current
-                    : current.SetStatus(JobStatus.Running, _clock.GetUtcNow()),
+                current =>
+                {
+                    // A cancellation or a terminal state written between our read
+                    // and this claim is a result, not a conflict. Apply the
+                    // cancellation here so it ends the same way it would have
+                    // before the claim.
+                    if (current.CancelRequested)
+                    {
+                        return current.SetStatus(JobStatus.Cancelled, _clock.GetUtcNow());
+                    }
+
+                    if (IsTerminal(current))
+                    {
+                        return current;
+                    }
+
+                    if (current.UpdatedAt != claimed.UpdatedAt)
+                    {
+                        throw new InvalidDataException(
+                            $"Job '{current.Id}' changed while it was being claimed; "
+                            + "run it again.");
+                    }
+
+                    return current.SetStatus(JobStatus.Running, _clock.GetUtcNow());
+                },
                 cancellationToken)
             .ConfigureAwait(false);
-        if (job.CancelRequested)
+        if (job.CancelRequested || IsTerminal(job))
         {
             return job;
         }
@@ -92,96 +139,26 @@ public sealed class DraftJobRunner
         try
         {
             var planComplete = job.Stage(JobStageKind.Plan).Status
-                == JobStageStatus.Completed;
-            job = planComplete && job.PlanDirectory is not null
-                ? await StartStageAsync(job.Id, JobStageKind.Draft, cancellationToken)
-                    .ConfigureAwait(false)
-                : await StartStageAsync(job.Id, JobStageKind.Plan, cancellationToken)
+                    == JobStageStatus.Completed
+                && job.PlanDirectory is not null;
+            var draftComplete = job.Stage(JobStageKind.Draft).Status
+                    == JobStageStatus.Completed
+                && job.RecordId is not null
+                && job.DraftDirectory is not null;
+
+            if (!draftComplete)
+            {
+                job = await RunDraftStagesAsync(
+                        job,
+                        planComplete,
+                        store,
+                        scope,
+                        artifacts,
+                        context,
+                        target,
+                        error,
+                        cancellationToken)
                     .ConfigureAwait(false);
-
-            var checkpoint = new DraftJobCheckpoint
-            {
-                ResumePlanDirectory = planComplete ? job.PlanDirectory : null,
-                PlanCompleted = async stored =>
-                {
-                    var timestamp = _clock.GetUtcNow();
-                    await UpdateAsync(
-                            job.Id,
-                            current =>
-                            {
-                                if (current.CancelRequested)
-                                {
-                                    throw new OperationCanceledException(
-                                        $"Job '{current.Id}' was cancelled before drafting.");
-                                }
-
-                                return current
-                                    .SetStage(
-                                        new JobStage
-                                        {
-                                            Kind = JobStageKind.Plan,
-                                            Status = JobStageStatus.Completed,
-                                            StartedAt = current.Stage(JobStageKind.Plan).StartedAt,
-                                            CompletedAt = timestamp,
-                                        },
-                                        timestamp)
-                                    .SetStage(
-                                        new JobStage
-                                        {
-                                            Kind = JobStageKind.Draft,
-                                            Status = JobStageStatus.Running,
-                                            StartedAt = timestamp,
-                                        },
-                                        timestamp) with
-                                {
-                                    PlanDirectory = stored.Directory,
-                                };
-                            },
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                },
-                DraftCompleted = async stored =>
-                {
-                    var timestamp = _clock.GetUtcNow();
-                    await UpdateAsync(
-                            job.Id,
-                            current => current
-                                .SetStage(
-                                    new JobStage
-                                    {
-                                        Kind = JobStageKind.Draft,
-                                        Status = JobStageStatus.Completed,
-                                        StartedAt = current.Stage(JobStageKind.Draft).StartedAt,
-                                        CompletedAt = timestamp,
-                                        Usage = stored.Record.TotalUsage,
-                                    },
-                                    timestamp) with
-                                {
-                                    RecordId = stored.Record.Id,
-                                    DraftDirectory = stored.Directory,
-                                },
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                },
-            };
-
-            var brief = BriefFile.Parse(job.BriefJson);
-            var exitCode = await _drafting.ExecuteAsync(
-                    brief,
-                    target,
-                    store,
-                    scope,
-                    artifacts,
-                    context,
-                    TextWriter.Null,
-                    error,
-                    cancellationToken,
-                    checkpoint)
-                .ConfigureAwait(false);
-            if (exitCode != 0)
-            {
-                throw new InvalidDataException(
-                    "The draft stream ended without a completed draft.");
             }
 
             job = await ThrowIfCancelledAsync(job.Id, cancellationToken)
@@ -259,6 +236,120 @@ public sealed class DraftJobRunner
         }
     }
 
+    /// <summary>
+    /// Runs the plan and draft stages starting at the first one that is not
+    /// complete. A completed plan directory is loaded instead of regenerated.
+    /// </summary>
+    private async Task<DraftJob> RunDraftStagesAsync(
+        DraftJob job,
+        bool planComplete,
+        DraftStore store,
+        DraftRecordScope scope,
+        DraftArtifactRecorder? artifacts,
+        EpisodeContextBundle? context,
+        InferenceTarget target,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (planComplete)
+        {
+            job = await StartStageAsync(job.Id, JobStageKind.Draft, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            job = await StartStageAsync(job.Id, JobStageKind.Plan, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var checkpoint = new DraftJobCheckpoint
+        {
+            ResumePlanDirectory = planComplete ? job.PlanDirectory : null,
+            PlanCompleted = async stored =>
+            {
+                var timestamp = _clock.GetUtcNow();
+                await UpdateAsync(
+                        job.Id,
+                        current =>
+                        {
+                            if (current.CancelRequested)
+                            {
+                                throw new OperationCanceledException(
+                                    $"Job '{current.Id}' was cancelled before drafting.");
+                            }
+
+                            return current
+                                .SetStage(
+                                    new JobStage
+                                    {
+                                        Kind = JobStageKind.Plan,
+                                        Status = JobStageStatus.Completed,
+                                        StartedAt = current.Stage(JobStageKind.Plan).StartedAt,
+                                        CompletedAt = timestamp,
+                                    },
+                                    timestamp)
+                                .SetStage(
+                                    new JobStage
+                                    {
+                                        Kind = JobStageKind.Draft,
+                                        Status = JobStageStatus.Running,
+                                        StartedAt = timestamp,
+                                    },
+                                    timestamp) with
+                            {
+                                PlanDirectory = stored.Directory,
+                            };
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            },
+            DraftCompleted = async stored =>
+            {
+                var timestamp = _clock.GetUtcNow();
+                await UpdateAsync(
+                        job.Id,
+                        current => current
+                            .SetStage(
+                                new JobStage
+                                {
+                                    Kind = JobStageKind.Draft,
+                                    Status = JobStageStatus.Completed,
+                                    StartedAt = current.Stage(JobStageKind.Draft).StartedAt,
+                                    CompletedAt = timestamp,
+                                    Usage = stored.Record.TotalUsage,
+                                },
+                                timestamp) with
+                            {
+                                RecordId = stored.Record.Id,
+                                DraftDirectory = stored.Directory,
+                            },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            },
+        };
+
+        var brief = BriefFile.Parse(job.BriefJson);
+        var exitCode = await _drafting.ExecuteAsync(
+                brief,
+                target,
+                store,
+                scope,
+                artifacts,
+                context,
+                TextWriter.Null,
+                error,
+                cancellationToken,
+                checkpoint)
+            .ConfigureAwait(false);
+        if (exitCode != 0)
+        {
+            throw new InvalidDataException(
+                "The draft stream ended without a completed draft.");
+        }
+
+        return await _jobs.ReadAsync(job.Id, cancellationToken).ConfigureAwait(false);
+    }
+
     private Task<DraftJob> UpdateAsync(
         string jobId,
         Func<DraftJob, DraftJob> update,
@@ -310,6 +401,9 @@ public sealed class DraftJobRunner
 
         return current;
     }
+
+    private static bool IsTerminal(DraftJob job) =>
+        job.Status is JobStatus.Completed or JobStatus.Cancelled;
 
     private DraftJob Stop(DraftJob job, JobStageStatus status, string message)
     {

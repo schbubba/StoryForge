@@ -13,6 +13,7 @@ public sealed class JobStore
 {
     private const string JobsDirectoryName = "jobs";
     private const string JobFileName = "job.json";
+    private const string ExecutionLockFileName = "run.lock";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -187,6 +188,39 @@ public sealed class JobStore
                     };
             },
             cancellationToken);
+
+    /// <summary>
+    /// Takes the exclusive right to execute this job for as long as the lease is
+    /// held. Unlike the per-write lock it never waits: a second runner has to be
+    /// told the job is already running instead of queueing behind it.
+    /// </summary>
+    /// <exception cref="JobAlreadyRunningException">Another process owns it.</exception>
+    public JobExecutionLease AcquireExecutionLease(string jobId)
+    {
+        var path = JobPath(jobId);
+        var directory = Path.GetDirectoryName(path)!;
+        System.IO.Directory.CreateDirectory(directory);
+
+        try
+        {
+            var stream = new FileStream(
+                Path.Combine(directory, ExecutionLockFileName),
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                bufferSize: 1,
+                FileOptions.Asynchronous);
+            return new JobExecutionLease(jobId, stream);
+        }
+        catch (IOException exception)
+        {
+            throw new JobAlreadyRunningException(jobId, exception);
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new JobAlreadyRunningException(jobId, exception);
+        }
+    }
 
     private async Task WriteCoreAsync(
         DraftJob job,
