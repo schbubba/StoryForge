@@ -75,6 +75,10 @@ public sealed class CompareCommand
                 Seconds(summary.FirstTokenMs),
                 summary.PromptVersion,
             })
+            // Titles, ids and engine fields come from a record that may have been
+            // written beside an untrusted brief or a model reply.
+            .Select(cells => cells.Select(cell => TerminalText.Sanitize(cell, singleLine: true))
+                .ToArray())
             .ToArray();
 
         WriteTable(output, rows);

@@ -262,6 +262,31 @@ public sealed class CompareCommandTests
         }
     }
 
+    [Fact]
+    public async Task Prints_a_control_sequence_in_a_title_as_inert_text()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = EpisodeBrief.Create(
+                "\u001b]0;pwned\u0007Title", "One room.");
+            await SaveAsync(root, SampleData.Now, brief, SampleData.Draft(brief));
+            var output = new StringWriter();
+
+            var exitCode = await new CompareCommand(Store(root)).ExecuteAsync(output);
+
+            Assert.Equal(0, exitCode);
+            var report = output.ToString();
+            Assert.DoesNotContain('\u001b', report);
+            Assert.DoesNotContain('\u0007', report);
+            Assert.Contains("Title", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static async Task SaveAsync(
         string root,
         DateTimeOffset now,

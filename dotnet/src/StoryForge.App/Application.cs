@@ -407,7 +407,9 @@ public static class Application
         TextWriter? standardError = null)
     {
         var output = standardOutput ?? Console.Out;
-        var error = standardError ?? Console.Error;
+        // Diagnostics quote record fields and engine messages, so everything
+        // written here is sanitized before it reaches the terminal.
+        var error = new SanitizingTextWriter(standardError ?? Console.Error);
 
         if (args.Length > 0 && args[0] == "episode")
         {

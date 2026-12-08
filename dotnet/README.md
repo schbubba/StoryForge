@@ -1146,7 +1146,10 @@ schema 8 show `-` for artifact identity. A malformed record fails the command wi
 path instead of being skipped silently. The scan never enters a linked
 directory, so a junction or symlink under the drafts root cannot make it read
 or count records outside that root, and a record file larger than 4 MiB is
-rejected instead of read into memory.
+rejected instead of read into memory. Title, scope, lineage and engine fields
+are stripped of control characters before printing, and so are rating notes
+and the error messages from every command, so an escape sequence in a shared
+record or a model reply prints as inert text instead of acting on the terminal.
 
 `diff --project <slug> --artifact <id> --from <n> --to <n>` compares two recorded graph
 versions without calling a model. `episode outline` and `episode plan` record those
