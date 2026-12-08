@@ -28,8 +28,13 @@ public sealed partial class ProjectDatabase
     /// <summary>Schema version that introduced canon facts.</summary>
     private const int CanonSchemaVersion = 7;
 
+    /// <summary>
+    /// Schema version that recorded which episode a location change belongs to.
+    /// </summary>
+    private const int LocationProvenanceSchemaVersion = 8;
+
     /// <summary>The only schema version this build understands.</summary>
-    public const int CurrentSchemaVersion = CanonSchemaVersion;
+    public const int CurrentSchemaVersion = LocationProvenanceSchemaVersion;
 
     /// <summary>Fixed database filename inside a project directory.</summary>
     public const string FileName = "project.db";
@@ -284,6 +289,9 @@ public sealed partial class ProjectDatabase
             PRIMARY KEY (location_id, position)
         ) STRICT;
         """;
+
+    private const string AddLocationChangeEpisodeSql =
+        "ALTER TABLE location_changes ADD COLUMN episode_id TEXT;";
 
     private const string CreateCanonFactsV7TableSql = """
         CREATE TABLE canon_facts (
@@ -691,7 +699,7 @@ public sealed partial class ProjectDatabase
         ArgumentNullException.ThrowIfNull(connection);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < CanonSchemaVersion)
+        if (version < LocationProvenanceSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -788,7 +796,7 @@ public sealed partial class ProjectDatabase
             await using (var command = connection.CreateCommand())
             {
                 command.CommandText = """
-                    SELECT location_id, changed_at, summary
+                    SELECT location_id, changed_at, summary, episode_id
                     FROM location_changes
                     ORDER BY location_id, position;
                     """;
@@ -799,7 +807,8 @@ public sealed partial class ProjectDatabase
                 {
                     Add(changes, reader.GetString(0), LocationChange.Create(
                         ReadTimestamp(reader, 1),
-                        reader.GetString(2)));
+                        reader.GetString(2),
+                        NullableString(reader, 3)));
                 }
             }
 
@@ -902,7 +911,7 @@ public sealed partial class ProjectDatabase
         ArgumentNullException.ThrowIfNull(bible);
 
         var version = await ReadUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (version < CanonSchemaVersion)
+        if (version < LocationProvenanceSchemaVersion)
         {
             throw new InvalidDataException(
                 $"Project database '{DatabasePath}' uses schema {version}; open the project "
@@ -1440,14 +1449,17 @@ public sealed partial class ProjectDatabase
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO location_changes (location_id, position, changed_at, summary)
-            VALUES ($locationId, $position, $changedAt, $summary);
+            INSERT INTO location_changes
+                (location_id, position, changed_at, summary, episode_id)
+            VALUES ($locationId, $position, $changedAt, $summary, $episodeId);
             """;
         command.Parameters.AddWithValue("$locationId", locationId);
         command.Parameters.AddWithValue("$position", position);
         command.Parameters.AddWithValue(
             "$changedAt", change.ChangedAt.ToString("O", CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$summary", change.Summary);
+        command.Parameters.AddWithValue(
+            "$episodeId", (object?)change.EpisodeId ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -1508,6 +1520,8 @@ public sealed partial class ProjectDatabase
             await CreateLocationV6TablesAsync(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await CreateCanonV7TablesAsync(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await MigrateV7ToV8Async(connection, transaction, cancellationToken)
                 .ConfigureAwait(false);
             await SetUserVersionAsync(connection, transaction, CurrentSchemaVersion, cancellationToken)
                 .ConfigureAwait(false);
@@ -1639,6 +1653,30 @@ public sealed partial class ProjectDatabase
                 .ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             version = CanonSchemaVersion;
+        }
+
+        if (version == CanonSchemaVersion)
+        {
+            await VerifyProjectsTableAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyHierarchyTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyPositionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyArtifactTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyStoryBibleTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyLocationTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            await VerifyCanonTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (readOnly)
+            {
+                return;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            await MigrateV7ToV8Async(connection, transaction, cancellationToken)
+                .ConfigureAwait(false);
+            await SetUserVersionAsync(
+                    connection, transaction, LocationProvenanceSchemaVersion, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            version = LocationProvenanceSchemaVersion;
         }
 
         if (version < CurrentSchemaVersion)
@@ -1776,6 +1814,19 @@ public sealed partial class ProjectDatabase
         }
 
         throw new InvalidDataException($"Stored canon status '{value}' is not known.");
+    }
+
+    private static async Task MigrateV7ToV8Async(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(
+                connection,
+                transaction,
+                AddLocationChangeEpisodeSql,
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static async Task CreateLocationV6TablesAsync(

@@ -461,6 +461,68 @@ public sealed class EpisodeContextAssemblerTests
                 supersedesId: supersedesId)
             .Decide(CanonFactStatus.Approved, SampleData.Now.AddHours(1));
 
+    [Fact]
+    public void Omits_location_history_recorded_for_a_later_episode()
+    {
+        var fixture = Fixture();
+        var later = Episode.Create(
+            "episode-two", "Episode Two", null, null, SampleData.Now.AddDays(1), 2);
+        var hierarchy = new ProjectHierarchy(
+            fixture.Hierarchy.Project,
+            Array.Empty<Series>(),
+            Array.Empty<Season>(),
+            new[] { fixture.Episode, later });
+        var mill = fixture.Bible.Locations[0]
+            .WithChange(LocationChange.Create(
+                SampleData.Now, "The roof collapsed", "episode-two"))
+            .WithChange(LocationChange.Create(
+                SampleData.Now, "The floor is wet", "episode-one"));
+        var bible = fixture.Bible.WithLocation(mill);
+
+        var bundle = new EpisodeContextAssembler().Assemble(
+            fixture.Brief, fixture.Episode, hierarchy, bible);
+
+        Assert.DoesNotContain("The roof collapsed", bundle.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("The roof collapsed", bundle.ProjectText, StringComparison.Ordinal);
+        Assert.Contains(
+            bundle.Omissions,
+            item => item.Kind == "event"
+                && item.Reason.Contains("later episode 'episode-two'", StringComparison.Ordinal));
+        Assert.Contains("The floor is wet", bundle.Text, StringComparison.Ordinal);
+        Assert.Contains("The east window was broken", bundle.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Keeps_history_from_earlier_episodes_and_rows_without_provenance()
+    {
+        var fixture = Fixture();
+        var first = Episode.Create(
+            "episode-a", "Episode A", null, null, SampleData.Now.AddDays(-2), 1);
+        var second = Episode.Create(
+            "episode-b", "Episode B", null, null, SampleData.Now.AddDays(-1), 2);
+        var hierarchy = new ProjectHierarchy(
+            fixture.Hierarchy.Project,
+            Array.Empty<Series>(),
+            Array.Empty<Season>(),
+            new[] { first, second });
+        var mill = fixture.Bible.Locations[0]
+            .WithChange(LocationChange.Create(SampleData.Now, "The door was oiled", "episode-a"))
+            .WithChange(LocationChange.Create(SampleData.Now, "The rope was replaced"))
+            .WithChange(LocationChange.Create(SampleData.Now, "The loft burned", "episode-c"));
+        var bible = fixture.Bible.WithLocation(mill);
+
+        var bundle = new EpisodeContextAssembler().Assemble(
+            fixture.Brief, second, hierarchy, bible);
+
+        Assert.Contains("The door was oiled", bundle.Text, StringComparison.Ordinal);
+        Assert.Contains("The rope was replaced", bundle.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("The loft burned", bundle.Text, StringComparison.Ordinal);
+        Assert.Contains(
+            bundle.Omissions,
+            item => item.Kind == "event"
+                && item.Reason.Contains("episode-c", StringComparison.Ordinal));
+    }
+
     private static FixtureData Fixture()
     {
         var project = Project.Create("demo", "Demo", SampleData.Now);

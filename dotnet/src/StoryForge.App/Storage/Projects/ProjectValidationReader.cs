@@ -67,6 +67,7 @@ public sealed partial class ProjectDatabase
 
             var changes = await ReadChangesForValidationAsync(
                 connection, issues, cancellationToken).ConfigureAwait(false);
+            CheckLocationChangeEpisodes(changes, episodes, issues);
             locations = await ReadLocationsForValidationAsync(
                 connection, changes, issues, cancellationToken).ConfigureAwait(false);
             CheckLocationCharacters(locations, characterRows.KnownIds, issues);
@@ -469,6 +470,33 @@ public sealed partial class ProjectDatabase
         }
     }
 
+    private static void CheckLocationChangeEpisodes(
+        Dictionary<string, List<LocationChange>> changes,
+        IReadOnlyList<Episode> episodes,
+        List<ProjectValidationIssue> issues)
+    {
+        var episodeIds = episodes
+            .Select(episode => episode.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var (locationId, items) in changes)
+        {
+            for (var index = 0; index < items.Count; index++)
+            {
+                var change = items[index];
+                if (change.EpisodeId is null || episodeIds.Contains(change.EpisodeId))
+                {
+                    continue;
+                }
+
+                issues.Add(new ProjectValidationIssue(
+                    $"project.db/story-bible/locations/{locationId}/changes/"
+                    + $"{(index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+                    $"Location change references episode '{change.EpisodeId}', "
+                    + "which is not in the project hierarchy."));
+            }
+        }
+    }
+
     private async Task<Dictionary<string, List<LocationChange>>>
         ReadChangesForValidationAsync(
             SqliteConnection connection,
@@ -478,7 +506,7 @@ public sealed partial class ProjectDatabase
         var changes = new Dictionary<string, List<LocationChange>>(StringComparer.Ordinal);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT location_id, position, changed_at, summary
+            SELECT location_id, position, changed_at, summary, episode_id
             FROM location_changes
             ORDER BY location_id, position;
             """;
@@ -495,7 +523,8 @@ public sealed partial class ProjectDatabase
                     reader.GetString(0),
                     LocationChange.Create(
                         ReadTimestamp(reader, 2),
-                        reader.GetString(3)));
+                        reader.GetString(3),
+                        RowText(reader, 4)));
             }
             catch (Exception exception) when (IsRowFailure(exception))
             {

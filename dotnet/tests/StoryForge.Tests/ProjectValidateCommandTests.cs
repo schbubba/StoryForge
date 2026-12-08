@@ -22,7 +22,7 @@ public sealed class ProjectValidateCommandTests
             Assert.Equal(0, exitCode);
             var report = output.ToString();
             Assert.Contains("project: demo", report, StringComparison.Ordinal);
-            Assert.Contains("schema: 7", report, StringComparison.Ordinal);
+            Assert.Contains("schema: 8", report, StringComparison.Ordinal);
             Assert.Contains(
                 "hierarchy: 2 series, 1 season, 1 episode",
                 report,
@@ -251,6 +251,38 @@ public sealed class ProjectValidateCommandTests
 
     private static SqliteProjectStore NewStore(string root) =>
         new(new ProjectStoreOptions { Directory = root }, new FixedTimeProvider(SampleData.Now));
+
+    [Fact]
+    public async Task Reports_a_location_change_recorded_for_an_unknown_episode()
+    {
+        var root = NewRoot();
+        try
+        {
+            await CreateRichProjectAsync(root);
+            await ExecuteAsync(
+                DatabasePath(root),
+                "INSERT INTO location_changes "
+                + "(location_id, position, changed_at, summary, episode_id) VALUES ("
+                + "'night-desk', 1, '2026-12-08T00:00:00.0000000+00:00', "
+                + "'The window was broken.', 'episode-nine');");
+            var output = new StringWriter();
+
+            var exitCode = await NewCommand(root).ExecuteAsync("demo", output);
+
+            Assert.Equal(3, exitCode);
+            var report = output.ToString();
+            Assert.Contains(
+                "  project.db/story-bible/locations/night-desk/changes/1: ",
+                report,
+                StringComparison.Ordinal);
+            Assert.Contains("episode-nine", report, StringComparison.Ordinal);
+            Assert.Contains("validate: failed (1 error)", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
 
     private static async Task CreateRichProjectAsync(string root)
     {

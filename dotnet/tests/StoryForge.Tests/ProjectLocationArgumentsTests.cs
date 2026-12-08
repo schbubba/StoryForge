@@ -60,6 +60,20 @@ public sealed class ProjectLocationArgumentsTests
     }
 
     [Fact]
+    public void Parses_location_change_with_an_episode()
+    {
+        var parsed = CommandArguments.Parse(new[]
+        {
+            "project", "location", "change", "--project", "demo", "--id", "mill",
+            "--summary", "The east window was broken", "--episode", "episode-one",
+        });
+
+        Assert.Equal(CommandKind.ProjectLocationChange, parsed.Kind);
+        Assert.Equal("episode-one", parsed.EpisodeId);
+        Assert.Null(parsed.Error);
+    }
+
+    [Fact]
     public void Requires_a_name_for_location_create()
     {
         var parsed = CommandArguments.Parse(new[]

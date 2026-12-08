@@ -204,7 +204,7 @@ public static class Application
         + "  StoryForge.App project location delete --project <slug> --id <slug>\n"
         + "      [--projects <dir>]\n"
         + "  StoryForge.App project location change --project <slug> --id <slug>\n"
-        + "      --summary <text> [--projects <dir>]\n"
+        + "      --summary <text> [--episode <slug>] [--projects <dir>]\n"
         + "  StoryForge.App project canon propose --project <slug> --id <slug>\n"
         + "      --statement <text> --subject <text> --source <text>\n"
         + "      [--supersedes <slug>] [--projects <dir>]\n"
@@ -328,7 +328,7 @@ public static class Application
         + "scene versions when present.\n"
         + "\n"
         + "project create, open, list and show manage a per-project SQLite database\n"
-        + "at projects/<id>/project.db. The database is schema version 7: project\n"
+        + "at projects/<id>/project.db. The database is schema version 8: project\n"
         + "identity, optional series, seasons and episodes hierarchy tables, the\n"
         + "artifact version graph, and the story bible with characters,\n"
         + "relationships, temporary character state, locations with their props,\n"
@@ -367,8 +367,10 @@ public static class Application
         + "per location; show prints one location with its lists and change history;\n"
         + "delete removes it. change appends one summary with the current time and\n"
         + "leaves the description and layout alone, so a story event does not rewrite\n"
-        + "what the place was. A location may name only characters that exist in the\n"
-        + "project.\n"
+        + "what the place was. change may record the episode it belongs to with\n"
+        + "--episode, which must be in the hierarchy; episode context treats only\n"
+        + "changes from the same or an earlier episode as prior history. A location may\n"
+        + "name only characters that exist in the project.\n"
         + "project canon records canon facts with provenance. propose stores a statement,\n"
         + "its subject and the artifact or run label it came from as a proposal,\n"
         + "optionally linking the fact it supersedes; list prints one row per fact with\n"
@@ -889,6 +891,7 @@ public static class Application
                             parsed.ProjectId!,
                             parsed.ProjectNodeId!,
                             parsed.ChangeSummary!,
+                            parsed.EpisodeId,
                             output,
                             cancellation.Token)
                         .ConfigureAwait(false),
