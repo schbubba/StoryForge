@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import re
 from collections.abc import Sequence
@@ -47,9 +48,72 @@ logger = get_logger(__name__)
 #: accepted from a caller-supplied `x-request-id`.
 _REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
+#: Values that keep the service a loopback sidecar. Anything else is a network
+#: service, which must not run without authentication.
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _require_authenticated_bind(settings: ServiceSettings) -> None:
+    """Refuse a network bind without authentication.
+
+    The bind address is environment-only configuration, so this runs at startup
+    rather than per request.
+    """
+    if _is_loopback_bind(settings.host) or settings.auth_enabled:
+        return
+    raise ConfigurationError(
+        f"Binding to {settings.host} is a network service and requires "
+        "authentication. Set INFERENCE_AUTH_ENABLED=true with an "
+        "INFERENCE_AUTH_BOOTSTRAP_TOKEN, or bind to 127.0.0.1.",
+        details={
+            "setting": "host",
+            "environment_variable": "INFERENCE_AUTH_ENABLED",
+        },
+    )
+
 
 def _error_body(detail: ErrorDetail) -> dict:
     return ErrorResponse(error=detail).model_dump(mode="json")
+
+
+def _is_loopback_address(host: str) -> bool:
+    """True only for an IP literal in the loopback range."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    # A dual-stack socket reports IPv4 peers this way.
+    if address.version == 6 and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback
+
+
+def _is_loopback_bind(host: str | None) -> bool:
+    """Whether a bind address is proven to accept only loopback connections.
+
+    A name this process cannot resolve (a machine's LAN hostname, for example)
+    binds a network interface, so anything unrecognised is a network bind. An
+    empty host is unusable for uvicorn and is treated the same way.
+    """
+    if not host:
+        return False
+    return host in _LOOPBACK_HOSTS or _is_loopback_address(host)
+
+
+def _is_loopback_peer(host: str | None) -> bool:
+    """Whether a request peer can only have come from this machine.
+
+    Addressless transports are local by construction: a unix socket is a
+    filesystem path (uvicorn reports ``None`` for it) and the in-process test
+    client only has a name. Neither can be reached from the network.
+    """
+    if not host or host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return _is_loopback_address(host)
 
 
 def _safe_validation_errors(exc: RequestValidationError) -> list[dict[str, object]]:
@@ -109,6 +173,8 @@ def create_app(
             )
 
         configure_logging(effective.log_level, effective.log_json)
+        network_bind = not _is_loopback_bind(effective.host)
+        _require_authenticated_bind(effective)
         auth: AuthService | None = None
         if effective.auth_enabled:
             if resolved_api_keys is None:
@@ -123,6 +189,13 @@ def create_app(
                 else None
             )
             auth.ensure_bootstrap(bootstrap)
+            if network_bind:
+                logger.warning(
+                    "Inference service bound to %s; health stays public and every "
+                    "other request needs an API key",
+                    effective.host,
+                    extra={"setting": "host", "host": effective.host},
+                )
 
         app.state.settings = effective
         container: ServiceContainer = await build_container(
@@ -175,6 +248,38 @@ def create_app(
         BodySizeLimitMiddleware,
         max_bytes=lambda: getattr(app.state, "settings", settings).max_request_bytes,
     )
+
+    @app.middleware("http")
+    async def loopback_only(request: Request, call_next):
+        # The bind address is chosen by the launcher, so a non-loopback
+        # INFERENCE_HOST cannot be the only guard: refuse any real client that
+        # is not on this machine while authentication is off.
+        current = getattr(app.state, "settings", settings)
+        client = request.client.host if request.client else None
+        if not current.auth_enabled and not _is_loopback_peer(client):
+            # Say it once per process: a flood of blocked clients must not turn
+            # into a flood of log lines, but the exposure has to be visible.
+            if not getattr(app.state, "remote_refusal_logged", False):
+                app.state.remote_refusal_logged = True
+                logger.warning(
+                    "Refused a request from %s while authentication is disabled; "
+                    "this process is reachable beyond loopback",
+                    client,
+                    extra={"setting": "host", "client": client},
+                )
+            return JSONResponse(
+                status_code=403,
+                content=_error_body(
+                    ErrorDetail(
+                        code="forbidden",
+                        message=(
+                            "The inference service accepts non-loopback requests "
+                            "only with authentication enabled"
+                        ),
+                    )
+                ),
+            )
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,7 +14,7 @@ from inference.configuration.runtime import (
 )
 from inference.configuration.settings import ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
-from inference.main import create_app
+from inference.main import _is_loopback_bind, _is_loopback_peer, create_app
 from inference.storage.config import REDACTED_SECRET, RuntimeConfigStore
 from inference.storage.database import Database
 from inference.storage.keys import ApiKeyStore, ApiScope
@@ -191,6 +192,104 @@ def test_admin_opt_in_survives_a_restart_and_a_settled_config_is_quiet(tmp_path)
         create_app(settings, [MockProvider()], enable_database=True)
     ) as restarted:
         assert restarted.app.state.settings.auto_load_models is True
+
+
+def test_non_loopback_bind_without_authentication_is_refused():
+    settings = make_settings(host="0.0.0.0")
+    app = create_app(settings, [MockProvider()], enable_database=False)
+
+    with pytest.raises(ConfigurationError) as excinfo:
+        with TestClient(app):
+            pass
+
+    assert excinfo.value.details["setting"] == "host"
+    assert excinfo.value.details["environment_variable"] == "INFERENCE_AUTH_ENABLED"
+    assert "INFERENCE_AUTH_ENABLED" in excinfo.value.message
+
+
+def test_a_hostname_bind_without_authentication_is_refused():
+    settings = make_settings(host="desktop-pc55ngl")
+    app = create_app(settings, [MockProvider()], enable_database=False)
+
+    with pytest.raises(ConfigurationError) as excinfo:
+        with TestClient(app):
+            pass
+
+    assert excinfo.value.details["setting"] == "host"
+
+
+def test_non_loopback_bind_with_authentication_starts_and_requires_a_key(tmp_path):
+    settings = _secure_settings(
+        tmp_path, host="0.0.0.0", auth_bootstrap_token="bootstrap-token-1234"
+    )
+    app = create_app(settings, [MockProvider()], enable_database=True)
+
+    with TestClient(app) as client:
+        assert client.get("/v1/providers").status_code == 401
+        authorized = client.get("/v1/providers", headers=_auth("bootstrap-token-1234"))
+
+    assert authorized.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_an_authenticated_remote_client_reaches_the_route(tmp_path):
+    settings = _secure_settings(
+        tmp_path, auth_bootstrap_token="bootstrap-token-1234"
+    )
+    app = create_app(settings, [MockProvider()], enable_database=True)
+    transport = httpx.ASGITransport(app=app, client=("203.0.113.5", 4321))
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            response = await client.get("/v1/providers")
+
+    # The guard let it through; the key check is what answers.
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_a_remote_client_is_refused_while_authentication_is_off():
+    # The launcher picks the real bind address, so the app also has to judge the
+    # client it is actually serving.
+    app = create_app(make_settings(), [MockProvider()], enable_database=False)
+    transport = httpx.ASGITransport(app=app, client=("203.0.113.5", 4321))
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/v1/providers")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden"
+
+
+def test_a_bind_is_only_local_when_it_is_proven_loopback():
+    assert _is_loopback_bind("127.0.0.1") is True
+    assert _is_loopback_bind("127.0.0.2") is True
+    assert _is_loopback_bind("::1") is True
+    assert _is_loopback_bind("localhost") is True
+    assert _is_loopback_bind("0.0.0.0") is False
+    assert _is_loopback_bind("::") is False
+    # A machine's own LAN name binds a network interface; unknown is not local.
+    assert _is_loopback_bind("desktop-pc55ngl") is False
+    assert _is_loopback_bind("") is False
+    assert _is_loopback_bind(None) is False
+
+
+def test_a_peer_is_local_when_it_cannot_come_from_the_network():
+    assert _is_loopback_peer("127.0.0.1") is True
+    assert _is_loopback_peer("::ffff:127.0.0.1") is True
+    assert _is_loopback_peer("203.0.113.5") is False
+    # A unix socket is a filesystem path and the test client only has a name.
+    assert _is_loopback_peer(None) is True
+    assert _is_loopback_peer("testclient") is True
+
+
+def test_loopback_bind_keeps_anonymous_access_without_auth():
+    app = create_app(make_settings(), [MockProvider()], enable_database=False)
+
+    with TestClient(app) as client:
+        assert client.get("/v1/providers").status_code == 200
 
 
 def test_health_stays_public_when_auth_is_enabled(tmp_path):
