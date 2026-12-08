@@ -166,18 +166,18 @@ public sealed class ArtifactDiffCommandTests
                 Outline("Old objective", Array.Empty<string>(), Array.Empty<string>()),
                 characters: Array.Empty<string>(),
                 locations: Array.Empty<string>());
-            await drafts.ApproveOutlineAsync(first.Directory, "reviewer", null);
+            await drafts.ApproveOutlineAsync(Path.GetFileName(first.Directory), "reviewer", null);
             Assert.Equal(0, await command.PlanAsync(
-                first.Directory, drafts, TextWriter.Null, artifacts: artifacts));
+                Path.GetFileName(first.Directory), drafts, TextWriter.Null, artifacts: artifacts));
             var second = await SaveOutlineAsync(
                 drafts,
                 workspace.DraftScope(),
                 Outline("New objective", Array.Empty<string>(), Array.Empty<string>()),
                 characters: Array.Empty<string>(),
                 locations: Array.Empty<string>());
-            await drafts.ApproveOutlineAsync(second.Directory, "reviewer", null);
+            await drafts.ApproveOutlineAsync(Path.GetFileName(second.Directory), "reviewer", null);
             Assert.Equal(0, await command.PlanAsync(
-                second.Directory, drafts, TextWriter.Null, artifacts: artifacts));
+                Path.GetFileName(second.Directory), drafts, TextWriter.Null, artifacts: artifacts));
             var diff = new ArtifactDiffCommand(store, clock);
             var output = new StringWriter();
 
@@ -308,7 +308,7 @@ public sealed class ArtifactDiffCommandTests
             var outline = Assert.Single(
                 Directory.GetDirectories(workspace.DraftsDirectory));
             Assert.Equal(0, await command.ApproveAsync(
-                outline,
+                Path.GetFileName(outline),
                 "reviewer",
                 null,
                 drafts,
@@ -353,7 +353,7 @@ public sealed class ArtifactDiffCommandTests
             var outline = Assert.Single(
                 Directory.GetDirectories(workspace.DraftsDirectory));
             Assert.Equal(0, await command.RejectAsync(
-                outline,
+                Path.GetFileName(outline),
                 "reviewer",
                 "Not this version.",
                 drafts,
@@ -387,14 +387,14 @@ public sealed class ArtifactDiffCommandTests
                 new ProjectDatabase(workspace.Project.Directory));
             var first = await SaveOutlineAsync(
                 drafts, workspace.DraftScope(), Outline("Old objective"));
-            await drafts.ApproveOutlineAsync(first.Directory, "reviewer", null);
+            await drafts.ApproveOutlineAsync(Path.GetFileName(first.Directory), "reviewer", null);
             Assert.Equal(0, await command.PlanAsync(
-                first.Directory, drafts, TextWriter.Null, artifacts: artifacts));
+                Path.GetFileName(first.Directory), drafts, TextWriter.Null, artifacts: artifacts));
             var second = await SaveOutlineAsync(
                 drafts, workspace.DraftScope(), Outline("New objective"));
-            await drafts.ApproveOutlineAsync(second.Directory, "reviewer", null);
+            await drafts.ApproveOutlineAsync(Path.GetFileName(second.Directory), "reviewer", null);
             Assert.Equal(0, await command.PlanAsync(
-                second.Directory, drafts, TextWriter.Null, artifacts: artifacts));
+                Path.GetFileName(second.Directory), drafts, TextWriter.Null, artifacts: artifacts));
             var diff = new ArtifactDiffCommand(store, clock);
             var output = new StringWriter();
 

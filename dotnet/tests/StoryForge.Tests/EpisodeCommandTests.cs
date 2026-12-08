@@ -53,7 +53,7 @@ public sealed class EpisodeCommandTests
             var command = new EpisodeCommand(new FakeOutlineService(), TimeProvider.System);
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => command.PlanAsync(stored.Directory, store, TextWriter.Null));
+                () => command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null));
 
             Assert.Contains("approve it", exception.Message, StringComparison.Ordinal);
         }
@@ -76,8 +76,8 @@ public sealed class EpisodeCommandTests
             var planOutput = new StringWriter();
 
             await command.ApproveAsync(
-                stored.Directory, "reviewer", "Approved.", store, approvalOutput);
-            var code = await command.PlanAsync(stored.Directory, store, planOutput);
+                Path.GetFileName(stored.Directory), "reviewer", "Approved.", store, approvalOutput);
+            var code = await command.PlanAsync(Path.GetFileName(stored.Directory), store, planOutput);
 
             Assert.Equal(0, code);
             Assert.Contains("status=approved", approvalOutput.ToString(), StringComparison.Ordinal);
@@ -106,7 +106,7 @@ public sealed class EpisodeCommandTests
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
                 () => command.GenerateAsync(
-                    stored.Directory, null, new InferenceTarget(), store, TextWriter.Null));
+                    Path.GetFileName(stored.Directory), null, new InferenceTarget(), store, TextWriter.Null));
 
             Assert.Contains("approve it", exception.Message, StringComparison.Ordinal);
         }
@@ -124,7 +124,7 @@ public sealed class EpisodeCommandTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store, SampleData.BriefWithoutLength());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var drafting = new FakeDraftingService(
                 Array.Empty<EpisodeDraftEvent>(),
                 sceneText: scene => scene.Number == 1
@@ -135,11 +135,11 @@ public sealed class EpisodeCommandTests
             var generateOutput = new StringWriter();
             var assembleOutput = new StringWriter();
 
-            await command.PlanAsync(stored.Directory, store, TextWriter.Null);
+            await command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null);
             var generated = await command.GenerateAsync(
-                stored.Directory, sceneId: null, new InferenceTarget(), store, generateOutput);
+                Path.GetFileName(stored.Directory), sceneId: null, new InferenceTarget(), store, generateOutput);
             var assembled = await command.AssembleAsync(
-                stored.Directory, store, assembleOutput);
+                Path.GetFileName(stored.Directory), store, assembleOutput);
 
             Assert.Equal(0, generated);
             Assert.Equal(0, assembled);
@@ -171,11 +171,11 @@ public sealed class EpisodeCommandTests
                 assemblyRecord.RootElement.GetProperty("provenance")
                     .GetProperty("promptVersion").GetString());
 
-            var loaded = await store.LoadAssemblyAsync(stored.Directory);
+            var loaded = await store.LoadAssemblyAsync(Path.GetFileName(stored.Directory));
             Assert.Equal(assemblyRecord.RootElement.GetProperty("wordCount").GetInt32(),
                 loaded.Assembly.WordCount);
 
-            var plan = await store.LoadScenePlanAsync(stored.Directory);
+            var plan = await store.LoadScenePlanAsync(Path.GetFileName(stored.Directory));
             var tamperedText = loaded.Assembly.Text + " Extra.";
             var tampered = loaded.Assembly with
             {
@@ -194,19 +194,19 @@ public sealed class EpisodeCommandTests
             node["passed"] = true;
             await File.WriteAllTextAsync(assemblyPath, node.ToJsonString());
             await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.LoadAssemblyAsync(stored.Directory));
+                () => store.LoadAssemblyAsync(Path.GetFileName(stored.Directory)));
 
             node = JsonNode.Parse(originalAssembly)!;
             node["sceneHashes"]![0] = new string('b', 64);
             await File.WriteAllTextAsync(assemblyPath, node.ToJsonString());
             await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.LoadAssemblyAsync(stored.Directory));
+                () => store.LoadAssemblyAsync(Path.GetFileName(stored.Directory)));
 
             node = JsonNode.Parse(originalAssembly)!;
             node["provenance"]!["promptVersion"] = "retired-v0";
             await File.WriteAllTextAsync(assemblyPath, node.ToJsonString());
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.LoadAssemblyAsync(stored.Directory));
+                () => store.LoadAssemblyAsync(Path.GetFileName(stored.Directory)));
             Assert.Contains("retired-v0", exception.Message, StringComparison.Ordinal);
         }
         finally
@@ -248,7 +248,7 @@ public sealed class EpisodeCommandTests
                 new[] { "mara" },
                 Array.Empty<string>(),
                 Array.Empty<string>());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var artifacts = new ArtifactGraphRepository(
                 new ProjectDatabase(workspace.Project.Directory));
             var command = new EpisodeCommand(
@@ -259,9 +259,9 @@ public sealed class EpisodeCommandTests
                     sceneText: scene => $"Mara Vance speaks in scene {scene.Number}."));
 
             await command.PlanAsync(
-                stored.Directory, store, TextWriter.Null, artifacts: artifacts);
+                Path.GetFileName(stored.Directory), store, TextWriter.Null, artifacts: artifacts);
             await command.GenerateAsync(
-                stored.Directory,
+                Path.GetFileName(stored.Directory),
                 "scene-01",
                 new InferenceTarget(),
                 store,
@@ -294,16 +294,16 @@ public sealed class EpisodeCommandTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store, SampleData.BriefWithoutLength());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var command = new EpisodeCommand(
                 new FakeOutlineService(),
                 TimeProvider.System,
                 drafting: new FakeDraftingService(
                     Array.Empty<EpisodeDraftEvent>(),
                     sceneText: scene => $"Mara Vance speaks in scene {scene.Number}."));
-            await command.PlanAsync(stored.Directory, store, TextWriter.Null);
+            await command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null);
             await command.GenerateAsync(
-                stored.Directory, "scene-01", new InferenceTarget(), store, TextWriter.Null);
+                Path.GetFileName(stored.Directory), "scene-01", new InferenceTarget(), store, TextWriter.Null);
 
             var scenePath = Path.Combine(stored.Directory, "scene-scene-01.json");
             var node = JsonNode.Parse(await File.ReadAllTextAsync(scenePath))!;
@@ -311,7 +311,7 @@ public sealed class EpisodeCommandTests
             await File.WriteAllTextAsync(scenePath, node.ToJsonString());
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.LoadScenesAsync(stored.Directory));
+                () => store.LoadScenesAsync(Path.GetFileName(stored.Directory)));
             Assert.Contains("stale", exception.Message, StringComparison.Ordinal);
         }
         finally
@@ -328,16 +328,16 @@ public sealed class EpisodeCommandTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store, SampleData.BriefWithoutLength());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var command = new EpisodeCommand(
                 new FakeOutlineService(),
                 TimeProvider.System,
                 drafting: new FakeDraftingService(
                     Array.Empty<EpisodeDraftEvent>(),
                     sceneText: scene => $"Mara Vance speaks in scene {scene.Number}."));
-            await command.PlanAsync(stored.Directory, store, TextWriter.Null);
+            await command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null);
             await command.GenerateAsync(
-                stored.Directory, "scene-01", new InferenceTarget(), store, TextWriter.Null);
+                Path.GetFileName(stored.Directory), "scene-01", new InferenceTarget(), store, TextWriter.Null);
 
             var scenePath = Path.Combine(stored.Directory, "scene-scene-01.json");
             var node = JsonNode.Parse(await File.ReadAllTextAsync(scenePath))!;
@@ -345,7 +345,7 @@ public sealed class EpisodeCommandTests
             await File.WriteAllTextAsync(scenePath, node.ToJsonString());
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.LoadScenesAsync(stored.Directory));
+                () => store.LoadScenesAsync(Path.GetFileName(stored.Directory)));
             Assert.Contains("incomplete", exception.Message, StringComparison.Ordinal);
         }
         finally
@@ -362,12 +362,12 @@ public sealed class EpisodeCommandTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store, SampleData.BriefWithoutLength());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var command = new EpisodeCommand(new FakeOutlineService(), TimeProvider.System);
-            await command.PlanAsync(stored.Directory, store, TextWriter.Null);
-            var approved = await store.LoadOutlineAsync(stored.Directory);
+            await command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null);
+            var approved = await store.LoadOutlineAsync(Path.GetFileName(stored.Directory));
 
-            var plan = await store.LoadScenePlanAsync(stored.Directory);
+            var plan = await store.LoadScenePlanAsync(Path.GetFileName(stored.Directory));
             var altered = plan.Plan.Scenes[0] with { LocationId = "elsewhere" };
             var draft = new EpisodeDraft
             {
@@ -407,18 +407,18 @@ public sealed class EpisodeCommandTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store, SampleData.BriefWithoutLength());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var drafting = new FakeDraftingService(
                 Array.Empty<EpisodeDraftEvent>(),
                 sceneText: scene => $"Mara Vance speaks in scene {scene.Number}.");
             var command = new EpisodeCommand(
                 new FakeOutlineService(), TimeProvider.System, drafting: drafting);
 
-            await command.PlanAsync(stored.Directory, store, TextWriter.Null);
+            await command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null);
             await command.GenerateAsync(
-                stored.Directory, sceneId: null, new InferenceTarget(), store, TextWriter.Null);
+                Path.GetFileName(stored.Directory), sceneId: null, new InferenceTarget(), store, TextWriter.Null);
             await command.GenerateAsync(
-                stored.Directory, "scene-02", new InferenceTarget(), store, TextWriter.Null);
+                Path.GetFileName(stored.Directory), "scene-02", new InferenceTarget(), store, TextWriter.Null);
 
             Assert.Equal(3, drafting.SceneDraftCallCount);
             Assert.Equal(new[] { "scene-02" }, drafting.GeneratedScenes.TakeLast(1)
@@ -441,27 +441,27 @@ public sealed class EpisodeCommandTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store, SampleData.BriefWithoutLength());
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var drafting = new FakeDraftingService(
                 Array.Empty<EpisodeDraftEvent>(),
                 sceneText: scene => $"Mara Vance speaks in scene {scene.Number}.");
             var command = new EpisodeCommand(
                 new FakeOutlineService(), TimeProvider.System, drafting: drafting);
 
-            await command.PlanAsync(stored.Directory, store, TextWriter.Null);
+            await command.PlanAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null);
             await command.GenerateAsync(
-                stored.Directory, "scene-01", new InferenceTarget(), store, TextWriter.Null);
+                Path.GetFileName(stored.Directory), "scene-01", new InferenceTarget(), store, TextWriter.Null);
             drafting.SceneFailure = new InvalidOperationException("scene failed");
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => command.GenerateAsync(
-                    stored.Directory, "scene-02", new InferenceTarget(), store, TextWriter.Null));
+                    Path.GetFileName(stored.Directory), "scene-02", new InferenceTarget(), store, TextWriter.Null));
 
             Assert.True(File.Exists(Path.Combine(stored.Directory, "scene-scene-01.md")));
             Assert.False(File.Exists(Path.Combine(stored.Directory, "scene-scene-02.md")));
 
             drafting.SceneFailure = null;
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => command.AssembleAsync(stored.Directory, store, TextWriter.Null));
+                () => command.AssembleAsync(Path.GetFileName(stored.Directory), store, TextWriter.Null));
             Assert.Contains("scene-02", exception.Message, StringComparison.Ordinal);
         }
         finally

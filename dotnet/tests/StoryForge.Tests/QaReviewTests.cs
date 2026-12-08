@@ -191,7 +191,7 @@ public sealed class QaReviewTests
                 new[] { "mara" },
                 Array.Empty<string>(),
                 Array.Empty<string>());
-            var approved = await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            var approved = await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var plan = EpisodeScenePlanBuilder.Create(
                 approved.Outline,
                 approved.Brief,
@@ -224,11 +224,11 @@ public sealed class QaReviewTests
             var command = NewCommand();
 
             Assert.Equal(0, await command.ReviewAsync(
-                store, approved.Directory, scene.Id, QaReviewDecision.Approved,
+                store, Path.GetFileName(approved.Directory), scene.Id, QaReviewDecision.Approved,
                 "editor", null, TextWriter.Null));
             var status = new StringWriter();
             Assert.Equal(0, await command.StatusAsync(
-                store, approved.Directory, scene.Id, status));
+                store, Path.GetFileName(approved.Directory), scene.Id, status));
             Assert.Contains("status=approved current=true", status.ToString(), StringComparison.Ordinal);
             Assert.Contains(scene.Id, status.ToString(), StringComparison.Ordinal);
         }

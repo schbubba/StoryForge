@@ -154,7 +154,7 @@ public sealed class WebCommandTests
             // Durable: a fresh store, as after a restart, still sees the decision.
             var reloaded = await new DraftStore(
                     new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock)
-                .LoadOutlineAsync(seeded.Outline.Directory);
+                .LoadOutlineAsync(Path.GetFileName(seeded.Outline.Directory));
             Assert.Equal(OutlineReviewStatus.Approved, reloaded.Review.Status);
             Assert.Equal("reviewer", reloaded.Review.Approver);
             Assert.Equal("strong opening", reloaded.Review.Notes);
@@ -171,7 +171,7 @@ public sealed class WebCommandTests
             Assert.True(File.Exists(
                 (await new DraftStore(
                         new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock)
-                    .LoadScenePlanAsync(seeded.Outline.Directory))
+                    .LoadScenePlanAsync(Path.GetFileName(seeded.Outline.Directory)))
                 .PlanPath));
         }
         finally
@@ -200,7 +200,7 @@ public sealed class WebCommandTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var reloaded = await new DraftStore(
                     new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock)
-                .LoadOutlineAsync(seeded.Outline.Directory);
+                .LoadOutlineAsync(Path.GetFileName(seeded.Outline.Directory));
             Assert.Equal(OutlineReviewStatus.Rejected, reloaded.Review.Status);
             Assert.Equal("the second act drags", reloaded.Review.Notes);
             var graph = await GetGraphAsync(fixture);

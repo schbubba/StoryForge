@@ -204,7 +204,7 @@ public sealed class PythonEpisodeRendererTests
                 new[] { "mara" },
                 new[] { "dispatch" },
                 Array.Empty<string>());
-            var approved = await drafts.ApproveOutlineAsync(saved.Directory, "reviewer", null);
+            var approved = await drafts.ApproveOutlineAsync(Path.GetFileName(saved.Directory), "reviewer", null);
             var plan = EpisodeScenePlanBuilder.Create(
                 approved.Outline,
                 approved.Brief,
