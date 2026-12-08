@@ -24,9 +24,10 @@ one or more artifacts with their media type, bytes and provenance.
 - Deterministic fake engines (`fake-image`, `fake-speech`, `fake-music`,
   `fake-sound-effect`, `fake-video`) implement the same contract as the optional
   real engines, so every pipeline is testable without a GPU.
-- StoryForge stores each returned file append-only under `media/<asset-id>/` with a
-  `manifest.json`, and records `image`, `audio` or `video` graph nodes linked to the
-  input artifact.
+- StoryForge stores each returned file append-only with a `manifest.json`, and
+  records `image`, `audio` or `video` graph nodes linked to the input artifact;
+  see the [.NET application README](../dotnet/README.md#media-production) for the
+  on-disk layout.
 
 ### Shot list and stills (#167)
 
@@ -48,9 +49,9 @@ pitch and loudness; `voice lexicon set` records pronunciation replacements.
 applies the lexicon, and sends each line to the Python service, which owns speech
 synthesis, pitch and loudness normalization.
 
-Rendered lines are stored under `media/<asset-id>/` and recorded in
-`voice/manifest.json`. Identical text with identical voice settings is reused from
-that manifest instead of being requested twice. An uncast character or unknown
+Rendered lines are stored as media assets and recorded in the voice manifest.
+Identical text with identical voice settings and lexicon is reused from that
+manifest instead of being requested twice. An uncast character or unknown
 speaker is reported with its line id and does not stop the other lines.
 
 ### Music (#162)
@@ -82,8 +83,8 @@ explicit effect markers from the scene plan, and `sfx render` renders them, with
   splits a scene's frames between its shots, and places music and effects at
   absolute positions. The same inputs always produce byte-identical JSON and the
   same frame count.
-- The timeline is written to `assembly/<record-id>/timeline.json` with a Markdown
-  view and a content hash before any rendering happens.
+- The timeline record is written with a Markdown view and a content hash before
+  any rendering happens.
 - The Python service renders the timeline with ffmpeg: stills with deterministic
   camera moves, dialogue, ducked music, effects, a `mov_text` subtitle stream,
   loudness normalization, and the requested frame rate and size.

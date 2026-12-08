@@ -48,10 +48,12 @@ weights and real GPU runs, so both contracts have only deterministic fake engine
   generated only in the Python service, which owns the contracts, engine selection
   and fake engines (the `tool run` media fixture is a local placeholder, not an
   engine);
-  StoryForge requests one item at a time and records each returned asset with a
-  manifest and linked `image`, `audio` or `video` graph nodes. Shots are planned deterministically, dialogue is cast and rendered line
-  by line from a pronunciation lexicon, music is planned per scene and ducked
-  under speech, effects are licence-checked and placed, and `episode assemble`
+  StoryForge requests one item at a time and records each returned asset with
+  provenance and linked `image`, `audio` or `video` graph nodes; the on-disk
+  layout is in the [.NET application README](dotnet/README.md#media-production).
+  Shots are planned deterministically, dialogue is cast and rendered line by line
+  from a pronunciation lexicon, music is planned per scene and ducked under
+  speech, effects are licence-checked and placed, and `episode assemble`
   builds a frame-accurate timeline that Python renders and returns a receipt for.
 - **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
   interrupted work and allow cancellation from another process; `batch` runs a season
