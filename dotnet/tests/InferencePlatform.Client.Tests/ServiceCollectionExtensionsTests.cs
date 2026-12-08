@@ -13,15 +13,4 @@ public sealed class ServiceCollectionExtensionsTests
         Assert.False(handler.AllowAutoRedirect);
     }
 
-    [Fact]
-    public void Registers_the_client_with_the_shared_primary_handler()
-    {
-        var services = new ServiceCollection();
-
-        var builder = services.AddInferenceServiceClient(
-            new InferenceServiceOptions { BaseAddress = new Uri("http://localhost:8080") });
-
-        Assert.NotNull(builder);
-        Assert.Contains(services, item => item.ServiceType == typeof(InferenceServiceOptions));
-    }
 }

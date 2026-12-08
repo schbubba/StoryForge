@@ -41,7 +41,7 @@ public static class ServiceCollectionExtensions
     /// followed: the contract never needs one, and following it would re-send the
     /// prompt body to whatever origin the service names.
     /// </summary>
-    public static HttpClientHandler CreatePrimaryHandler() =>
+    internal static HttpClientHandler CreatePrimaryHandler() =>
         new() { AllowAutoRedirect = false };
 
     /// <summary>Registers the client, configuring its options in place.</summary>
