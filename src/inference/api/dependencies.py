@@ -42,6 +42,9 @@ def require_scope(scope: ApiScope):
         token = credentials.credentials if credentials is not None else None
         return auth.authorize(token, scope)
 
+    # The route sweep test reads the declared scope, so a route that leaves the
+    # dependency out is a failing test rather than a silently public endpoint.
+    dependency.required_scopes = (scope,)
     return dependency
 
 
