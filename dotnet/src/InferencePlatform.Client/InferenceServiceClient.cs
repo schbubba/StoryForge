@@ -244,14 +244,22 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
         {
             if (!response.IsSuccessStatusCode)
             {
-                throw await CreateExceptionAsync(response, "stream inference", cancellationToken)
+                // The body is read after the headers arrive, so it needs its own
+                // budget; a server that stalls here must not hang the caller.
+                var body = await ReadBodyBoundedAsync(
+                        response, "stream inference", "error body", cancellationToken)
+                    .ConfigureAwait(false);
+                throw await CreateExceptionAsync(
+                        response, "stream inference", body, cancellationToken)
                     .ConfigureAwait(false);
             }
 
             var mediaType = response.Content.Headers.ContentType?.MediaType;
             if (!string.Equals(mediaType, EventStreamContentType, StringComparison.OrdinalIgnoreCase))
             {
-                var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var body = await ReadBodyBoundedAsync(
+                        response, "stream inference", "body", cancellationToken)
+                    .ConfigureAwait(false);
                 throw new InferenceServiceException(
                     $"The inference service returned '{mediaType ?? "no content type"}' for 'stream inference'; "
                     + $"the contract requires '{EventStreamContentType}'.",
@@ -470,13 +478,45 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
             statusCode: (int)response.StatusCode,
             requestId: ReadHeader(response));
 
+    /// <summary>
+    /// Reads a response body after the headers arrived, under the caller's
+    /// request budget, and reports a stall as a timeout rather than hanging.
+    /// </summary>
+    private async Task<string> ReadBodyBoundedAsync(
+        HttpResponseMessage response,
+        string operation,
+        string what,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CreateTimeout(_options.RequestTimeout, cancellationToken);
+        try
+        {
+            return await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The inference service did not send the {what} for '{operation}' "
+                + $"within {_options.RequestTimeout}.");
+        }
+    }
+
     private static async Task<InferenceServiceException> CreateExceptionAsync(
         HttpResponseMessage message,
         string operation,
         CancellationToken cancellationToken)
     {
         var body = await message.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return await CreateExceptionAsync(message, operation, body, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
+    private static async Task<InferenceServiceException> CreateExceptionAsync(
+        HttpResponseMessage message,
+        string operation,
+        string body,
+        CancellationToken cancellationToken)
+    {
         ServiceError? error = null;
         if (!string.IsNullOrWhiteSpace(body))
         {

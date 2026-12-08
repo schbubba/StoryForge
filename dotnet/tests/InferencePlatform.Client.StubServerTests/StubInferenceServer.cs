@@ -122,13 +122,15 @@ internal sealed class StubInferenceServer : IAsyncDisposable
         """{ "error": { "code": "model_not_found", "message": "Model not found", "details": { "searched": ["stub"] } } }""";
 
     private const string MetadataFrame =
-        """{"type":"metadata","request_id":"req_stub","provider_id":"stub","model_id":"stub-7b","index":0,"contract_version":"1.0.0","created_at":"2026-01-01T00:00:00+00:00"}""";
+        """{"type":"metadata","request_id":"req_stub","provider_id":"stub","model_id":"stub-7b","index":0,"metadata":{"engine":"stub-engine","route":"direct"},"contract_version":"1.0.0","created_at":"2026-01-01T00:00:00+00:00"}""";
 
     private readonly WebApplication _app;
     private readonly List<RecordedRequest> _requests = new();
     private readonly TaskCompletionSource _releaseStream =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _streamFinished =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _releaseStalledError =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private StubInferenceServer(WebApplication app) => _app = app;
@@ -137,6 +139,11 @@ internal sealed class StubInferenceServer : IAsyncDisposable
 
     /// <summary>True once the streaming response has written its terminal frame.</summary>
     public bool StreamFinished => _streamFinished.Task.IsCompleted;
+
+    /// <summary>Send a 500 for the stream and stall its error body.</summary>
+    public bool StallErrorBody { get; set; }
+
+    public void ReleaseStalledError() => _releaseStalledError.TrySetResult();
 
     public IReadOnlyList<RecordedRequest> Requests
     {
@@ -224,6 +231,12 @@ internal sealed class StubInferenceServer : IAsyncDisposable
 
             if (request.Method == "POST" && path == "/v1/inference/stream")
             {
+                if (StallErrorBody)
+                {
+                    await WriteStalledErrorAsync(context);
+                    return;
+                }
+
                 await WriteStreamAsync(context);
                 return;
             }
@@ -264,6 +277,16 @@ internal sealed class StubInferenceServer : IAsyncDisposable
         context.Response.StatusCode = (int)status;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsync(json);
+    }
+
+    private async Task WriteStalledErrorAsync(HttpContext context)
+    {
+        context.Response.StatusCode = 500;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(
+            "{\"error\":{\"code\":\"provider_unavailable\",\"message\":\"Down\"");
+        await context.Response.Body.FlushAsync();
+        await _releaseStalledError.Task;
     }
 
     private async Task WriteStreamAsync(HttpContext context)
