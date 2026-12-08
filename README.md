@@ -11,10 +11,11 @@ the story pipeline.
 
 **Status:** M9 (media production) is complete for stills, dialogue, music, effects
 and episode assembly; generated video and a real image engine are not built. The
-earlier milestone work - model and provider management, packaging and review UI
-(M6, M7), security and runtime configuration, tools and distribution (M8) - is
-complete and unchanged. The Python service can require scoped Bearer API keys and
-keeps its runtime configuration in local SQLite with admin endpoints. It owns
+earlier milestone work is complete and unchanged: model and provider management
+(M6), packaging and review UI (M7), tools and distribution (milestone #8, closed),
+and the later security and runtime configuration milestone (milestone #9, closed; it reused
+the M8 label at the time). The Python service can require scoped Bearer API keys
+and keeps its runtime configuration in local SQLite with admin endpoints. It owns
 every media contract and engine selection, with deterministic fakes for stills,
 speech, music, effects and video, and StoryForge stores each returned asset with
 provenance. An episode now runs end to end: deterministic shot list, generated
@@ -181,8 +182,8 @@ openapi.json            Checked-in inference wire contract
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
 - [M9: media production summary](docs/m9-media-production-summary.md)
-- [M8: security and runtime configuration summary](docs/m8-security-and-runtime-configuration-summary.md)
-- [M8: tools and distribution summary](docs/m8-tools-and-distribution-summary.md)
+- [Tools and distribution summary (milestone #8)](docs/m8-tools-and-distribution-summary.md)
+- [Security and runtime configuration summary (milestone #9)](docs/m8-security-and-runtime-configuration-summary.md)
 - [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
 - [M7: packaging and interface summary](docs/m7-packaging-and-interface-summary.md)
 - [M5: jobs and batch production summary](docs/m5-jobs-and-batches-summary.md)
@@ -204,10 +205,18 @@ defines the gates; the detailed branch workflow is in the
 
 ## Known limitations
 
-- The service is intended as an internal sidecar. Authentication is opt-in - Bearer
-  keys with read, inference and admin scopes, off by default - but a non-loopback bind
-  is refused without it. There is no rate limiting, so keep it behind the .NET
-  application or a trusted network rather than exposing it directly.
+- The service is intended as an internal sidecar. Authentication is opt-in: set
+  `INFERENCE_AUTH_ENABLED=true` and, while the key table is empty, a one-time
+  `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) to seed the first admin
+  key; create further scoped keys through `POST /v1/admin/keys`. `/v1/health` stays
+  public; startup refuses a non-loopback bind without authentication, and while
+  authentication is off a non-loopback client is refused. There is no rate limiting,
+  so keep it behind the .NET application or a trusted network rather than exposing it
+  directly. The .NET client sends a configured
+  `StoryForge:Inference:BearerToken` on every request. The review UI
+  (`StoryForge.App web`) remains a single-user local tool: it does not authenticate
+  visitors and refuses to bind beyond loopback. Setup steps are in the
+  [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
 - AirLLM and Colibri live coverage is limited to the models and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
 - Inference-time model loading is off by default (`INFERENCE_AUTO_LOAD_MODELS=false`):

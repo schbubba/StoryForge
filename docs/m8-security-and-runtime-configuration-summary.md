@@ -1,8 +1,10 @@
-# M8: Security and Runtime Configuration — Capability and Coverage Summary
+# M8: Security and Runtime Configuration (milestone #9) — Capability and Coverage Summary
 
-**Status:** Implementation complete in the M8 pull request. This summary describes the
-delivered Python service code and local test coverage; required CI checks are confirmed
-on the pull request before merge.
+**Status:** Implementation complete and milestone #9 is closed. This is the security
+and runtime configuration milestone, which reused the M8 label; it is separate from
+tools and distribution (milestone #8). This summary describes the delivered Python service code
+and local test coverage; required CI checks are confirmed on the pull request before
+merge.
 
 ## What M8 delivered
 
