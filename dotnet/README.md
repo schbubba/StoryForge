@@ -828,6 +828,13 @@ and `episode shots generate` renders one still for the named shot or every shot.
 `episode shots style` writes a style bible instead, and prints the stored one when
 called with no fields.
 
+A shot records the style-bible reference image of each character it names in
+`shots.json` and `shots.md`, and its prompt names the reference by description.
+The media contract has no image input, so no still engine receives the file:
+no `reference_*` parameter is sent. `episode shots plan` prints `references=` with
+the count when shots name a reference, and a `referencesNote=` line that says no
+engine reads them.
+
 `voice` casts a project's characters, keeps a pronunciation lexicon, and renders
 dialogue line by line. `voice cast set --project <id> --character <id> --engine
 kokoro --voice af_heart` records one engine and voice per character, and `voice

@@ -5,8 +5,9 @@ namespace StoryForge.Core.Shots;
 
 /// <summary>
 /// One planned camera setup derived from a scene. The shot carries the exact
-/// prompt and reference images a still was generated from, so the record is
-/// auditable without rerunning the planner.
+/// prompt and the reference images the planner recorded, so the record is
+/// auditable without rerunning the planner. The references stay in the record:
+/// the media contract has no image input, so they are not sent to an engine.
 /// </summary>
 public sealed record Shot
 {

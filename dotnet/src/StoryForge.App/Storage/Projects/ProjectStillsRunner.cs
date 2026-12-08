@@ -150,11 +150,9 @@ public sealed class ProjectStillsRunner
             ["era"] = style.Era,
             ["aspect_ratio"] = style.AspectRatio,
         };
-        for (var index = 0; index < shot.ReferenceImagePaths.Count; index++)
-        {
-            parameters[$"reference_{index + 1}"] = shot.ReferenceImagePaths[index];
-        }
 
+        // Reference images stay in the shot list. The media contract has no image
+        // input, so sending them as parameters would reach no reader.
         return new MediaGenerationRequest
         {
             Modality = MediaModality.Image,
