@@ -15,7 +15,10 @@ namespace StoryForge.App.Storage;
 /// <c>record.json</c> for the brief, provenance, lint result, prompt version and
 /// content manifest, and <c>outline.md</c> plus one <c>scene-NN.md</c> per scene.
 /// The plan stage is written first, with <c>plan-stage.json</c>, so it survives a
-/// later draft-stage failure.
+/// later draft-stage failure. A new draft is assembled in a staging directory and
+/// renamed into place, and the record is written through a temporary file, so the
+/// record is the only commit marker and a crash leaves either no draft or a
+/// complete one.
 /// </summary>
 /// <remarks>
 /// Files are deliberate for now. History, diffing and comparison need no schema,
@@ -27,6 +30,7 @@ public sealed partial class DraftStore
     private const string OutlineFileName = "outline.md";
     private const string SceneFilePrefix = "scene-";
     private const string RecordFileName = "record.json";
+    private const string PendingRecordFileName = RecordFileName + ".pending";
     private const string PlanStageFileName = "plan-stage.json";
 
     /// <summary>Owner-only mode for a record directory on Unix.</summary>
@@ -331,19 +335,10 @@ public sealed partial class DraftStore
 
         var now = _clock.GetUtcNow();
         var directory = planStage?.Directory ?? UniqueDirectory(now, draft.RequestId);
-        CreateOwnerOnlyDirectory(directory);
+        EnsureWritableDirectory(directory);
 
         var textPath = Path.Combine(directory, TextFileName);
         var recordPath = Path.Combine(directory, RecordFileName);
-
-        await WriteOwnerOnlyTextAsync(textPath, draft.Text, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (planStage is null && effectiveArtifacts is not null)
-        {
-            await WriteEpisodeArtifactsAsync(directory, effectiveArtifacts, cancellationToken)
-                .ConfigureAwait(false);
-        }
 
         var record = new DraftRecord
         {
@@ -361,11 +356,66 @@ public sealed partial class DraftStore
             Lint = lint,
             Attempts = attempts ?? Array.Empty<DraftAttempt>(),
         };
+        var recordJson = JsonSerializer.Serialize(ToDocument(record, TextFileName), JsonOptions);
 
-        await WriteOwnerOnlyTextAsync(
-                recordPath,
-                JsonSerializer.Serialize(ToDocument(record, TextFileName), JsonOptions),
-                cancellationToken)
+        if (planStage is null)
+        {
+            // The draft only becomes visible when its directory is renamed into
+            // place, so a failure or cancellation at any write leaves nothing
+            // for a list, resume or diff to pick up.
+            var staging = directory + ".tmp-" + Guid.NewGuid().ToString("N");
+            CreateOwnerOnlyDirectory(staging);
+            // Re-check after creation: a link that won the name race would now
+            // exist and must not receive the files.
+            EnsureWritableDirectory(staging);
+            try
+            {
+                await WriteOwnerOnlyTextAsync(
+                        Path.Combine(staging, TextFileName),
+                        draft.Text,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (effectiveArtifacts is not null)
+                {
+                    await WriteEpisodeArtifactsAsync(
+                            staging, effectiveArtifacts, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                // The commit marker stays pending inside the staging directory,
+                // so a crash before the rename cannot expose a draft by listing.
+                await WriteRecordTextAsync(
+                        Path.Combine(staging, PendingRecordFileName),
+                        recordJson,
+                        replace: false,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                System.IO.Directory.Move(staging, directory);
+                File.Move(Path.Combine(directory, PendingRecordFileName), recordPath);
+            }
+            catch
+            {
+                if (System.IO.Directory.Exists(staging))
+                {
+                    System.IO.Directory.Delete(staging, recursive: true);
+                }
+
+                throw;
+            }
+
+            return new StoredDraft(directory, recordPath, textPath, record);
+        }
+
+        // A resumed plan stage keeps the directory it already owns, so the two
+        // files cannot be swapped as a directory. The draft and the record are
+        // each replaced atomically and the record goes last; a crash between the
+        // two leaves the directory listed under its previous record, which is the
+        // accepted limit of re-completing a run in place.
+        await WriteTextAtomicallyAsync(textPath, draft.Text, cancellationToken)
+            .ConfigureAwait(false);
+        await WriteRecordTextAsync(recordPath, recordJson, replace: true, cancellationToken)
             .ConfigureAwait(false);
 
         return new StoredDraft(directory, recordPath, textPath, record);
@@ -895,13 +945,28 @@ public sealed partial class DraftStore
     private static async Task WriteRecordObjectAsync(
         string recordPath,
         JsonObject record,
+        CancellationToken cancellationToken) =>
+        await WriteRecordTextAsync(
+                recordPath,
+                record.ToJsonString(RecordEditOptions),
+                replace: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Writes a record through a temporary file this writer creates exclusively,
+    /// then renames it into place. The record is the commit marker, so it is
+    /// never visible half-written and cannot be written through a planted link.
+    /// </summary>
+    private static async Task WriteRecordTextAsync(
+        string recordPath,
+        string json,
+        bool replace,
         CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(recordPath)
             ?? throw new InvalidDataException(
                 $"Draft record '{recordPath}' has no directory.");
-        // A name this writer creates exclusively and alone: a planted link or a
-        // concurrent rating cannot be written through or raced for.
         var temporary = Path.Combine(
             directory, $"{Path.GetFileName(recordPath)}.{Guid.NewGuid():N}.tmp");
         try
@@ -913,14 +978,19 @@ public sealed partial class DraftStore
                 FileOptions.Asynchronous))
             await using (var writer = new StreamWriter(stream))
             {
-                await writer.WriteAsync(
-                        record.ToJsonString(RecordEditOptions).AsMemory(),
-                        cancellationToken)
+                await writer.WriteAsync(json.AsMemory(), cancellationToken)
                     .ConfigureAwait(false);
             }
 
-            await ReplaceWithRetryAsync(temporary, recordPath, cancellationToken)
-                .ConfigureAwait(false);
+            if (replace)
+            {
+                await ReplaceWithRetryAsync(temporary, recordPath, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                File.Move(temporary, recordPath, overwrite: false);
+            }
         }
         finally
         {
@@ -1063,6 +1133,76 @@ public sealed partial class DraftStore
         {
             throw new InvalidDataException(
                 $"Draft record '{recordId}' is a link; refusing to use it.");
+        }
+    }
+
+    /// <summary>
+    /// Refuses a draft directory that is, or runs through, a link. The store's
+    /// own root is trusted (a temp directory on macOS is reached through one),
+    /// so it is resolved to its final target first; every component written
+    /// below it must be a real directory.
+    /// </summary>
+    /// <remarks>
+    /// The check and the write are separate operations, so a link created in
+    /// that window is not caught. Staging names carry a random GUID and the
+    /// staging directory is checked again after creation, which makes winning
+    /// that race impractical rather than impossible.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The directory is outside the store.</exception>
+    /// <exception cref="InvalidDataException">The directory is a link.</exception>
+    private void EnsureWritableDirectory(string directory)
+    {
+        var root = Path.TrimEndingDirectorySeparator(_root);
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        // Relative containment, not string concatenation: a root that is itself
+        // a filesystem root (``C:\``, ``/``, a UNC share) keeps its separator.
+        var relative = Path.GetRelativePath(root, full);
+        if (Path.IsPathRooted(relative)
+            || relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                $"Draft directory '{directory}' is outside '{_root}'.", nameof(directory));
+        }
+
+        if (relative == ".")
+        {
+            return;
+        }
+
+        var current = RealRoot();
+        foreach (var segment in relative.Split(
+            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if ((System.IO.Directory.Exists(current) || File.Exists(current))
+                && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidDataException(
+                    $"Draft directory '{directory}' is a link; refusing to use it.");
+            }
+        }
+    }
+
+    /// <summary>The root's final target, so a trusted root link is not rejected.</summary>
+    private string RealRoot()
+    {
+        if (!System.IO.Directory.Exists(_root))
+        {
+            return _root;
+        }
+
+        try
+        {
+            return new DirectoryInfo(_root).ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                ?? _root;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            return _root;
         }
     }
 
