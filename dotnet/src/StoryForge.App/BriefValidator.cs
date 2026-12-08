@@ -406,6 +406,8 @@ public sealed class BriefValidator
         "bannedTerms" => "bannedTerms",
         "requiredMentions" => "requiredMentions",
         "maxScenes" => "maxScenes",
+        "targetMinutes" => "targetMinutes",
+        "targetWords" => "targetWords",
         _ => "brief",
     };
 
