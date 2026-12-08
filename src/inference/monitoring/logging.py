@@ -114,5 +114,15 @@ def configure_logging(level: str = "INFO", json_output: bool = False) -> None:
         root.setLevel(level)
 
 
+def uvicorn_log_level(level: str) -> str:
+    """Return the uvicorn spelling of a validated service log level.
+
+    uvicorn's table has no ``notset`` entry, so that value maps to ``debug``;
+    Python logging still keeps the NOTSET threshold from ``configure_logging``.
+    """
+    normalised = level.strip().upper()
+    return "debug" if normalised == "NOTSET" else normalised.lower()
+
+
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)

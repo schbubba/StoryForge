@@ -223,7 +223,7 @@ Infrastructure values stay in the environment and are never stored:
 |---|---|---|
 | `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes, in a dedicated directory; empty keeps environment-only mode |
 | `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address; a non-loopback host requires authentication or startup is refused |
-| `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging |
+| `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging. `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG` and `NOTSET` are accepted; `NOTSET` logs everything in Python and starts uvicorn at `debug` |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
 
