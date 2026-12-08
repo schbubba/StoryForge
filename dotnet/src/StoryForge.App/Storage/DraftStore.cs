@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -628,7 +629,7 @@ public sealed partial class DraftStore
         try
         {
             using var document = JsonDocument.Parse(
-                await File.ReadAllTextAsync(recordPath, cancellationToken).ConfigureAwait(false));
+                await ReadRecordTextAsync(recordPath, cancellationToken).ConfigureAwait(false));
             if (!document.RootElement.TryGetProperty("files", out var files)
                 || files.ValueKind != JsonValueKind.Array)
             {
@@ -869,7 +870,7 @@ public sealed partial class DraftStore
         try
         {
             return JsonNode.Parse(
-                    await File.ReadAllTextAsync(recordPath, cancellationToken)
+                    await ReadRecordTextAsync(recordPath, cancellationToken)
                         .ConfigureAwait(false))
                 as JsonObject
                 ?? throw new InvalidDataException(
@@ -981,6 +982,65 @@ public sealed partial class DraftStore
     }
 
     /// <summary>
+    /// Largest record file the store reads. A record is metadata plus a brief and
+    /// the draft lives in its own file, so a real record stays far below this.
+    /// </summary>
+    public const int MaxRecordBytes = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// Reads a record without trusting its size: a shared drafts tree can hold
+    /// anything under the name <c>record.json</c>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The record is larger than the limit.</exception>
+    internal static async Task<string> ReadRecordTextAsync(
+        string recordPath,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            recordPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 4096,
+            FileOptions.Asynchronous);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await stream
+            .ReadAsync(chunk, cancellationToken)
+            .ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > MaxRecordBytes)
+            {
+                throw new InvalidDataException(
+                    $"Draft record '{recordPath}' is larger than the 4 MiB limit.");
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    /// <summary>
+    /// Enumerates record files below <paramref name="root"/> without entering a
+    /// linked directory, so a shared or untrusted tree cannot extend the scan
+    /// outside it.
+    /// </summary>
+    internal static IEnumerable<string> EnumerateRecordFiles(string root) =>
+        System.IO.Directory.EnumerateFiles(
+            root,
+            RecordFileName,
+            new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip =
+                    FileAttributes.Hidden
+                    | FileAttributes.System
+                    | FileAttributes.ReparsePoint,
+            });
+
+    /// <summary>
     /// Refuses a record directory that redirects elsewhere. A symbolic link or
     /// Windows junction can point outside the store, and resolving it would read
     /// or write wherever it targets.
@@ -1013,8 +1073,7 @@ public sealed partial class DraftStore
             return Array.Empty<DraftRecordSummary>();
         }
 
-        var files = System.IO.Directory
-            .EnumerateFiles(_root, RecordFileName, SearchOption.AllDirectories)
+        var files = EnumerateRecordFiles(_root)
             .OrderBy(path => path, StringComparer.Ordinal);
 
         var summaries = new List<DraftRecordSummary>();
@@ -1054,7 +1113,7 @@ public sealed partial class DraftStore
         try
         {
             using var document = JsonDocument.Parse(
-                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+                await ReadRecordTextAsync(path, cancellationToken).ConfigureAwait(false));
             return ReadSummary(document.RootElement);
         }
         catch (Exception exception) when (

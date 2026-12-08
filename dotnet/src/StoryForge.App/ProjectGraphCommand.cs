@@ -348,8 +348,8 @@ public sealed class ProjectGraphCommand
 
         var summaries = new List<DraftRecordSummary>();
         var failures = new List<DraftScanFailure>();
-        foreach (var path in System.IO.Directory
-            .EnumerateFiles(store.Directory, "record.json", SearchOption.AllDirectories)
+        foreach (var path in DraftStore
+            .EnumerateRecordFiles(store.Directory)
             .OrderBy(path => path, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();

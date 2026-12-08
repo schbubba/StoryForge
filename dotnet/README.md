@@ -1102,7 +1102,9 @@ the inference service, reports every bad JSON field by path (`title`,
 `draft` sends first and rejects one over the 12,000-character ceiling. A usable
 brief prints its planning-prompt size and `validate: ok`.
 Any invalid field or over-limit prompt exits `3`, so it can run before a model is loaded
-or a generation request is sent.
+or a generation request is sent. A brief file larger than 1 MiB is rejected
+before it is parsed, so a mistaken path to a huge or shared file cannot
+exhaust memory.
 
 `validate --project <slug>` without `--brief` is the stored-project gate. It opens
 the database read-only (it never migrates), then checks the schema version, the
@@ -1141,7 +1143,10 @@ version. Records from before request parameters existed show `-` for budget and 
 records from before schema 3 show `-` for timing and engine fields; records from before
 schema 7 show `-` for artifact type and lineage; flat drafts and records from before
 schema 8 show `-` for artifact identity. A malformed record fails the command with its
-path instead of being skipped silently.
+path instead of being skipped silently. The scan never enters a linked
+directory, so a junction or symlink under the drafts root cannot make it read
+or count records outside that root, and a record file larger than 4 MiB is
+rejected instead of read into memory.
 
 `diff --project <slug> --artifact <id> --from <n> --to <n>` compares two recorded graph
 versions without calling a model. `episode outline` and `episode plan` record those

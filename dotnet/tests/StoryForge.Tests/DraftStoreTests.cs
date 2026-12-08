@@ -909,6 +909,63 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task Comparison_rejects_a_record_larger_than_the_limit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "huge-record");
+            Directory.CreateDirectory(directory);
+            await using (var stream = new FileStream(
+                Path.Combine(directory, "record.json"), FileMode.CreateNew))
+            {
+                stream.SetLength(DraftStore.MaxRecordBytes + 1);
+            }
+
+            var error = await Assert.ThrowsAsync<InvalidDataException>(
+                () => NewStore(root).ReadSummariesAsync());
+
+            Assert.Contains("4 MiB", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Comparison_does_not_follow_a_linked_directory()
+    {
+        var root = NewRoot();
+        var outside = NewRoot();
+        try
+        {
+            Directory.CreateDirectory(root);
+            var outsideStore = NewStore(outside);
+            await SaveSampleAsync(outsideStore);
+            var linked = Path.Combine(root, "linked");
+            if (!TryCreateDirectoryLink(linked, outside))
+            {
+                // The sandbox cannot create a link; the Linux CI runner can.
+                return;
+            }
+
+            Assert.Empty(await NewStore(root).ReadSummariesAsync());
+        }
+        finally
+        {
+            var linked = Path.Combine(root, "linked");
+            if (Directory.Exists(linked))
+            {
+                Directory.Delete(linked);
+            }
+
+            DeleteRoot(root);
+            DeleteRoot(outside);
+        }
+    }
+
+    [Fact]
     public async Task Rating_never_writes_through_a_predictable_temporary_file()
     {
         var root = NewRoot();
