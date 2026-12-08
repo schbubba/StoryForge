@@ -26,6 +26,7 @@ speech = ["kokoro>=0.9,<2.0", "numpy>=2.0,<3.0"]
 # numpy is used directly by the music engine's cue renderer, which the media
 # tests exercise without installing the optional speech engine.
 dev = [
+    "build>=1.2,<2.0",
     "numpy>=2.0,<3.0",
     "packaging>=24,<27",
     "pytest>=8.0,<10",

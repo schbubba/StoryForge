@@ -194,7 +194,11 @@ openapi.json            Checked-in inference wire contract
 ## Contributing
 
 `main` is protected. Every change lands through a pull request, and these checks must
-pass: `Python tests`, `OpenAPI drift` and `C# client`. The [CI workflow](.github/workflows/ci.yml)
+pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also executes
+`Ruff` (over `src`, `tests` and `scripts`), `Python tests (Windows)` and
+`Package build` (which builds the sdist and wheel and installs the wheel into a
+clean environment); they are not required checks, but a red one is a regression. The
+[CI workflow](.github/workflows/ci.yml)
 defines the gates; the detailed branch workflow is in the
 [inference service README](docs/inference-service.md#branch-and-pull-request-workflow).
 

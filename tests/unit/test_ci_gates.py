@@ -1,0 +1,92 @@
+"""The repository's CI gates must actually run what they claim to.
+
+These read the workflow and the tree offline. The workflow text is the contract
+this repository relies on, and the Ruff check proves the gate is green today
+rather than permanently red on a finding nobody fixed.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _job(name: str) -> str:
+    """Return one job's lines, from its two-space key to the next job."""
+    lines = CI.read_text(encoding="utf-8").splitlines()
+    assert f"  {name}:" in lines, f"ci.yml has no {name} job"
+    body: list[str] = []
+    for line in lines[lines.index(f"  {name}:") + 1 :]:
+        if re.fullmatch(r"  [A-Za-z][\w-]*:", line):
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def test_ci_lints_the_same_trees_the_repository_lints() -> None:
+    job = _job("lint")
+
+    assert "name: Ruff" in job
+    assert "python -m ruff check src tests scripts" in job
+    # The gate installs the same hashed set as the other Python jobs, so a Ruff
+    # version change is a lockfile change instead of a silent CI upgrade.
+    assert "--require-hashes" in job
+    assert "requirements-ci.txt" in job
+
+
+def test_ci_runs_the_suite_on_windows() -> None:
+    job = _job("windows")
+
+    assert "runs-on: windows-latest" in job
+    # The whole suite, so the launcher and path tests guarded by ``os.name``
+    # actually execute instead of skipping on Linux.
+    assert "python -m pytest -q" in job
+    # Without ffmpeg the assembly tests skip, and they are the only tests that
+    # build ffmpeg argv and paths on Windows.
+    assert "choco install ffmpeg" in job
+
+
+def test_ci_builds_and_smoke_installs_the_package() -> None:
+    job = _job("package")
+
+    assert "python -m build --sdist --wheel" in job
+    assert "--require-hashes" in job
+    assert "requirements-runtime.txt" in job
+    assert "dist/*.whl" in job
+    # The metadata check catches a wrong Requires-Dist, which --no-deps hides.
+    assert "-m pip check" in job
+    # Installing without the repository on ``sys.path`` is what proves the wheel
+    # carries the package rather than tests importing the checked-out ``src``.
+    assert "import inference" in job
+
+
+def test_the_required_checks_keep_their_names() -> None:
+    # The ruleset requires these exact names, so a matrix rebuild or a rename
+    # silently removes the required check instead of adding coverage.
+    names = {}
+    for job in ("tests", "contract", "client"):
+        match = re.search(r"^    name: (.+)$", _job(job), re.MULTILINE)
+        assert match is not None, f"{job} has no job-level name"
+        names[job] = match.group(1)
+
+    assert names == {
+        "tests": "Python tests",
+        "contract": "OpenAPI drift",
+        "client": "C# client",
+    }
+
+
+def test_the_ruff_gate_passes_on_the_checked_in_tree() -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, f"{completed.stdout}\n{completed.stderr}"

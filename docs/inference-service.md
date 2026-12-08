@@ -787,7 +787,9 @@ request:
 1. Branch from an up-to-date `main` and push the branch.
 2. Open a pull request. Three required checks must pass: `Python tests`,
    `OpenAPI drift` and `C# client` (the last also builds the solution and runs the
-   stub-server and contract tests).
+   stub-server and contract tests). The same run also executes `Ruff`,
+   `Python tests (Windows)` and `Package build`; they are not required checks, but a
+   red one is a regression to fix before merging.
 3. Keep the branch current with `main`; the ruleset requires a pull request to be
    tested against the latest `main` before it can merge.
 4. Merge once the run is green. No approving review is required (solo repository), and
