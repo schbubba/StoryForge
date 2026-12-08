@@ -119,23 +119,39 @@ public sealed record SoundEffectAsset
 /// <summary>Licence rules for a distribution profile.</summary>
 public static class LicencePolicy
 {
-    private static readonly string[] NonCommercialTokens =
+    /// <summary>
+    /// Non-public-domain licence names this policy accepts for commercial
+    /// distribution: CC BY and CC BY-SA in the listed versions, plus names that
+    /// state commercial or royalty-free use. A public-domain dedication is
+    /// accepted through <see cref="IsPublicDomain"/>, so that rule has one owner.
+    /// Anything else - including a typo, "All rights reserved", proprietary or
+    /// evaluation-only terms, or a long form such as "Creative Commons
+    /// Attribution 4.0" - is refused instead of being assumed permissive.
+    /// Spaces and hyphens are equivalent, so "CC BY 4.0" matches "cc-by-4.0".
+    /// </summary>
+    private static readonly HashSet<string> CommercialLicences = new(StringComparer.Ordinal)
     {
-        "nc", "noncommercial", "noncommercialsharealike",
+        "cc-by-1.0", "cc-by-2.0", "cc-by-2.5", "cc-by-3.0", "cc-by-4.0",
+        "cc-by-sa-1.0", "cc-by-sa-2.0", "cc-by-sa-2.5", "cc-by-sa-3.0",
+        "cc-by-sa-4.0", "commercial", "royalty-free",
     };
 
-    /// <summary>Whether a licence forbids commercial use.</summary>
-    public static bool IsNonCommercial(string licence)
+    /// <summary>
+    /// Whether the commercial profile accepts this licence. Only a public-domain
+    /// dedication or a name on the allowlist passes; an unrecognised licence is
+    /// not treated as permissive.
+    /// </summary>
+    private static bool PermitsCommercialUse(string licence)
     {
         ArgumentNullException.ThrowIfNull(licence);
-        var normalized = licence.ToLowerInvariant();
-        var tokens = Regex
-            .Split(normalized, "[^a-z0-9]+")
-            .Where(token => token.Length > 0)
-            .ToArray();
-        return tokens.Any(NonCommercialTokens.Contains)
-            || normalized.Contains("non-commercial", StringComparison.Ordinal)
-            || normalized.Contains("noncommercial", StringComparison.Ordinal);
+        if (IsPublicDomain(licence))
+        {
+            return true;
+        }
+
+        var normalized = Regex.Replace(
+            licence.Trim().ToLowerInvariant(), "\\s+", "-");
+        return CommercialLicences.Contains(normalized);
     }
 
     /// <summary>
@@ -153,8 +169,8 @@ public static class LicencePolicy
     {
         ArgumentNullException.ThrowIfNull(licence);
         var normalized = licence.Trim().ToLowerInvariant();
-        return normalized is "cc0" or "cc0-1.0" or "public-domain" or "public domain"
-            or "unlicense";
+        return normalized is "cc0" or "cc0-1.0" or "cc0 1.0" or "public-domain"
+            or "public domain" or "unlicense";
     }
 
     /// <summary>
@@ -162,12 +178,14 @@ public static class LicencePolicy
     /// and its licence so the fix is unambiguous.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// A commercial project selected a non-commercial asset.
+    /// A commercial project selected an asset whose licence is not on the
+    /// commercial allowlist.
     /// </exception>
     public static void EnsureAllowed(SoundEffectAsset asset, DistributionProfile profile)
     {
         ArgumentNullException.ThrowIfNull(asset);
-        if (profile == DistributionProfile.Commercial && IsNonCommercial(asset.Licence))
+        if (profile == DistributionProfile.Commercial
+            && !PermitsCommercialUse(asset.Licence))
         {
             throw new InvalidDataException(
                 $"Sound effect '{asset.Id}' uses licence '{asset.Licence}', which does "

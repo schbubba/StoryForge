@@ -154,12 +154,44 @@ public sealed class SfxLicenceTests
         LicencePolicy.EnsureAllowed(asset, DistributionProfile.Personal);
     }
 
-    [Fact]
-    public void A_commercial_licence_is_allowed_for_both_profiles()
+    [Theory]
+    [InlineData("CC0-1.0")]
+    [InlineData("CC0 1.0")]
+    [InlineData("public domain")]
+    [InlineData("CC-BY-1.0")]
+    [InlineData("CC-BY-4.0")]
+    [InlineData("CC BY 4.0")]
+    [InlineData("CC-BY-SA-1.0")]
+    [InlineData("CC-BY-SA-4.0")]
+    [InlineData("unlicense")]
+    [InlineData("royalty-free")]
+    [InlineData("commercial")]
+    public void A_known_commercial_licence_is_allowed(string licence)
     {
-        LicencePolicy.EnsureAllowed(
-            Asset("door", "CC-BY-4.0"), DistributionProfile.Commercial);
-        LicencePolicy.EnsureAllowed(Asset("door", "CC0-1.0"), DistributionProfile.Commercial);
+        LicencePolicy.EnsureAllowed(Asset("door", licence), DistributionProfile.Commercial);
+    }
+
+    [Theory]
+    [InlineData("All rights reserved")]
+    [InlineData("proprietary")]
+    [InlineData("evaluation-only")]
+    [InlineData("CC-BY-4.O")]
+    [InlineData("CC BY")]
+    [InlineData("CC BY-SA")]
+    public void An_unrecognised_licence_is_refused_for_commercial_use(string licence)
+    {
+        var asset = Asset("door", licence);
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            LicencePolicy.EnsureAllowed(asset, DistributionProfile.Commercial));
+
+        Assert.Contains("door", error.Message, StringComparison.Ordinal);
+        Assert.Contains(licence, error.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "does not permit commercial distribution",
+            error.Message,
+            StringComparison.Ordinal);
+        LicencePolicy.EnsureAllowed(asset, DistributionProfile.Personal);
     }
 
     [Fact]
@@ -921,6 +953,45 @@ public sealed class SfxEndToEndTests
         }
 
         return await store.SaveAsync(assets);
+    }
+
+    [Fact]
+    public async Task Validate_refuses_an_unknown_licence_for_commercial_only()
+    {
+        var root = NewRoot();
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            var stored = await projects.CreateAsync("demo", "Demo");
+            await projects.SaveHierarchyAsync("demo", new ProjectHierarchy(
+                stored.Project,
+                Array.Empty<Series>(),
+                Array.Empty<Season>(),
+                Array.Empty<Episode>()));
+            var workspaces = new ProjectWorkspaceResolver(projects);
+            var workspace = await workspaces.ResolveAsync(
+                "demo", episodeId: null, forWriting: true);
+            await WriteManifestAsync(
+                workspace, Asset("door", "All rights reserved", "Test library"));
+            var command = new SfxCommand(new FakeInferenceClient(), workspaces, clock);
+
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                command.ValidateAsync(
+                    "demo", DistributionProfile.Commercial, new StringWriter()));
+
+            Assert.Contains("door", error.Message, StringComparison.Ordinal);
+            Assert.Contains("All rights reserved", error.Message, StringComparison.Ordinal);
+            Assert.Equal(
+                0,
+                await command.ValidateAsync(
+                    "demo", DistributionProfile.Personal, new StringWriter()));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
     }
 
     private static SoundEffectAsset Asset(string id, string licence, string attribution) => new()

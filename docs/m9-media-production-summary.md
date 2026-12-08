@@ -68,8 +68,10 @@ beside the cue sheet. Cues are normalized to their target level before ducking.
 ### Sound effects (#168)
 
 `sfx add` records a curated effect with its source, licence, attribution, tags and
-duration; `sfx validate` checks the manifest against a distribution profile and
-refuses a non-commercial licence for commercial distribution. `sfx plan` places
+duration; `sfx validate` checks the manifest against a distribution profile and,
+for commercial distribution, refuses any licence that is not a public-domain
+dedication, a CC BY or CC BY-SA name with a version, `commercial` or
+`royalty-free`; long-form names are not aliases. `sfx plan` places
 explicit effect markers from the scene plan, and `sfx render` renders them, with
 `--generate-missing` asking the media contract for effects the manifest lacks.
 `sfx credits` lists the attribution a finished episode needs.
