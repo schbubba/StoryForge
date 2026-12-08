@@ -266,18 +266,22 @@ class InferenceService:
         index = 0
         finish_reason: FinishReason | None = None
         usage: Usage | None = None
-        yield StreamEvent(
-            type=StreamEventType.METADATA,
-            request_id=request.request_id,
-            provider_id=provider.provider_id,
-            model_id=model.model_id,
-            metadata=_selection_metadata(
-                provider,
-                prepared.selection,
-                request.selection.objective if request.selection else None,
-            ),
-        )
         try:
+            # The metadata frame is inside the protected region on purpose: a
+            # consumer that closes the generator here (an SSE client that
+            # disconnects before the first delta) must still release the
+            # admission slot in the `finally` below.
+            yield StreamEvent(
+                type=StreamEventType.METADATA,
+                request_id=request.request_id,
+                provider_id=provider.provider_id,
+                model_id=model.model_id,
+                metadata=_selection_metadata(
+                    provider,
+                    prepared.selection,
+                    request.selection.objective if request.selection else None,
+                ),
+            )
             async for chunk in provider.stream(request, model):
                 if chunk.finish_reason is not None:
                     finish_reason = chunk.finish_reason
@@ -354,8 +358,9 @@ class InferenceService:
             )
             return
         finally:
-            clear_log_context(token)
+            # Release first: the slot must not be lost to a logging failure.
             prepared.release()
+            clear_log_context(token)
 
         self._record(provider.provider_id, "stream", "success", started)
         if usage is not None:

@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -150,5 +151,93 @@ async def test_a_completed_stream_releases_its_slot():
         for _ in range(2):
             events = [event async for event in container.inference.stream(request)]
             assert events[-1].type.value == "done"
+    finally:
+        await container.aclose()
+
+
+@pytest.mark.parametrize("finalizer", [False, True], ids=["same-task", "finalizer-task"])
+@pytest.mark.asyncio
+async def test_a_stream_closed_before_its_first_delta_releases_its_slot(finalizer):
+    container = await build_container(
+        make_settings(admission_queue_depth=0), [MockProvider()]
+    )
+    request = InferenceRequest(
+        model="mock-7b",
+        messages=[ChatMessage(role=MessageRole.USER, content="hi")],
+    )
+    try:
+        stream = container.inference.stream(request)
+        metadata = await stream.__anext__()
+        assert metadata.type.value == "metadata"
+        # An SSE client that disconnects after metadata, before the first delta.
+        # The framework closes the generator from its own task, i.e. a copied
+        # context, which is what the `finalizer` case exercises.
+        if finalizer:
+            await asyncio.create_task(stream.aclose())
+        else:
+            await stream.aclose()
+
+        # With a zero-depth queue a leaked slot would make this 429.
+        events = [event async for event in container.inference.stream(request)]
+        assert events[-1].type.value == "done"
+    finally:
+        await container.aclose()
+
+
+def _sse_scope(body: bytes) -> dict:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/inference/stream",
+        "raw_path": b"/v1/inference/stream",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"host", b"localhost"),
+            (b"content-length", str(len(body)).encode()),
+        ],
+        "client": ("127.0.0.1", 1234),
+        "server": ("127.0.0.1", 80),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_client_that_disconnects_after_metadata_frees_the_slot_at_once():
+    """The real SSE route: Starlette never closes the body iterator itself.
+
+    With ASGI spec 2.4 a disconnect surfaces as an OSError from ``send`` while
+    the stream is suspended, so the slot must be freed as the response unwinds,
+    not by a later garbage collection.
+    """
+    provider = MockProvider()
+    settings = make_settings(admission_queue_depth=0)
+    container = await build_container(settings, [provider])
+    app = create_app(settings, [provider])
+    app.state.container = container
+    body = json.dumps({"messages": [_message()]}).encode()
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            # The client vanished on the metadata frame, before any delta.
+            raise OSError("client disconnected")
+
+    request = InferenceRequest(
+        model="mock-7b",
+        messages=[ChatMessage(role=MessageRole.USER, content="hi")],
+    )
+    try:
+        with pytest.raises(OSError):
+            await app(_sse_scope(body), receive, send)
+
+        # Deliberately no gc.collect(): unwinding the response frees the slot.
+        events = [event async for event in container.inference.stream(request)]
+        assert events[-1].type.value == "done"
     finally:
         await container.aclose()
