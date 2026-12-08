@@ -7,6 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <!-- Record every restored package in packages.lock.json and commit it, so a
+         transitive version cannot change without a diff in this repository. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- CI fails on a stale lock file instead of silently rewriting it. -->
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
   </PropertyGroup>
 
 </Project>

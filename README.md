@@ -134,6 +134,12 @@ python -m venv .venv
 dotnet build dotnet/InferencePlatform.sln
 ```
 
+To run the service without the test tooling, install the hashed runtime lock and
+then the package itself without resolving dependencies:
+`.venv/Scripts/python -m pip install --require-hashes -r requirements-runtime.txt`
+and `.venv/Scripts/python -m pip install -e . --no-deps`. The test command below
+needs the `dev` extra instead.
+
 Run both test suites:
 
 ```bash

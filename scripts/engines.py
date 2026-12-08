@@ -81,6 +81,7 @@ COLIBRI_CATALOG_MODEL = "inkling2-mini-iq2"
 COLIBRI_MODEL_ID = "inkling-2-mini-colibri"
 COLIBRI_MODEL_SIZE = "9.1 GB"
 
+PIP_VERSION = "26.3"
 AIRLLM_VERSION = "4.0.1"
 TORCH_VERSION = "2.5.1+cu121"
 TRANSFORMERS_VERSION = "4.49.0"
@@ -633,8 +634,21 @@ def install_airllm(options: Options) -> None:
         flush=True,
     )
     commands = [
-        [python, "-m", "pip", "install", "--upgrade", "pip"],
-        [python, "-m", "pip", "install", "-e", "."],
+        [python, "-m", "pip", "install", "--upgrade", f"pip=={PIP_VERSION}"],
+        # The service's own dependencies come from the hashed lock; the editable
+        # install adds only the package so it cannot re-resolve them from ranges.
+        [
+            python,
+            "-m",
+            "pip",
+            "install",
+            "--require-hashes",
+            "-r",
+            str(options.project_root / "requirements-runtime.txt"),
+        ],
+        [python, "-m", "pip", "install", "-e", ".", "--no-deps"],
+        # airllm's own dependencies are still resolved by pip: its pin below is
+        # exact, but the versions it pulls in are not.
         [python, "-m", "pip", "install", f"airllm=={AIRLLM_VERSION}"],
         [
             python,

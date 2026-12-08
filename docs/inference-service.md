@@ -71,9 +71,15 @@ No contract, endpoint shape or provider boundary was changed.
 
 ```bash
 python -m venv .venv
-# Windows (Git Bash): .venv/Scripts/python -m pip install -e ".[dev]"
-# macOS/Linux:        .venv/bin/python     -m pip install -e ".[dev]"
+# Windows (Git Bash):
+#   .venv/Scripts/python -m pip install --require-hashes -r requirements-runtime.txt
+#   .venv/Scripts/python -m pip install -e . --no-deps
+# macOS/Linux: use .venv/bin/python for the same two commands.
+# The second command adds the package itself; the build backend is pinned in
+pyproject.toml. Add the `dev` extra (see README) when you also want the test
+tooling.
 
+# on macOS/Linux use .venv/bin/python in place of .venv/Scripts/python
 .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8080
 # or, which binds INFERENCE_HOST / INFERENCE_PORT
 .venv/Scripts/python -m inference.main
@@ -707,8 +713,17 @@ Ingress is bounded before a prompt reaches an engine or a log line:
 
 CI installs `requirements-ci.txt`, which pins every dependency including transitive
 ones, instead of resolving `pyproject.toml`; a new upstream release therefore cannot
-change a gate's outcome. To reproduce CI's environment, install that file instead of
-the `dev` extra. Regenerate and commit it after changing dependencies:
+change a gate's outcome. Every entry also carries the sha256 of each artifact
+published for that version, and CI installs the file with `--require-hashes`, so a
+substituted upload cannot install either. The .NET solution commits a
+`packages.lock.json` beside each project and restores in locked mode in CI, and each
+workflow action is pinned to a commit SHA rather than a movable tag. Running the
+service installs `requirements-runtime.txt`; `scripts/engines.py` installs the service
+dependencies from that lock and rebuilds its venv with exact torch/transformers/
+accelerate pins, but the AirLLM package's own transitive dependencies are still
+resolved by pip. To reproduce CI's environment, install `requirements-ci.txt`
+instead of the `dev` extra. Regenerate and commit both locks after changing
+dependencies:
 
 ```bash
 .venv/Scripts/python scripts/lock_requirements.py
