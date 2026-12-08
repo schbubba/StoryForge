@@ -12,6 +12,10 @@ namespace InferencePlatform.Contracts;
 public sealed class InferenceServiceOptions
 {
     /// <summary>Absolute base address of the Python inference service, without a trailing slash.</summary>
+    /// <remarks>
+    /// Plaintext <c>http</c> is accepted only for a loopback host, where prompts and
+    /// drafts never leave the machine. A remote engine must be reached over <c>https</c>.
+    /// </remarks>
     public Uri BaseAddress { get; set; } = new("http://127.0.0.1:8080");
 
     /// <summary>
@@ -51,6 +55,14 @@ public sealed class InferenceServiceOptions
         {
             throw new ArgumentException(
                 $"BaseAddress scheme '{BaseAddress.Scheme}' is not supported; use http or https.",
+                nameof(BaseAddress));
+        }
+
+        if (BaseAddress.Scheme == Uri.UriSchemeHttp && !BaseAddress.IsLoopback)
+        {
+            throw new ArgumentException(
+                $"BaseAddress '{BaseAddress}' is plaintext http to a non-loopback host; "
+                + "use https so prompts and drafts are not sent in clear text.",
                 nameof(BaseAddress));
         }
 

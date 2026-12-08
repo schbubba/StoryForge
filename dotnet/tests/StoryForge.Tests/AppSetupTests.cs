@@ -141,13 +141,15 @@ public sealed class AppSetupTests
         Assert.Equal("drafts", AppSetup.BindDraftDirectory(configuration));
     }
 
-    [Fact]
-    public void Rejects_a_non_http_base_address_at_startup()
+    [Theory]
+    [InlineData("ftp://example.test")]
+    [InlineData("http://example.test:8080")]
+    public void Rejects_an_unusable_base_address_at_startup(string value)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["StoryForge:Inference:BaseAddress"] = "ftp://example.test",
+                ["StoryForge:Inference:BaseAddress"] = value,
             })
             .Build();
 
