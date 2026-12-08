@@ -209,6 +209,13 @@ internal sealed class StubInferenceServer : IAsyncDisposable
                     request.Method, path, request.Headers.Accept.ToString(), body));
             }
 
+            if (path.StartsWith("/redirect", StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.TemporaryRedirect;
+                context.Response.Headers.Location = "/v1/health";
+                return;
+            }
+
             if (request.Method == "POST" && path == "/v1/inference")
             {
                 await WriteJsonAsync(context, HttpStatusCode.OK, InferenceJson);
