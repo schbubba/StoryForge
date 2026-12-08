@@ -154,9 +154,15 @@ internal static class WebEndpoints
                     return Results.BadRequest(new { error = "Versions must be positive." });
                 }
 
-                var stored = await projects
-                    .OpenReadOnlyAsync(projectId, cancellationToken)
+                var stored = await TryOpenProjectAsync(
+                        projects, projectId, readOnly: true, cancellationToken)
                     .ConfigureAwait(false);
+                if (stored is null)
+                {
+                    return Results.NotFound(
+                        new { error = $"Project '{projectId}' does not exist." });
+                }
+
                 var graph = await TryLoadGraphAsync(projects, stored, cancellationToken)
                     .ConfigureAwait(false);
                 if (graph is null)
