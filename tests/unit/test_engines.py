@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -67,6 +68,85 @@ def test_airllm_install_takes_the_service_dependencies_from_the_hashed_lock(
     ), flat
     assert any(line.endswith("-e . --no-deps") for line in flat), flat
     assert not any(line.endswith("install --upgrade pip") for line in flat), flat
+
+
+@pytest.mark.parametrize("home_name", ["Colibri Home", "colibri&echo"])
+def test_the_install_step_runs_a_home_with_spaces_and_an_ampersand(
+    tmp_path: Path, home_name: str
+) -> None:
+    # `colibri&echo` has no space, so an unquoted path reaches cmd as
+    # `...\colibri&echo\coli.cmd` and `echo` runs instead of the launcher.
+    home = tmp_path / home_name
+    home.mkdir()
+    command = home / "coli.cmd"
+    command.write_text(
+        '@echo off\r\necho reached>marker.txt\r\nif "%~1"=="setup" echo ok>arg.txt\r\n',
+        encoding="utf-8",
+        newline="",
+    )
+
+    options(tmp_path).run([str(command), "setup"], cwd=home)
+
+    assert (home / "marker.txt").is_file()
+    assert (home / "arg.txt").is_file()
+    assert not (tmp_path / "injected").exists()
+
+
+def test_a_batch_launcher_is_started_by_one_quoted_command_line(tmp_path: Path) -> None:
+    home = tmp_path / "colibri&echo"
+    command = home / "coli.cmd"
+    argv = [str(command), "serve", str(tmp_path / "models & co")]
+
+    line = engines._start_argv(argv)
+
+    # cmd /s strips exactly one outer pair; every argument keeps its own quotes,
+    # so neither the home's `&` nor the model path's can end the command.
+    assert isinstance(line, str), line
+    assert line.startswith('cmd.exe /d /s /c ""')
+    assert f'"{command}"' in line
+    assert f'"{tmp_path / "models & co"}"' in line
+
+
+def test_a_posix_launcher_is_started_as_one_argument(tmp_path: Path) -> None:
+    command = tmp_path / "coli"
+    argv = [str(command), "serve", str(tmp_path / "models & co")]
+
+    assert engines._start_argv(argv) == argv
+
+
+@pytest.mark.parametrize("home_name", ["Colibri Home", "colibri&echo"])
+def test_starting_a_home_with_spaces_and_an_ampersand_runs_it(
+    tmp_path: Path, home_name: str
+) -> None:
+    home = tmp_path / home_name
+    home.mkdir()
+    command = home / "coli.cmd"
+    command.write_text(
+        '@echo off\r\necho reached>marker.txt\r\nif "%~1"=="serve" echo ok>arg.txt\r\n',
+        encoding="utf-8",
+        newline="",
+    )
+
+    state = engines._spawn(
+        options(tmp_path),
+        "colibri",
+        [str(command), "serve", str(tmp_path / "models & co")],
+        cwd=home,
+        env=dict(os.environ),
+    )
+    assert state.pid > 0
+
+    marker = home / "marker.txt"
+    for _ in range(100):
+        if marker.is_file():
+            break
+        time.sleep(0.05)
+    log = engines.log_path(options(tmp_path), "colibri")
+    text = log.read_text(encoding="utf-8", errors="replace")
+    assert marker.is_file(), text
+    assert (home / "arg.txt").is_file(), text
+    assert not (tmp_path / "injected").exists()
+    assert "is not recognized" not in text, text
 
 
 def test_parser_defaults_to_all_engines() -> None:
