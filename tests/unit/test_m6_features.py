@@ -29,7 +29,7 @@ def _selection(*providers: MockProvider) -> ModelSelectionService:
 
 def test_load_and_unload_warm_and_release_a_model():
     provider = MockProvider(models=[make_model(state=ModelState.NOT_LOADED)])
-    with make_client([provider]) as client:
+    with make_client([provider], auto_load_models=True) as client:
         loaded = client.post("/v1/providers/mock/models/mock-7b/load", json={})
         assert loaded.status_code == 200
         assert loaded.json()["state"] == "loaded"
@@ -45,6 +45,23 @@ def test_load_and_unload_warm_and_release_a_model():
         )
         assert inference.status_code == 200
         assert provider.load_calls == 2
+
+
+def test_unprefetched_model_refusal_is_actionable_over_http():
+    provider = MockProvider(models=[make_model(state=ModelState.NOT_LOADED)])
+    with make_client([provider]) as client:
+        response = client.post(
+            "/v1/inference",
+            json={"model": "mock-7b", "messages": [{"role": "user", "content": "hi"}]},
+        )
+
+    error = response.json()["error"]
+    assert response.status_code == 502
+    assert error["code"] == "model_load_failed"
+    # The caller must be able to act without reading the service log.
+    assert error["details"]["environment_variable"] == "INFERENCE_AUTO_LOAD_MODELS"
+    assert "--download-models" in error["details"]["install"]
+    assert provider.load_calls == 0
 
 
 def test_load_returns_capability_error_for_unmanaged_engine():

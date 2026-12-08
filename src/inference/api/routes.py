@@ -14,9 +14,10 @@ from starlette.types import Receive, Scope, Send
 
 from .. import __version__
 from ..configuration.runtime import (
-    merge_runtime_documents,
+    apply_stored_document,
     runtime_document,
     runtime_settings_from_document,
+    with_config_version,
 )
 from ..contracts.exceptions import ConfigurationError, InferenceError, InvalidRequestError
 from ..contracts.media import MediaRequest, MediaResponse
@@ -521,8 +522,7 @@ async def get_admin_config(
 ) -> RuntimeConfigResponse:
     store = _require_config_store(container)
     effective = runtime_document(container.settings)
-    stored = store.load() or effective
-    merged = merge_runtime_documents(effective, stored)
+    merged = apply_stored_document(effective, store.load())
     document, redacted_fields = redact_runtime_document(merged)
     return RuntimeConfigResponse(
         config=RuntimeConfig.model_validate(document),
@@ -543,14 +543,13 @@ async def put_admin_config(
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigUpdateResponse:
     store = _require_config_store(container)
-    effective = runtime_document(container.settings)
-    current = merge_runtime_documents(effective, store.load() or effective)
+    current = apply_stored_document(runtime_document(container.settings), store.load())
     incoming = restore_redacted_secrets(config.model_dump(mode="json"), current)
     try:
         runtime_settings_from_document(container.settings, incoming)
     except ConfigurationError as exc:
         raise InvalidRequestError(exc.message, details=exc.details) from exc
-    updated_at = store.save(incoming)
+    updated_at = store.save(with_config_version(incoming))
     logger.info("Runtime configuration updated through the admin API")
     return RuntimeConfigUpdateResponse(updated_at=updated_at)
 

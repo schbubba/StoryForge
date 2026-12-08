@@ -140,13 +140,22 @@ The Colibri install puts the pinned release in `--colibri-home`
 `.venv` if needed, installs the pinned dependency set in the order that repairs
 AirLLM's unpinned requirements, and verifies `torch.cuda.is_available()`.
 
+Prefetching is the only download path the default configuration permits, and it
+still requires `--download-models`. `start` never loads weights, and a request
+naming an AirLLM model that was not prefetched is refused with an error naming
+this remedy rather than fetching gigabytes from Hugging Face. The two explicit opt-ins are a prefetch
+(`install airllm --download-models`) and an on-demand load: either
+`INFERENCE_AUTO_LOAD_MODELS=true` for every request, or
+`POST /v1/providers/airllm/models/<model_id>/load` for one model.
+
 ```bash
 # Start and check the Colibri engine on 127.0.0.1:8000.
 .venv/Scripts/python scripts/engines.py start colibri
 .venv/Scripts/python scripts/engines.py status colibri
 
 # AirLLM is in-process: this starts the Python service on 127.0.0.1:8098.
-# Starting it does not load weights; the first inference request does.
+# Starting it does not load weights, and unprefetched models are refused
+# unless INFERENCE_AUTO_LOAD_MODELS=true is set.
 .venv/Scripts/python scripts/engines.py start airllm
 .venv/Scripts/python scripts/engines.py status airllm
 
@@ -188,6 +197,13 @@ environment variables only fill values that are absent. Copy `.env.example` to
 `.env` for the first start, then manage runtime settings through
 `/v1/admin/config` or by recreating the database.
 
+Stored documents carry a `config_version`. A version 1 document was written while
+`auto_load_models` still defaulted to `true`, so that stored value recorded a
+default rather than a decision: it is dropped once on the first read after the
+upgrade, the environment (or the new `false` default) decides the setting, and the
+upgraded document is written back. A value chosen through `/v1/admin/config` is
+kept from then on. The service logs the one-time re-derivation.
+
 Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
@@ -206,7 +222,7 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_SERVICE_NAME` | `python-inference` | Name reported by `/v1/health` |
 | `INFERENCE_MODEL_CACHE_TTL_SECONDS` | `30` | Model-list cache |
 | `INFERENCE_PROVIDER_HEALTH_CACHE_SECONDS` | `2` | Provider health-report cache; concurrent probes share one request |
-| `INFERENCE_AUTO_LOAD_MODELS` | `true` | Load a NOT_LOADED model before inference |
+| `INFERENCE_AUTO_LOAD_MODELS` | `false` | Opt in to loading a NOT_LOADED model before inference; an AirLLM load can download multi-gigabyte weights |
 | `INFERENCE_EXPOSE_METRICS` | `true` | Enable `GET /v1/metrics` |
 | `INFERENCE_CORS_ALLOWED_ORIGINS` | `[]` | JSON array of allowed origins; empty leaves CORS disabled |
 | `INFERENCE_ADMISSION_QUEUE_DEPTH` | `2` | Waiters allowed behind a busy engine before `429` |
@@ -756,6 +772,12 @@ No contract, service or API change is required.
   contradict the actual backend (see [Live engine validation](#live-engine-validation)).
 - Colibri tool calling is opt-in per model (`INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`);
   streaming tool calls are rejected rather than half-parsed.
+- AirLLM weights are not pinned to a Hugging Face commit. AirLLM 4.0.1 exposes no
+  revision hook, so both the prefetch and a load from a repository id resolve the
+  branch head at that moment. Prefetched snapshots are reused from `HF_HOME`, and
+  Hugging Face verifies the per-file checksums it downloaded, but pinning to a
+  commit would require loading from a local snapshot path instead of a repository
+  id.
 - Authentication is opt-in and has no rate limiting; enable it and keep the service
   behind the .NET application or a trusted network. The SQLite file contains provider
   secrets and key hashes, so protect it like a credential store.

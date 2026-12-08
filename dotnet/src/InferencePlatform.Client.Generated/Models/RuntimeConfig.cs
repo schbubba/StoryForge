@@ -77,7 +77,7 @@ namespace InferencePlatform.Generated.Models
             AdmissionQueueDepth = 2;
             AdmissionRetryAfterSeconds = 5.0;
             AdmissionWaitSeconds = 5.0;
-            AutoLoadModels = true;
+            AutoLoadModels = false;
             ExposeMetrics = true;
             MaxRequestBytes = 1048576;
             ModelCacheTtlSeconds = 30.0;
