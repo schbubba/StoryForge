@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using InferencePlatform.Contracts;
@@ -145,6 +146,80 @@ public sealed class StreamingTests
             () => TestClient.CollectAsync(client.StreamAsync(SimpleRequest())));
 
         Assert.Contains("idle", exception.Message);
+    }
+
+    [Fact]
+    public async Task Metadata_frame_keys_and_values_reach_the_event()
+    {
+        var (client, handler) = TestClient.Create();
+        handler.EventStream(
+            HttpStatusCode.OK,
+            TestClient.Sse(
+                ("metadata", """{"type":"metadata","request_id":"req_s","provider_id":"mock","model_id":"mock-7b","metadata":{"selected_by":"router","fallback":false,"score":0.75},"contract_version":"1.0.0"}"""),
+                ("delta", """{"type":"delta","request_id":"req_s","index":1,"delta":"Hi"}"""),
+                ("done", """{"type":"done","request_id":"req_s","index":2,"finish_reason":"stop"}""")));
+
+        var events = await TestClient.CollectAsync(client.StreamAsync(SimpleRequest()));
+
+        Assert.Equal("router", events[0].Metadata["selected_by"].GetString());
+        Assert.False(events[0].Metadata["fallback"].GetBoolean());
+        Assert.Equal(0.75, events[0].Metadata["score"].GetDouble());
+        Assert.Empty(events[1].Metadata);
+    }
+
+    [Fact]
+    public async Task A_stalled_error_body_times_out_within_the_request_budget()
+    {
+        var (client, handler) = TestClient.Create(options =>
+            options.RequestTimeout = TimeSpan.FromMilliseconds(150));
+        var content = new StreamContent(new NeverEndingStream());
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        handler.Content(HttpStatusCode.InternalServerError, content);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        // Without a bounded error-body read this only ends when the caller's
+        // safety cancellation fires, as an OperationCanceledException.
+        var elapsed = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            TestClient.CollectAsync(client.StreamAsync(SimpleRequest(), cancellation.Token)));
+
+        Assert.True(
+            elapsed.Elapsed < TimeSpan.FromSeconds(2),
+            $"the 150 ms budget took {elapsed.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task A_stalled_wrong_media_type_body_times_out_within_the_request_budget()
+    {
+        var (client, handler) = TestClient.Create(options =>
+            options.RequestTimeout = TimeSpan.FromMilliseconds(150));
+        var content = new StreamContent(new NeverEndingStream());
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        handler.Content(HttpStatusCode.OK, content);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var elapsed = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            TestClient.CollectAsync(client.StreamAsync(SimpleRequest(), cancellation.Token)));
+
+        Assert.True(
+            elapsed.Elapsed < TimeSpan.FromSeconds(2),
+            $"the 150 ms budget took {elapsed.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_during_an_error_body_read_propagates()
+    {
+        var (client, handler) = TestClient.Create(options =>
+            options.RequestTimeout = TimeSpan.FromSeconds(30));
+        var content = new StreamContent(new NeverEndingStream());
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        handler.Content(HttpStatusCode.InternalServerError, content);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+
+        // A caller cancellation must not be relabelled as a timeout.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            TestClient.CollectAsync(client.StreamAsync(SimpleRequest(), cancellation.Token)));
     }
 
     [Fact]

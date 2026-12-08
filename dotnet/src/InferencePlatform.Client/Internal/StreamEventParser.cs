@@ -108,6 +108,12 @@ internal static class StreamEventParser
                     PricingModel = wire.Usage.PricingModel,
                 },
             Error = wire.Error is null ? null : ParseError(wire.Error, requestId),
+            Metadata = wire.Metadata is null
+                ? new Dictionary<string, JsonElement>()
+                : wire.Metadata.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value.Clone(),
+                    StringComparer.Ordinal),
             CreatedAt = wire.CreatedAt,
             ContractVersion = wire.ContractVersion ?? InferenceContract.Version,
         };

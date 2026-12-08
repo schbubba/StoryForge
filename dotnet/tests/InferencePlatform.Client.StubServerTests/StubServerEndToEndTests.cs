@@ -122,6 +122,8 @@ public sealed class StubServerEndToEndTests
             new[] { StreamEventKind.Metadata, StreamEventKind.Delta, StreamEventKind.Delta, StreamEventKind.Done },
             events.Select(item => item.Kind));
         Assert.Equal("hello world", string.Concat(events.Select(item => item.Delta)));
+        Assert.Equal("stub-engine", events[0].Metadata["engine"].GetString());
+        Assert.Equal("direct", events[0].Metadata["route"].GetString());
         Assert.Equal(FinishReason.Stop, events[^1].FinishReason);
         Assert.Equal(4, events[^1].Usage!.TotalTokens);
         Assert.True(server.StreamFinished);
@@ -130,6 +132,39 @@ public sealed class StubServerEndToEndTests
         Assert.Equal("/v1/inference/stream", request.Path);
         Assert.Contains("text/event-stream", request.Accept);
         Assert.Contains("\"model\":\"stub-7b\"", request.Body);
+    }
+
+    [Fact]
+    public async Task A_streaming_error_body_that_stalls_times_out()
+    {
+        await using var server = await StubInferenceServer.StartAsync();
+        server.StallErrorBody = true;
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var client = new InferenceServiceClient(
+            http,
+            new InferenceServiceOptions
+            {
+                BaseAddress = server.BaseAddress,
+                RequestTimeout = TimeSpan.FromMilliseconds(250),
+                StreamIdleTimeout = TimeSpan.FromSeconds(10),
+            });
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        try
+        {
+            var exception = await Assert.ThrowsAsync<TimeoutException>(async () =>
+            {
+                await foreach (var _ in client.StreamAsync(SimpleRequest(), cancellation.Token))
+                {
+                }
+            });
+
+            Assert.Contains("error body", exception.Message);
+        }
+        finally
+        {
+            server.ReleaseStalledError();
+        }
     }
 
     [Fact]

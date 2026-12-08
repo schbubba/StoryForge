@@ -224,6 +224,22 @@ public sealed class OpenApiContractTests
     }
 
     [Fact]
+    public void The_stream_event_mirror_round_trips_metadata()
+    {
+        var published = Schemas.GetProperty("StreamEvent").GetProperty("properties");
+        Assert.True(published.TryGetProperty("metadata", out _));
+
+        var streamEvent = StreamEventParser.Parse(
+            new SseFrame(
+                "metadata",
+                """{"type":"metadata","request_id":"req_meta","metadata":{"route":"primary","attempt":2}}"""),
+            fallbackRequestId: null);
+
+        Assert.Equal("primary", streamEvent.Metadata["route"].GetString());
+        Assert.Equal(2, streamEvent.Metadata["attempt"].GetInt32());
+    }
+
+    [Fact]
     public void Generated_models_do_not_include_schemas_the_document_does_not_publish()
     {
         var published = Schemas.EnumerateObject().Select(schema => schema.Name).ToHashSet(StringComparer.Ordinal);

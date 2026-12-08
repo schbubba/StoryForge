@@ -49,6 +49,13 @@ public sealed record InferenceStreamEvent
     /// <summary>Set on the terminal <see cref="StreamEventKind.Error"/> frame.</summary>
     public ServiceError? Error { get; init; }
 
+    /// <summary>
+    /// Provider selection and provenance keys from the metadata frame; empty on
+    /// the other frames.
+    /// </summary>
+    public IReadOnlyDictionary<string, JsonElement> Metadata { get; init; } =
+        new Dictionary<string, JsonElement>();
+
     public DateTimeOffset? CreatedAt { get; init; }
     public required string ContractVersion { get; init; }
 }
