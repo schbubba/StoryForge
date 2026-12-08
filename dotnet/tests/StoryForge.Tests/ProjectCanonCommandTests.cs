@@ -176,6 +176,57 @@ public sealed class ProjectCanonCommandTests
     }
 
     [Fact]
+    public async Task Rejects_approving_a_second_fact_that_supersedes_the_same_fact()
+    {
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            await NewProjectAsync(root);
+            await command.ProposeAsync(
+                "demo",
+                "base",
+                new CanonFactEdit("Mara worked nights.", "Mara", "outline"),
+                TextWriter.Null);
+            await command.ApproveAsync("demo", "base", null, TextWriter.Null);
+            await command.ProposeAsync(
+                "demo",
+                "first",
+                new CanonFactEdit(
+                    "Mara worked nights for a year.",
+                    "Mara",
+                    "outline",
+                    SupersedesId: "base"),
+                TextWriter.Null);
+            await command.ApproveAsync("demo", "first", null, TextWriter.Null);
+            await command.ProposeAsync(
+                "demo",
+                "second",
+                new CanonFactEdit(
+                    "Mara worked nights for two years.",
+                    "Mara",
+                    "outline",
+                    SupersedesId: "base"),
+                TextWriter.Null);
+
+            var exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => command.ApproveAsync("demo", "second", null, TextWriter.Null));
+
+            Assert.Contains("'first'", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("'second'", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("'base'", exception.Message, StringComparison.Ordinal);
+            Assert.False(
+                (await NewStore(root).LoadStoryBibleAsync("demo"))
+                    .GetCanonFact("second")
+                    .IsApproved);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_a_duplicate_fact_id()
     {
         var root = NewRoot();
