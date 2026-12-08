@@ -490,6 +490,55 @@ public sealed class SqliteProjectStoreTests
         }
     }
 
+    [Fact]
+    public async Task Ignores_a_stale_staging_directory_when_listing()
+    {
+        // Creation stages into .tmp-<guid> and renames; a kill in between leaves
+        // an initialized database there.
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var created = await store.CreateAsync("demo", "Demo");
+            var staging = Path.Combine(root, $".tmp-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(staging);
+            File.Copy(created.DatabasePath, Path.Combine(staging, ProjectDatabase.FileName));
+
+            var listed = await store.ListAsync();
+
+            var project = Assert.Single(listed);
+            Assert.Equal("demo", project.Project.Id);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_corrupt_database_in_a_valid_project_still_fails_the_listing()
+    {
+        // A valid id is a project; damage there is reported, never skipped.
+        var root = NewRoot();
+        try
+        {
+            var broken = Path.Combine(root, "broken");
+            Directory.CreateDirectory(broken);
+            await File.WriteAllTextAsync(
+                Path.Combine(broken, ProjectDatabase.FileName), "not a database");
+            var store = NewStore(root);
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.ListAsync());
+
+            Assert.Contains("broken", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static SqliteProjectStore NewStore(string root) =>
         new(new ProjectStoreOptions { Directory = root }, new FixedTimeProvider(SampleData.Now));
 
