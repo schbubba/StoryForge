@@ -75,9 +75,16 @@ python -m venv .venv
 # macOS/Linux:        .venv/bin/python     -m pip install -e ".[dev]"
 
 .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8080
-# or
+# or, which binds INFERENCE_HOST / INFERENCE_PORT
 .venv/Scripts/python -m inference.main
 ```
+
+A non-loopback bind is a network service: startup is refused unless
+`INFERENCE_AUTH_ENABLED=true`, and while authentication is off the service also
+refuses requests from any client that is not on this machine. Keep the uvicorn
+`--host` flag and `INFERENCE_HOST` in agreement; only the setting can be checked
+at startup. Peer addresses come from the socket, so leave `--forwarded-allow-ips`
+unset: it would let a client claim a loopback peer.
 
 Run the tests:
 
@@ -209,7 +216,7 @@ Infrastructure values stay in the environment and are never stored:
 | Variable | Default | Meaning |
 |---|---|---|
 | `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes; empty keeps environment-only mode |
-| `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address |
+| `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address; a non-loopback host requires authentication or startup is refused |
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
@@ -266,7 +273,15 @@ Back up the file if the configuration and keys matter to you. A corrupt or inval
 stored document fails startup with the offending setting named; fix it through the
 admin API or restore the file. `data/` is ignored by Git.
 
-Authentication is opt-in. With `INFERENCE_AUTH_ENABLED=true` and an empty key table,
+Authentication is opt-in, but the bind address is coupled to it: a host other than
+`127.0.0.1`, `::1` or `localhost` - including a machine's LAN hostname - makes the
+service a network service, so startup is refused unless `INFERENCE_AUTH_ENABLED=true`,
+and a warning is logged when it does start. Independently of the setting, authentication-off requests from a client
+whose address is not loopback are refused with `403 forbidden`, so a launcher that
+binds wide by accident is not silently exposed. Loopback keeps the anonymous
+default.
+
+With `INFERENCE_AUTH_ENABLED=true` and an empty key table,
 set `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) for the first start.
 The token is stored only as a SHA-256 hash and can be used as an admin Bearer token.
 Once any key exists the bootstrap value is ignored; create further keys through the
@@ -277,10 +292,14 @@ API; keep a recovery key or remove the database after backing it up.
 Keys carry scopes: `read` (providers, models, capabilities, metrics),
 `inference` (read plus inference, streaming, load and unload), and `admin`
 (everything, including configuration and key management). `GET /v1/health` remains
-public for liveness probes. Missing, unknown and revoked tokens all return the same
-`401 unauthorized` envelope with `WWW-Authenticate: Bearer`; an authenticated key
-without the required scope gets `403 forbidden`. Tokens are returned once when a key
-is created and are never logged or exposed again.
+public for liveness probes from this machine; while authentication is off, a probe
+from a non-loopback client is refused like every other request. There is no separate
+static `INFERENCE_API_TOKEN`: the scoped keys replace it.
+
+Missing, unknown and revoked tokens all return the same `401 unauthorized` envelope
+with `WWW-Authenticate: Bearer`; an authenticated key without the required scope gets
+`403 forbidden`. Tokens are returned once when a key is created and are never logged
+or exposed again.
 
 The reusable .NET client sends a configured `StoryForge:Inference:BearerToken` as
 `Authorization: Bearer <token>` on every request, so StoryForge works unchanged when
@@ -778,9 +797,13 @@ No contract, service or API change is required.
   Hugging Face verifies the per-file checksums it downloaded, but pinning to a
   commit would require loading from a local snapshot path instead of a repository
   id.
-- Authentication is opt-in and has no rate limiting; enable it and keep the service
-  behind the .NET application or a trusted network. The SQLite file contains provider
-  secrets and key hashes, so protect it like a credential store.
+- Authentication is opt-in and there is no request-rate limiter. A non-loopback bind
+  is refused without authentication and remote clients are refused while it is off, but
+  any local process still shares the machine's quota. A limiter is deliberately not
+  built: its identity (API key or client address) and limits are a product decision,
+  and admission control already caps concurrent generations. Keep the service behind the
+  .NET application or a trusted network. The SQLite file contains provider secrets and
+  key hashes, so protect it like a credential store.
 - Runtime configuration is applied at startup. The admin API persists changes but
   reports `restart_required: true`.
 - The .NET client attaches a key only when `StoryForge:Inference:BearerToken` is set;

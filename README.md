@@ -195,8 +195,9 @@ defines the gates; the detailed branch workflow is in the
 ## Known limitations
 
 - The service is intended as an internal sidecar. Authentication is opt-in - Bearer
-  keys with read, inference and admin scopes, off by default - and there is no rate
-  limiting, so it must not be exposed directly.
+  keys with read, inference and admin scopes, off by default - but a non-loopback bind
+  is refused without it. There is no rate limiting, so keep it behind the .NET
+  application or a trusted network rather than exposing it directly.
 - AirLLM and Colibri live coverage is limited to the models and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
 - Inference-time model loading is off by default (`INFERENCE_AUTO_LOAD_MODELS=false`):
