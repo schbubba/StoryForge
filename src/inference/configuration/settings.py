@@ -164,6 +164,13 @@ class PricingSettings(BaseSettings):
         return None
 
 
+#: Levels the service accepts. ``NOTSET`` is valid for Python logging but has no
+#: uvicorn entry; ``main`` translates it before starting the server.
+LOG_LEVELS: frozenset[str] = frozenset(
+    {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
+)
+
+
 class ServiceSettings(BaseSettings):
     """Service-level configuration."""
 
@@ -235,8 +242,7 @@ class ServiceSettings(BaseSettings):
     @classmethod
     def _log_level(cls, value: str) -> str:
         normalised = value.strip().upper()
-        allowed = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
-        if normalised not in allowed:
-            raise ValueError(f"log_level must be one of {sorted(allowed)}")
+        if normalised not in LOG_LEVELS:
+            raise ValueError(f"log_level must be one of {sorted(LOG_LEVELS)}")
         return normalised
 

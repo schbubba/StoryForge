@@ -34,6 +34,7 @@ from .monitoring.logging import (
     clear_log_context,
     configure_logging,
     get_logger,
+    uvicorn_log_level,
 )
 from .providers.base import InferenceProvider
 from .security import AuthService
@@ -390,7 +391,7 @@ def main() -> None:  # pragma: no cover - process entrypoint
         "inference.main:app",
         host=settings.host,
         port=settings.port,
-        log_level=settings.log_level.lower(),
+        log_level=uvicorn_log_level(settings.log_level),
     )
 
 
