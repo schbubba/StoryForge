@@ -464,6 +464,33 @@ public sealed class WebCommandTests
         }
     }
 
+    [Fact]
+    public async Task Rejects_a_diff_above_the_line_limit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var many = string.Join(
+                '\n', Enumerable.Repeat("line", ArtifactDiff.MaxLines + 1));
+            var fixture = await CreateFixtureAsync(root, many, many + "\nmore");
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+
+            var response = await client.GetAsync(
+                "/api/projects/demo/diff?artifact=episode-draft&from=1&to=2");
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Contains(
+                "too large",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
     [Theory]
     [InlineData("127.0.0.1", true)]
     [InlineData("localhost", true)]
@@ -473,7 +500,10 @@ public sealed class WebCommandTests
     public void Only_loopback_hosts_are_accepted(string host, bool expected) =>
         Assert.Equal(expected, WebCommand.IsLoopback(host));
 
-    private static async Task<Fixture> CreateFixtureAsync(string root)
+    private static async Task<Fixture> CreateFixtureAsync(
+        string root,
+        string? versionOneText = null,
+        string? versionTwoText = null)
     {
         var clock = new FixedTimeProvider(Now);
         var projects = new SqliteProjectStore(new ProjectStoreOptions { Directory = root }, clock);
@@ -532,8 +562,8 @@ public sealed class WebCommandTests
         var content = new FakeContent(
             new()
             {
-                [("episode-draft", 1)] = "line one\nline two",
-                [("episode-draft", 2)] = "line one\nline three",
+                [("episode-draft", 1)] = versionOneText ?? "line one\nline two",
+                [("episode-draft", 2)] = versionTwoText ?? "line one\nline three",
             },
             report);
         return new Fixture(projects, stored, content, clock);

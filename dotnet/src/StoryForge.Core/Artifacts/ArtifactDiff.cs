@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -56,10 +57,29 @@ public sealed record StructuredDiff(
 /// </summary>
 /// <remarks>
 /// The result depends only on the two inputs. There is no model call, no
-/// timestamps and no culture-sensitive formatting.
+/// timestamps and no culture-sensitive formatting. Both a text diff and a word
+/// diff refuse input above <see cref="MaxInputChars"/>, <see cref="MaxLines"/> or
+/// <see cref="MaxPairs"/> so a large artifact cannot exhaust memory. The storage
+/// layer refuses a text file above its own byte limit before it is read, so the
+/// character cap here bounds the comparison itself, not the file read.
 /// </remarks>
 public static class ArtifactDiff
 {
+    /// <summary>Longest accepted input text, in characters, on either side.</summary>
+    public const int MaxInputChars = 1024 * 1024;
+
+    /// <summary>Most accepted lines, on either side of a text diff.</summary>
+    public const int MaxLines = 20_000;
+
+    /// <summary>Most accepted words, on either side of a word diff.</summary>
+    public const int MaxWords = 20_000;
+
+    /// <summary>
+    /// Largest accepted comparison table. A full table of this many int cells is
+    /// 16 MB; above it the diff is refused instead of allocating it.
+    /// </summary>
+    public const int MaxPairs = 4_000_000;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = false,
@@ -71,8 +91,12 @@ public static class ArtifactDiff
         ArgumentNullException.ThrowIfNull(oldText);
         ArgumentNullException.ThrowIfNull(newText);
 
+        EnsureWithinLimits(oldText, newText);
         var oldLines = SplitLines(oldText);
         var newLines = SplitLines(newText);
+        EnsureCountsWithinLimit(
+            oldLines.Length, newLines.Length, "lines", "line", MaxLines);
+        EnsureTableWithinLimit(oldLines.Length, newLines.Length, "lines", "cells");
         var table = LongestCommonSubsequence(oldLines, newLines);
         var lines = new List<DiffLine>(oldLines.Length + newLines.Length);
         var added = 0;
@@ -120,8 +144,12 @@ public static class ArtifactDiff
         ArgumentNullException.ThrowIfNull(oldText);
         ArgumentNullException.ThrowIfNull(newText);
 
+        EnsureWithinLimits(oldText, newText);
         var oldWords = SplitWords(oldText);
         var newWords = SplitWords(newText);
+        EnsureCountsWithinLimit(
+            oldWords.Length, newWords.Length, "words", "word", MaxWords);
+        EnsureTableWithinLimit(oldWords.Length, newWords.Length, "words", "pairs");
         var table = LongestCommonSubsequence(oldWords, newWords);
         var text = new StringBuilder();
         var oldIndex = 0;
@@ -227,6 +255,66 @@ public static class ArtifactDiff
         using var newDocument = JsonDocument.Parse(newJson);
         return Structure(oldDocument.RootElement, newDocument.RootElement);
     }
+
+    /// <summary>
+    /// Refuses input whose text alone is above the character limit, before any
+    /// line or word split.
+    /// </summary>
+    private static void EnsureWithinLimits(string oldText, string newText)
+    {
+        var longest = Math.Max(oldText.Length, newText.Length);
+        if (longest <= MaxInputChars)
+        {
+            return;
+        }
+
+        throw new InvalidDataException(
+            $"Diff is too large: input is {Number(longest)} characters; "
+            + $"the character limit is {Number(MaxInputChars)}.");
+    }
+
+    /// <summary>Refuses a side with more lines or words than its limit.</summary>
+    private static void EnsureCountsWithinLimit(
+        int oldCount,
+        int newCount,
+        string noun,
+        string limitNoun,
+        int limit)
+    {
+        var largest = Math.Max(oldCount, newCount);
+        if (largest <= limit)
+        {
+            return;
+        }
+
+        throw new InvalidDataException(
+            $"Diff is too large: {Number(largest)} {noun} exceeds "
+            + $"the {limitNoun} limit of {Number(limit)}.");
+    }
+
+    /// <summary>
+    /// Refuses a comparison table above <see cref="MaxPairs"/> cells, which is
+    /// what bounds the memory a diff can allocate.
+    /// </summary>
+    private static void EnsureTableWithinLimit(
+        int oldCount,
+        int newCount,
+        string noun,
+        string unit)
+    {
+        var pairs = (long)(oldCount + 1) * (newCount + 1);
+        if (pairs <= MaxPairs)
+        {
+            return;
+        }
+
+        throw new InvalidDataException(
+            $"Diff is too large: {Number(oldCount)} x {Number(newCount)} {noun} "
+            + $"needs {Number(pairs)} {unit}; the limit is {Number(MaxPairs)}.");
+    }
+
+    private static string Number(long value) =>
+        value.ToString("N0", CultureInfo.InvariantCulture);
 
     private static string[] SplitWords(string text) =>
         text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);

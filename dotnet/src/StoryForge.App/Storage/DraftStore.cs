@@ -786,11 +786,15 @@ public sealed partial class DraftStore
             : directory + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(directory, file.FileName));
 
-        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-            ? await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)
-            : throw new ArgumentException(
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
                 $"'{file.FileName}' is not inside draft record '{recordId}'.",
                 nameof(file));
+        }
+
+        ArtifactTextLimit.EnsureFileSize(path);
+        return await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

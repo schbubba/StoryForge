@@ -484,6 +484,7 @@ public sealed class RevisionStore
                 $"Revision '{request.RevisionId}' is missing '{ArtifactFileName}'.");
         }
 
+        ArtifactTextLimit.EnsureFileSize(textPath);
         var text = await File.ReadAllTextAsync(textPath, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(
             ArtifactContentHash.OfText(text), request.ContentHash, StringComparison.Ordinal))

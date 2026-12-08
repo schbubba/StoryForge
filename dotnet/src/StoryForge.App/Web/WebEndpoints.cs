@@ -182,6 +182,14 @@ internal static class WebEndpoints
                     return Results.NotFound(new { error = exception.Message });
                 }
 
+                if (ArtifactTypes.IsMedia(fromNode.ArtifactType)
+                    || string.Equals(
+                        fromNode.ArtifactType, ArtifactTypes.Media, StringComparison.Ordinal))
+                {
+                    return Results.UnprocessableEntity(
+                        new { error = $"Artifact '{artifact}' is media and cannot be diffed." });
+                }
+
                 ProjectArtifactContent fromContent;
                 ProjectArtifactContent toContent;
                 try
@@ -235,7 +243,16 @@ internal static class WebEndpoints
                     });
                 }
 
-                var text = ArtifactDiff.Text(fromContent.Text, toContent.Text);
+                TextDiff text;
+                try
+                {
+                    text = ArtifactDiff.Text(fromContent.Text, toContent.Text);
+                }
+                catch (InvalidDataException exception)
+                {
+                    return Results.UnprocessableEntity(new { error = exception.Message });
+                }
+
                 return Results.Ok(new
                 {
                     artifact,

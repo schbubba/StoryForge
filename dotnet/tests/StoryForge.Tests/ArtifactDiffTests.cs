@@ -101,6 +101,75 @@ public sealed class ArtifactDiffTests
         Assert.Equal(2, diff.Changes.Count);
     }
 
+    [Fact]
+    public void Text_diff_rejects_an_input_above_the_character_limit()
+    {
+        var big = new string('a', ArtifactDiff.MaxInputChars + 1);
+
+        var exception = Assert.Throws<InvalidDataException>(
+            () => ArtifactDiff.Text(big, "one"));
+
+        Assert.Contains("too large", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("character limit", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Text_diff_rejects_more_lines_than_the_line_limit()
+    {
+        var many = string.Join('\n', Enumerable.Repeat("line", ArtifactDiff.MaxLines + 1));
+
+        var exception = Assert.Throws<InvalidDataException>(
+            () => ArtifactDiff.Text(many, "one"));
+
+        Assert.Contains("too large", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("line limit", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Text_diff_rejects_a_line_pair_above_the_table_limit()
+    {
+        var side = string.Join(
+            '\n', Enumerable.Range(0, 3_000).Select(index => $"line {index}"));
+
+        var exception = Assert.Throws<InvalidDataException>(
+            () => ArtifactDiff.Text(side, side + "\nmore"));
+
+        Assert.Contains("too large", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cells", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Inline_diff_rejects_a_word_pair_above_the_table_limit()
+    {
+        var words = string.Join(' ', Enumerable.Repeat("word", 3_000));
+
+        var exception = Assert.Throws<InvalidDataException>(
+            () => ArtifactDiff.Inline(words, words + " more"));
+
+        Assert.Contains("too large", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("words", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Text_diff_accepts_input_at_the_line_limit()
+    {
+        var many = string.Join('\n', Enumerable.Repeat("line", ArtifactDiff.MaxLines));
+
+        var diff = ArtifactDiff.Text(many, "one");
+
+        Assert.Equal(ArtifactDiff.MaxLines, diff.Removed);
+    }
+
+    [Fact]
+    public void Text_diff_accepts_input_at_the_character_limit()
+    {
+        var longest = new string('a', ArtifactDiff.MaxInputChars);
+
+        var diff = ArtifactDiff.Text(longest, "b");
+
+        Assert.True(diff.HasChanges);
+    }
+
     private static EpisodeOutline Outline(string objective) =>
         new()
         {
