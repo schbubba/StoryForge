@@ -53,7 +53,9 @@ public sealed class ValidateCommand
 
         if (result.IsValid)
         {
-            await output.WriteLineAsync($"title: {result.Brief!.Title}").ConfigureAwait(false);
+            await output.WriteLineAsync(
+                    $"title: {TerminalText.Sanitize(result.Brief!.Title, singleLine: true)}")
+                .ConfigureAwait(false);
             await output.WriteLineAsync(
                     $"prompt: {result.PromptCharacters} characters "
                     + $"(limit {EpisodePromptBuilder.MaxPromptCharacters})")
@@ -64,7 +66,11 @@ public sealed class ValidateCommand
 
         foreach (var error in result.Errors)
         {
-            await output.WriteLineAsync($"  {error.Field}: {error.Message}").ConfigureAwait(false);
+            // The message quotes the brief's own values, which may carry a sequence.
+            await output.WriteLineAsync(
+                    $"  {TerminalText.Sanitize(error.Field, singleLine: true)}: "
+                    + TerminalText.Sanitize(error.Message, singleLine: true))
+                .ConfigureAwait(false);
         }
 
         var noun = result.Errors.Count == 1 ? "error" : "errors";

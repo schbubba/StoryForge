@@ -42,6 +42,37 @@ public sealed class RateCommandTests
     }
 
     [Fact]
+    public async Task Prints_notes_with_a_control_sequence_as_inert_text()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = Store(root);
+            var stored = await SaveAsync(store);
+            var output = new StringWriter();
+
+            await new RateCommand(store).ExecuteAsync(
+                stored.Record.Id,
+                3,
+                "clear\u001b[2J\u001b]52;c;ZXZpbA==\u0007 safe\rSPOOFED",
+                output);
+
+            var report = output.ToString();
+            Assert.DoesNotContain('\u001b', report);
+            Assert.DoesNotContain('\u0007', report);
+            Assert.DoesNotContain("safe\rSPOOFED", report, StringComparison.Ordinal);
+            Assert.Contains(
+                "notes: clear[2J]52;c;ZXZpbA== safe SPOOFED",
+                report,
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Reports_scope_and_lineage_when_rating_a_project_draft()
     {
         var root = NewRoot();

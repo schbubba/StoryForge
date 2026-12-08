@@ -105,11 +105,15 @@ public sealed class DoctorCommand
             return 4;
         }
 
+        // The service describes itself; treat its text as untrusted output.
         await output.WriteLineAsync(
-                $"service: {health.Service} {health.Version}").ConfigureAwait(false);
+                $"service: {TerminalText.Sanitize(health.Service, singleLine: true)} "
+                + TerminalText.Sanitize(health.Version, singleLine: true))
+            .ConfigureAwait(false);
         await output.WriteLineAsync($"status: {health.Status}").ConfigureAwait(false);
         await output.WriteLineAsync(
-                $"contract: {health.ContractVersion}").ConfigureAwait(false);
+                $"contract: {TerminalText.Sanitize(health.ContractVersion, singleLine: true)}")
+            .ConfigureAwait(false);
 
         var effectiveBriefPath = briefPath ?? (smoke ? DefaultSmokeBriefPath : null);
         EpisodeBrief? brief = null;
@@ -117,7 +121,9 @@ public sealed class DoctorCommand
         {
             brief = await BriefFile.ReadAsync(effectiveBriefPath, cancellationToken)
                 .ConfigureAwait(false);
-            await output.WriteLineAsync($"brief: {brief.Title}").ConfigureAwait(false);
+            await output.WriteLineAsync(
+                    $"brief: {TerminalText.Sanitize(brief.Title, singleLine: true)}")
+                .ConfigureAwait(false);
         }
 
         // Planning is the first request and carries the outline allowance, so

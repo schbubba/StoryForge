@@ -39,16 +39,21 @@ public sealed class RateCommand
         await output.WriteLineAsync(
                 $"rated {stored.Rating.Score.ToString(CultureInfo.InvariantCulture)}: {stored.RecordPath}")
             .ConfigureAwait(false);
-        await output.WriteLineAsync(
-                $"scope: project={summary.ProjectId ?? "-"} episode={summary.EpisodeId ?? "-"} "
-                + $"artifact={summary.ArtifactType ?? "-"} "
-                + $"identity={ArtifactReference.Format(summary.ArtifactId, summary.ArtifactVersion)} "
-                + $"parent={ArtifactReference.Format(summary.ParentArtifactId, summary.ParentArtifactVersion)}")
+        var scope = $"scope: project={summary.ProjectId ?? "-"} "
+            + $"episode={summary.EpisodeId ?? "-"} "
+            + $"artifact={summary.ArtifactType ?? "-"} "
+            + $"identity={ArtifactReference.Format(summary.ArtifactId, summary.ArtifactVersion)} "
+            + $"parent={ArtifactReference.Format(summary.ParentArtifactId, summary.ParentArtifactVersion)}";
+        await output.WriteLineAsync(TerminalText.Sanitize(scope, singleLine: true))
             .ConfigureAwait(false);
 
         if (stored.Rating.Notes is not null)
         {
-            await output.WriteLineAsync($"notes: {stored.Rating.Notes}").ConfigureAwait(false);
+            // The notes are the author's own text but travel through a record that
+            // a shared drafts directory makes untrusted.
+            await output.WriteLineAsync(
+                    $"notes: {TerminalText.Sanitize(stored.Rating.Notes)}")
+                .ConfigureAwait(false);
         }
 
         return 0;

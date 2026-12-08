@@ -6,6 +6,34 @@ namespace StoryForge.Tests;
 public sealed class ValidateCommandTests
 {
     [Fact]
+    public async Task Prints_a_control_sequence_in_a_term_as_inert_text()
+    {
+        var briefPath = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(
+            briefPath,
+            "{ \"title\": \"Solo\", \"premise\": \"One room.\", "
+            + "\"bannedTerms\": [\"evil\\u001b[2J\"], "
+            + "\"requiredMentions\": [\"evil\\u001b[2J\"] }");
+        try
+        {
+            var output = new StringWriter();
+
+            var exitCode = await new ValidateCommand(new BriefValidator())
+                .ExecuteAsync(briefPath, output);
+
+            Assert.Equal(3, exitCode);
+            var report = output.ToString();
+            Assert.DoesNotContain('\u001b', report);
+            Assert.Contains("evil[2J", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+        }
+    }
+
+    [Fact]
     public async Task Reports_every_bad_field_with_its_path()
     {
         var briefPath = await WriteBriefAsync(
