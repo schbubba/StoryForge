@@ -32,8 +32,17 @@ public static class ServiceCollectionExtensions
                 // or text/event-stream for the stream route). A default here would be
                 // sent in addition to the builder's value, duplicating the header.
                 client.Timeout = Timeout.InfiniteTimeSpan;
-            });
+            })
+            .ConfigurePrimaryHttpMessageHandler(CreatePrimaryHandler);
     }
+
+    /// <summary>
+    /// Creates the primary handler for the inference client. Redirects are not
+    /// followed: the contract never needs one, and following it would re-send the
+    /// prompt body to whatever origin the service names.
+    /// </summary>
+    public static HttpClientHandler CreatePrimaryHandler() =>
+        new() { AllowAutoRedirect = false };
 
     /// <summary>Registers the client, configuring its options in place.</summary>
     public static IHttpClientBuilder AddInferenceServiceClient(
