@@ -29,6 +29,14 @@ public sealed partial class DraftStore
     private const string RecordFileName = "record.json";
     private const string PlanStageFileName = "plan-stage.json";
 
+    /// <summary>Owner-only mode for a record directory on Unix.</summary>
+    private const UnixFileMode OwnerDirectoryMode =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    /// <summary>Owner-only mode for an artifact file on Unix.</summary>
+    private const UnixFileMode OwnerFileMode =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -182,7 +190,7 @@ public sealed partial class DraftStore
         var now = _clock.GetUtcNow();
         var directory = UniqueDirectory(now, provenance.RequestId);
         var staging = directory + ".tmp-" + Guid.NewGuid().ToString("N");
-        System.IO.Directory.CreateDirectory(staging);
+        CreateOwnerOnlyDirectory(staging);
 
         try
         {
@@ -190,7 +198,7 @@ public sealed partial class DraftStore
                 .ConfigureAwait(false);
 
             var stagePath = Path.Combine(staging, PlanStageFileName);
-            await File.WriteAllTextAsync(
+            await WriteOwnerOnlyTextAsync(
                     stagePath,
                     JsonSerializer.Serialize(ToStageDocument(provenance), JsonOptions),
                     cancellationToken)
@@ -323,12 +331,13 @@ public sealed partial class DraftStore
 
         var now = _clock.GetUtcNow();
         var directory = planStage?.Directory ?? UniqueDirectory(now, draft.RequestId);
-        System.IO.Directory.CreateDirectory(directory);
+        CreateOwnerOnlyDirectory(directory);
 
         var textPath = Path.Combine(directory, TextFileName);
         var recordPath = Path.Combine(directory, RecordFileName);
 
-        await File.WriteAllTextAsync(textPath, draft.Text, cancellationToken).ConfigureAwait(false);
+        await WriteOwnerOnlyTextAsync(textPath, draft.Text, cancellationToken)
+            .ConfigureAwait(false);
 
         if (planStage is null && effectiveArtifacts is not null)
         {
@@ -353,7 +362,7 @@ public sealed partial class DraftStore
             Attempts = attempts ?? Array.Empty<DraftAttempt>(),
         };
 
-        await File.WriteAllTextAsync(
+        await WriteOwnerOnlyTextAsync(
                 recordPath,
                 JsonSerializer.Serialize(ToDocument(record, TextFileName), JsonOptions),
                 cancellationToken)
@@ -390,7 +399,7 @@ public sealed partial class DraftStore
         EpisodeArtifacts artifacts,
         CancellationToken cancellationToken)
     {
-        await File.WriteAllTextAsync(
+        await WriteOwnerOnlyTextAsync(
                 Path.Combine(directory, OutlineFileName),
                 artifacts.Outline,
                 cancellationToken)
@@ -398,7 +407,7 @@ public sealed partial class DraftStore
 
         for (var index = 0; index < artifacts.Scenes.Count; index++)
         {
-            await File.WriteAllTextAsync(
+            await WriteOwnerOnlyTextAsync(
                     Path.Combine(directory, SceneFileName(index)),
                     artifacts.Scenes[index],
                     cancellationToken)
@@ -897,12 +906,10 @@ public sealed partial class DraftStore
             directory, $"{Path.GetFileName(recordPath)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            await using (var stream = new FileStream(
+            await using (var stream = CreateOwnerOnlyStream(
                 temporary,
                 FileMode.CreateNew,
-                FileAccess.Write,
                 FileShare.None,
-                bufferSize: 4096,
                 FileOptions.Asynchronous))
             await using (var writer = new StreamWriter(stream))
             {
@@ -1278,6 +1285,61 @@ public sealed partial class DraftStore
         && value.ValueKind == JsonValueKind.Number
             ? value.GetInt32()
             : null;
+
+    /// <summary>
+    /// Creates a record directory only its owner can enter. The mode applies to
+    /// new directories; one that already exists is left as its owner set it, so
+    /// a resumed stage or an upgrade never chmods a directory this process does
+    /// not own. Windows has no Unix mode, so creation there is unchanged.
+    /// </summary>
+    private static void CreateOwnerOnlyDirectory(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            System.IO.Directory.CreateDirectory(directory);
+            return;
+        }
+
+        System.IO.Directory.CreateDirectory(directory, OwnerDirectoryMode);
+    }
+
+    /// <summary>
+    /// Opens a file only its owner can read. The mode is applied when the file is
+    /// created, so there is no window where a default-permission file holds a
+    /// brief or a draft.
+    /// </summary>
+    private static FileStream CreateOwnerOnlyStream(
+        string path,
+        FileMode mode,
+        FileShare share,
+        FileOptions options = FileOptions.None)
+    {
+        var streamOptions = new FileStreamOptions
+        {
+            Mode = mode,
+            Access = FileAccess.Write,
+            Share = share,
+            BufferSize = 4096,
+            Options = options,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            streamOptions.UnixCreateMode = OwnerFileMode;
+        }
+
+        return new FileStream(path, streamOptions);
+    }
+
+    /// <summary>Writes an artifact only its owner can read.</summary>
+    private static async Task WriteOwnerOnlyTextAsync(
+        string path,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = CreateOwnerOnlyStream(path, FileMode.Create, FileShare.Read);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(text.AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
 
     private string UniqueDirectory(DateTimeOffset now, string requestId)
     {

@@ -934,6 +934,52 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task New_records_are_owner_only_on_unix()
+    {
+        const UnixFileMode OwnerDirectory =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        const UnixFileMode OwnerFile =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var stored = await SaveSampleAsync(store);
+            if (OperatingSystem.IsWindows())
+            {
+                // Windows has no Unix mode; creation there must stay unchanged.
+                return;
+            }
+
+            var directory = Path.GetDirectoryName(stored.RecordPath)!;
+            Assert.Equal(OwnerDirectory, File.GetUnixFileMode(directory));
+            Assert.Equal(OwnerFile, File.GetUnixFileMode(stored.RecordPath));
+            Assert.Equal(
+                OwnerFile,
+                File.GetUnixFileMode(Path.Combine(directory, "draft.md")));
+
+            // A rewrite through the atomic replace keeps the mode.
+            await store.RateAsync(stored.Record.Id, 4, "owner only");
+            Assert.Equal(OwnerFile, File.GetUnixFileMode(stored.RecordPath));
+
+            // The plan stage's artifacts are covered too, not just the record.
+            var plan = SampleData.PlanStage();
+            var planStage = await store.SavePlanStageAsync(plan.Artifacts, plan.Provenance);
+            Assert.Equal(OwnerDirectory, File.GetUnixFileMode(planStage.Directory));
+            foreach (var name in new[] { "plan-stage.json", "outline.md", "scene-01.md" })
+            {
+                Assert.Equal(
+                    OwnerFile,
+                    File.GetUnixFileMode(Path.Combine(planStage.Directory, name)));
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Comparison_does_not_follow_a_linked_directory()
     {
         var root = NewRoot();
