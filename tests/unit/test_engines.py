@@ -70,6 +70,7 @@ def test_airllm_install_takes_the_service_dependencies_from_the_hashed_lock(
     assert not any(line.endswith("install --upgrade pip") for line in flat), flat
 
 
+@pytest.mark.skipif(os.name != "nt", reason="starts a Windows batch launcher")
 @pytest.mark.parametrize("home_name", ["Colibri Home", "colibri&echo"])
 def test_the_install_step_runs_a_home_with_spaces_and_an_ampersand(
     tmp_path: Path, home_name: str
@@ -92,6 +93,7 @@ def test_the_install_step_runs_a_home_with_spaces_and_an_ampersand(
     assert not (tmp_path / "injected").exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="starts a Windows batch launcher")
 def test_a_batch_launcher_is_started_by_one_quoted_command_line(tmp_path: Path) -> None:
     home = tmp_path / "colibri&echo"
     command = home / "coli.cmd"
@@ -114,6 +116,7 @@ def test_a_posix_launcher_is_started_as_one_argument(tmp_path: Path) -> None:
     assert engines._start_argv(argv) == argv
 
 
+@pytest.mark.skipif(os.name != "nt", reason="starts a Windows batch launcher")
 @pytest.mark.parametrize("home_name", ["Colibri Home", "colibri&echo"])
 def test_starting_a_home_with_spaces_and_an_ampersand_runs_it(
     tmp_path: Path, home_name: str
