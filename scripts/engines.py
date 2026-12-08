@@ -197,12 +197,12 @@ class Options:
         env: dict[str, str] | None = None,
     ) -> None:
         printable = [str(part) for part in command]
-        print(f"+ {shlex.join(printable)}", flush=True)
+        print(f"+ {_display(printable)}", flush=True)
         if self.dry_run:
             return
         try:
             subprocess.run(
-                printable,
+                _start_argv(printable),
                 cwd=str(cwd) if cwd else None,
                 env=env,
                 check=True,
@@ -300,10 +300,35 @@ def _native_path(path: Path) -> str:
     return path.as_posix() if os.name == "nt" else str(path)
 
 
-def _invoke_colibri(command: Path) -> list[str]:
-    if os.name == "nt" and command.suffix.lower() in {".cmd", ".bat"}:
-        return ["cmd.exe", "/d", "/c", str(command)]
-    return [str(command)]
+def _cmd_line_quote(value: str) -> str:
+    """Quote one argument for a command line ``cmd /c`` will parse."""
+    return '"' + value + '"'
+
+
+def _start_argv(argv: list[str]) -> list[str] | str:
+    """Return what to start ``argv`` with, quoted for the platform.
+
+    Windows starts a batch file through ``cmd.exe`` with a command line that cmd
+    splits itself, so an unquoted ``C:/a&echo/coli.cmd`` reads as two commands:
+    ``C:/a`` and ``echo/coli.cmd``. ``cmd /s /c`` drops the outer pair of quotes
+    from the line it is handed and runs the rest unchanged, so every argument is
+    quoted and the line is wrapped once more. ``subprocess`` passes a string as
+    the command line verbatim on Windows, which is what keeps those quotes.
+
+    cmd still expands ``%NAME%`` in the line, so a home or model directory that
+    contains a percent sign is read as a variable; quotes cannot prevent that.
+    """
+    if os.name == "nt" and argv and argv[0].lower().endswith((".cmd", ".bat")):
+        inner = " ".join(_cmd_line_quote(part) for part in argv)
+        return f'cmd.exe /d /s /c "{inner}"'
+    return argv
+
+
+def _display(argv: Sequence[str]) -> str:
+    """Return an argv as a line the operator can paste into a shell."""
+    if os.name == "nt":
+        return subprocess.list2cmdline([str(part) for part in argv])
+    return shlex.join([str(part) for part in argv])
 
 
 def colibri_environment(home: Path, base: dict[str, str] | None = None) -> dict[str, str]:
@@ -591,7 +616,7 @@ def install_colibri(options: Options) -> None:
                 COLIBRI_RELEASE_URL.rsplit("/", 1)[0],
             )
             options.run(
-                _invoke_colibri(command)
+                [str(command)]
                 + [
                     "setup",
                     "--yes",
@@ -755,7 +780,7 @@ def _spawn(
     try:
         with log.open("wb") as handle:
             process = subprocess.Popen(
-                [str(part) for part in command],
+                _start_argv([str(part) for part in command]),
                 cwd=str(cwd),
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -842,7 +867,7 @@ def start_colibri(options: Options) -> None:
         return
 
     env = colibri_environment(options.colibri_home)
-    invocation = _invoke_colibri(command) + [
+    invocation = [str(command)] + [
         "serve",
         "--model",
         _native_path(model_dir),
@@ -856,7 +881,7 @@ def start_colibri(options: Options) -> None:
             f"  COLI_VULKAN=1 COLI_VK_SHADERS={env['COLI_VK_SHADERS']}",
             flush=True,
         )
-        print(f"+ {shlex.join(invocation)}  (cwd {command.parent})", flush=True)
+        print(f"+ {_display(invocation)}  (cwd {command.parent})", flush=True)
         return
 
     print(
