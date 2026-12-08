@@ -289,8 +289,8 @@ public sealed class ProjectStillsRunnerTests
                 new[] { "mara" },
                 Array.Empty<string>(),
                 Array.Empty<string>());
-            await store.ApproveOutlineAsync(outline.Directory, "reviewer", null);
-            var approved = await store.LoadOutlineAsync(outline.Directory);
+            await store.ApproveOutlineAsync(Path.GetFileName(outline.Directory), "reviewer", null);
+            var approved = await store.LoadOutlineAsync(Path.GetFileName(outline.Directory));
             var scenePlan = EpisodeScenePlanBuilder.Create(
                 SampleData.Outline(), SampleData.BriefWithoutLength());
             await store.SaveScenePlanAsync(
@@ -307,7 +307,7 @@ public sealed class ProjectStillsRunnerTests
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
                 () => command.PlanShotsAsync(
-                    outline.Directory,
+                    Path.GetFileName(outline.Directory),
                     workspace,
                     store,
                     GraphStore(workspace),

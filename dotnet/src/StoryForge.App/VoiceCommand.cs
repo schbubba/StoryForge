@@ -183,7 +183,7 @@ public sealed class VoiceCommand
                 $"Outline '{Path.GetFileName(outline.Directory)}' is not approved.");
         }
 
-        var storedPlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+        var storedPlan = await store.LoadScenePlanAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(
             storedPlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
@@ -191,7 +191,7 @@ public sealed class VoiceCommand
             throw new InvalidDataException("The stored scene plan does not match the outline.");
         }
 
-        var storedScenes = await store.LoadScenesAsync(outline.Directory, cancellationToken)
+        var storedScenes = await store.LoadScenesAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         var byId = storedScenes.ToDictionary(
             scene => scene.SceneId, scene => scene.Text, StringComparer.Ordinal);

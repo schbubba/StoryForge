@@ -66,7 +66,7 @@ public sealed class AssemblyCommand
                 $"Outline '{Path.GetFileName(outline.Directory)}' is not approved.");
         }
 
-        var storedPlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+        var storedPlan = await store.LoadScenePlanAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(
             storedPlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
@@ -86,7 +86,7 @@ public sealed class AssemblyCommand
         var voice = await new VoiceManifestStore(projectDirectory)
             .LoadAsync(cancellationToken)
             .ConfigureAwait(false);
-        var storedScenes = await store.LoadScenesAsync(outline.Directory, cancellationToken)
+        var storedScenes = await store.LoadScenesAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         var dialogue = Dialogue(storedPlan.Plan, storedScenes, voice, episodeScope);
 

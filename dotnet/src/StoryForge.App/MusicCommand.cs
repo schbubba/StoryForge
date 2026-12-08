@@ -237,7 +237,7 @@ public sealed class MusicCommand
                 $"Outline '{Path.GetFileName(outline.Directory)}' is not approved.");
         }
 
-        var storedPlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+        var storedPlan = await store.LoadScenePlanAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(
             storedPlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))

@@ -58,16 +58,6 @@ public sealed class QaTargetReader
         if (File.Exists(Path.Combine(directory, "record.json")))
         {
             var recordId = Path.GetFileName(directory);
-            if (!string.Equals(
-                Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(directory)!),
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(store.Directory)),
-                StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException(
-                    "Legacy draft QA requires a record under the drafts directory; "
-                    + "pass its id instead of a path.");
-            }
-
             return await LoadLegacyAsync(store, recordId, directory, sceneId, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -82,19 +72,19 @@ public sealed class QaTargetReader
         string? sceneId,
         CancellationToken cancellationToken)
     {
-        var outline = await store.LoadOutlineAsync(directory, cancellationToken)
+        var outline = await store.LoadOutlineAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
         var recordId = Path.GetFileName(outline.Directory);
 
         if (sceneId is not null)
         {
-            var plan = await store.LoadScenePlanAsync(directory, cancellationToken)
+            var plan = await store.LoadScenePlanAtAsync(directory, cancellationToken)
                 .ConfigureAwait(false);
             var planned = plan.Plan.Scenes.FirstOrDefault(scene =>
                 string.Equals(scene.Id, sceneId, StringComparison.Ordinal))
                 ?? throw new InvalidDataException(
                     $"Scene '{sceneId}' is not part of the stored scene plan.");
-            var scene = (await store.LoadScenesAsync(directory, cancellationToken)
+            var scene = (await store.LoadScenesAtAsync(directory, cancellationToken)
                     .ConfigureAwait(false))
                 .FirstOrDefault(candidate =>
                     string.Equals(candidate.SceneId, sceneId, StringComparison.Ordinal))
@@ -124,7 +114,7 @@ public sealed class QaTargetReader
                 SceneProps: planned.Props);
         }
 
-        var assembly = await store.LoadAssemblyAsync(directory, cancellationToken)
+        var assembly = await store.LoadAssemblyAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
         var extra = assembly.Assembly.Findings.Select(finding => new QaFinding(
             finding.Code,
@@ -206,12 +196,12 @@ public sealed class QaTargetReader
 
     private static string ResolveDirectory(string root, string id)
     {
-        var candidate = Path.IsPathRooted(id)
-            ? Path.GetFullPath(id)
-            : Path.GetFullPath(Path.Combine(root, id));
+        // A target id names one directory under the drafts root. A path, a
+        // traversal segment or a link out of the tree is refused rather than
+        // read or written, so a shared or corrupted id cannot escape the store.
+        var candidate = DraftStore.ResolveDraftId(root, id, "Artifact");
 
-        if (File.Exists(Path.Combine(candidate, "outline.json"))
-            || File.Exists(Path.Combine(candidate, "record.json")))
+        if (HasArtifacts(candidate))
         {
             return candidate;
         }
@@ -222,8 +212,8 @@ public sealed class QaTargetReader
             {
                 if (string.Equals(
                     Path.GetFileName(directory), id, StringComparison.OrdinalIgnoreCase)
-                    && (File.Exists(Path.Combine(directory, "outline.json"))
-                        || File.Exists(Path.Combine(directory, "record.json"))))
+                    && !IsLink(directory)
+                    && HasArtifacts(directory))
                 {
                     return directory;
                 }
@@ -232,4 +222,11 @@ public sealed class QaTargetReader
 
         throw new InvalidDataException($"Artifact '{id}' was not found under '{root}'.");
     }
+
+    private static bool HasArtifacts(string directory) =>
+        File.Exists(Path.Combine(directory, "outline.json"))
+        || File.Exists(Path.Combine(directory, "record.json"));
+
+    private static bool IsLink(string directory) =>
+        (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0;
 }

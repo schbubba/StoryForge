@@ -530,7 +530,7 @@ public sealed class EpisodeCommand
                 + "before planning shots.");
         }
 
-        var scenePlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+        var scenePlan = await store.LoadScenePlanAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(
             scenePlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
@@ -596,7 +596,7 @@ public sealed class EpisodeCommand
                 + "before generating scenes.");
         }
 
-        var storedPlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+        var storedPlan = await store.LoadScenePlanAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(
             storedPlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
@@ -614,7 +614,7 @@ public sealed class EpisodeCommand
 
         var context = await LoadContextAsync(outline, cancellationToken)
             .ConfigureAwait(false);
-        var existing = (await store.LoadScenesAsync(outline.Directory, cancellationToken)
+        var existing = (await store.LoadScenesAtAsync(outline.Directory, cancellationToken)
                 .ConfigureAwait(false))
             .ToDictionary(scene => scene.SceneId, scene => scene.Text, StringComparer.Ordinal);
 
@@ -720,7 +720,7 @@ public sealed class EpisodeCommand
                 $"Outline '{Path.GetFileName(outline.Directory)}' is not approved.");
         }
 
-        var storedPlan = await store.LoadScenePlanAsync(outline.Directory, cancellationToken)
+        var storedPlan = await store.LoadScenePlanAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(
             storedPlan.Plan.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
@@ -728,7 +728,7 @@ public sealed class EpisodeCommand
             throw new InvalidDataException("The stored scene plan does not match the outline.");
         }
 
-        var scenes = await store.LoadScenesAsync(outline.Directory, cancellationToken)
+        var scenes = await store.LoadScenesAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         var assembly = EpisodeAssembler.Assemble(
             outline.Brief,

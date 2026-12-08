@@ -52,8 +52,8 @@ public sealed class DraftStoreOutlineTests
             var before = await File.ReadAllTextAsync(stored.OutlinePath);
 
             var approved = await store.ApproveOutlineAsync(
-                stored.Directory, "reviewer", "Looks good.");
-            var reloaded = await store.LoadOutlineAsync(stored.Directory);
+                Path.GetFileName(stored.Directory), "reviewer", "Looks good.");
+            var reloaded = await store.LoadOutlineAsync(Path.GetFileName(stored.Directory));
 
             Assert.Equal(OutlineReviewStatus.Approved, approved.Review.Status);
             Assert.Equal("reviewer", reloaded.Review.Approver);
@@ -79,11 +79,11 @@ public sealed class DraftStoreOutlineTests
             var stored = await SaveOutlineAsync(store);
 
             var rejected = await store.RejectOutlineAsync(
-                stored.Directory, "reviewer", "Weak second act.");
+                Path.GetFileName(stored.Directory), "reviewer", "Weak second act.");
 
             Assert.Equal(OutlineReviewStatus.Rejected, rejected.Review.Status);
             await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.ApproveOutlineAsync(stored.Directory, "reviewer", null));
+                () => store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null));
         }
         finally
         {
@@ -99,15 +99,15 @@ public sealed class DraftStoreOutlineTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store);
-            await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.RejectOutlineAsync(stored.Directory, "reviewer", null));
+                () => store.RejectOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null));
 
             Assert.Contains("approved", exception.Message, StringComparison.Ordinal);
             Assert.Equal(
                 OutlineReviewStatus.Approved,
-                (await store.LoadOutlineAsync(stored.Directory)).Review.Status);
+                (await store.LoadOutlineAsync(Path.GetFileName(stored.Directory))).Review.Status);
         }
         finally
         {
@@ -123,7 +123,7 @@ public sealed class DraftStoreOutlineTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store);
-            var approved = await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            var approved = await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var plan = EpisodeScenePlanBuilder.Create(
                 approved.Outline,
                 approved.Brief,
@@ -159,7 +159,7 @@ public sealed class DraftStoreOutlineTests
             await File.WriteAllTextAsync(stored.OutlinePath, node.ToJsonString());
 
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
-                () => store.LoadOutlineAsync(stored.Directory));
+                () => store.LoadOutlineAsync(Path.GetFileName(stored.Directory)));
 
             Assert.Contains("beats", exception.Message, StringComparison.Ordinal);
         }
@@ -177,7 +177,7 @@ public sealed class DraftStoreOutlineTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store);
-            await store.RejectOutlineAsync(stored.Directory, "reviewer", null);
+            await store.RejectOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
 
             var regenerated = await SaveOutlineAsync(store);
 
@@ -186,10 +186,10 @@ public sealed class DraftStoreOutlineTests
             Assert.True(Directory.Exists(regenerated.Directory));
             Assert.Equal(
                 OutlineReviewStatus.Rejected,
-                (await store.LoadOutlineAsync(stored.Directory)).Review.Status);
+                (await store.LoadOutlineAsync(Path.GetFileName(stored.Directory))).Review.Status);
             Assert.Equal(
                 OutlineReviewStatus.Draft,
-                (await store.LoadOutlineAsync(regenerated.Directory)).Review.Status);
+                (await store.LoadOutlineAsync(Path.GetFileName(regenerated.Directory))).Review.Status);
         }
         finally
         {
@@ -233,7 +233,7 @@ public sealed class DraftStoreOutlineTests
         {
             var store = NewStore(root);
             var stored = await SaveOutlineAsync(store);
-            var approved = await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            var approved = await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var plan = EpisodeScenePlanBuilder.Create(
                 approved.Outline,
                 approved.Brief,

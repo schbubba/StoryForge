@@ -172,7 +172,7 @@ public sealed class QaTests
             var exception = await Assert.ThrowsAsync<InvalidDataException>(
                 () => reader.LoadAsync(store, outside));
 
-            Assert.Contains("under the drafts directory", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("must be a single directory name", exception.Message, StringComparison.Ordinal);
         }
         finally
         {

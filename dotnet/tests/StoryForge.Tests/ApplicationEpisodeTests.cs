@@ -38,7 +38,7 @@ public sealed class ApplicationEpisodeTests
             var code = await Application.RunAsync(
                 new[]
                 {
-                    "episode", "plan", "--id", stored.Directory, "--drafts", root,
+                    "episode", "plan", "--id", Path.GetFileName(stored.Directory), "--drafts", root,
                 },
                 output,
                 error);

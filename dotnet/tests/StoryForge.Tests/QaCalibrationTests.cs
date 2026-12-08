@@ -305,7 +305,7 @@ public sealed class QaCalibrationTests
                 new[] { "mara" },
                 Array.Empty<string>(),
                 Array.Empty<string>());
-            var approved = await store.ApproveOutlineAsync(stored.Directory, "reviewer", null);
+            var approved = await store.ApproveOutlineAsync(Path.GetFileName(stored.Directory), "reviewer", null);
             var plan = EpisodeScenePlanBuilder.Create(
                 approved.Outline,
                 approved.Brief,
@@ -343,7 +343,7 @@ public sealed class QaCalibrationTests
                 ratings: ratings);
 
             var exitCode = await command.RateAsync(
-                store, approved.Directory, scene.Id, 5, null, TextWriter.Null);
+                store, Path.GetFileName(approved.Directory), scene.Id, 5, null, TextWriter.Null);
 
             Assert.Equal(0, exitCode);
             var rating = Assert.Single(await ratings.ReadAllAsync(approved.Directory));

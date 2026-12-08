@@ -814,7 +814,7 @@ public sealed class SfxEndToEndTests
                 new[] { "dispatch" },
                 Array.Empty<string>());
             var approved = await drafts.ApproveOutlineAsync(
-                saved.Directory, "reviewer", null);
+                Path.GetFileName(saved.Directory), "reviewer", null);
             var plan = EpisodeScenePlanBuilder.Create(
                 approved.Outline,
                 approved.Brief,
@@ -853,19 +853,19 @@ public sealed class SfxEndToEndTests
             var command = new SfxCommand(new FakeInferenceClient(), workspaces, clock);
             var output = new StringWriter();
 
-            Assert.Equal(0, await command.PlanAsync("demo", approved.Directory, output));
+            Assert.Equal(0, await command.PlanAsync("demo", Path.GetFileName(approved.Directory), output));
             Assert.Equal(
                 0,
                 await command.RenderAsync(
                     "demo",
                     "episode-1",
-                    approved.Directory,
+                    Path.GetFileName(approved.Directory),
                     null,
                     true,
                     DistributionProfile.Commercial,
                     null,
                     output));
-            Assert.Equal(0, await command.CreditsAsync("demo", approved.Directory, output));
+            Assert.Equal(0, await command.CreditsAsync("demo", Path.GetFileName(approved.Directory), output));
 
             var creditsPath = Path.Combine(
                 workspace.Project.Directory,

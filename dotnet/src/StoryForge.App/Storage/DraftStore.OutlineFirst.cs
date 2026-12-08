@@ -135,15 +135,31 @@ public sealed partial class DraftStore
         }
     }
 
-    /// <summary>Loads a stored outline by directory name or path.</summary>
+    /// <summary>Loads a stored outline by id.</summary>
     /// <exception cref="InvalidDataException">The outline is missing or unreadable.</exception>
     public async Task<StoredEpisodeOutline> LoadOutlineAsync(
         string id,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return await LoadOutlineAtAsync(ResolveOutlineDirectory(id), cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-        var directory = ResolveOutlineDirectory(id);
+    /// <summary>
+    /// Loads a stored outline from a directory the store already resolved. Used
+    /// by internal callers that hold a directory; command input goes through
+    /// <see cref="LoadOutlineAsync"/> so ids cannot name a path.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The outline is missing or unreadable.</exception>
+    internal async Task<StoredEpisodeOutline> LoadOutlineAtAsync(
+        string directory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+        directory = ResolveDraftDirectory(_root, directory, "Outline");
+        var name = Path.GetFileName(directory);
         var document = await ReadOutlineDocumentAsync(directory, cancellationToken)
             .ConfigureAwait(false);
 
@@ -155,13 +171,13 @@ public sealed partial class DraftStore
         catch (ArgumentException exception)
         {
             throw new InvalidDataException(
-                $"Outline '{id}' contains an unusable brief: {exception.Message}",
+                $"Outline '{name}' contains an unusable brief: {exception.Message}",
                 exception);
         }
 
         if (document.Outline.Scenes.Count == 0)
         {
-            throw new InvalidDataException($"Outline '{id}' has no scenes.");
+            throw new InvalidDataException($"Outline '{name}' has no scenes.");
         }
 
         return new StoredEpisodeOutline(
@@ -228,7 +244,7 @@ public sealed partial class DraftStore
 
         await WriteOutlineDocumentAsync(directory, approved, cancellationToken)
             .ConfigureAwait(false);
-        return await LoadOutlineAsync(directory, cancellationToken).ConfigureAwait(false);
+        return await LoadOutlineAtAsync(directory, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Marks an outline rejected without changing its content.</summary>
@@ -273,7 +289,7 @@ public sealed partial class DraftStore
 
         await WriteOutlineDocumentAsync(directory, rejected, cancellationToken)
             .ConfigureAwait(false);
-        return await LoadOutlineAsync(directory, cancellationToken).ConfigureAwait(false);
+        return await LoadOutlineAtAsync(directory, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -293,7 +309,7 @@ public sealed partial class DraftStore
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(provenance);
 
-        var current = await LoadOutlineAsync(outline.Directory, cancellationToken)
+        var current = await LoadOutlineAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (current.Review.Status != OutlineReviewStatus.Approved)
         {
@@ -368,14 +384,24 @@ public sealed partial class DraftStore
             plan);
     }
 
-    /// <summary>Loads the deterministic scene plan stored with an outline.</summary>
+    /// <summary>Loads the deterministic scene plan stored with an outline, by id.</summary>
     public async Task<StoredEpisodeScenePlan> LoadScenePlanAsync(
         string id,
+        CancellationToken cancellationToken = default) =>
+        await LoadScenePlanAtAsync(ResolveOutlineDirectory(id), cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Loads the scene plan from a directory the store already resolved. Internal
+    /// callers hold directories; command input goes through the id overload.
+    /// </summary>
+    internal async Task<StoredEpisodeScenePlan> LoadScenePlanAtAsync(
+        string directory,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        var directory = ResolveOutlineDirectory(id);
+        directory = ResolveDraftDirectory(_root, directory, "Outline");
         var path = Path.Combine(directory, ScenePlanFileName);
         if (!File.Exists(path))
         {
@@ -424,7 +450,7 @@ public sealed partial class DraftStore
             document.Provenance.PromptVersion,
             $"Scene plan '{document.Id}'");
 
-        var outline = await LoadOutlineAsync(directory, cancellationToken)
+        var outline = await LoadOutlineAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(document.OutlineHash, outline.OutlineHash, StringComparison.Ordinal))
         {
@@ -463,7 +489,7 @@ public sealed partial class DraftStore
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(provenance);
 
-        var current = await LoadOutlineAsync(outline.Directory, cancellationToken)
+        var current = await LoadOutlineAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (current.Review.Status != OutlineReviewStatus.Approved)
         {
@@ -481,7 +507,7 @@ public sealed partial class DraftStore
                 + "reload it before generating scenes.");
         }
 
-        var plan = await LoadScenePlanAsync(current.Directory, cancellationToken)
+        var plan = await LoadScenePlanAtAsync(current.Directory, cancellationToken)
             .ConfigureAwait(false);
         var planned = plan.Plan.Scenes.FirstOrDefault(item =>
             string.Equals(item.Id, scene.Id, StringComparison.Ordinal))
@@ -564,17 +590,24 @@ public sealed partial class DraftStore
             provenance);
     }
 
-    /// <summary>Loads every generated scene for an outline, in plan order.</summary>
+    /// <summary>Loads every generated scene for an outline, in plan order, by id.</summary>
     public async Task<IReadOnlyList<StoredSceneArtifact>> LoadScenesAsync(
         string id,
+        CancellationToken cancellationToken = default) =>
+        await LoadScenesAtAsync(ResolveOutlineDirectory(id), cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>Loads every generated scene from a directory the store already resolved.</summary>
+    internal async Task<IReadOnlyList<StoredSceneArtifact>> LoadScenesAtAsync(
+        string directory,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        var directory = ResolveOutlineDirectory(id);
-        var outline = await LoadOutlineAsync(directory, cancellationToken)
+        directory = ResolveDraftDirectory(_root, directory, "Outline");
+        var outline = await LoadOutlineAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
-        var plan = await LoadScenePlanAsync(directory, cancellationToken)
+        var plan = await LoadScenePlanAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
         var sceneIds = new HashSet<string>(StringComparer.Ordinal);
         var scenes = new List<StoredSceneArtifact>();
@@ -709,7 +742,7 @@ public sealed partial class DraftStore
         ArgumentNullException.ThrowIfNull(assembly);
         ArgumentNullException.ThrowIfNull(provenance);
 
-        var current = await LoadOutlineAsync(outline.Directory, cancellationToken)
+        var current = await LoadOutlineAtAsync(outline.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (current.Review.Status != OutlineReviewStatus.Approved)
         {
@@ -723,7 +756,7 @@ public sealed partial class DraftStore
                 $"Outline '{Path.GetFileName(current.Directory)}' changed after it was loaded.");
         }
 
-        var storedPlan = await LoadScenePlanAsync(current.Directory, cancellationToken)
+        var storedPlan = await LoadScenePlanAtAsync(current.Directory, cancellationToken)
             .ConfigureAwait(false);
         if (!string.Equals(storedPlan.Plan.OutlineHash, current.OutlineHash, StringComparison.Ordinal))
         {
@@ -763,7 +796,7 @@ public sealed partial class DraftStore
                 "The assembled draft does not cover the stored plan in order.");
         }
 
-        var storedScenes = await LoadScenesAsync(current.Directory, cancellationToken)
+        var storedScenes = await LoadScenesAtAsync(current.Directory, cancellationToken)
             .ConfigureAwait(false);
         var expectedAssembly = EpisodeAssembler.Assemble(
             current.Brief,
@@ -818,19 +851,26 @@ public sealed partial class DraftStore
             current.Directory, draftPath, metadataPath, assembly, provenance);
     }
 
-    /// <summary>Loads the stored assembly and rejects an unavailable prompt version.</summary>
+    /// <summary>Loads the stored assembly and rejects an unavailable prompt version, by id.</summary>
     public async Task<StoredEpisodeAssembly> LoadAssemblyAsync(
         string id,
+        CancellationToken cancellationToken = default) =>
+        await LoadAssemblyAtAsync(ResolveOutlineDirectory(id), cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>Loads the stored assembly from a directory the store already resolved.</summary>
+    internal async Task<StoredEpisodeAssembly> LoadAssemblyAtAsync(
+        string directory,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        var directory = ResolveOutlineDirectory(id);
-        var outline = await LoadOutlineAsync(directory, cancellationToken)
+        directory = ResolveDraftDirectory(_root, directory, "Outline");
+        var outline = await LoadOutlineAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
-        var plan = await LoadScenePlanAsync(directory, cancellationToken)
+        var plan = await LoadScenePlanAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
-        var scenes = await LoadScenesAsync(directory, cancellationToken)
+        var scenes = await LoadScenesAtAsync(directory, cancellationToken)
             .ConfigureAwait(false);
         var metadataPath = Path.Combine(directory, AssemblyFileName);
         if (!File.Exists(metadataPath))
@@ -1090,9 +1130,7 @@ public sealed partial class DraftStore
 
     private string ResolveOutlineDirectory(string id)
     {
-        var candidate = Path.IsPathRooted(id)
-            ? Path.GetFullPath(id)
-            : Path.Combine(_root, id);
+        var candidate = ResolveDraftId(_root, id, "Outline");
 
         if (File.Exists(Path.Combine(candidate, OutlineStageFileName)))
         {
@@ -1107,6 +1145,7 @@ public sealed partial class DraftStore
                     Path.GetFileName(directory),
                     id,
                     StringComparison.OrdinalIgnoreCase)
+                    && !IsLink(directory)
                     && File.Exists(Path.Combine(directory, OutlineStageFileName)))
                 {
                     return directory;
@@ -1117,6 +1156,9 @@ public sealed partial class DraftStore
         throw new InvalidDataException(
             $"Outline '{id}' was not found under '{_root}'.");
     }
+
+    private static bool IsLink(string directory) =>
+        (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0;
 
     private static string SceneTextPath(string sceneId) =>
         SceneArtifactPrefix + sceneId + ".md";
