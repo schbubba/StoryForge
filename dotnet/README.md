@@ -1183,6 +1183,15 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Drafting:Seed` | unset (provider default) |
 | `StoryForge:Drafts:Directory` | `drafts` |
 
+`BaseAddress` may be plaintext `http` only for a loopback host written without
+a trailing dot (`localhost`, an address in `127.0.0.0/8`, or `::1`), where the
+prompts never leave the machine. A remote engine must be reached over `https`:
+startup rejects `http` to any other host, and `0.0.0.0` counts as non-loopback,
+so an existing plaintext LAN address must move to https. The rule lives in the
+reusable client's `InferenceServiceOptions.Validate()` as well, so a bad
+address fails before the first request instead of sending prompts in clear
+text.
+
 If the Python service has `INFERENCE_AUTH_ENABLED=true`, set
 `StoryForge:Inference:BearerToken` (for example
 `STORYFORGE__INFERENCE__BEARERTOKEN`) to an API key created by the service. The client

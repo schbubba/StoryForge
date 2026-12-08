@@ -16,6 +16,31 @@ public sealed class OptionsTests
         Assert.Throws<ArgumentException>(options.Validate);
     }
 
+    [Theory]
+    [InlineData("http://example.com:8080")]
+    [InlineData("http://10.0.0.5:8080")]
+    [InlineData("http://0.0.0.0:8080")]
+    public void Plaintext_http_is_refused_for_a_non_loopback_host(string value)
+    {
+        var options = new InferenceServiceOptions { BaseAddress = new Uri(value) };
+
+        var error = Assert.Throws<ArgumentException>(options.Validate);
+
+        Assert.Contains("https", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:8080")]
+    [InlineData("http://localhost:8080")]
+    [InlineData("http://[::1]:8080")]
+    [InlineData("https://example.com")]
+    public void Loopback_http_and_remote_https_are_accepted(string value)
+    {
+        var options = new InferenceServiceOptions { BaseAddress = new Uri(value) };
+
+        options.Validate();
+    }
+
     [Fact]
     public void Timeouts_must_be_positive_or_infinite()
     {

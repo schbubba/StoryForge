@@ -305,6 +305,11 @@ The reusable .NET client sends a configured `StoryForge:Inference:BearerToken` a
 `Authorization: Bearer <token>` on every request, so StoryForge works unchanged when
 authentication is enabled. The token is never logged.
 
+The client accepts a plaintext `http` base address only for a loopback host
+(`localhost`, `127.0.0.0/8`, `::1`), where prompts never leave the machine. A
+remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
+`http` to any other host at startup.
+
 `GET /v1/admin/config` redacts `airllm.hf_token` and `colibri.api_key` as `********`.
 `PUT /v1/admin/config` accepts the complete document; sending the placeholder back
 preserves the stored secret, while `null` clears it. Both operations require the
