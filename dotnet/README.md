@@ -185,6 +185,11 @@ cd dotnet
 # Terminal 1: the deterministic mock provider (no GPU, no model).
 PYTHONPATH=../src ../.venv/Scripts/python ../scripts/serve_mock_inference.py --port 8099
 
+The mock harness always serves without authentication: it has no API-key store, so it
+states `auth_enabled=False` instead of inheriting `INFERENCE_AUTH_ENABLED=true`, and
+says so at startup when the shell sets it. Leave `StoryForge:Inference:BearerToken`
+unset against it.
+
 # Terminal 2
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
   dotnet run --project src/StoryForge.App -- draft --brief src/StoryForge.App/briefs/example.json
@@ -1276,6 +1281,8 @@ deterministic mock provider the Python suite already uses:
 INFERENCE_SERVICE_URL=http://127.0.0.1:8099 \
   dotnet test tests/InferencePlatform.Client.LiveTests --logger "console;verbosity=detailed"
 ```
+
+The mock harness is served unauthenticated (see above), so leave `StoryForge:Inference:BearerToken` unset for this run.
 
 The test discovers providers and models, prefers a streaming-capable model, and never
 hardcodes an engine or model id. It exercises health, providers, models, capabilities,

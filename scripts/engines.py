@@ -369,6 +369,10 @@ def airllm_environment(
     # This harness rewrites provider settings for each start, so it keeps the
     # environment as the source of truth instead of reusing a persisted document.
     env["INFERENCE_DATABASE_PATH"] = ""
+    # With no database there is no API-key store, so authentication cannot work
+    # in this harness: an inherited INFERENCE_AUTH_ENABLED=true would fail
+    # startup. State the setting rather than inheriting it.
+    env["INFERENCE_AUTH_ENABLED"] = "false"
     env["PYTHONPATH"] = str(PROJECT_ROOT / "src")
     return env
 
