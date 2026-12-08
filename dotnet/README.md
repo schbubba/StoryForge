@@ -1002,6 +1002,14 @@ projects/demo/drafts/20261206T093000Z-req9/
     record.json     # also carries projectId and, when selected, episodeId
 ```
 
+Owner-only permissions apply on Unix: a record directory is created `0700`
+and each artifact inside it `0600`, so another user on the host cannot read a
+brief or a generated episode. Rating a record replaces its file atomically and
+the replacement keeps that mode. Windows has no Unix file mode, so record
+creation there is unchanged and the directory ACL inherited from where it was
+created applies. A record directory that already exists keeps the mode its
+owner gave it; new files written into it are still `0600`.
+
 `outline.md` and `scene-NN.md` are the planner's output. One non-streaming planning
 request produces a JSON outline and scene beats; the drafting prompt receives the
 same values, and the files are written unchanged before the episode record. The

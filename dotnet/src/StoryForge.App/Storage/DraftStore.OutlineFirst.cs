@@ -78,7 +78,7 @@ public sealed partial class DraftStore
         var now = _clock.GetUtcNow();
         var directory = UniqueDirectory(now, provenance.RequestId);
         var staging = directory + ".tmp-" + Guid.NewGuid().ToString("N");
-        System.IO.Directory.CreateDirectory(staging);
+        CreateOwnerOnlyDirectory(staging);
 
         try
         {
@@ -99,7 +99,7 @@ public sealed partial class DraftStore
                 allowedProps.ToArray(),
                 outlineHash);
 
-            await File.WriteAllTextAsync(
+            await WriteOwnerOnlyTextAsync(
                     Path.Combine(staging, OutlineMarkdownFileName),
                     markdown,
                     cancellationToken)
@@ -1073,7 +1073,7 @@ public sealed partial class DraftStore
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            await File.WriteAllTextAsync(temporary, text, cancellationToken)
+            await WriteOwnerOnlyTextAsync(temporary, text, cancellationToken)
                 .ConfigureAwait(false);
             File.Move(temporary, path, overwrite: true);
         }
