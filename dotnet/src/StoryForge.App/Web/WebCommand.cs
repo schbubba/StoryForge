@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Storage;
@@ -177,6 +178,32 @@ public sealed class WebCommand
         builder.WebHost.UseUrls($"http://{FormatHost(options.Host)}:{options.Port}");
 
         var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            var localPort = context.Connection.LocalPort;
+            if (!WebRequestGuard.IsAllowedHost(context.Request.Host.Value, localPort))
+            {
+                await RejectAsync(
+                        context,
+                        "The request Host is not this review server.")
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (WebRequestGuard.IsUnsafeMethod(context.Request.Method)
+                && !WebRequestGuard.IsSameOrigin(
+                    context.Request.Headers.Origin, localPort))
+            {
+                await RejectAsync(
+                        context,
+                        "Cross-origin changes are not allowed.")
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            await next(context).ConfigureAwait(false);
+        });
+
         WebEndpoints.Map(app, _projects, _clock, _content);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -195,21 +222,15 @@ public sealed class WebCommand
         return new WebServerHandle(app, new Uri(address));
     }
 
-    public static bool IsLoopback(string? host)
+    private static async Task RejectAsync(HttpContext context, string error)
     {
-        if (string.IsNullOrWhiteSpace(host))
-        {
-            return false;
-        }
-
-        var value = host.Trim().Trim('[', ']');
-        if (string.Equals(value, "localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return IPAddress.TryParse(value, out var address) && IPAddress.IsLoopback(address);
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response
+            .WriteAsJsonAsync(new { error })
+            .ConfigureAwait(false);
     }
+
+    public static bool IsLoopback(string? host) => WebRequestGuard.IsLoopbackHost(host);
 
     private static string FormatHost(string host) =>
         host.Contains(':', StringComparison.Ordinal) ? $"[{host.Trim('[', ']')}]" : host;

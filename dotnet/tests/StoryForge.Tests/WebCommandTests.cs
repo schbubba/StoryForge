@@ -49,6 +49,148 @@ public sealed class WebCommandTests
     }
 
     [Fact]
+    public async Task Rejects_a_foreign_host_header()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/projects");
+            request.Headers.Host = "attacker.example";
+
+            var response = await client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Contains(
+                "Host",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            using var ipv6 = new HttpRequestMessage(HttpMethod.Get, "/api/projects");
+            ipv6.Headers.Host = $"[::1]:{server.BaseAddress.Port}";
+            Assert.Equal(
+                HttpStatusCode.OK,
+                (await client.SendAsync(ipv6)).StatusCode);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_a_cross_origin_review_and_allows_the_page_origin()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            const string review =
+                "/api/projects/demo/artifacts/episode-draft/1/review";
+
+            using var foreign = new HttpRequestMessage(HttpMethod.Post, review)
+            {
+                Content = JsonContent.Create(
+                    new { decision = "approved", reviewer = "reviewer" }),
+            };
+            foreign.Headers.Add("Origin", "http://attacker.example");
+            var rejected = await client.SendAsync(foreign);
+
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+            var unchanged = await GetGraphAsync(fixture);
+            Assert.NotEqual(
+                ArtifactStatus.Approved,
+                unchanged.GetNode(new ArtifactRef("episode-draft", 1)).Status);
+
+            using var same = new HttpRequestMessage(HttpMethod.Post, review)
+            {
+                Content = JsonContent.Create(
+                    new { decision = "approved", reviewer = "reviewer" }),
+            };
+            same.Headers.Add(
+                "Origin", server.BaseAddress.ToString().TrimEnd('/'));
+            var allowed = await client.SendAsync(same);
+
+            Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+            var approved = await GetGraphAsync(fixture);
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                approved.GetNode(new ArtifactRef("episode-draft", 1)).Status);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_other_origin_forms_without_touching_the_project()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            const string review =
+                "/api/projects/demo/artifacts/episode-draft/1/review";
+            var origins = new[]
+            {
+                server.BaseAddress.ToString().Replace("http://", "https://", StringComparison.Ordinal),
+                $"http://127.0.0.1:{server.BaseAddress.Port + 1}",
+                "null",
+            };
+
+            foreach (var origin in origins)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, review)
+                {
+                    Content = JsonContent.Create(
+                        new { decision = "approved", reviewer = "reviewer" }),
+                };
+                request.Headers.Add("Origin", origin);
+                var response = await client.SendAsync(request);
+
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            }
+
+            var unchanged = await GetGraphAsync(fixture);
+            Assert.NotEqual(
+                ArtifactStatus.Approved,
+                unchanged.GetNode(new ArtifactRef("episode-draft", 1)).Status);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task An_unknown_project_diff_is_not_found()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+
+            var response = await client.GetAsync(
+                "/api/projects/missing/diff?artifact=episode-draft&from=1&to=2");
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task Shows_version_content_qa_and_a_text_diff()
     {
         var root = NewRoot();
