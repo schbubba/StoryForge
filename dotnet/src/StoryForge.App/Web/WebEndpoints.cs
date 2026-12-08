@@ -291,6 +291,19 @@ internal static class WebEndpoints
                         .LoadSnapshotAsync(cancellationToken)
                         .ConfigureAwait(false);
                     var node = snapshot.Graph.GetNode(new ArtifactRef(artifactId, version));
+                    if (IsOutlineStage(stored.Directory, node))
+                    {
+                        return await ReviewOutlineAsync(
+                                stored,
+                                repository,
+                                node,
+                                decision,
+                                request,
+                                clock,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
                     var updated = snapshot.Graph.SetStatus(node.Ref, decision);
                     await repository
                         .SaveAsync(snapshot.Graph, snapshot.Revision, cancellationToken)
@@ -315,6 +328,115 @@ internal static class WebEndpoints
         app.MapGet(
             "/api/health",
             () => Results.Ok(new { status = "ok", projects = projects.Directory }));
+    }
+
+    /// <summary>
+    /// True when the version is an outline stage: a record under the project's
+    /// drafts directory with its own <c>outline.json</c>.
+    /// </summary>
+    /// <remarks>
+    /// An outline artifact also appears inside a flat draft record, which has no
+    /// review record of its own; that shape keeps the graph-only review. The check
+    /// matches how <see cref="ProjectArtifactContentReader"/> tells the two apart.
+    /// </remarks>
+    private static bool IsOutlineStage(string projectDirectory, ArtifactNode node)
+    {
+        if (!string.Equals(node.ArtifactType, ArtifactTypes.Outline, StringComparison.Ordinal)
+            || node.RecordId is not string recordId
+            || string.IsNullOrWhiteSpace(recordId)
+            || !string.Equals(Path.GetFileName(recordId), recordId, StringComparison.Ordinal)
+            || recordId is "." or "..")
+        {
+            return false;
+        }
+
+        var draftsRoot = Path.Combine(projectDirectory, "drafts");
+        if (File.Exists(Path.Combine(draftsRoot, recordId, "outline.json")))
+        {
+            return true;
+        }
+
+        // The store matches record ids case-insensitively, so the gate must too.
+        return Directory.Exists(draftsRoot)
+            && Directory.EnumerateDirectories(draftsRoot).Any(directory =>
+                string.Equals(
+                    Path.GetFileName(directory), recordId, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(directory, "outline.json")));
+    }
+
+    /// <summary>
+    /// Records an outline review decision in the durable outline record first, then
+    /// mirrors it onto the graph node the page lists.
+    /// </summary>
+    /// <remarks>
+    /// The outline record is what <c>episode plan</c>, <c>episode generate</c> and the
+    /// scene, voice, music and sfx commands read, so approving only in the graph would
+    /// leave the page and the CLI disagreeing. The graph write is idempotent and retried
+    /// by <see cref="EpisodeArtifactRecorder"/>; repeating the same decision repairs a
+    /// graph that failed to save after the record was written.
+    /// </remarks>
+    private static async Task<IResult> ReviewOutlineAsync(
+        StoredProject stored,
+        ArtifactGraphRepository repository,
+        ArtifactNode node,
+        string decision,
+        ReviewRequest request,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var reviewer = request.Reviewer!.Trim();
+        var recordId = node.RecordId!;
+        var drafts = new DraftStore(
+            new DraftStoreOptions { Directory = Path.Combine(stored.Directory, "drafts") },
+            clock);
+        StoredEpisodeOutline outline;
+        try
+        {
+            outline = await drafts
+                .LoadOutlineAsync(recordId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (InvalidDataException exception)
+        {
+            return Results.Conflict(new { error = exception.Message });
+        }
+
+        if (!string.Equals(outline.OutlineHash, node.ContentHash, StringComparison.Ordinal))
+        {
+            return Results.Conflict(new
+            {
+                error = "The outline record does not match this graph version; "
+                    + "regenerate or re-record the outline.",
+            });
+        }
+
+        try
+        {
+            outline = decision == "approved"
+                ? await drafts
+                    .ApproveOutlineAsync(recordId, reviewer, request.Notes, cancellationToken)
+                    .ConfigureAwait(false)
+                : await drafts
+                    .RejectOutlineAsync(recordId, reviewer, request.Notes, cancellationToken)
+                    .ConfigureAwait(false);
+        }
+        catch (InvalidDataException exception)
+        {
+            return Results.Conflict(new { error = exception.Message });
+        }
+
+        // Mirror onto the version the reviewer saw, not onto whichever version the
+        // record's scope derives: the same record can be recorded twice.
+        var updated = await new EpisodeArtifactRecorder(repository, clock)
+            .SetStatusAsync(node.Ref, decision, cancellationToken)
+            .ConfigureAwait(false);
+        return Results.Ok(new
+        {
+            artifact = NodeSummary(updated),
+            reviewer = outline.Review.Approver,
+            notes = outline.Review.Notes,
+            decidedAt = outline.Review.DecidedAt,
+        });
     }
 
     private static object ProjectSummary(StoredProject stored) => new
