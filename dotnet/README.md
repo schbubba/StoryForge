@@ -847,6 +847,11 @@ fake-speech` explicitly.
 `music plan` writes a deterministic cue sheet and `music render` stores one result
 per cue. `sfx` stores licensed effects, plans placements per scene and renders
 them, refusing a placement that the selected licence profile does not allow.
+`--profile commercial` accepts only these exact licence names: CC0, public domain
+or unlicense; CC BY or CC BY-SA with version 1.0, 2.0, 2.5, 3.0 or 4.0; `commercial`
+or `royalty-free`. Case, spaces and hyphens do not matter, but long forms such as
+`Creative Commons Attribution 4.0` are not aliases. Any other licence, including
+`All rights reserved` or a typo, is refused and named.
 
 `episode assemble --out <file.mp4>` builds the timeline from the shot list, stills,
 voice manifest, cue sheet and effect plan, writes the timeline record with a
