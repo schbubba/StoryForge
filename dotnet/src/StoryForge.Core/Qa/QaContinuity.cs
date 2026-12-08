@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using StoryForge.Core.Common;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Story;
 
@@ -53,6 +54,19 @@ public sealed class QaContinuityChecker
         @"^(?<verb>is|are|was|were|has|have|knows|know|lives\s+in|works\s+at)\s+(?<object>.+)$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex TokenPattern = new(
+        @"[\p{L}\p{N}]+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>Words that carry no attribute value, only grammar.</summary>
+    private static readonly HashSet<string> AttributeStopWords = new(
+        new[]
+        {
+            "a", "an", "the", "and", "or", "of", "to", "in", "at", "on",
+            "his", "her", "their", "its", "is", "are", "was", "were",
+        },
+        StringComparer.Ordinal);
+
     public IReadOnlyList<QaContinuityFinding> Check(
         string text,
         QaContinuityContext context)
@@ -100,7 +114,7 @@ public sealed class QaContinuityChecker
             foreach (var character in context.Bible.Characters)
             {
                 if (!characterIds.Contains(character.Id, StringComparer.Ordinal)
-                    && text.Contains(character.Name, StringComparison.OrdinalIgnoreCase))
+                    && TermMatch.Contains(text, character.Name))
                 {
                     findings.Add(new QaContinuityFinding(
                         "unplanned_character",
@@ -181,7 +195,7 @@ public sealed class QaContinuityChecker
         foreach (var other in context.Bible.Locations)
         {
             if (!string.Equals(other.Id, location.Id, StringComparison.Ordinal)
-                && text.Contains(other.Name, StringComparison.OrdinalIgnoreCase))
+                && TermMatch.Contains(text, other.Name))
             {
                 findings.Add(new QaContinuityFinding(
                     "unplanned_location",
@@ -201,7 +215,7 @@ public sealed class QaContinuityChecker
         foreach (var prop in location.Props)
         {
             if (!plannedProps.Contains(prop, StringComparer.OrdinalIgnoreCase)
-                && text.Contains(prop, StringComparison.OrdinalIgnoreCase))
+                && TermMatch.Contains(text, prop))
             {
                 findings.Add(new QaContinuityFinding(
                     "unplanned_prop",
@@ -233,11 +247,12 @@ public sealed class QaContinuityChecker
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             var negationPattern = new Regex(
                 @"\b" + subject
-                + @"\s+(?:does\s+not|doesn't|did\s+not|didn't|never)\s+(?<verb>know|have|live\s+in|work\s+at)\b",
+                + @"\s+(?:does\s+not|doesn't|did\s+not|didn't|never)\s+"
+                + @"(?<verb>know|have|live\s+in|work\s+at)\s+(?<object>[^.;!?]+)",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             foreach (var sentence in SplitSentences(text))
             {
-                if (!sentence.Contains(fact.Subject, StringComparison.OrdinalIgnoreCase))
+                if (!TermMatch.Contains(sentence, fact.Subject))
                 {
                     continue;
                 }
@@ -247,7 +262,10 @@ public sealed class QaContinuityChecker
                     && string.Equals(
                         CanonicalVerb(negation.Groups["verb"].Value),
                         factVerb,
-                        StringComparison.Ordinal))
+                        StringComparison.Ordinal)
+                    && DeniesValue(
+                        NormalizeObject(negation.Groups["object"].Value),
+                        factObject))
                 {
                     findings.Add(Contradiction(
                         fact, sentence, $"the text negates '{fact.Statement}'", context.SceneId));
@@ -270,24 +288,42 @@ public sealed class QaContinuityChecker
                         continue;
                     }
 
-                    if (objectText.StartsWith("not ", StringComparison.Ordinal)
-                        && objectText[4..].Contains(factObject, StringComparison.OrdinalIgnoreCase))
+                    if (objectText.StartsWith("not ", StringComparison.Ordinal))
                     {
-                        findings.Add(Contradiction(
-                            fact, sentence, $"the text negates '{fact.Statement}'", context.SceneId));
+                        if (DeniesValue(objectText[4..], factObject))
+                        {
+                            findings.Add(Contradiction(
+                                fact,
+                                sentence,
+                                $"the text negates '{fact.Statement}'",
+                                context.SceneId));
+                        }
+
+                        // Denying a different value says nothing about the canon value.
                         continue;
                     }
 
-                    if (objectText.Contains(factObject, StringComparison.OrdinalIgnoreCase))
+                    switch (CompareObjects(objectText, factObject))
                     {
-                        continue;
-                    }
+                        case CanonObjectMatch.Compatible:
+                            continue;
+                        case CanonObjectMatch.Conflicts:
+                            findings.Add(Contradiction(
+                                fact,
+                                sentence,
+                                $"the text says '{objectText}' where canon says '{factObject}'",
+                                context.SceneId));
+                            continue;
+                        case CanonObjectMatch.Differs:
+                            if (factVerb != "know")
+                            {
+                                // Knowledge changes are already covered by AddKnowledgeFindings.
+                                findings.Add(DetailDiffers(
+                                    fact, factObject, objectText, sentence, context.SceneId));
+                            }
 
-                    findings.Add(Contradiction(
-                        fact,
-                        sentence,
-                        $"the text says '{objectText}' where canon says '{factObject}'",
-                        context.SceneId));
+                            continue;
+                    }
                 }
             }
         }
@@ -318,7 +354,7 @@ public sealed class QaContinuityChecker
 
             foreach (var sentence in sentences)
             {
-                if (!sentence.Contains(character.Name, StringComparison.OrdinalIgnoreCase))
+                if (!TermMatch.Contains(sentence, character.Name))
                 {
                     continue;
                 }
@@ -334,7 +370,7 @@ public sealed class QaContinuityChecker
                 {
                     foreach (var entry in knowledge)
                     {
-                        if (sentence.Contains(entry, StringComparison.OrdinalIgnoreCase))
+                        if (TermMatch.Contains(sentence, entry))
                         {
                             findings.Add(new QaContinuityFinding(
                                 "knowledge_contradiction",
@@ -377,6 +413,100 @@ public sealed class QaContinuityChecker
         }
     }
 
+    /// <summary>How a text clause compares with the object an approved canon fact records.</summary>
+    private enum CanonObjectMatch
+    {
+        /// <summary>The clause repeats the canon value, possibly with more detail.</summary>
+        Compatible,
+
+        /// <summary>The clause gives the same attribute a different value.</summary>
+        Conflicts,
+
+        /// <summary>The clause is worded so differently that only review can tell.</summary>
+        Differs,
+    }
+
+    /// <remarks>
+    /// Two objects name the same attribute when they share a word and neither one extends
+    /// the other, so 'right-handed' conflicts with 'left-handed' and 'the clinic surgeon'
+    /// with 'the station surgeon'. A clause that repeats or extends the canon value is
+    /// compatible ('left-handed and tired', 'a surgeon' for 'the station surgeon'). Any
+    /// other wording ('exhausted', 'locked', 'blue' for 'red') is reported as a soft
+    /// detail difference because this compares words, not meaning.
+    /// </remarks>
+    private static CanonObjectMatch CompareObjects(string objectText, string canonObject)
+    {
+        if (objectText.Contains(canonObject, StringComparison.OrdinalIgnoreCase))
+        {
+            return CanonObjectMatch.Compatible;
+        }
+
+        var canonTokens = Tokens(canonObject);
+        var textTokens = Tokens(objectText);
+        if (canonTokens.Count == 0 || textTokens.Count == 0)
+        {
+            return CanonObjectMatch.Differs;
+        }
+
+        if (canonTokens.IsSubsetOf(textTokens) || textTokens.IsSubsetOf(canonTokens))
+        {
+            return CanonObjectMatch.Compatible;
+        }
+
+        if (!textTokens.Overlaps(canonTokens))
+        {
+            return CanonObjectMatch.Differs;
+        }
+
+        return CanonObjectMatch.Conflicts;
+    }
+
+    /// <summary>Whether a negated clause denies a value canon records.</summary>
+    /// <remarks>
+    /// The denial must name the canon value; it may add detail, so 'does not know the
+    /// access code to the vault' and 'not left-handed and tired' deny canon. A denial that
+    /// only resembles the value does not: 'does not know the launch date', 'does not have a
+    /// sister' for 'has a brother', and 'not red-handed' for 'red' all leave canon alone.
+    /// </remarks>
+    private static bool DeniesValue(string negatedObject, string canonObject)
+    {
+        var canonWords = WordTokens(canonObject);
+        var textWords = WordTokens(negatedObject);
+        return canonWords.Count > 0 && canonWords.IsSubsetOf(textWords);
+    }
+
+    /// <summary>
+    /// The words of a phrase, keeping hyphenated words whole, for denials where the canon
+    /// value has to appear verbatim ('left-handed' is not 'red-handed').
+    /// </summary>
+    private static HashSet<string> WordTokens(string value) =>
+        value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.Trim('.', ',', ';', ':', '!', '?', '"', '\'', '(', ')'))
+            .Select(word => word.ToLowerInvariant())
+            .Where(word => word.Length > 0 && !AttributeStopWords.Contains(word))
+            .ToHashSet(StringComparer.Ordinal);
+
+    private static HashSet<string> Tokens(string value) =>
+        TokenPattern.Matches(value)
+            .Select(match => match.Value.ToLowerInvariant())
+            .Where(token => !AttributeStopWords.Contains(token))
+            .ToHashSet(StringComparer.Ordinal);
+
+    private static QaContinuityFinding DetailDiffers(
+        CanonFact fact,
+        string factObject,
+        string objectText,
+        string sentence,
+        string? sceneId) =>
+        new(
+            "canon_detail_differs",
+            QaContinuitySeverity.Possible,
+            $"Approved canon '{fact.Statement}' records '{factObject}', but the text says "
+            + $"'{objectText}'. Confirm whether the text adds detail or changes the fact.",
+            fact.Id,
+            sceneId,
+            TrimEvidence(sentence));
+
     private static QaContinuityFinding Contradiction(
         CanonFact fact,
         string sentence,
@@ -398,7 +528,7 @@ public sealed class QaContinuityChecker
         verb = string.Empty;
         obj = string.Empty;
         var statement = fact.Statement.Trim();
-        var subjectIndex = statement.IndexOf(fact.Subject, StringComparison.OrdinalIgnoreCase);
+        var subjectIndex = TermMatch.Index(statement, fact.Subject);
         if (subjectIndex < 0)
         {
             return false;

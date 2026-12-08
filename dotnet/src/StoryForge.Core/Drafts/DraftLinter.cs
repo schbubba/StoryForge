@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Common;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.Core.Drafts;
@@ -88,7 +89,7 @@ public sealed class DraftLinter
 
         foreach (var term in brief.BannedTerms)
         {
-            var occurrences = CountTerm(text, term);
+            var occurrences = TermMatch.Count(text, term);
             if (occurrences > 0)
             {
                 findings.Add(Error(
@@ -99,7 +100,7 @@ public sealed class DraftLinter
 
         foreach (var mention in brief.RequiredMentions)
         {
-            if (CountTerm(text, mention) == 0)
+            if (TermMatch.Count(text, mention) == 0)
             {
                 findings.Add(Error(
                     TypedConstraintLint.RequiredMention,
@@ -226,13 +227,6 @@ public sealed class DraftLinter
 
     private static string Collapse(string value) =>
         Regex.Replace(value.Trim(), "\\s+", " ");
-
-    private static int CountTerm(string text, string term)
-    {
-        var pattern = $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(term)}(?![\p{{L}}\p{{N}}])";
-        return Regex.Matches(
-            text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Count;
-    }
 
     private static int CountScenes(string text) =>
         text.Split('\n').Count(IsSceneDivider) + 1;
