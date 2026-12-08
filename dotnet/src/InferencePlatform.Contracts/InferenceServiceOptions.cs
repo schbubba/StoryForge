@@ -42,6 +42,14 @@ public sealed class InferenceServiceOptions
     /// </summary>
     public TimeSpan StreamIdleTimeout { get; set; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Largest response body the client will read, in bytes. The body is read as a
+    /// bounded stream, so a service that overruns this fails instead of growing the
+    /// process until it runs out of memory. The default leaves room for a base64
+    /// video artifact.
+    /// </summary>
+    public long MaxResponseBodyBytes { get; set; } = 64L * 1024 * 1024;
+
     /// <summary>Throws when a setting cannot be used, instead of failing on the first call.</summary>
     public void Validate()
     {
@@ -86,6 +94,14 @@ public sealed class InferenceServiceOptions
         {
             throw new ArgumentOutOfRangeException(
                 nameof(StreamIdleTimeout), StreamIdleTimeout, "StreamIdleTimeout must be positive or infinite.");
+        }
+
+        if (MaxResponseBodyBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(MaxResponseBodyBytes),
+                MaxResponseBodyBytes,
+                "MaxResponseBodyBytes must be positive.");
         }
     }
 }

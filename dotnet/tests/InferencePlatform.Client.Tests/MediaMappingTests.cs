@@ -83,6 +83,61 @@ public sealed class MediaMappingTests
     }
 
     [Fact]
+    public async Task Generate_rejects_a_response_without_a_status()
+    {
+        var (client, handler) = TestClient.Create();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(MediaResponse())!;
+        node.AsObject().Remove("status");
+        handler.Json(HttpStatusCode.OK, node.ToJsonString());
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.GenerateMediaAsync(Request()));
+
+        Assert.Contains("status", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Generate_rejects_an_unknown_execution()
+    {
+        var (client, handler) = TestClient.Create();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(MediaResponse())!;
+        node["provenance"]!.AsObject()["execution"] = "quantum";
+        handler.Json(HttpStatusCode.OK, node.ToJsonString());
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.GenerateMediaAsync(Request()));
+
+        Assert.Contains("execution", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Generate_maps_a_failed_status()
+    {
+        var (client, handler) = TestClient.Create();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(MediaResponse())!;
+        node["status"] = "failed";
+        handler.Json(HttpStatusCode.OK, node.ToJsonString());
+
+        var result = await client.GenerateMediaAsync(Request());
+
+        Assert.Equal(MediaGenerationStatus.Failed, result.Status);
+    }
+
+    [Fact]
+    public async Task Generate_rejects_an_unknown_status()
+    {
+        var (client, handler) = TestClient.Create();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(MediaResponse())!;
+        node["status"] = "partial";
+        handler.Json(HttpStatusCode.OK, node.ToJsonString());
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.GenerateMediaAsync(Request()));
+
+        Assert.Contains("status", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Generate_surfaces_the_normalised_error_envelope()
     {
         var (client, handler) = TestClient.Create();
