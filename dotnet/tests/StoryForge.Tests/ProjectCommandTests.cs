@@ -79,6 +79,36 @@ public sealed class ProjectCommandTests
     }
 
     [Fact]
+    public async Task Lists_projects_despite_a_stale_creation_staging_directory()
+    {
+        // The issue's reproduction: an interrupted project creation left an
+        // initialized database under .tmp-<guid> and `project list` exited 3.
+        var root = NewRoot();
+        try
+        {
+            var command = NewCommand(root);
+            await command.CreateAsync("demo", "Demo", TextWriter.Null);
+            var staging = Path.Combine(root, $".tmp-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(staging);
+            File.Copy(
+                Path.Combine(root, "demo", "project.db"),
+                Path.Combine(staging, "project.db"));
+
+            var output = new StringWriter();
+            var code = await command.ListAsync(output);
+
+            var text = output.ToString();
+            Assert.Equal(0, code);
+            Assert.Contains("count: 1", text, StringComparison.Ordinal);
+            Assert.Contains("demo	Demo	", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Lists_an_empty_projects_root_without_creating_it()
     {
         var root = NewRoot();

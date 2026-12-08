@@ -108,8 +108,9 @@ public sealed class SqliteProjectStore
 
     /// <summary>
     /// Lists projects by reading each immediate project database. Directories
-    /// without a project database are ignored; an unreadable database fails the
-    /// listing so a damaged project is not silently hidden.
+    /// without a project database and names that are not valid project ids (a
+    /// stale <c>.tmp-</c> creation staging directory) are skipped; an unreadable
+    /// database fails the listing so a damaged project is not silently hidden.
     /// </summary>
     public async Task<IReadOnlyList<StoredProject>> ListAsync(
         CancellationToken cancellationToken = default)
@@ -128,12 +129,33 @@ public sealed class SqliteProjectStore
             }
 
             var id = Path.GetFileName(directory);
+            if (!IsProjectId(id))
+            {
+                // A creation interrupted before its rename leaves .tmp-<guid>
+                // behind; that is not a project and must not fail the listing.
+                continue;
+            }
+
             projects.Add(await OpenReadOnlyAsync(id, cancellationToken).ConfigureAwait(false));
         }
 
         return projects
             .OrderBy(project => project.Project.Id, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    private static bool IsProjectId(string id)
+    {
+        try
+        {
+            // ValidateId trims, so require the directory that passed to be the
+            // exact id that will be opened.
+            return string.Equals(Project.ValidateId(id), id, StringComparison.Ordinal);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Loads a project's artifact graph through one read-only open.</summary>
