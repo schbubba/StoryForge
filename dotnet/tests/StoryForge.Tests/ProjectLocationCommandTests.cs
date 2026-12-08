@@ -1,5 +1,7 @@
 using StoryForge.App;
 using StoryForge.App.Storage.Projects;
+using StoryForge.Core.Episodes;
+using StoryForge.Core.Projects;
 using StoryForge.Core.Story;
 using StoryForge.Tests.TestDoubles;
 
@@ -119,6 +121,7 @@ public sealed class ProjectLocationCommandTests
                     "demo",
                     "mill",
                     "The east window was broken",
+                    episodeId: null,
                     changed));
             var changedText = changed.ToString();
             Assert.Contains(
@@ -138,7 +141,8 @@ public sealed class ProjectLocationCommandTests
             Assert.Contains("changes: 1", text, StringComparison.Ordinal);
             Assert.Contains("The east window was broken", text, StringComparison.Ordinal);
 
-            await command.ChangeAsync("demo", "mill", "The rope was replaced", TextWriter.Null);
+            await command.ChangeAsync(
+                "demo", "mill", "The rope was replaced", episodeId: null, TextWriter.Null);
             var reloaded = new StringWriter();
             await command.ShowAsync("demo", "mill", reloaded);
             Assert.Contains("changes: 2", reloaded.ToString(), StringComparison.Ordinal);
@@ -194,6 +198,55 @@ public sealed class ProjectLocationCommandTests
                     "demo", "mill", new LocationEdit(Name: "The Other Mill"), TextWriter.Null));
 
             Assert.Contains("already exists", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Records_the_episode_a_change_belongs_to()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var command = NewCommand(root);
+            await store.CreateAsync("demo", "Demo");
+            await store.SaveHierarchyAsync(
+                "demo",
+                new ProjectHierarchy(
+                    Project.Create("demo", "Demo", SampleData.Now),
+                    Array.Empty<Series>(),
+                    Array.Empty<Season>(),
+                    new[]
+                    {
+                        Episode.Create(
+                            "episode-one", "Episode One", null, null, SampleData.Now, 1),
+                    }));
+            await command.CreateAsync(
+                "demo", "mill", new LocationEdit(Name: "The Mill"), TextWriter.Null);
+
+            var changed = new StringWriter();
+            Assert.Equal(
+                0,
+                await command.ChangeAsync(
+                    "demo",
+                    "mill",
+                    "The east window was broken",
+                    "episode-one",
+                    changed));
+            Assert.Contains("episode: episode-one", changed.ToString(), StringComparison.Ordinal);
+
+            var bible = await store.LoadStoryBibleAsync("demo");
+            Assert.Equal(
+                "episode-one", bible.Locations.Single().Changes.Single().EpisodeId);
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => command.ChangeAsync(
+                    "demo", "mill", "The loft burned", "episode-nine", TextWriter.Null));
+            Assert.Contains("episode-nine", exception.Message, StringComparison.Ordinal);
         }
         finally
         {

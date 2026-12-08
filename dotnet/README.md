@@ -286,7 +286,7 @@ dotnet run --project src/StoryForge.App -- project location create --project dem
     --id mill --name "The Mill" --description "A stone mill on the river." \
     --prop Rope --prop Lantern --condition "Flooded cellar" --character mara
 dotnet run --project src/StoryForge.App -- project location change --project demo \
-    --id mill --summary "The east window was broken"
+    --id mill --summary "The east window was broken" --episode episode-1
 dotnet run --project src/StoryForge.App -- project location list --project demo
 dotnet run --project src/StoryForge.App -- project location show --project demo --id mill
 
@@ -485,7 +485,13 @@ character that is not in the bible exits 3. Props and conditions are free-text
 labels owned by the location, so only character references can be missing and are
 validated. `project location change --summary`
 appends one entry with the current time, so a story event changes the record without
-rewriting the original description.
+rewriting the original description. `--episode` records which episode the change
+belongs to; it must be in the project hierarchy. Episode context only treats a
+change as prior history when it was recorded for the same or an earlier episode, so
+a later episode's change never reaches an earlier episode's prompt. Entries written
+before `--episode` existed have no provenance and are treated as prior history.
+`show` prints the episode each history entry was recorded for, and `validate`
+reports an entry whose episode is not in the project hierarchy.
 
 `project canon propose`, `list`, `show`, `approve` and `reject` manage canon facts.
 `propose` stores the statement, subject and source as a proposal and may link the

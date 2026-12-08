@@ -153,7 +153,8 @@ public sealed class ProjectLocationCommand
                 "changes",
                 location.Changes,
                 change => $"{change.ChangedAt.ToString("O", CultureInfo.InvariantCulture)}"
-                    + $"\t{change.Summary}")
+                    + $"\t{change.Summary}"
+                    + (change.EpisodeId is null ? string.Empty : $"\tepisode {change.EpisodeId}"))
             .ConfigureAwait(false);
         return 0;
     }
@@ -238,16 +239,30 @@ public sealed class ProjectLocationCommand
         string projectId,
         string locationId,
         string summary,
+        string? episodeId,
         TextWriter output,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(output);
 
+        if (episodeId is not null)
+        {
+            var hierarchy = await _store
+                .LoadHierarchyAsync(projectId, cancellationToken)
+                .ConfigureAwait(false);
+            if (!hierarchy.Episodes.Any(item =>
+                string.Equals(item.Id, episodeId, StringComparison.Ordinal)))
+            {
+                throw new InvalidDataException(
+                    $"Episode '{episodeId}' does not exist in project '{projectId}'.");
+            }
+        }
+
         var bible = await _store
             .LoadStoryBibleForWritingAsync(projectId, cancellationToken)
             .ConfigureAwait(false);
         var location = Require(bible, projectId, locationId);
-        var change = LocationChange.Create(_clock.GetUtcNow(), summary);
+        var change = LocationChange.Create(_clock.GetUtcNow(), summary, episodeId);
         var updated = location.WithChange(change);
 
         await _store
@@ -260,6 +275,11 @@ public sealed class ProjectLocationCommand
                 $"change: {change.ChangedAt.ToString("O", CultureInfo.InvariantCulture)}")
             .ConfigureAwait(false);
         await output.WriteLineAsync($"summary: {change.Summary}").ConfigureAwait(false);
+        if (change.EpisodeId is not null)
+        {
+            await output.WriteLineAsync($"episode: {change.EpisodeId}").ConfigureAwait(false);
+        }
+
         await output.WriteLineAsync(
                 $"changes: {updated.Changes.Count.ToString(CultureInfo.InvariantCulture)}")
             .ConfigureAwait(false);

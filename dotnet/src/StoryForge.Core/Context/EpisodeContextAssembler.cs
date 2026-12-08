@@ -393,10 +393,20 @@ public sealed class EpisodeContextAssembler
             }
         }
 
+        var episodeOrder = EpisodeOrder(hierarchy);
         foreach (var location in includedLocations)
         {
             foreach (var change in location.Location.Changes)
             {
+                if (!IsPriorHistory(change, episode, episodeOrder, out var reason))
+                {
+                    omissions.Add(new ContextOmission(
+                        "event",
+                        $"{location.Location.Id}/{change.ChangedAt:O}",
+                        reason));
+                    continue;
+                }
+
                 includedEvents.Add(new ContextEventItem(
                     location.Location.Id,
                     location.Location.Name,
@@ -573,6 +583,70 @@ public sealed class EpisodeContextAssembler
             events,
             context.Constraints,
             bible: null);
+    }
+
+    /// <summary>
+    /// Orders episodes across series, seasons and standalone scopes so a change
+    /// can be placed before or after the episode being assembled. Standalone
+    /// episodes sit before series content: they have no series or season to
+    /// order them by.
+    /// </summary>
+    private static Dictionary<string, (int Series, int Season, int Position)> EpisodeOrder(
+        ProjectHierarchy hierarchy)
+    {
+        var seriesPositions = hierarchy.Series.ToDictionary(
+            item => item.Id, item => item.Position, StringComparer.Ordinal);
+        var seasonPositions = hierarchy.Seasons.ToDictionary(
+            item => item.Id, item => item.Position, StringComparer.Ordinal);
+        var order = new Dictionary<string, (int, int, int)>(StringComparer.Ordinal);
+        foreach (var item in hierarchy.Episodes)
+        {
+            var series = item.SeriesId is not null
+                && seriesPositions.TryGetValue(item.SeriesId, out var seriesPosition)
+                    ? seriesPosition
+                    : -1;
+            var season = item.SeasonId is not null
+                && seasonPositions.TryGetValue(item.SeasonId, out var seasonPosition)
+                    ? seasonPosition
+                    : -1;
+            order[item.Id] = (series, season, item.Position);
+        }
+
+        return order;
+    }
+
+    /// <summary>
+    /// Decides whether a recorded location change is prior history for this
+    /// episode. A change recorded for a later episode is future plot and must
+    /// not reach the prompt; a change with no recorded episode predates
+    /// provenance, so it is treated as prior, which is all its data supports.
+    /// </summary>
+    private static bool IsPriorHistory(
+        LocationChange change,
+        Episode episode,
+        IReadOnlyDictionary<string, (int Series, int Season, int Position)> order,
+        out string reason)
+    {
+        reason = string.Empty;
+        if (change.EpisodeId is null
+            || string.Equals(change.EpisodeId, episode.Id, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!order.TryGetValue(change.EpisodeId, out var recorded))
+        {
+            reason = $"recorded for episode '{change.EpisodeId}', which is not in the project";
+            return false;
+        }
+
+        if (recorded.CompareTo(order[episode.Id]) < 0)
+        {
+            return true;
+        }
+
+        reason = $"recorded for later episode '{change.EpisodeId}'";
+        return false;
     }
 
     private static string Render(

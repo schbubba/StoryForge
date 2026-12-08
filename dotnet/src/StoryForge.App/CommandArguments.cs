@@ -905,6 +905,7 @@ public sealed record CommandArguments(
         string? atmosphere = null;
         string? projectsPath = null;
         string? summary = null;
+        string? episodeId = null;
         List<string>? props = null;
         List<string>? conditions = null;
         List<string>? characterIds = null;
@@ -960,6 +961,9 @@ public sealed record CommandArguments(
                 case "--summary":
                     summary = value;
                     break;
+                case "--episode":
+                    episodeId = value;
+                    break;
             }
         }
 
@@ -1009,7 +1013,7 @@ public sealed record CommandArguments(
 
         return new CommandArguments(
             kind.Value, null, null, null, null, null, false, null, null,
-            projectId, null, null, projectsPath, false, null,
+            projectId, episodeId, null, projectsPath, false, null,
             ProjectNodeId: locationId,
             LocationName: name,
             LocationDescription: description,
@@ -1498,7 +1502,7 @@ public sealed record CommandArguments(
         CommandKind.ProjectLocationShow or CommandKind.ProjectLocationDelete => argument is
             "--project" or "--projects" or "--id",
         CommandKind.ProjectLocationChange => argument is "--project" or "--projects"
-            or "--id" or "--summary",
+            or "--id" or "--summary" or "--episode",
         _ => false,
     };
 

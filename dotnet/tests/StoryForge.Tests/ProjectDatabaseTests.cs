@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Story;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;
@@ -19,7 +20,7 @@ public sealed class ProjectDatabaseTests
             {
                 await database.InsertProjectAsync(connection, project);
 
-                Assert.Equal(7, ProjectDatabase.CurrentSchemaVersion);
+                Assert.Equal(8, ProjectDatabase.CurrentSchemaVersion);
                 Assert.Equal(ProjectDatabase.CurrentSchemaVersion, await UserVersionAsync(connection));
                 Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
                 Assert.Equal(
@@ -1124,6 +1125,65 @@ public sealed class ProjectDatabaseTests
             """);
     }
 
+    [Fact]
+    public async Task Migrates_schema_v7_to_v8_and_keeps_legacy_location_history()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, new FixedTimeProvider(SampleData.Now));
+            await store.CreateAsync("demo", "Demo");
+            await store.SaveStoryBibleAsync(
+                "demo",
+                StoryBible.Create(
+                    Array.Empty<Character>(),
+                    new[]
+                    {
+                        Location.Create(
+                            "mill",
+                            "The Mill",
+                            SampleData.Now,
+                            changes: new[]
+                            {
+                                LocationChange.Create(
+                                    SampleData.Now, "The east window was broken"),
+                            }),
+                    },
+                    Array.Empty<CanonFact>()));
+            var database = new ProjectDatabase(Path.Combine(root, "demo"));
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                await ExecuteAsync(connection, """
+                    ALTER TABLE location_changes DROP COLUMN episode_id;
+                    PRAGMA user_version = 7;
+                    """);
+            }
+
+            await using (var connection = await database.OpenAsync(create: false, readOnly: false))
+            {
+                Assert.Equal(
+                    ProjectDatabase.CurrentSchemaVersion,
+                    await UserVersionAsync(connection));
+                Assert.Equal(
+                    "1",
+                    await ScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM pragma_table_info('location_changes') "
+                        + "WHERE name = 'episode_id';"));
+                var bible = await database.ReadStoryBibleAsync(connection);
+                var change = bible.Locations.Single().Changes.Single();
+                Assert.Null(change.EpisodeId);
+                Assert.Equal("The east window was broken", change.Summary);
+            }
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static async Task CreateV6DatabaseAsync(string root, Project project)
     {
         var database = new ProjectDatabase(root);
@@ -1131,6 +1191,7 @@ public sealed class ProjectDatabaseTests
         await database.InsertProjectAsync(connection, project);
         await ExecuteAsync(connection, """
             DROP TABLE canon_facts;
+            ALTER TABLE location_changes DROP COLUMN episode_id;
             PRAGMA user_version = 6;
             """);
     }
