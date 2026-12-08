@@ -908,6 +908,239 @@ public sealed class DraftStoreTests
         return (workspace, root);
     }
 
+    [Fact]
+    public async Task Rating_never_writes_through_a_predictable_temporary_file()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var stored = await SaveSampleAsync(store);
+            // A file another principal could have planted at the name the store
+            // used to write through.
+            var planted = stored.RecordPath + ".tmp";
+            await File.WriteAllTextAsync(planted, "planted");
+
+            var rated = await store.RateAsync(stored.Record.Id, 3, "fine");
+
+            Assert.Equal("planted", await File.ReadAllTextAsync(planted));
+            Assert.Equal(3, rated.Rating.Score);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rating_refuses_a_linked_record_directory()
+    {
+        var root = NewRoot();
+        var outside = NewRoot();
+        try
+        {
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(outside);
+            var linked = Path.Combine(root, "linked-record");
+            if (!TryCreateDirectoryLink(linked, outside))
+            {
+                // The sandbox cannot create a link; the Linux CI runner can.
+                return;
+            }
+
+            // A complete record at the link target: without the guard the rating
+            // would be written here, outside the drafts root.
+            var outsideRecord = Path.Combine(outside, "record.json");
+            await File.WriteAllTextAsync(
+                outsideRecord,
+                "{\"id\":\"linked-record\",\"brief\":{\"title\":\"Outside\"},\"files\":[]}");
+            var before = await File.ReadAllTextAsync(outsideRecord);
+
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.RateAsync("linked-record", 3, null));
+            Assert.Equal(before, await File.ReadAllTextAsync(outsideRecord));
+        }
+        finally
+        {
+            // Removing the link itself first keeps the recursive delete away from
+            // the directory it points at.
+            var linked = Path.Combine(root, "linked-record");
+            if (Directory.Exists(linked))
+            {
+                Directory.Delete(linked);
+            }
+
+            DeleteRoot(root);
+            DeleteRoot(outside);
+        }
+    }
+
+    [Fact]
+    public async Task Rating_retries_while_another_reader_holds_the_record()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            // Only Windows refuses the replace while a reader holds the file.
+            return;
+        }
+
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var stored = await SaveSampleAsync(store);
+            var hold = new FileStream(
+                stored.RecordPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Task<StoredRating> rate;
+            try
+            {
+                rate = store.RateAsync(stored.Record.Id, 5, "held");
+                var directory = Path.GetDirectoryName(stored.RecordPath)!;
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (Directory.GetFiles(directory, "*.tmp").Length == 0)
+                {
+                    Assert.True(
+                        DateTime.UtcNow < deadline,
+                        "the store never staged a replacement file");
+                    await Task.Delay(5);
+                }
+            }
+            finally
+            {
+                hold.Dispose();
+            }
+
+            var rated = await rate;
+            Assert.Equal(5, rated.Rating.Score);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_rating_and_an_identity_attach_do_not_drop_each_other()
+    {
+        var root = NewRoot();
+        var (workspace, projectRoot) = await CreateWorkspaceAsync(withEpisode: true);
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief);
+            var lint = new DraftLinter().Lint(brief, draft);
+            var store = NewStore(root);
+            var scope = workspace.DraftScope();
+            var saved = await store.SaveAsync(
+                brief, draft, lint, EpisodePromptBuilder.Version, attempts: null, scope);
+            var artifact = new ArtifactRef(
+                DraftArtifactFamily.For(scope.EpisodeId, scope.ArtifactType), 1);
+
+            // Both edits are read-modify-write of the same record; neither may win
+            // by overwriting the other's half-finished copy.
+            var attach = store.AttachArtifactAsync(saved, scope, artifact);
+            var rate = store.RateAsync(saved.Record.Id, 4, "both edits");
+            await Task.WhenAll(attach, rate);
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(saved.RecordPath));
+            var record = document.RootElement;
+            Assert.Equal(
+                artifact.ArtifactId, record.GetProperty("artifactId").GetString());
+            Assert.Equal(
+                4, record.GetProperty("rating").GetProperty("score").GetInt32());
+        }
+        finally
+        {
+            DeleteRoot(root);
+            DeleteRoot(projectRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_ratings_leave_one_readable_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = NewStore(root);
+            var stored = await SaveSampleAsync(store);
+
+            var ratings = Enumerable.Range(1, 5)
+                .Select(score => store.RateAsync(stored.Record.Id, score, $"score {score}"))
+                .ToArray();
+            await Task.WhenAll(ratings);
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            var score = document.RootElement
+                .GetProperty("rating")
+                .GetProperty("score")
+                .GetInt32();
+            Assert.InRange(score, 1, 5);
+            Assert.Empty(
+                Directory.GetFiles(
+                    Path.GetDirectoryName(stored.RecordPath)!, "*.tmp"));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    private static DraftStore NewStore(string root) =>
+        new(
+            new DraftStoreOptions { Directory = root },
+            new FixedTimeProvider(SampleData.Now));
+
+    private static async Task<StoredDraft> SaveSampleAsync(DraftStore store)
+    {
+        var brief = SampleData.Brief(length: new EpisodeLength());
+        var draft = SampleData.Draft(brief);
+        var lint = new DraftLinter().Lint(brief, draft);
+        return await store.SaveAsync(brief, draft, lint, EpisodePromptBuilder.Version);
+    }
+
+    private static bool TryCreateDirectoryLink(string linkPath, string targetPath)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        // A junction needs no elevation, so the Windows test can still create a
+        // directory that redirects elsewhere.
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo(
+                "cmd.exe", $"/c mklink /J \"{linkPath}\" \"{targetPath}\"")
+            {
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+        if (process is null)
+        {
+            return false;
+        }
+
+        process.WaitForExit();
+        return process.ExitCode == 0 && Directory.Exists(linkPath);
+    }
+
     private static string NewRoot() =>
         Path.Combine(Path.GetTempPath(), $"storyforge-drafts-{Guid.NewGuid():N}");
 

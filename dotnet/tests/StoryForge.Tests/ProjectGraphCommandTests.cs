@@ -498,6 +498,7 @@ public sealed class ProjectGraphCommandTests
     public async Task Reports_unlinked_when_identity_attach_fails_after_graph_commit()
     {
         var root = NewRoot();
+        string? recordPath = null;
         try
         {
             var (store, projectPath) = await CreateProjectWithEpisodeAsync(root);
@@ -507,8 +508,11 @@ public sealed class ProjectGraphCommandTests
                 schemaVersion: 7,
                 episodeId: "episode-1",
                 withIdentity: false);
-            Directory.CreateDirectory(Path.Combine(
-                projectPath, "drafts", "legacy-v7", "record.json.tmp"));
+            // Readable but not replaceable: the record can be scanned, and the
+            // identity attach after the graph commit is what fails.
+            recordPath = Path.Combine(
+                projectPath, "drafts", "legacy-v7", "record.json");
+            MakeRecordUnwritable(recordPath);
             var command = NewCommand(store);
             var output = new StringWriter();
 
@@ -525,6 +529,11 @@ public sealed class ProjectGraphCommandTests
         }
         finally
         {
+            if (recordPath is not null && File.Exists(recordPath))
+            {
+                MakeRecordWritableAgain(recordPath);
+            }
+
             DeleteRoot(root);
         }
     }
@@ -768,6 +777,34 @@ public sealed class ProjectGraphCommandTests
         return (
             root.TryGetProperty("artifactId", out var artifactId) ? artifactId.GetString() : null,
             root.TryGetProperty("artifactVersion", out var version) ? version.GetInt32() : null);
+    }
+
+    private static void MakeRecordUnwritable(string recordPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(
+                recordPath, File.GetAttributes(recordPath) | FileAttributes.ReadOnly);
+            return;
+        }
+
+        File.SetUnixFileMode(
+            Path.GetDirectoryName(recordPath)!,
+            UnixFileMode.UserRead | UnixFileMode.UserExecute);
+    }
+
+    private static void MakeRecordWritableAgain(string recordPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(
+                recordPath, File.GetAttributes(recordPath) & ~FileAttributes.ReadOnly);
+            return;
+        }
+
+        File.SetUnixFileMode(
+            Path.GetDirectoryName(recordPath)!,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     private static string NewRoot() =>

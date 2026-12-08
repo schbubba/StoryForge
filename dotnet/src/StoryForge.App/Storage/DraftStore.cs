@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,6 +42,8 @@ public sealed partial class DraftStore
 
     private readonly string _root;
     private readonly TimeProvider _clock;
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _recordLocks =
+        new(StringComparer.Ordinal);
 
     /// <summary>Absolute directory that records are written to and read from.</summary>
     public string Directory => _root;
@@ -490,6 +493,27 @@ public sealed partial class DraftStore
         ArtifactRef artifact,
         CancellationToken cancellationToken = default)
     {
+        await WithRecordLockAsync(
+                recordId,
+                () => AttachArtifactCoreAsync(
+                    recordId,
+                    projectId,
+                    episodeId,
+                    artifactType,
+                    artifact,
+                    cancellationToken),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task AttachArtifactCoreAsync(
+        string recordId,
+        string projectId,
+        string? episodeId,
+        string artifactType,
+        ArtifactRef artifact,
+        CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactType);
         ArgumentNullException.ThrowIfNull(artifact);
@@ -722,6 +746,56 @@ public sealed partial class DraftStore
         string? notes,
         CancellationToken cancellationToken = default)
     {
+        return await WithRecordLockAsync(
+                recordId,
+                () => RateCoreAsync(recordId, score, notes, cancellationToken),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Serialises this process's read-modify-write of one record, so a rating and
+    /// an identity attach cannot drop each other's edit.
+    /// </summary>
+    private async Task WithRecordLockAsync(
+        string recordId,
+        Func<Task> action,
+        CancellationToken cancellationToken)
+    {
+        await WithRecordLockAsync<bool>(
+                recordId,
+                async () =>
+                {
+                    await action().ConfigureAwait(false);
+                    return true;
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<T> WithRecordLockAsync<T>(
+        string recordId,
+        Func<Task<T>> action,
+        CancellationToken cancellationToken)
+    {
+        var gate = _recordLocks.GetOrAdd(recordId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<StoredRating> RateCoreAsync(
+        string recordId,
+        int score,
+        string? notes,
+        CancellationToken cancellationToken)
+    {
         var recordPath = RecordPath(recordId);
         if (!File.Exists(recordPath))
         {
@@ -813,11 +887,72 @@ public sealed partial class DraftStore
         JsonObject record,
         CancellationToken cancellationToken)
     {
-        var temporary = recordPath + ".tmp";
-        await File.WriteAllTextAsync(
-                temporary, record.ToJsonString(RecordEditOptions), cancellationToken)
-            .ConfigureAwait(false);
-        File.Move(temporary, recordPath, overwrite: true);
+        var directory = Path.GetDirectoryName(recordPath)
+            ?? throw new InvalidDataException(
+                $"Draft record '{recordPath}' has no directory.");
+        // A name this writer creates exclusively and alone: a planted link or a
+        // concurrent rating cannot be written through or raced for.
+        var temporary = Path.Combine(
+            directory, $"{Path.GetFileName(recordPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var stream = new FileStream(
+                temporary,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 4096,
+                FileOptions.Asynchronous))
+            await using (var writer = new StreamWriter(stream))
+            {
+                await writer.WriteAsync(
+                        record.ToJsonString(RecordEditOptions).AsMemory(),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            await ReplaceWithRetryAsync(temporary, recordPath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                // A leftover temporary file is harmless; never mask the real
+                // failure with a second one.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Replaces the record, retrying the few transient failures another process
+    /// can cause by holding the destination open at that instant.
+    /// </summary>
+    private static async Task ReplaceWithRetryAsync(
+        string temporary,
+        string recordPath,
+        CancellationToken cancellationToken)
+    {
+        const int attempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporary, recordPath, overwrite: true);
+                return;
+            }
+            catch (Exception exception) when (
+                attempt < attempts
+                && exception is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(10 * attempt, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     private string RecordPath(string recordId)
@@ -832,6 +967,8 @@ public sealed partial class DraftStore
                 $"'{recordId}' is not a draft record id.", nameof(recordId));
         }
 
+        EnsureRecordDirectoryIsDirect(Path.Combine(_root, recordId), recordId);
+
         var root = _root.EndsWith(Path.DirectorySeparatorChar)
             ? _root
             : _root + Path.DirectorySeparatorChar;
@@ -841,6 +978,25 @@ public sealed partial class DraftStore
             ? path
             : throw new ArgumentException(
                 $"'{recordId}' is not a draft record id.", nameof(recordId));
+    }
+
+    /// <summary>
+    /// Refuses a record directory that redirects elsewhere. A symbolic link or
+    /// Windows junction can point outside the store, and resolving it would read
+    /// or write wherever it targets.
+    /// </summary>
+    private static void EnsureRecordDirectoryIsDirect(string directory, string recordId)
+    {
+        if (!System.IO.Directory.Exists(directory))
+        {
+            return;
+        }
+
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException(
+                $"Draft record '{recordId}' is a link; refusing to use it.");
+        }
     }
 
     /// <summary>
