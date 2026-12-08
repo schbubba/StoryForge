@@ -163,6 +163,22 @@ public sealed class BriefFileTests
     }
 
     [Fact]
+    public void Rejects_a_runtime_above_the_supported_maximum()
+    {
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => BriefFile.Parse(
+            """{ "title": "Solo", "premise": "One room.", "targetMinutes": 2147483647 }"""));
+
+        Assert.Contains("24 hours", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_a_word_target_above_the_supported_maximum()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => BriefFile.Parse(
+            """{ "title": "Solo", "premise": "One room.", "targetWords": 2147483647 }"""));
+    }
+
+    [Fact]
     public void Rejects_malformed_json()
     {
         Assert.Throws<System.Text.Json.JsonException>(() => BriefFile.Parse("{ not json"));

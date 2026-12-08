@@ -558,7 +558,10 @@ The brief is a JSON object:
 
 `title` and `premise` are required. `tone` is at most 500 characters and is trimmed;
 `targetMinutes` and `targetWords` must be positive when given, and either, both or
-neither may be set; up to 50 constraints of 200 characters each are accepted. `cast`
+neither may be set; `targetMinutes` is at most 1,440 (one day) and `targetWords` at
+most 201,600 (that day at 140 words per minute), so no accepted length can overflow
+the converted word target. Up to 50 constraints of 200 characters each are accepted.
+`cast`
 accepts up to 24 members in billing order: `name` is required (1–100 characters), and
 `role` (100) and `description` (500) are optional. A brief whose assembled prompt would
 exceed 12,000 characters is rejected rather than truncated. A repair prompt that

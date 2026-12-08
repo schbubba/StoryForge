@@ -88,6 +88,67 @@ public sealed class ValidateCommandTests
     }
 
     [Fact]
+    public async Task Reports_an_over_limit_length_under_the_written_field()
+    {
+        var briefPath = await WriteBriefAsync(
+            """
+            {
+              "title": "Solo",
+              "premise": "One room.",
+              "targetMinutes": 2147483647
+            }
+            """);
+        try
+        {
+            var output = new StringWriter();
+
+            var exitCode = await new ValidateCommand(new BriefValidator())
+                .ExecuteAsync(briefPath, output);
+
+            Assert.Equal(3, exitCode);
+            var report = output.ToString();
+            Assert.Contains(
+                "  targetMinutes: TargetMinutes must be 1440 or less",
+                report,
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+        }
+    }
+
+    [Fact]
+    public async Task Reports_an_over_limit_word_target_under_the_written_field()
+    {
+        var briefPath = await WriteBriefAsync(
+            """
+            {
+              "title": "Solo",
+              "premise": "One room.",
+              "targetWords": 2147483647
+            }
+            """);
+        try
+        {
+            var output = new StringWriter();
+
+            var exitCode = await new ValidateCommand(new BriefValidator())
+                .ExecuteAsync(briefPath, output);
+
+            Assert.Equal(3, exitCode);
+            Assert.Contains(
+                "  targetWords: TargetWords must be 201600 or less",
+                output.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(briefPath);
+        }
+    }
+
+    [Fact]
     public async Task Reports_an_over_limit_prompt_as_a_field_error()
     {
         var constraints = string.Join(
