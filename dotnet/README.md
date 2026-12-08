@@ -790,49 +790,66 @@ StoryForge.App episode assemble --id <outline-id> --project <slug> --out <file.m
     [--fps <n>] [--loudness <lufs>]
 ```
 
+Every project keeps media output under its project directory:
+
+```text
+projects/<id>/
+    drafts/<outline-id>/shots.json       # with shots.md, beside scene-plan.json
+    style-bible.json                     # shot style bible
+    media/<media-id>/asset.<ext>         # one returned file, append-only
+    media/<media-id>/manifest.json       # media type, bytes, duration, dimensions
+    media/results/<result-id>.json       # one invocation record per request
+    voice/manifest.json                  # rendered lines; reusable cache
+    music/<outline-id>/cue-sheet.json    # planned cues; cue-sheet.md beside it
+    music/<outline-id>/cues.json         # rendered cues
+    sfx/manifest.json                    # curated effects, licences, paths
+    sfx/library/                         # effect files the manifest names
+    sfx/<outline-id>/placements.json     # with placements.md and results.json
+    assembly/<outline-id>/timeline.json  # with timeline.md and timeline.hash
+    voices.json, lexicon.json            # casting and pronunciation
+```
+
 `episode shots plan` turns the approved scene plan into a deterministic shot list
-(`shots.json`, `shots.md`) and `episode shots generate` renders one still for the
-named shot or every shot. `episode shots style` writes a style bible instead, and
-prints the stored one when called with no fields.
+and `episode shots generate` renders one still for the named shot or every shot.
+`episode shots style` writes a style bible instead, and prints the stored one when
+called with no fields.
 
 `voice` casts a project's characters, keeps a pronunciation lexicon, and renders
 dialogue line by line. `voice cast set --project <id> --character <id> --engine
-kokoro --voice af_heart` stores `voices.json`; `voice lexicon set --project <id>
---term <text> --replacement <text>` stores `lexicon.json`. `voice render --project
+kokoro --voice af_heart` records one engine and voice per character, and `voice
+lexicon set --project <id> --term <text> --replacement <text>` records
+pronunciation replacements. `voice render --project
 <id> --outline <id> --all` (or `--line <line-id>`) extracts `character: line`
 dialogue from the generated scenes, applies the lexicon, resolves exactly one cast
 voice per character, and sends each line to the Python service. The returned WAV is
-stored under `media/<asset-id>/`, linked to its scene, and recorded in
-`voice/manifest.json`; identical text with identical voice parameters is reused
-from that manifest without a second request. An uncast character or an unknown
-speaker is reported with its line id and does not stop the other lines. Speech
-synthesis, pitch and loudness normalization run only in Python; install the
-optional `kokoro` and `soundfile` packages there for the real engine, otherwise
-use `--engine fake-speech` explicitly.
+stored as a media asset, linked to its scene, and recorded in the voice manifest;
+identical text with identical voice settings and lexicon is reused from that
+manifest without a second request. An uncast character or an unknown speaker is
+reported with its line id and does not stop the other lines. Speech synthesis,
+pitch and loudness normalization run only in Python; install the optional `kokoro`
+and `soundfile` packages there for the real engine, otherwise use `--engine
+fake-speech` explicitly.
 
-`music plan` writes a deterministic cue sheet (`music/<scope>/cue-sheet.json`) and
-`music render` stores one result per cue (`music/<scope>/cues.json`). `sfx` stores
-licensed effects, plans placements per scene and renders them, refusing a placement
-that the selected licence profile does not allow.
+`music plan` writes a deterministic cue sheet and `music render` stores one result
+per cue. `sfx` stores licensed effects, plans placements per scene and renders
+them, refusing a placement that the selected licence profile does not allow.
 
 `episode assemble --out <file.mp4>` builds the timeline from the shot list, stills,
-voice manifest, cue sheet and effect plan, writes
-`assembly/<record-id>/timeline.json` with a Markdown view and content hash, then
-sends the timeline to the Python service, which renders the file with ffmpeg and
-returns a receipt. The C# side checks that receipt against the timeline's frame
-count and duration before reporting success. Without `--out`, `episode assemble`
-writes the episode text instead of a video. The timeline is deterministic and
-frame-quantised, so the same inputs always produce the same JSON and the same frame
-count.
+voice manifest, cue sheet and effect plan, writes the timeline record with a
+content hash, then sends the timeline to the Python service, which renders the file
+with ffmpeg and returns a receipt. The C# side checks that receipt against the
+timeline's frame count and duration before reporting success. Without `--out`,
+`episode assemble` writes the episode text instead of a video. The timeline is
+deterministic and frame-quantised, so the same inputs always produce the same JSON
+and the same frame count.
 
 The media contract itself lives in the Python service
 (`POST /v1/media/generate`). `ProjectMediaRunner` sends the request through
-`IInferenceServiceClient`, stores each returned file append-only under
-`media/<asset-id>/asset.<ext>` with a `manifest.json`, writes the invocation record
-under `media/results/`, and records `image`, `audio` or `video` graph nodes linked
-to the input scene. Each result records the engine, model version, parameters,
-seed, licence and every input content hash. The artifact reader resolves those
-nodes to a path and metadata, never to base64 in memory.
+`IInferenceServiceClient`, stores each returned file append-only, writes the
+invocation record, and records `image`, `audio` or `video` graph nodes linked to
+the input scene. Each result records the engine, model version, parameters, seed,
+licence and every input content hash. The artifact reader resolves those nodes to a
+path and metadata, never to base64 in memory.
 
 ### Jobs and batches
 
