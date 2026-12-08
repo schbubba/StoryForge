@@ -24,6 +24,11 @@ from inference.providers.colibri.client import ColibriHTTPClient  # noqa: E402
 from inference.providers.colibri.verification import verify_model  # noqa: E402
 
 
+def _write_report(path: str, text: str) -> None:
+    """Blocking on purpose; :func:`run` hands this to ``asyncio.to_thread``."""
+    Path(path).write_text(text + "\n", encoding="utf-8")
+
+
 async def run(args: argparse.Namespace) -> int:
     settings = ServiceSettings()
     client = ColibriHTTPClient(
@@ -61,7 +66,7 @@ async def run(args: argparse.Namespace) -> int:
     payload = {"engine_version": version, "models": records}
     text = json.dumps(payload, indent=2)
     if args.output:
-        Path(args.output).write_text(text + "\n", encoding="utf-8")
+        await asyncio.to_thread(_write_report, args.output, text)
         print(f"Wrote {args.output}")
     else:
         print(text)
