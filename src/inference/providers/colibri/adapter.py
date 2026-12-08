@@ -113,6 +113,25 @@ def _reasoning_text(message: dict[str, Any]) -> str | None:
     return None
 
 
+def _bounded_keys(payload: Any, limit: int = 20) -> list[str]:
+    """Sorted object keys, bounded so a noisy body cannot flood diagnostics."""
+    if not isinstance(payload, dict):
+        return []
+    return sorted(str(key) for key in payload)[:limit]
+
+
+def _error_text(value: Any, limit: int = 512) -> str:
+    """A bounded string form of an upstream error value of any JSON shape."""
+    if isinstance(value, dict):
+        value = value.get("message") or value
+    if not isinstance(value, str):
+        try:
+            value = json.dumps(value, default=str, ensure_ascii=False)
+        except (TypeError, ValueError):
+            value = str(value)
+    return value.strip()[:limit] or "no error message"
+
+
 def _parse_usage(payload: Any) -> Usage | None:
     if not isinstance(payload, dict):
         return None
@@ -438,25 +457,74 @@ class ColibriProvider(InferenceProvider):
 
         index = 0
         async for frame in self._client.stream_chat_completion(payload):
-            if isinstance(frame.get("error"), dict):
-                error = frame["error"]
+            # Any non-null error frame is an error, whatever its JSON shape: an
+            # ignored string or list error would end the stream as a success.
+            error = frame.get("error")
+            if error is not None:
                 raise ProviderExecutionError(
-                    f"Colibri reported an in-stream error: {error.get('message') or error}",
+                    f"Colibri reported an in-stream error: {_error_text(error)}",
                     provider_id=self.provider_id,
                     model_id=model.model_id,
-                    details={"upstream_code": error.get("code"), "in_stream": True},
+                    details={
+                        "upstream_code": (
+                            error.get("code") if isinstance(error, dict) else None
+                        ),
+                        "in_stream": True,
+                    },
                 )
             choices = frame.get("choices")
             usage = _parse_usage(frame.get("usage"))
-            if not isinstance(choices, list) or not choices:
+            # Absent or null choices are heartbeats and usage-only frames; any
+            # other non-list value is a frame this adapter cannot interpret.
+            if choices is not None and not isinstance(choices, list):
+                raise ProviderProtocolError(
+                    "Colibri streamed 'choices' that is not a list",
+                    provider_id=self.provider_id,
+                    model_id=model.model_id,
+                    details={
+                        "frame_keys": _bounded_keys(frame),
+                        "choices_type": type(choices).__name__,
+                    },
+                )
+            if not choices:
                 if usage is not None:
                     yield StreamChunk(index=index, usage=usage)
                 continue
             for choice in choices:
                 if not isinstance(choice, dict):
-                    continue
+                    # Skipping it would end the stream with no content and no
+                    # error, which callers cannot tell from a real completion.
+                    raise ProviderProtocolError(
+                        "Colibri streamed a choice that is not an object",
+                        provider_id=self.provider_id,
+                        model_id=model.model_id,
+                        details={
+                            "frame_keys": _bounded_keys(frame),
+                            "choice_type": type(choice).__name__,
+                        },
+                    )
                 delta = choice.get("delta")
+                if delta is not None and not isinstance(delta, dict):
+                    raise ProviderProtocolError(
+                        "Colibri streamed a delta that is not an object",
+                        provider_id=self.provider_id,
+                        model_id=model.model_id,
+                        details={
+                            "frame_keys": _bounded_keys(frame),
+                            "delta_type": type(delta).__name__,
+                        },
+                    )
                 content = delta.get("content") if isinstance(delta, dict) else None
+                if content is not None and not isinstance(content, str):
+                    raise ProviderProtocolError(
+                        "Colibri streamed delta content that is not text",
+                        provider_id=self.provider_id,
+                        model_id=model.model_id,
+                        details={
+                            "frame_keys": _bounded_keys(frame),
+                            "content_type": type(content).__name__,
+                        },
+                    )
                 reasoning = (
                     _reasoning_text(delta)
                     if isinstance(delta, dict) and request.parameters.include_reasoning
@@ -468,7 +536,7 @@ class ColibriProvider(InferenceProvider):
                     else []
                 )
                 finish = _map_finish(choice.get("finish_reason"))
-                if isinstance(content, str) and content:
+                if content:
                     yield StreamChunk(delta=content, index=index)
                     index += 1
                 if reasoning:
@@ -561,23 +629,91 @@ class ColibriProvider(InferenceProvider):
         model: ModelInfo,
         started: float,
     ) -> InferenceResponse:
+        # A 200 carrying an engine error must not be reported as a completion.
+        error = body.get("error")
+        if error is not None:
+            raise ProviderExecutionError(
+                f"Colibri reported an error with the completion: {_error_text(error)}",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={
+                    "upstream_code": (
+                        error.get("code") if isinstance(error, dict) else None
+                    )
+                },
+            )
         choices = body.get("choices")
         if not isinstance(choices, list) or not choices:
             raise ProviderProtocolError(
                 "Colibri returned no choices",
                 provider_id=self.provider_id,
                 model_id=model.model_id,
-                details={"response_keys": sorted(body)},
+                details={"response_keys": _bounded_keys(body)},
             )
-        choice = choices[0] if isinstance(choices[0], dict) else {}
-        message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise ProviderProtocolError(
+                "Colibri returned a choice that is not an object",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={
+                    "response_keys": _bounded_keys(body),
+                    "choice_type": type(choice).__name__,
+                },
+            )
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise ProviderProtocolError(
+                "Colibri returned a choice without an object 'message'",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={
+                    "response_keys": _bounded_keys(body),
+                    "choice_keys": _bounded_keys(choice),
+                },
+            )
         raw_content = message.get("content")
-        text = raw_content if isinstance(raw_content, str) else ""
+        if raw_content is not None and not isinstance(raw_content, str):
+            raise ProviderProtocolError(
+                "Colibri returned message content that is not text",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={
+                    "response_keys": _bounded_keys(body),
+                    "content_type": type(raw_content).__name__,
+                },
+            )
+        # null content is structural: a tool-call-only reply has no text.
+        text = raw_content or ""
+        raw_tool_calls = message.get("tool_calls")
+        if raw_tool_calls is not None and not isinstance(raw_tool_calls, list):
+            raise ProviderProtocolError(
+                "Colibri returned 'tool_calls' that is not a list",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={
+                    "response_keys": _bounded_keys(body),
+                    "tool_calls_type": type(raw_tool_calls).__name__,
+                },
+            )
         tool_calls = [
             self._parse_tool_call(item)
-            for item in (message.get("tool_calls") or [])
+            for item in (raw_tool_calls or [])
             if isinstance(item, dict)
         ]
+        if not text and not tool_calls:
+            # Nothing to return: reporting this as a successful empty
+            # completion would let protocol loss look like a real draft.
+            raise ProviderProtocolError(
+                "Colibri returned a reply with neither text nor tool calls",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={
+                    "response_keys": _bounded_keys(body),
+                    "choice_keys": _bounded_keys(choice),
+                    "finish_reason_raw": choice.get("finish_reason"),
+                },
+            )
         structured = None
         wants_json = (
             request.parameters.response_format is not None
