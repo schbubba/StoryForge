@@ -8,7 +8,8 @@ namespace StoryForge.App.Storage;
 /// <summary>
 /// Stores one JSON report per batch under <c>batches/</c> inside a project
 /// directory. Writes replace the report atomically, so an interrupted update
-/// never leaves a half-readable batch.
+/// never leaves a half-readable batch. A lock file beside the report serialises
+/// read-modify-write across processes, not just threads.
 /// </summary>
 public sealed class BatchReportStore
 {
@@ -28,14 +29,24 @@ public sealed class BatchReportStore
 
     private readonly string _root;
     private readonly TimeProvider _clock;
+    private readonly TimeSpan _lockTimeout;
 
-    public BatchReportStore(string projectDirectory, TimeProvider clock)
+    public BatchReportStore(
+        string projectDirectory,
+        TimeProvider clock,
+        TimeSpan? lockTimeout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
         ArgumentNullException.ThrowIfNull(clock);
+        var timeout = lockTimeout ?? PathLock.DefaultTimeout;
+        if (timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lockTimeout));
+        }
 
         _root = Path.Combine(Path.GetFullPath(projectDirectory), BatchesDirectoryName);
         _clock = clock;
+        _lockTimeout = timeout;
     }
 
     /// <summary>Absolute directory containing this project's batch reports.</summary>
@@ -53,6 +64,9 @@ public sealed class BatchReportStore
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            await using var lease = await AcquireProcessLockAsync(
+                    directory, cancellationToken)
+                .ConfigureAwait(false);
             if (File.Exists(path))
             {
                 throw new InvalidOperationException($"Batch '{report.Id}' already exists.");
@@ -140,6 +154,9 @@ public sealed class BatchReportStore
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            await using var lease = await AcquireProcessLockAsync(
+                    directory, cancellationToken)
+                .ConfigureAwait(false);
             var current = await ReadAsync(batchId, cancellationToken).ConfigureAwait(false);
             var item = current.Item(episodeId);
             var changed = update(item)
@@ -153,6 +170,15 @@ public sealed class BatchReportStore
         {
             gate.Release();
         }
+    }
+
+    private async Task<PathLock> AcquireProcessLockAsync(
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        return await PathLock
+            .AcquireDirectoryAsync(directory, _lockTimeout, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static async Task WriteCoreAsync(

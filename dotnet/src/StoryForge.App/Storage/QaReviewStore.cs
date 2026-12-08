@@ -11,7 +11,8 @@ public sealed record StoredQaReview(string Directory, string Path, QaReview Revi
 /// <summary>
 /// Stores append-only human reviews under <c>qa/reviews/</c>. Reviews never
 /// overwrite each other; the newest decision for an artifact is the effective
-/// one, and it only applies while the artifact hash still matches.
+/// one, and it only applies while the artifact hash still matches. A lock file
+/// makes the sequence-number read-modify-write safe across processes.
 /// </summary>
 public sealed class QaReviewStore
 {
@@ -29,11 +30,19 @@ public sealed class QaReviewStore
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly TimeProvider _clock;
+    private readonly TimeSpan _lockTimeout;
 
-    public QaReviewStore(TimeProvider clock)
+    public QaReviewStore(TimeProvider clock, TimeSpan? lockTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
+        var timeout = lockTimeout ?? PathLock.DefaultTimeout;
+        if (timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lockTimeout));
+        }
+
         _clock = clock;
+        _lockTimeout = timeout;
     }
 
     public async Task<StoredQaReview> WriteAsync(
@@ -54,6 +63,9 @@ public sealed class QaReviewStore
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            await using var lease = await PathLock
+                .AcquireDirectoryAsync(directory, _lockTimeout, cancellationToken)
+                .ConfigureAwait(false);
             var existing = await ReadAllAsync(artifactDirectory, cancellationToken)
                 .ConfigureAwait(false);
             var now = _clock.GetUtcNow();
