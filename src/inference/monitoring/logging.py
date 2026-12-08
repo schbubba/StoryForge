@@ -42,7 +42,13 @@ def bind_log_context(**values: Any) -> Token:
 
 def clear_log_context(token: Token | None = None) -> None:
     if token is not None:
-        _CONTEXT.reset(token)
+        try:
+            _CONTEXT.reset(token)
+        except ValueError:
+            # Best-effort cleanup: an async generator's close is sometimes run by
+            # the loop's finalizer in a copied context, where this token is not
+            # valid. There is nothing to restore there.
+            pass
     else:
         _CONTEXT.set(None)
 

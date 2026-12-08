@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from .. import __version__
 from ..configuration.runtime import (
@@ -33,6 +34,7 @@ from ..contracts.version import CONTRACT_VERSION
 from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
 from ..security import Principal
 from ..services.container import ServiceContainer
+from ..services.inference_service import StreamPreparation
 from ..storage.config import redact_runtime_document, restore_redacted_secrets
 from ..storage.keys import ApiScope
 from .dependencies import get_container, require_scope
@@ -329,6 +331,41 @@ def _encode_event(event: StreamEvent) -> str:
     return f"event: {event.type.value}\ndata: {event.model_dump_json()}\n\n"
 
 
+class _ReleasingStreamingResponse(StreamingResponse):
+    """An SSE response that frees its admission slot when it unwinds.
+
+    Starlette never closes ``body_iterator`` itself, so a client that
+    disconnects at a send boundary would otherwise leave the slot to the loop's
+    async-generator finalizer, which can be arbitrarily late.
+    """
+
+    def __init__(
+        self, content: AsyncIterator[str], *, preparation: StreamPreparation
+    ) -> None:
+        super().__init__(
+            content,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+        self._content = content
+        self._preparation = preparation
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Close the stream first so the provider stops, but release the slot
+            # even when that close is itself cancelled.
+            try:
+                await self._content.aclose()
+            finally:
+                self._preparation.release()
+
+
 @router.post(
     "/inference/stream",
     summary="Stream inference as Server-Sent Events",
@@ -398,15 +435,7 @@ async def infer_stream(
             clear_log_context(token)
 
     try:
-        return StreamingResponse(
-            event_source(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        return _ReleasingStreamingResponse(event_source(), preparation=preparation)
     except BaseException:
         # The slot is held for the stream's lifetime; never leak it when the
         # response cannot be built.
