@@ -1031,6 +1031,11 @@ attempt's. A dropped connection, unreadable response and incomplete repair strea
 are recorded as `transport`, `invalid_response` and `incomplete_stream`.
 A `rating` object (`score`, `notes`, `ratedAt`) appears once
 the draft is rated. The text lives in `draft.md` so it stays diffable and editable.
+A record is replaced atomically: the store writes a uniquely named temporary file
+in the record's own directory and renames it over `record.json`, and it refuses a
+record directory whose attributes include `ReparsePoint`, so a rating or an
+identity attach cannot be written through a link to a path outside the drafts
+directory.
 Same-second runs get a numeric suffix rather than overwriting each other.
 `promptHash` is the SHA-256 of the assembled system and user messages, so a draft
 stays tied to the exact prompt even after the template changes. Records written
