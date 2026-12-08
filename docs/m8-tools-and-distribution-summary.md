@@ -1,7 +1,9 @@
-# M8: Tools and Distribution — Capability and Coverage Summary
+# M8: Tools and Distribution (milestone #8) — Capability and Coverage Summary
 
-**Status:** M8 implementation merged on 2026-12-07 in #159; #66 and #67 are complete.
-No model, image, voice or video provider is required.
+**Status:** M8 implementation merged on 2026-12-07 in #159; #66 and #67 are complete
+and milestone #8 is closed. This is the tools and distribution milestone; the
+separate security and runtime configuration summary is milestone #9, which also used
+the M8 label. No model, image, voice or video provider is required.
 
 ## What M8 delivered
 
