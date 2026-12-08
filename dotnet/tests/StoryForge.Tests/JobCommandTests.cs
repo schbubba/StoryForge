@@ -557,6 +557,208 @@ public sealed class JobCommandTests
         }
     }
 
+    [Fact]
+    public async Task Refuses_a_sampled_review_resume_while_the_job_is_leased()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-jobs-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await projects.CreateAsync("demo", "Demo");
+            var briefPath = Path.Combine(root, "brief.json");
+            await File.WriteAllTextAsync(briefPath, BriefJson);
+            var brief = BriefFile.Parse(BriefJson);
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", null, forWriting: false);
+            var judge = new CountingJudge();
+            var command = NewCommand(projects, root, clock, brief, judge);
+
+            Assert.Equal(0, await command.StartAsync(
+                "demo",
+                null,
+                briefPath,
+                new InferenceTarget(),
+                new StringWriter(),
+                TextWriter.Null));
+
+            var jobs = new JobStore(workspace.Project.Directory, clock);
+            var completed = Assert.Single(await jobs.ListAsync());
+            await jobs.UpdateAsync(completed.Id, current => current with
+            {
+                QaSampleStatus = QaSampleStatus.Pending,
+                QaSampleReason = "sampled",
+            });
+
+            // A sampled review spends engine time, so it is a resume that must
+            // be single-owner like the plan/draft/QA stages.
+            using (jobs.AcquireExecutionLease(completed.Id))
+            {
+                await Assert.ThrowsAsync<JobAlreadyRunningException>(() =>
+                    command.ResumeAsync(
+                        "demo",
+                        completed.Id,
+                        new InferenceTarget(),
+                        new StringWriter(),
+                        TextWriter.Null));
+
+                Assert.Equal(0, judge.CallCount);
+                Assert.Equal(
+                    QaSampleStatus.Pending,
+                    (await jobs.ReadAsync(completed.Id)).QaSampleStatus);
+            }
+
+            Assert.Equal(0, await command.ResumeAsync(
+                "demo",
+                completed.Id,
+                new InferenceTarget(),
+                new StringWriter(),
+                TextWriter.Null));
+            var resumed = await jobs.ReadAsync(completed.Id);
+            Assert.Equal(QaSampleStatus.Completed, resumed.QaSampleStatus);
+            Assert.Equal(1, judge.CallCount);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Holds_the_lease_for_the_whole_sampled_review()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"storyforge-jobs-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var projects = new SqliteProjectStore(
+                new ProjectStoreOptions { Directory = root }, clock);
+            await projects.CreateAsync("demo", "Demo");
+            var briefPath = Path.Combine(root, "brief.json");
+            await File.WriteAllTextAsync(briefPath, BriefJson);
+            var brief = BriefFile.Parse(BriefJson);
+            var workspace = await new ProjectWorkspaceResolver(projects)
+                .ResolveAsync("demo", null, forWriting: false);
+            var judge = new BlockingJudge();
+            var command = NewCommand(projects, root, clock, brief, judge);
+
+            Assert.Equal(0, await command.StartAsync(
+                "demo",
+                null,
+                briefPath,
+                new InferenceTarget(),
+                new StringWriter(),
+                TextWriter.Null));
+
+            var jobs = new JobStore(workspace.Project.Directory, clock);
+            var completed = Assert.Single(await jobs.ListAsync());
+            await jobs.UpdateAsync(completed.Id, current => current with
+            {
+                QaSampleStatus = QaSampleStatus.Pending,
+                QaSampleReason = "sampled",
+            });
+
+            var first = command.ResumeAsync(
+                "demo",
+                completed.Id,
+                new InferenceTarget(),
+                new StringWriter(),
+                TextWriter.Null);
+
+            // The judge is mid-review: the lease must already be held, not only
+            // checked at entry.
+            await judge.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            try
+            {
+                // Bounded: if the lease were released early, this call would
+                // enter the same blocked judge, and must fail rather than hang.
+                await Assert.ThrowsAsync<JobAlreadyRunningException>(() =>
+                    command.ResumeAsync(
+                            "demo",
+                            completed.Id,
+                            new InferenceTarget(),
+                            new StringWriter(),
+                            TextWriter.Null)
+                        .WaitAsync(TimeSpan.FromSeconds(5)));
+            }
+            finally
+            {
+                judge.Release();
+            }
+
+            Assert.Equal(0, await first);
+            Assert.Equal(
+                QaSampleStatus.Completed,
+                (await jobs.ReadAsync(completed.Id)).QaSampleStatus);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private static JobCommand NewCommand(
+        SqliteProjectStore projects,
+        string root,
+        TimeProvider clock,
+        EpisodeBrief brief,
+        IQaJudge judge) => new(
+            new ProjectWorkspaceResolver(projects),
+            new DraftCommand(
+                new FakeDraftingService(new EpisodeDraftEvent[]
+                {
+                    new EpisodeDraftCompleted(SampleData.Draft(brief)),
+                }),
+                new FakePlanningService(),
+                new DraftLinter(),
+                new DraftStore(new DraftStoreOptions { Directory = root }, clock)),
+            new QaTargetReader(new QaDeterministicChecker()),
+            new QaReportStore(clock),
+            clock,
+            judge: judge);
+
+    private sealed class BlockingJudge : IQaJudge
+    {
+        private readonly TaskCompletionSource _release =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Started { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _release.TrySetResult();
+
+        public async Task<QaJudgment> JudgeAsync(
+            EpisodeBrief brief,
+            string text,
+            InferenceTarget? target = null,
+            CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new QaJudgment
+            {
+                ProviderId = "mock",
+                ModelId = "judge",
+                RequestId = "req-1",
+                PromptVersion = "qa-judge-v1",
+                PromptHash = new string('a', 64),
+                JudgedAt = SampleData.Now,
+                Summary = "Looks coherent.",
+                Dimensions = new[]
+                {
+                    QaJudgeDimension.Create("coherence", 4, "Clear cause and effect."),
+                },
+            };
+        }
+    }
+
     private sealed class CountingJudge : IQaJudge
     {
         public int CallCount { get; private set; }

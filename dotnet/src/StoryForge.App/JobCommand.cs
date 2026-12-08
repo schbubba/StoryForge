@@ -170,11 +170,19 @@ public sealed class JobCommand
                 + $"'{workspace.Project.Project.Id}'.");
         }
 
-        if (job.Status == JobStatus.Completed
-            && job.QaSampleStatus is QaSampleStatus.Pending or QaSampleStatus.Failed)
+        if (NeedsSampledReview(job))
         {
-            job = await ResumeSampleAsync(projectId, job, target, cancellationToken)
-                .ConfigureAwait(false);
+            // A sampled review spends engine time, so it takes the same
+            // single-owner lease as a full run. Re-read under the lease: a peer
+            // may have completed the review between our read and this point.
+            using var lease = jobs.AcquireExecutionLease(job.Id);
+            job = await jobs.ReadAsync(job.Id, cancellationToken).ConfigureAwait(false);
+            if (NeedsSampledReview(job))
+            {
+                job = await ResumeSampleAsync(projectId, job, target, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             await WriteSummaryAsync(job.Id, job, output).ConfigureAwait(false);
             return 0;
         }
@@ -439,6 +447,10 @@ public sealed class JobCommand
             await output.WriteLineAsync($"error={job.Error}").ConfigureAwait(false);
         }
     }
+
+    private static bool NeedsSampledReview(DraftJob job) =>
+        job.Status == JobStatus.Completed
+        && job.QaSampleStatus is QaSampleStatus.Pending or QaSampleStatus.Failed;
 
     private static string Name(JobStatus status) => status.ToString().ToLowerInvariant();
 
