@@ -179,7 +179,7 @@ public sealed class EpisodeAssemblyTests
             {
                 new TimelineDialogue(
                     "scene-01:line-01", "scene-01", "mara", "We should go.",
-                    "asset-line", "audio/line.wav", 2.0),
+                    "asset-line", "audio/line.wav", 1, 2.0),
             },
             Array.Empty<MusicClip>(),
             Array.Empty<EffectClip>());

@@ -11,7 +11,12 @@ public sealed record TimelineStill(
     string AssetId,
     string Path);
 
-/// <summary>A rendered dialogue line resolved to its audio file.</summary>
+/// <summary>
+/// A rendered dialogue line resolved to its audio file. <c>Ordinal</c> is the
+/// line's position in its scene's script: the builder lays lines out in that
+/// order, not in formatted-id order, where <c>line-100</c> sorts before
+/// <c>line-11</c>.
+/// </summary>
 public sealed record TimelineDialogue(
     string LineId,
     string SceneId,
@@ -19,4 +24,5 @@ public sealed record TimelineDialogue(
     string Text,
     string AssetId,
     string Path,
+    int Ordinal,
     double DurationSeconds);

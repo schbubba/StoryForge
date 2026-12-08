@@ -1,3 +1,4 @@
+using System.Globalization;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Music;
 using StoryForge.Core.Shots;
@@ -51,7 +52,7 @@ public sealed class AssemblyTimelineTests
             {
                 new TimelineDialogue(
                     "scene-01:line-01", "scene-01", "mara", "A line.",
-                    "asset-line", "audio/line.wav", 0.5004),
+                    "asset-line", "audio/line.wav", 1, 0.5004),
             },
             Array.Empty<MusicClip>(),
             Array.Empty<EffectClip>());
@@ -93,7 +94,7 @@ public sealed class AssemblyTimelineTests
             {
                 new TimelineDialogue(
                     "scene-01:line-01", "scene-01", "mara", "A line.",
-                    "asset-line", "audio/line.wav", 2.21),
+                    "asset-line", "audio/line.wav", 1, 2.21),
             },
             Array.Empty<MusicClip>(),
             Array.Empty<EffectClip>());
@@ -153,7 +154,7 @@ public sealed class AssemblyTimelineTests
             {
                 new TimelineDialogue(
                     "scene-01:line-01", "scene-01", "mara", "A long speech.",
-                    "asset-2", "audio/line.wav", 10.0),
+                    "asset-2", "audio/line.wav", 1, 10.0),
             },
             Array.Empty<MusicClip>(),
             Array.Empty<EffectClip>());
@@ -254,10 +255,134 @@ public sealed class AssemblyTimelineTests
         Assert.Contains("no room left", exception.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-1.0)]
+    [InlineData(double.NaN)]
+    public void Music_cue_without_a_positive_duration_is_rejected(double duration)
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => Build(music: new[]
+        {
+            new MusicClip(
+                "cue-scene-01", "scene-01", "asset-3", "audio/music.wav",
+                0.0, duration, -12.0),
+        }));
+
+        Assert.Contains("cue-scene-01", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("positive duration", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Duplicate_dialogue_ordinals_are_rejected_instead_of_reordered()
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => Build(dialogue: new[]
+        {
+            new TimelineDialogue(
+                "scene-01:line-02", "scene-01", "mara", "Second.", "asset-a",
+                "audio/two.wav", 2, 0.5),
+            new TimelineDialogue(
+                "scene-01:line-01", "scene-01", "mara", "First.", "asset-b",
+                "audio/one.wav", 2, 0.5),
+        }));
+
+        Assert.Contains(
+            "'scene-01:line-01', 'scene-01:line-02'",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.Contains("ordinal 2", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Each_scene_may_start_at_ordinal_one()
+    {
+        var timeline = Build(dialogue: new[]
+        {
+            new TimelineDialogue(
+                "scene-01:line-01", "scene-01", "mara", "First scene.", "asset-a",
+                "audio/one.wav", 1, 1.0),
+            new TimelineDialogue(
+                "scene-02:line-01", "scene-02", "mara", "Second scene.", "asset-b",
+                "audio/two.wav", 1, 1.0),
+        });
+
+        Assert.Equal(2, timeline.Dialogue.Count);
+        Assert.Equal("scene-02:line-01", timeline.Dialogue[1].LineId);
+        Assert.True(timeline.Dialogue[1].StartSeconds > timeline.Dialogue[0].StartSeconds);
+    }
+
+    [Fact]
+    public void Dialogue_without_a_positive_ordinal_is_rejected()
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => Build(dialogue: new[]
+        {
+            new TimelineDialogue(
+                "scene-01:line-01", "scene-01", "mara", "First.", "asset-a",
+                "audio/one.wav", 0, 0.5),
+        }));
+
+        Assert.Contains(
+            "positive script ordinal", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Dialogue_keeps_script_order_in_a_scene_with_more_than_ninety_nine_lines()
+    {
+        var plan = new EpisodeScenePlan(
+            new[]
+            {
+                new EpisodeScenePlanEntry(
+                    "scene-01", 1, null, Array.Empty<string>(), Array.Empty<string>(),
+                    "Mara waits.", Array.Empty<string>(), Array.Empty<string>(), 1),
+            },
+            new string('b', 64),
+            Array.Empty<string>(),
+            150);
+        var shots = ShotPlanBuilder.Create(plan, new ProjectStyleBible
+        {
+            VisualStyle = "grounded drama",
+            Palette = "amber and teal",
+            Era = "1990s",
+            AspectRatio = "16:9",
+        });
+
+        // Formatted ids sort line-100 before line-11, so only the ordinal can
+        // keep script order. Supply them in reverse to prove the builder sorts.
+        var lines = Enumerable
+            .Range(1, 101)
+            .Reverse()
+            .Select(ordinal => new TimelineDialogue(
+                string.Create(CultureInfo.InvariantCulture, $"scene-01:line-{ordinal:00}"),
+                "scene-01", "mara", $"Line {ordinal}.",
+                "asset-line", "audio/line.wav", ordinal, 0.05))
+            .ToArray();
+
+        var timeline = TimelineBuilder.Create(
+            plan,
+            shots,
+            shots.Shots
+                .Select(shot => new TimelineStill(shot.Id, "asset", "stills/shot.png"))
+                .ToArray(),
+            lines,
+            Array.Empty<MusicClip>(),
+            Array.Empty<EffectClip>());
+
+        var expected = Enumerable
+            .Range(1, 101)
+            .Select(ordinal => string.Create(
+                CultureInfo.InvariantCulture, $"scene-01:line-{ordinal:00}"));
+        Assert.Equal(101, timeline.Dialogue.Count);
+        Assert.Equal(expected, timeline.Dialogue.Select(clip => clip.LineId));
+        Assert.Equal("scene-01:line-100", timeline.Dialogue[99].LineId);
+        Assert.Equal(
+            timeline.Dialogue.Select(clip => clip.Text),
+            timeline.Subtitles.Select(cue => cue.Text));
+    }
+
     private static EpisodeTimeline Build(
         IReadOnlyList<TimelineStill>? stills = null,
         IReadOnlyList<EffectClip>? effects = null,
-        IReadOnlyList<MusicClip>? music = null)
+        IReadOnlyList<MusicClip>? music = null,
+        IReadOnlyList<TimelineDialogue>? dialogue = null)
     {
         var plan = Plan();
         return TimelineBuilder.Create(
@@ -268,11 +393,11 @@ public sealed class AssemblyTimelineTests
                 Still("shot-scene-01-01"), Still("shot-scene-01-02"),
                 Still("shot-scene-02-01"), Still("shot-scene-02-02"),
             },
-            new[]
+            dialogue ?? new[]
             {
                 new TimelineDialogue(
                     "scene-01:line-01", "scene-01", "mara", "We should go.",
-                    "asset-2", "audio/line.wav", 2.0),
+                    "asset-2", "audio/line.wav", 1, 2.0),
             },
             music ?? new[]
             {
