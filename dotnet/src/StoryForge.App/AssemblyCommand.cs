@@ -285,6 +285,7 @@ public sealed class AssemblyCommand
                     line.Text,
                     record.MediaId,
                     record.Path,
+                    line.Ordinal,
                     duration));
             }
         }

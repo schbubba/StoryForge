@@ -41,6 +41,7 @@ public static class TimelineBuilder
 
         options ??= new TimelineOptions();
         options.Validate();
+        ValidateDialogueOrder(dialogue);
         var scenePlanHash = ValidatePlans(plan, shots, cueSheet, sfxPlan);
         var fps = options.Fps;
 
@@ -49,7 +50,7 @@ public static class TimelineBuilder
         var dialogueByScene = IndexBy(
             dialogue,
             item => item.SceneId,
-            group => group.OrderBy(item => item.LineId, StringComparer.Ordinal).ToArray());
+            group => group.OrderBy(item => item.Ordinal).ToArray());
         var musicByScene = IndexBy(
             music,
             item => item.SceneId,
@@ -178,6 +179,41 @@ public static class TimelineBuilder
         return scenePlanHash;
     }
 
+    /// <summary>
+    /// Requires one positive ordinal per line in a scene. Without this, a
+    /// duplicate or missing ordinal would fall back to formatted-id order,
+    /// where <c>line-100</c> sorts before <c>line-11</c>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// A line has no positive ordinal, or two lines in a scene share one.
+    /// </exception>
+    private static void ValidateDialogueOrder(IReadOnlyList<TimelineDialogue> dialogue)
+    {
+        foreach (var line in dialogue)
+        {
+            if (line.Ordinal < 1)
+            {
+                throw new InvalidDataException(
+                    $"Dialogue line '{line.LineId}' has no positive script ordinal.");
+            }
+        }
+
+        var duplicate = dialogue
+            .GroupBy(line => (line.SceneId, line.Ordinal))
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is null)
+        {
+            return;
+        }
+
+        var ids = string.Join(
+            "', '",
+            duplicate.Select(line => line.LineId).OrderBy(id => id, StringComparer.Ordinal));
+        throw new InvalidDataException(
+            $"Dialogue lines '{ids}' share ordinal {duplicate.Key.Ordinal} in scene "
+            + $"'{duplicate.Key.SceneId}'.");
+    }
+
     /// <summary>One scene's shots in play order.</summary>
     private static Shot[] ShotsFor(EpisodeScenePlanEntry scene, ShotPlan shots)
     {
@@ -216,7 +252,7 @@ public static class TimelineBuilder
         {
             var line = lines[lineIndex];
             ValidatePath(line.Path, $"dialogue line '{line.LineId}'");
-            if (line.DurationSeconds <= 0)
+            if (!double.IsFinite(line.DurationSeconds) || line.DurationSeconds <= 0)
             {
                 throw new InvalidDataException(
                     $"Dialogue line '{line.LineId}' has no positive duration.");
@@ -335,6 +371,12 @@ public static class TimelineBuilder
         foreach (var cue in cues)
         {
             ValidatePath(cue.Path, $"music cue '{cue.CueId}'");
+            if (!double.IsFinite(cue.DurationSeconds) || cue.DurationSeconds <= 0)
+            {
+                throw new InvalidDataException(
+                    $"Music cue '{cue.CueId}' has no positive duration.");
+            }
+
             var remaining = sceneEnd - cursor;
             if (remaining < 0.001)
             {
@@ -379,7 +421,7 @@ public static class TimelineBuilder
                     $"Effect '{effect.PlacementId}' starts outside scene '{scene.Id}'.");
             }
 
-            if (effect.DurationSeconds <= 0)
+            if (!double.IsFinite(effect.DurationSeconds) || effect.DurationSeconds <= 0)
             {
                 throw new InvalidDataException(
                     $"Effect '{effect.PlacementId}' has no positive duration.");
