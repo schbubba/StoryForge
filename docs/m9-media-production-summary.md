@@ -79,7 +79,11 @@ dedication, a CC BY or CC BY-SA name with a version, `commercial` or
 `royalty-free`; long-form names are not aliases. `sfx plan` places
 explicit effect markers from the scene plan, and `sfx render` renders them, with
 `--generate-missing` asking the media contract for effects the manifest lacks.
-`sfx credits` lists the attribution a finished episode needs.
+`sfx credits` lists the attribution a finished episode needs, built from the stored
+result rows, so a generated effect carries the licence and attribution the service
+reported. A licence that needs attribution but has none stops the credit file. If
+only the credit write fails, the placed rows stay in `results.json` and `sfx
+render` reports `credits=warning error=...` without changing their status.
 
 ### Episode assembly (#163)
 

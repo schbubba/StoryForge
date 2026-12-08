@@ -516,14 +516,149 @@ public sealed class SfxRunnerTests
             var credits = await new SfxPlacementStore(
                     workspace.Project.Directory, "record-1")
                 .LoadResultsAsync(plan.Hash());
-            var used = credits.Results
-                .Where(record => record.Status == "placed")
-                .Select(record => manifest.ById()[record.EffectId])
-                .ToArray();
-            var text = SfxCredits.Render(used);
+            var text = SfxCredits.Render(credits.Results);
             Assert.Contains("door", text, StringComparison.Ordinal);
             Assert.Contains("CC-BY-4.0", text, StringComparison.Ordinal);
             Assert.DoesNotContain("wind", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_generated_effect_with_attribution_is_listed_in_credits()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = await CreateProjectAsync(root);
+            await RecordScenesAsync(GraphStore(workspace), ScenePlan());
+            var manifest = await ManifestAsync(workspace, Array.Empty<SoundEffectAsset>());
+            var plan = SfxPlanBuilder.Create(
+                ScenePlan() with
+                {
+                    Scenes = new[]
+                    {
+                        ScenePlan().Scenes[0] with
+                        {
+                            Objective = "{sfx:rumble at 1 duration=3.5}",
+                            Beats = Array.Empty<string>(),
+                        },
+                    },
+                },
+                manifest.Hash);
+            var client = new FakeInferenceClient
+            {
+                MediaHandler = (request, _) => Task.FromResult(Success(
+                    request,
+                    licence: "CC-BY-4.0",
+                    attribution: "Rumble by Fake Engine")),
+            };
+
+            var result = await Runner(workspace, client)
+                .RunAsync(
+                    plan,
+                    manifest,
+                    DistributionProfile.Commercial,
+                    SceneInputs(),
+                    "episode-1",
+                    null,
+                    true,
+                    "fake-sound-effect");
+
+            Assert.Equal("placed", Assert.Single(result.Outcomes).Status);
+            Assert.Null(result.CreditError);
+            var credits = await File.ReadAllTextAsync(Path.Combine(
+                workspace.Project.Directory, "sfx", "record-1", "credits.md"));
+            Assert.Contains("rumble", credits, StringComparison.Ordinal);
+            Assert.Contains("Rumble by Fake Engine", credits, StringComparison.Ordinal);
+            Assert.Contains("CC-BY-4.0", credits, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "credits.md.tmp-",
+                string.Join("\n", Directory.GetFiles(
+                    Path.Combine(workspace.Project.Directory, "sfx", "record-1"))),
+                StringComparison.Ordinal);
+            var stored = await new SfxPlacementStore(
+                    workspace.Project.Directory, "record-1")
+                .LoadResultsAsync(plan.Hash());
+            var fromResults = SfxCredits.Render(stored.Results);
+            Assert.Contains("rumble", fromResults, StringComparison.Ordinal);
+            Assert.Contains("Rumble by Fake Engine", fromResults, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public void Credits_never_drop_a_placed_effect_that_needs_attribution()
+    {
+        var placed = new SfxResultRecord
+        {
+            PlacementId = "sfx-scene-01-01",
+            EffectId = "rumble",
+            SceneId = "scene-01",
+            Status = "placed",
+            PlanHash = "plan-hash",
+            Licence = "CC-BY-4.0",
+            Attribution = string.Empty,
+        };
+
+        var error = Assert.Throws<InvalidDataException>(
+            () => SfxCredits.Render(new[] { placed }));
+
+        Assert.Contains("rumble", error.Message, StringComparison.Ordinal);
+        Assert.Contains("CC-BY-4.0", error.Message, StringComparison.Ordinal);
+        Assert.Contains("attribution", error.Message, StringComparison.Ordinal);
+
+        var unlicensed = Assert.Throws<InvalidDataException>(() => SfxCredits.Render(
+            new[] { placed with { Licence = null } }));
+        Assert.Contains("no recorded licence", unlicensed.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_failed_credits_write_keeps_placed_results_and_reports_it()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = await CreateProjectAsync(root);
+            await RecordScenesAsync(GraphStore(workspace), ScenePlan());
+            var manifest = await ManifestAsync(
+                workspace,
+                Asset("door", "CC-BY-4.0"),
+                Asset("wind", "CC0-1.0"));
+            var plan = SfxPlanBuilder.Create(ScenePlan(), manifest.Hash);
+            var directory = Path.Combine(
+                workspace.Project.Directory, "sfx", "record-1");
+            Directory.CreateDirectory(Path.Combine(directory, "credits.md"));
+
+            var result = await Runner(workspace, Client())
+                .RunAsync(
+                    plan,
+                    manifest,
+                    DistributionProfile.Commercial,
+                    SceneInputs(),
+                    "episode-1",
+                    null,
+                    true,
+                    null);
+
+            Assert.All(
+                result.Outcomes,
+                outcome => Assert.Equal("placed", outcome.Status));
+            Assert.Equal(0, result.ExitCode);
+            Assert.False(string.IsNullOrWhiteSpace(result.CreditError));
+            var stored = await new SfxPlacementStore(directory, "record-1")
+                .LoadResultsAsync(plan.Hash());
+            Assert.All(stored.Results, record => Assert.Equal("placed", record.Status));
+            Assert.DoesNotContain(
+                "credits.md.tmp-",
+                string.Join("\n", Directory.GetFiles(directory)),
+                StringComparison.Ordinal);
         }
         finally
         {
@@ -648,7 +783,10 @@ public sealed class SfxRunnerTests
         MediaHandler = (request, _) => Task.FromResult(Success(request)),
     };
 
-    private static MediaGenerationResult Success(MediaGenerationRequest request) => new()
+    private static MediaGenerationResult Success(
+        MediaGenerationRequest request,
+        string licence = "CC0-1.0",
+        string attribution = "") => new()
     {
         RequestId = $"req_{Guid.NewGuid():N}",
         Status = MediaGenerationStatus.Succeeded,
@@ -670,7 +808,8 @@ public sealed class SfxRunnerTests
             EngineId = "fake-sound-effect",
             EngineVersion = "1.0.0",
             ModelId = "storyforge-fake-sfx-v1",
-            Licence = "CC0-1.0",
+            Licence = licence,
+            Attribution = attribution,
             Execution = MediaExecution.Local,
             Seed = request.Seed,
             Parameters = request.Parameters,
@@ -910,6 +1049,29 @@ public sealed class SfxEndToEndTests
             Assert.Contains("Door slam by Test Library", credits, StringComparison.Ordinal);
             Assert.Contains("CC-BY-4.0", credits, StringComparison.Ordinal);
             Assert.DoesNotContain("wind", credits, StringComparison.Ordinal);
+
+            File.Delete(creditsPath);
+            Directory.CreateDirectory(creditsPath);
+            var warning = new StringWriter();
+            Assert.Equal(
+                0,
+                await command.RenderAsync(
+                    "demo",
+                    "episode-1",
+                    Path.GetFileName(approved.Directory),
+                    null,
+                    true,
+                    DistributionProfile.Commercial,
+                    null,
+                    warning));
+            Assert.Contains("credits=warning error=", warning.ToString(), StringComparison.Ordinal);
+            var afterWarning = await new SfxPlacementStore(
+                    workspace.Project.Directory, Path.GetFileName(approved.Directory))
+                .LoadResultsAsync();
+            Assert.NotEmpty(afterWarning.Results);
+            Assert.All(
+                afterWarning.Results,
+                record => Assert.Equal("placed", record.Status));
         }
         finally
         {
