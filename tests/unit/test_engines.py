@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -30,12 +32,41 @@ def test_validated_pins_are_fixed() -> None:
     )
     assert engines.COLIBRI_CATALOG_MODEL == "inkling2-mini-iq2"
     assert engines.COLIBRI_MODEL_ID == "inkling-2-mini-colibri"
+    assert engines.PIP_VERSION == "26.3"
     assert engines.AIRLLM_VERSION == "4.0.1"
     assert engines.TORCH_VERSION == "2.5.1+cu121"
     assert engines.TRANSFORMERS_VERSION == "4.49.0"
     assert engines.ACCELERATE_VERSION == "1.2.1"
     assert engines.AIRLLM_MODEL_ID == "qwen25-15b-instruct"
     assert engines.AIRLLM_MODEL_REFERENCE == "Qwen/Qwen2.5-1.5B-Instruct"
+
+
+def test_airllm_install_takes_the_service_dependencies_from_the_hashed_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    python = engines.venv_python(tmp_path)
+    python.parent.mkdir(parents=True)
+    python.write_bytes(b"")
+    commands: list[list[str]] = []
+
+    def run(
+        self: engines.Options,
+        command: Sequence[str | os.PathLike[str]],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        commands.append([str(part) for part in command])
+
+    monkeypatch.setattr(engines.Options, "run", run)
+    engines.install_airllm(options(tmp_path))
+
+    flat = [" ".join(command) for command in commands]
+    assert any(
+        "--require-hashes" in line and "requirements-runtime.txt" in line for line in flat
+    ), flat
+    assert any(line.endswith("-e . --no-deps") for line in flat), flat
+    assert not any(line.endswith("install --upgrade pip") for line in flat), flat
 
 
 def test_parser_defaults_to_all_engines() -> None:

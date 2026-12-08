@@ -1,9 +1,9 @@
-"""Keep ``requirements-ci.txt`` honest against ``pyproject.toml``.
+"""Keep the hashed lock files honest against ``pyproject.toml``.
 
-CI installs the lock and never resolves ``pyproject.toml``, so a dependency bump
-that is not followed by a regeneration would leave every gate testing the old
-version while still passing. This check catches that offline: it reads only the
-two files, so it is deterministic and needs no network resolution.
+CI and the runtime install the locks and never resolve ``pyproject.toml``, so a
+dependency bump that is not followed by a regeneration would leave every gate
+testing the old version while still passing. These checks catch that offline:
+they read only the files, so they are deterministic and need no network.
 
 Requirements behind an environment marker that is false on the running platform
 are not installed here and are therefore not expected to be pinned.
@@ -11,54 +11,47 @@ are not installed here and are therefore not expected to be pinned.
 
 from __future__ import annotations
 
-import tomllib
 from pathlib import Path
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-ROOT = Path(__file__).resolve().parents[2]
-LOCK = ROOT / "requirements-ci.txt"
-PROJECT = ROOT / "pyproject.toml"
+from scripts.lock_requirements import declared_requirements
+from tests.unit._lockfile import lock_entries
 
-# Extras CI installs alongside the runtime requirements (``.[dev]``).
+ROOT = Path(__file__).resolve().parents[2]
+CI_LOCK = ROOT / "requirements-ci.txt"
+RUNTIME_LOCK = ROOT / "requirements-runtime.txt"
+
+# Extras the CI lock installs alongside the runtime requirements (``.[dev]``).
 CI_EXTRAS = ("dev",)
 
 
-def _pins() -> dict[str, Version]:
+def _pins(lock: Path) -> dict[str, Version]:
     pins: dict[str, Version] = {}
     duplicates: list[str] = []
-    for raw in LOCK.read_text(encoding="utf-8").splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        name, separator, version = line.partition("==")
+    for tokens in lock_entries(lock):
+        name, separator, version = tokens[0].partition("==")
         assert separator and version and "," not in version, (
-            f"every lock entry must pin exactly one version: {line!r}"
+            f"every lock entry must pin exactly one version: {' '.join(tokens)!r}"
         )
         canonical = canonicalize_name(name)
         if canonical in pins:
             duplicates.append(canonical)
         pins[canonical] = Version(version)
-    assert not duplicates, f"duplicate lock entries: {sorted(duplicates)}"
+    assert not duplicates, f"duplicate lock entries in {lock.name}: {sorted(duplicates)}"
     return pins
 
 
-def _declared() -> list[Requirement]:
-    project = tomllib.loads(PROJECT.read_text(encoding="utf-8"))["project"]
-    declared = [Requirement(spec) for spec in project["dependencies"]]
-    extras = project.get("optional-dependencies", {})
-    for extra in CI_EXTRAS:
-        declared.extend(Requirement(spec) for spec in extras.get(extra, ()))
-    return declared
+def _declared(extras: tuple[str, ...]) -> list[Requirement]:
+    return [Requirement(spec) for spec in declared_requirements(extras)]
 
 
-def test_lock_satisfies_every_declared_requirement():
-    pins = _pins()
+def _problems(lock: Path, extras: tuple[str, ...]) -> list[str]:
+    pins = _pins(lock)
     problems = []
-
-    for requirement in _declared():
+    for requirement in _declared(extras):
         if requirement.marker is not None and not requirement.marker.evaluate():
             continue
         pinned = pins.get(canonicalize_name(requirement.name))
@@ -66,7 +59,11 @@ def test_lock_satisfies_every_declared_requirement():
             problems.append(f"{requirement} is not pinned")
         elif pinned not in requirement.specifier:
             problems.append(f"{requirement} is pinned to {pinned}")
+    return problems
 
+
+def test_ci_lock_satisfies_every_declared_requirement():
+    problems = _problems(CI_LOCK, CI_EXTRAS)
     assert problems == [], (
         "requirements-ci.txt is stale against pyproject.toml; regenerate it with "
         "`python scripts/lock_requirements.py` and commit the result: "
@@ -74,10 +71,24 @@ def test_lock_satisfies_every_declared_requirement():
     )
 
 
-def test_lock_pins_exactly_one_version_per_package():
-    pins = _pins()
-    assert pins, "requirements-ci.txt has no pins"
-    assert "python-inference" not in pins, (
-        "the service itself is imported from src by pytest's pythonpath setting "
-        "and must not be pinned in the CI lock"
+def test_runtime_lock_satisfies_every_runtime_requirement():
+    problems = _problems(RUNTIME_LOCK, ())
+    assert problems == [], (
+        "requirements-runtime.txt is stale against pyproject.toml; regenerate it "
+        "with `python scripts/lock_requirements.py` and commit the result: "
+        + "; ".join(problems)
     )
+    assert "pytest" not in _pins(RUNTIME_LOCK), (
+        "the runtime lock must not carry test-only packages; it is what an "
+        "operator installs to run the service"
+    )
+
+
+def test_locks_pin_exactly_one_version_per_package():
+    for lock in (CI_LOCK, RUNTIME_LOCK):
+        pins = _pins(lock)
+        assert pins, f"{lock.name} has no pins"
+        assert "python-inference" not in pins, (
+            "the service itself is imported from src by pytest's pythonpath "
+            f"setting and must not be pinned in {lock.name}"
+        )
