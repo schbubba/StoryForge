@@ -21,12 +21,12 @@ on the pull request before merge.
   tokens return the same `401 unauthorized` envelope with `WWW-Authenticate: Bearer`;
   insufficient scope returns `403 forbidden`. `GET /v1/auth/me` describes the
   calling key.
-- **Admin endpoints (#132).** `GET`/`PUT /v1/admin/config` read and replace the
+- **Admin endpoints (#132).** `GET`/`PUT /v1/admin/config` read and update the
   persisted configuration; configured provider secrets are redacted and round-trip
   through a placeholder. `GET`/`POST /v1/admin/keys` and
   `DELETE /v1/admin/keys/{key_id}` list, create and revoke keys. The created token is
   returned exactly once. All five operations require the `admin` scope, and config
-  updates report `restart_required: true`.
+  updates report whether a restart is required.
 - **Contract and client.** The OpenAPI document now publishes the Bearer security
   scheme, auth route, admin routes and runtime-config/key schemas. The committed
   Kiota client was regenerated and its path/model/enum contract tests were updated.

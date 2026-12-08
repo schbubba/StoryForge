@@ -2573,6 +2573,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -2710,7 +2720,7 @@
             "ApiKey": []
           }
         ],
-        "summary": "Replace the persisted runtime configuration"
+        "summary": "Update the persisted runtime configuration"
       }
     },
     "/v1/admin/keys": {

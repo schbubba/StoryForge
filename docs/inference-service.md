@@ -276,8 +276,9 @@ The service creates `data/inference.db` (or `INFERENCE_DATABASE_PATH`) with WAL 
 a versioned schema and owner-only permissions where the platform supports them. It
 stores one runtime-configuration document and API-key hashes, and no inference output.
 Back up the file if the configuration and keys matter to you. A corrupt or invalid
-stored document fails startup with the offending setting named; fix it through the
-admin API or restore the file. `data/` is ignored by Git.
+stored document fails startup with the offending setting named, and it must be fixed by
+editing the file or restoring a backup: startup happens before the admin API can
+serve a request. `data/` is ignored by Git.
 
 Authentication is opt-in, but the bind address is coupled to it: a host other than
 `127.0.0.1`, `::1` or `localhost` - including a machine's LAN hostname - makes the
@@ -317,9 +318,19 @@ remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 `http` to any other host at startup.
 
 `GET /v1/admin/config` redacts `airllm.hf_token` and `colibri.api_key` as `********`.
-`PUT /v1/admin/config` accepts the complete document; sending the placeholder back
-preserves the stored secret, while `null` clears it. Both operations require the
-`admin` scope, and an update reports `restart_required: true`.
+`PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
+every level, so sending one provider setting leaves its siblings and its stored secret
+alone. `null` clears an optional setting. An unknown key inside a provider section, a
+catalogue entry or a price entry is rejected instead of silently dropped. A list or the
+free-form `pricing.models` map is replaced whole, so removing an entry means sending
+the map without it. The validated result is stored complete, so `GET` immediately
+returns exactly what took effect and the environment cannot put a cleared setting
+back; sending the placeholder back preserves the stored secret, while `null` clears
+it. Both operations require the `admin` scope; an update reports `restart_required`
+only when the persisted values differ from the running ones. Precedence stays: a
+stored value wins, an absent key comes from the environment (or the field default) at
+startup. Concurrent updates are last-write-wins: there is no revision check, so read,
+change and write from one place.
 
 AirLLM model catalogue example:
 
@@ -578,7 +589,7 @@ the committed `openapi.json` is the same schema.
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted |
-| PUT | `/v1/admin/config` | Validate and persist the complete runtime configuration |
+| PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
 | DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |

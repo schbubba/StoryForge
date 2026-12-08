@@ -39,6 +39,7 @@ namespace InferencePlatform.Generated.V1.Admin.Config
         /// <returns>A <see cref="global::InferencePlatform.Generated.Models.RuntimeConfigResponse"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
+        /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 400 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 401 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 403 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 500 status code</exception>
@@ -55,6 +56,7 @@ namespace InferencePlatform.Generated.V1.Admin.Config
             var requestInfo = ToGetRequestInformation(requestConfiguration);
             var errorMapping = new Dictionary<string, ParsableFactory<IParsable>>
             {
+                { "400", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "401", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "403", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "500", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
@@ -63,7 +65,7 @@ namespace InferencePlatform.Generated.V1.Admin.Config
             return await RequestAdapter.SendAsync<global::InferencePlatform.Generated.Models.RuntimeConfigResponse>(requestInfo, global::InferencePlatform.Generated.Models.RuntimeConfigResponse.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Replace the persisted runtime configuration
+        /// Update the persisted runtime configuration
         /// </summary>
         /// <returns>A <see cref="global::InferencePlatform.Generated.Models.RuntimeConfigUpdateResponse"/></returns>
         /// <param name="body">The subset of settings persisted in SQLite and editable by an admin.</param>
@@ -117,7 +119,7 @@ namespace InferencePlatform.Generated.V1.Admin.Config
             return requestInfo;
         }
         /// <summary>
-        /// Replace the persisted runtime configuration
+        /// Update the persisted runtime configuration
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">The subset of settings persisted in SQLite and editable by an admin.</param>

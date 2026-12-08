@@ -9,9 +9,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from ..configuration.runtime import INFRASTRUCTURE_FIELDS
+from ..configuration.runtime import INFRASTRUCTURE_FIELDS, unknown_runtime_setting
 from ..configuration.settings import AirLLMSettings, ColibriSettings, PricingSettings
 from ..contracts.models import (
     HealthReport,
@@ -72,6 +72,17 @@ class RuntimeConfig(InferenceBaseModel):
     airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_unknown_settings(cls, value: Any) -> Any:
+        # The provider sections ignore unknown environment variables, so the body
+        # is checked here where every key the client sent is still visible.
+        if isinstance(value, dict):
+            unknown = unknown_runtime_setting(value)
+            if unknown is not None:
+                raise ValueError(f"unknown setting: {unknown}")
+        return value
 
     @classmethod
     def from_settings(cls, settings) -> RuntimeConfig:

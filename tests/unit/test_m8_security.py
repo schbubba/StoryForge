@@ -12,7 +12,11 @@ from inference.configuration.runtime import (
     runtime_settings_from_document,
     with_config_version,
 )
-from inference.configuration.settings import ServiceSettings
+from inference.configuration.settings import (
+    AirLLMSettings,
+    ColibriSettings,
+    ServiceSettings,
+)
 from inference.contracts.exceptions import ConfigurationError
 from inference.main import _is_loopback_bind, _is_loopback_peer, create_app
 from inference.storage.config import REDACTED_SECRET, RuntimeConfigStore
@@ -454,6 +458,283 @@ def test_invalid_config_update_does_not_overwrite_the_store(tmp_path):
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_request"
     assert config.load() == before
+
+
+def test_a_partial_config_update_keeps_every_other_setting(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["airllm"]["generation_timeout_seconds"] = 123.0
+    config.save(document)
+
+    with client:
+        updated = client.put(
+            "/v1/admin/config", headers=_auth(token), json={"service_name": "renamed"}
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert updated.status_code == 200
+    stored = config.load()
+    assert stored["service_name"] == "renamed"
+    assert stored["airllm"]["generation_timeout_seconds"] == 123.0
+    assert after["config"]["airllm"]["generation_timeout_seconds"] == 123.0
+
+
+def test_a_partial_config_update_keeps_a_redacted_secret(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["colibri"]["api_key"] = "keep-me"
+    config.save(document)
+
+    with client:
+        client.put(
+            "/v1/admin/config", headers=_auth(token), json={"service_name": "renamed"}
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert config.load()["colibri"]["api_key"] == "keep-me"
+    assert after["config"]["colibri"]["api_key"] == REDACTED_SECRET
+
+
+def test_a_partial_config_update_rejects_an_unknown_setting(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    before = config.load()
+
+    with client:
+        response = client.put(
+            "/v1/admin/config", headers=_auth(token), json={"service_nam": "typo"}
+        )
+
+    assert response.status_code == 422
+    assert config.load() == before
+
+
+def test_a_partial_section_update_keeps_the_other_fields_of_that_section(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["colibri"].update(
+        {
+            "api_key": "keep-me",
+            "base_url": "http://engine.example:8000",
+            "display_name": "Custom",
+            "enabled": False,
+        }
+    )
+    config.save(document)
+
+    with client:
+        updated = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"colibri": {"display_name": "Renamed"}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert updated.status_code == 200
+    stored = config.load()["colibri"]
+    assert stored["display_name"] == "Renamed"
+    # One supplied field must not reset its siblings or clear the secret.
+    assert stored["api_key"] == "keep-me"
+    assert stored["base_url"] == "http://engine.example:8000"
+    assert stored["enabled"] is False
+    assert after["config"]["colibri"]["api_key"] == REDACTED_SECRET
+
+
+def test_a_price_book_entry_is_removed_by_sending_the_map_without_it(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["pricing"]["models"] = {
+        "colibri:a": {"input_per_million_tokens": 1.0},
+        "colibri:b": {"input_per_million_tokens": 2.0},
+    }
+    config.save(document)
+
+    with client:
+        updated = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"pricing": {"models": {"colibri:a": {"input_per_million_tokens": 1.0}}}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert updated.status_code == 200
+    # A free-form map is replaced whole, so the entry that was left out is gone.
+    assert set(config.load()["pricing"]["models"]) == {"colibri:a"}
+    assert set(after["config"]["pricing"]["models"]) == {"colibri:a"}
+
+
+def test_an_unknown_key_in_a_price_entry_is_rejected(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    before = config.load()
+
+    with client:
+        response = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={
+                "pricing": {
+                    "models": {"colibri:x": {"input_per_milliion_tokens": 9.0}}
+                }
+            },
+        )
+
+    # A typo must not rewrite the entry from defaults, which would read as free.
+    assert response.status_code == 422
+    assert "pricing.models[colibri:x].input_per_milliion_tokens" in response.text
+    assert config.load() == before
+
+
+def test_a_price_entry_is_replaced_as_sent(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["pricing"]["models"] = {
+        "colibri:x": {"input_per_million_tokens": 1.0, "output_per_million_tokens": 2.0}
+    }
+    config.save(document)
+
+    with client:
+        updated = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"pricing": {"models": {"colibri:x": {"input_per_million_tokens": 3.0}}}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert updated.status_code == 200
+    # The map is replaced whole, so the entry is what was sent: the unset price is
+    # its default rather than the previous value, which is stated in the docs.
+    entry = config.load()["pricing"]["models"]["colibri:x"]
+    assert entry == {"input_per_million_tokens": 3.0, "output_per_million_tokens": 0.0}
+    assert after["config"]["pricing"]["models"]["colibri:x"] == entry
+
+
+def test_a_partial_section_update_keeps_the_environment_value_it_never_stored(tmp_path):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
+    settings = _secure_settings(
+        tmp_path, airllm=AirLLMSettings(_env_file=None, enabled=False)
+    )
+    stored = runtime_document(settings)
+    del stored["airllm"]
+    config.save(with_config_version(stored))
+    app = create_app(settings, [MockProvider()], config_store=config, api_keys=keys)
+
+    with TestClient(app) as client:
+        updated = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"airllm": {"device": "cuda:0"}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert updated.status_code == 200
+    # The section was never stored, so its other fields still come from the env.
+    assert after["config"]["airllm"]["enabled"] is False
+    assert after["config"]["airllm"]["device"] == "cuda:0"
+
+
+def test_an_unknown_key_in_a_catalogue_entry_is_rejected(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    before = config.load()
+
+    with client:
+        response = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"airllm": {"models": [{"model_id": "m", "reference": "org/m", "typo": 1}]}},
+        )
+
+    assert response.status_code == 422
+    assert "airllm.models[0].typo" in response.text
+    assert config.load() == before
+
+
+def test_an_unknown_nested_setting_is_rejected(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    before = config.load()
+
+    with client:
+        response = client.put(
+            "/v1/admin/config", headers=_auth(token), json={"colibri": {"nope": 1}}
+        )
+
+    # A typo inside a provider section must not look like a successful save.
+    assert response.status_code == 422
+    assert "colibri.nope" in response.text
+    assert config.load() == before
+
+
+def test_clearing_a_setting_with_null_persists_and_the_environment_cannot_restore_it(
+    tmp_path,
+):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
+    settings = _secure_settings(
+        tmp_path,
+        colibri=ColibriSettings(
+            _env_file=None, enabled=False, base_url="http://env.example:8000"
+        ),
+    )
+    config.save(with_config_version(runtime_document(settings)))
+    app = create_app(settings, [MockProvider()], config_store=config, api_keys=keys)
+
+    with TestClient(app) as client:
+        before = client.get("/v1/admin/config", headers=_auth(token)).json()
+        updated = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"colibri": {"base_url": None}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert before["config"]["colibri"]["base_url"] == "http://env.example:8000"
+    assert before["restart_required"] is False
+    assert updated.status_code == 200
+    # The environment must not put back a setting the stored document cleared.
+    assert config.load()["colibri"]["base_url"] is None
+    assert after["config"]["colibri"]["base_url"] is None
+    assert after["restart_required"] is True
+
+
+def test_an_update_that_changes_nothing_is_not_a_pending_restart(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    before = config.load()
+
+    with client:
+        response = client.put("/v1/admin/config", headers=_auth(token), json={})
+
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is False
+    assert config.load() == before
+
+
+def test_a_stored_document_the_api_schema_rejects_is_an_invalid_request(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["service_name"] = ""
+    config.save(document)
+
+    with client:
+        response = client.get("/v1/admin/config", headers=_auth(token))
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert response.json()["error"]["details"]["setting"] == "service_name"
+
+
+def test_an_unchanged_round_trip_leaves_no_restart_pending(tmp_path):
+    client, token, _, _ = _admin_client(tmp_path)
+
+    with client:
+        current = client.get("/v1/admin/config", headers=_auth(token)).json()["config"]
+        client.put("/v1/admin/config", headers=_auth(token), json=current)
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert after["config"] == current
+    assert after["restart_required"] is False
 
 
 def test_database_startup_bootstraps_one_admin_key(tmp_path):
