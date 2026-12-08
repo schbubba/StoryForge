@@ -8,9 +8,10 @@ authentication bootstrap) always come from the process environment.
 
 from __future__ import annotations
 
-from typing import Any
+from types import UnionType
+from typing import Any, Union, get_args, get_origin
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ..contracts.exceptions import ConfigurationError
 from ..monitoring.logging import get_logger
@@ -80,34 +81,136 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
 
 
 def merge_runtime_documents(
-    base: dict[str, Any], overlay: dict[str, Any]
+    base: dict[str, Any],
+    overlay: dict[str, Any],
+    model: type[BaseModel] = ServiceSettings,
 ) -> dict[str, Any]:
-    """Deep-merge a stored document over current runtime values."""
+    """Overlay supplied values per field: what is not sent stays as stored.
+
+    Only a declared section merges one field at a time, so sending one provider
+    setting cannot reset its siblings. Anything else - a list, or the free-form
+    price book map - is replaced whole, which is how an entry is removed.
+    ``None`` clears an optional setting.
+    """
     merged = dict(base)
     for key, value in overlay.items():
+        field = model.model_fields.get(key)
+        nested = _nested_model(field.annotation) if field is not None else None
         current = merged.get(key)
-        if isinstance(current, dict) and isinstance(value, dict):
-            merged[key] = merge_runtime_documents(current, value)
+        if nested is not None and isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = merge_runtime_documents(current, value, nested)
         else:
             merged[key] = value
     return merged
 
 
-def apply_stored_document(
-    base: dict[str, Any], stored: dict[str, Any] | None
-) -> dict[str, Any]:
-    """Merge a stored document over current values, migrating it on read.
+def _nested_model(annotation: Any) -> type[BaseModel] | None:
+    """The model a field holds, unwrapping ``X | None`` but not containers.
 
-    The version marker is bookkeeping for the store, so it never reaches an API
-    document.
+    A ``dict[str, Entry]`` holds free-form keys, so its value type is not a
+    section whose keys can be checked.
+    """
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation
+    if get_origin(annotation) in (Union, UnionType):
+        for argument in get_args(annotation):
+            nested = _nested_model(argument)
+            if nested is not None:
+                return nested
+    return None
+
+
+def _element_model(annotation: Any) -> type[BaseModel] | None:
+    """The model a list field holds, if it holds one."""
+    if get_origin(annotation) is list and get_args(annotation):
+        return _nested_model(get_args(annotation)[0])
+    return None
+
+
+def _value_model(annotation: Any) -> type[BaseModel] | None:
+    """The model a mapping holds for each of its free-form keys."""
+    arguments = get_args(annotation)
+    if get_origin(annotation) is dict and len(arguments) == 2:
+        return _nested_model(arguments[1])
+    return None
+
+
+def unknown_runtime_setting(
+    document: dict[str, Any], model: type[BaseModel] = ServiceSettings
+) -> str | None:
+    """Name the first key the model does not define, descending into sections.
+
+    The settings models ignore unknown environment variables, so a typo inside a
+    provider section - or inside a catalogue entry - would otherwise parse to an
+    empty value and read as saved.
+    """
+    fields = model.model_fields
+    for key, value in document.items():
+        if key not in fields:
+            return key
+        annotation = fields[key].annotation
+        nested = _nested_model(annotation)
+        if nested is not None and isinstance(value, dict):
+            found = unknown_runtime_setting(value, nested)
+            if found is not None:
+                return f"{key}.{found}"
+        entries = _element_model(annotation)
+        if entries is not None and isinstance(value, list):
+            for index, item in enumerate(value):
+                if not isinstance(item, dict):
+                    continue
+                found = unknown_runtime_setting(item, entries)
+                if found is not None:
+                    return f"{key}[{index}].{found}"
+        mapped = _value_model(annotation)
+        if mapped is not None and isinstance(value, dict):
+            for name, item in value.items():
+                if not isinstance(item, dict):
+                    continue
+                found = unknown_runtime_setting(item, mapped)
+                if found is not None:
+                    # The map keys are data (model ids); only the entry is checked.
+                    return f"{key}[{name}].{found}"
+    return None
+
+
+def updated_runtime_document(
+    stored: dict[str, Any] | None,
+    settings: ServiceSettings,
+    supplied: dict[str, Any],
+) -> dict[str, Any]:
+    """Apply supplied values to the stored document and return it complete.
+
+    The result is what a restart will read: stored values win, a key nobody has
+    ever stored comes from the environment (or the field default). Persisting it
+    whole is what makes GET and startup agree afterwards.
+    """
+    # Merge over the effective values, not the raw document: a section the stored
+    # document never held keeps its environment value instead of dropping to a
+    # default the moment one of its fields is set.
+    current = runtime_settings_from_document(
+        settings, persisted_runtime_document(stored, settings)
+    )
+    candidate = merge_runtime_documents(runtime_document(current), supplied)
+    return runtime_document(runtime_settings_from_document(settings, candidate))
+
+
+def persisted_runtime_document(
+    stored: dict[str, Any] | None, settings: ServiceSettings
+) -> dict[str, Any]:
+    """Return the values an admin reads and edits from the stored document.
+
+    This is the document as saved: a key that is absent stays absent, so the
+    startup fallback (environment, then the field default) applies to it rather
+    than being frozen into an API response. A legacy document is migrated first,
+    exactly as startup reads it, and the version marker is not an API value.
     """
     if stored is None:
-        return base
+        return runtime_document(settings)
     migrated = migrate_runtime_document(stored)
-    overlay = {
+    return {
         key: value for key, value in migrated.items() if key != CONFIG_VERSION_FIELD
     }
-    return merge_runtime_documents(base, overlay)
 
 
 def runtime_settings_from_document(
@@ -119,6 +222,14 @@ def runtime_settings_from_document(
         raise ConfigurationError(
             "Runtime configuration contains unknown settings",
             details={"setting": unknown[0]},
+        )
+    nested = unknown_runtime_setting(
+        {name: document[name] for name in RUNTIME_FIELDS if name in document}
+    )
+    if nested is not None:
+        raise ConfigurationError(
+            "Runtime configuration contains unknown settings",
+            details={"setting": nested},
         )
 
     payload = base.model_dump()
@@ -162,11 +273,13 @@ __all__ = [
     "CONFIG_VERSION_FIELD",
     "INFRASTRUCTURE_FIELDS",
     "RUNTIME_FIELDS",
-    "apply_stored_document",
     "load_runtime_settings",
-    "merge_runtime_documents",
     "migrate_runtime_document",
+    "merge_runtime_documents",
+    "persisted_runtime_document",
     "runtime_document",
     "runtime_settings_from_document",
+    "unknown_runtime_setting",
+    "updated_runtime_document",
     "with_config_version",
 ]

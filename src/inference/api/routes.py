@@ -10,13 +10,13 @@ from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from pydantic import ValidationError
 from starlette.types import Receive, Scope, Send
 
 from .. import __version__
 from ..configuration.runtime import (
-    apply_stored_document,
     runtime_document,
-    runtime_settings_from_document,
+    updated_runtime_document,
     with_config_version,
 )
 from ..contracts.exceptions import ConfigurationError, InferenceError, InvalidRequestError
@@ -493,6 +493,28 @@ def _require_config_store(container: ServiceContainer):
     return container.config_store
 
 
+def _updated_document(
+    container: ServiceContainer, stored: dict | None, supplied: dict
+) -> dict:
+    """The complete document an update produces, or an ``invalid_request`` (400)."""
+    try:
+        return updated_runtime_document(stored, container.settings, supplied)
+    except ConfigurationError as exc:
+        raise InvalidRequestError(exc.message, details=exc.details) from exc
+
+
+def _config_view(document: dict) -> RuntimeConfig:
+    """Validate a stored document against the API schema, not just the settings."""
+    try:
+        return RuntimeConfig.model_validate(document)
+    except ValidationError as exc:
+        location = ".".join(str(part) for part in exc.errors()[0]["loc"])
+        raise InvalidRequestError(
+            f"Runtime configuration is invalid at {location or 'document'}",
+            details={"setting": location or "runtime_config"},
+        ) from exc
+
+
 def _require_api_keys(container: ServiceContainer):
     if container.api_keys is None:
         raise HTTPException(status_code=503, detail="The API-key database is not available")
@@ -514,27 +536,26 @@ def _key_view(record) -> ApiKeyView:
     "/admin/config",
     response_model=RuntimeConfigResponse,
     summary="Read the effective runtime configuration",
-    responses=_error_responses(401, 403, 500, 503),
+    responses=_error_responses(400, 401, 403, 500, 503),
 )
 async def get_admin_config(
     container: ServiceContainer = Depends(get_container),
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigResponse:
     store = _require_config_store(container)
-    effective = runtime_document(container.settings)
-    merged = apply_stored_document(effective, store.load())
-    document, redacted_fields = redact_runtime_document(merged)
+    document = _updated_document(container, store.load(), {})
+    redacted, redacted_fields = redact_runtime_document(document)
     return RuntimeConfigResponse(
-        config=RuntimeConfig.model_validate(document),
+        config=_config_view(redacted),
         redacted_fields=redacted_fields,
-        restart_required=merged != effective,
+        restart_required=document != runtime_document(container.settings),
     )
 
 
 @router.put(
     "/admin/config",
     response_model=RuntimeConfigUpdateResponse,
-    summary="Replace the persisted runtime configuration",
+    summary="Update the persisted runtime configuration",
     responses=_error_responses(400, 401, 403, 422, 500, 503),
 )
 async def put_admin_config(
@@ -543,15 +564,23 @@ async def put_admin_config(
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigUpdateResponse:
     store = _require_config_store(container)
-    current = apply_stored_document(runtime_document(container.settings), store.load())
-    incoming = restore_redacted_secrets(config.model_dump(mode="json"), current)
-    try:
-        runtime_settings_from_document(container.settings, incoming)
-    except ConfigurationError as exc:
-        raise InvalidRequestError(exc.message, details=exc.details) from exc
-    updated_at = store.save(with_config_version(incoming))
+    stored = store.load()
+    # Only the supplied fields are serialised, so a client can send the one setting
+    # it changes; the rest of the stored document is kept, field by field, including
+    # inside a provider section. ``null`` is how a setting is cleared outright.
+    supplied = restore_redacted_secrets(
+        config.model_dump(mode="json", exclude_unset=True),
+        _updated_document(container, stored, {}),
+    )
+    # Persist the validated, complete document, so GET returns exactly what took
+    # effect and a cleared key cannot fall back to the environment on the next read.
+    document = _updated_document(container, stored, supplied)
+    updated_at = store.save(with_config_version(document))
     logger.info("Runtime configuration updated through the admin API")
-    return RuntimeConfigUpdateResponse(updated_at=updated_at)
+    return RuntimeConfigUpdateResponse(
+        updated_at=updated_at,
+        restart_required=document != runtime_document(container.settings),
+    )
 
 
 @router.get(
