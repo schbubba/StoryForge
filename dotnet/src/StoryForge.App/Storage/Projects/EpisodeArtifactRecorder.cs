@@ -106,6 +106,50 @@ public sealed class EpisodeArtifactRecorder
         }
     }
 
+    /// <summary>
+    /// Mirrors a review decision onto one recorded version, retrying when another
+    /// writer changed the graph. Returns the updated node.
+    /// </summary>
+    /// <remarks>
+    /// Use this when the caller already holds the version it showed the reviewer;
+    /// deriving the node from a record's scope can pick a different version of the
+    /// same content.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The version is not in the graph.</exception>
+    public async Task<ArtifactNode> SetStatusAsync(
+        ArtifactRef reference,
+        string status,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        _ = ArtifactStatus.Validate(status);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var snapshot = await _repository
+                .LoadSnapshotAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var node = snapshot.Graph.GetNode(reference);
+            if (string.Equals(node.Status, status, StringComparison.Ordinal))
+            {
+                return node;
+            }
+
+            var updated = snapshot.Graph.SetStatus(reference, status);
+            try
+            {
+                await _repository
+                    .SaveAsync(snapshot.Graph, snapshot.Revision, cancellationToken)
+                    .ConfigureAwait(false);
+                return updated;
+            }
+            catch (ArtifactGraphConflictException) when (attempt < MaxAttempts)
+            {
+                // Another writer changed the graph; reload the node and retry.
+            }
+        }
+    }
+
     /// <summary>Appends a draft outline version and returns its reference.</summary>
     public Task<ArtifactRef> RecordOutlineAsync(
         string projectId,

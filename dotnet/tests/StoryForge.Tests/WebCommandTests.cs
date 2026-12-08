@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.App.Web;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Episodes;
 using StoryForge.Core.Qa;
 using StoryForge.Tests.TestDoubles;
 
@@ -117,6 +119,182 @@ public sealed class WebCommandTests
     }
 
     [Fact]
+    public async Task Approving_an_outline_through_the_page_updates_its_durable_record()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            var draftsRoot = Path.Combine(fixture.Stored.Directory, "drafts");
+            var seeded = await SeedOutlineAsync(fixture, draftsRoot);
+
+            // The CLI the review page is meant to unblock refuses a draft outline.
+            Assert.Equal(3, await PlanAsync(draftsRoot, seeded.Outline.Directory));
+
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            var response = await client.PostAsJsonAsync(
+                $"/api/projects/demo/artifacts/{seeded.Reference.ArtifactId}"
+                    + $"/{seeded.Reference.Version}/review",
+                new
+                {
+                    decision = "approved",
+                    reviewer = "  reviewer  ",
+                    notes = "  strong opening  ",
+                });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("reviewer", body.RootElement.GetProperty("reviewer").GetString());
+            Assert.Equal("strong opening", body.RootElement.GetProperty("notes").GetString());
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                body.RootElement.GetProperty("artifact").GetProperty("status").GetString());
+
+            // Durable: a fresh store, as after a restart, still sees the decision.
+            var reloaded = await new DraftStore(
+                    new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock)
+                .LoadOutlineAsync(seeded.Outline.Directory);
+            Assert.Equal(OutlineReviewStatus.Approved, reloaded.Review.Status);
+            Assert.Equal("reviewer", reloaded.Review.Approver);
+            Assert.Equal("strong opening", reloaded.Review.Notes);
+            Assert.Equal(Now, reloaded.Review.DecidedAt);
+            Assert.Equal(seeded.Outline.OutlineHash, reloaded.OutlineHash);
+
+            // The graph the page lists mirrors the record.
+            var graph = await GetGraphAsync(fixture);
+            Assert.Equal(
+                ArtifactStatus.Approved, graph.GetNode(seeded.Reference).Status);
+
+            // And the command that was blocked now drafts from that outline.
+            Assert.Equal(0, await PlanAsync(draftsRoot, seeded.Outline.Directory));
+            Assert.True(File.Exists(
+                (await new DraftStore(
+                        new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock)
+                    .LoadScenePlanAsync(seeded.Outline.Directory))
+                .PlanPath));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejecting_an_outline_through_the_page_is_durable_and_blocks_planning()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            var draftsRoot = Path.Combine(fixture.Stored.Directory, "drafts");
+            var seeded = await SeedOutlineAsync(fixture, draftsRoot);
+
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            var response = await client.PostAsJsonAsync(
+                $"/api/projects/demo/artifacts/{seeded.Reference.ArtifactId}"
+                    + $"/{seeded.Reference.Version}/review",
+                new { decision = "rejected", reviewer = "reviewer", notes = "the second act drags" });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var reloaded = await new DraftStore(
+                    new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock)
+                .LoadOutlineAsync(seeded.Outline.Directory);
+            Assert.Equal(OutlineReviewStatus.Rejected, reloaded.Review.Status);
+            Assert.Equal("the second act drags", reloaded.Review.Notes);
+            var graph = await GetGraphAsync(fixture);
+            Assert.Equal(
+                ArtifactStatus.Rejected, graph.GetNode(seeded.Reference).Status);
+
+            Assert.Equal(3, await PlanAsync(draftsRoot, seeded.Outline.Directory));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Reviews_an_outline_inside_a_flat_draft_record_in_the_graph_only()
+    {
+        var root = NewRoot();
+        try
+        {
+            // 'episode draft' records its outline as part of the draft record, which
+            // has no review record of its own; that shape must keep working.
+            var fixture = await CreateFixtureAsync(root);
+            var stored = await fixture.Projects.LoadArtifactGraphAsync("demo");
+            var graph = stored.Graph;
+            var family = DraftArtifactFamily.For("episode-1", ArtifactTypes.Outline);
+            var head = graph.Head(family);
+            var reference = new ArtifactRef(family, (head?.Ref.Version ?? 0) + 1);
+            graph.AddNode(ArtifactNode.Create(
+                "demo",
+                reference,
+                ArtifactTypes.Outline,
+                ArtifactStatus.Draft,
+                Now,
+                episodeId: "episode-1",
+                recordId: "draft-record",
+                contentHash: HashA));
+            await new ArtifactGraphRepository(new ProjectDatabase(fixture.Stored.Directory))
+                .SaveAsync(graph);
+
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            var response = await client.PostAsJsonAsync(
+                $"/api/projects/demo/artifacts/{reference.ArtifactId}/{reference.Version}/review",
+                new { decision = "approved", reviewer = "reviewer" });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                (await GetGraphAsync(fixture)).GetNode(reference).Status);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Mirrors_the_review_onto_the_version_that_was_reviewed()
+    {
+        var root = NewRoot();
+        try
+        {
+            var fixture = await CreateFixtureAsync(root);
+            var draftsRoot = Path.Combine(fixture.Stored.Directory, "drafts");
+            var seeded = await SeedOutlineAsync(fixture, draftsRoot);
+
+            // The record now names another episode, so a mirror that re-derived the
+            // node from the record's scope would update nothing.
+            var document = System.Text.Json.Nodes.JsonNode.Parse(
+                await File.ReadAllTextAsync(seeded.Outline.OutlinePath))!;
+            document["episodeId"] = "episode-2";
+            await File.WriteAllTextAsync(
+                seeded.Outline.OutlinePath, document.ToJsonString());
+
+            await using var server = await StartAsync(fixture);
+            using var client = server.CreateClient();
+            var response = await client.PostAsJsonAsync(
+                $"/api/projects/demo/artifacts/{seeded.Reference.ArtifactId}"
+                    + $"/{seeded.Reference.Version}/review",
+                new { decision = "approved", reviewer = "reviewer" });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                (await GetGraphAsync(fixture)).GetNode(seeded.Reference).Status);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_unknown_projects_versions_and_decisions()
     {
         var root = NewRoot();
@@ -218,6 +396,48 @@ public sealed class WebCommandTests
             report);
         return new Fixture(projects, stored, content, clock);
     }
+
+    private static async Task<(StoredEpisodeOutline Outline, ArtifactRef Reference)>
+        SeedOutlineAsync(Fixture fixture, string draftsRoot)
+    {
+        var workspace = await new ProjectWorkspaceResolver(fixture.Projects)
+            .ResolveAsync("demo", null, forWriting: true);
+        var drafts = new DraftStore(
+            new DraftStoreOptions { Directory = draftsRoot }, fixture.Clock);
+        var outline = await drafts.SaveOutlineStageAsync(
+            SampleData.Brief(),
+            SampleData.Outline(),
+            OutlineReview.Draft,
+            GenerationStageProvenance.ForDeterministic(
+                GenerationStageKind.Outline,
+                EpisodePromptBuilder.OutlineVersion,
+                new string('a', 64),
+                Now,
+                new[] { ArtifactTypes.Outline }),
+            workspace.DraftScope(),
+            new[] { "mara" },
+            Array.Empty<string>(),
+            Array.Empty<string>());
+        var recorder = new EpisodeArtifactRecorder(
+            new ArtifactGraphRepository(new ProjectDatabase(fixture.Stored.Directory)),
+            fixture.Clock);
+        var reference = await recorder.RecordOutlineAsync("demo", outline.Scope, outline);
+        return (outline, reference);
+    }
+
+    private static Task<int> PlanAsync(string draftsRoot, string outlineDirectory) =>
+        Application.RunAsync(
+            new[]
+            {
+                "episode",
+                "plan",
+                "--id",
+                Path.GetFileName(outlineDirectory),
+                "--drafts",
+                draftsRoot,
+            },
+            new StringWriter(),
+            new StringWriter());
 
     private static Task<WebServerHandle> StartAsync(Fixture fixture) =>
         new WebCommand(fixture.Projects, fixture.Clock, fixture.Content)
