@@ -89,6 +89,71 @@ public sealed class ProjectStillsRunnerTests
     }
 
     [Fact]
+    public async Task A_recorded_shot_reference_is_not_sent_as_a_request_parameter()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = await CreateProjectAsync(root);
+            var scenePlan = ScenePlan();
+            var graphStore = GraphStore(workspace);
+            var scenePlanRef = await RecordScenePlanAsync(graphStore, scenePlan);
+            var style = Style() with
+            {
+                CharacterReferences = new[]
+                {
+                    new CharacterReference
+                    {
+                        CharacterId = "mara",
+                        ImagePath = "refs/mara.png",
+                        Description = "face and wardrobe",
+                    },
+                },
+            };
+            var plan = ShotPlanBuilder.Create(scenePlan, style);
+            var recorded = await new ShotPlanRecorder(graphStore, Clock())
+                .RecordAsync(
+                    "demo", "episode-1", "record-1", plan, scenePlan, scenePlanRef);
+            var requests = new List<MediaGenerationRequest>();
+            var client = new FakeInferenceClient
+            {
+                MediaHandler = (request, _) =>
+                {
+                    requests.Add(request);
+                    return Task.FromResult(Success(request));
+                },
+            };
+
+            var result = await Runner(workspace, client)
+                .RunAsync(plan, style, recorded, "episode-1", null, true, "fake-image");
+
+            Assert.Equal(plan.Shots.Count, result.Shots.Count);
+            Assert.All(result.Shots, shot => Assert.Equal("generated", shot.Status));
+            Assert.Equal(new[] { "refs/mara.png" }, plan.Shots[0].ReferenceImagePaths);
+            Assert.Contains(
+                "references\trefs/mara.png",
+                plan.Shots[0].CanonicalText(),
+                StringComparison.Ordinal);
+            Assert.Equal(plan.Shots.Count, requests.Count);
+            Assert.All(
+                requests,
+                request => Assert.DoesNotContain(
+                    request.Parameters.Keys,
+                    key => key.StartsWith("reference_", StringComparison.Ordinal)));
+            Assert.All(
+                requests,
+                request => Assert.DoesNotContain(
+                    request.Parameters.Values,
+                    value => string.Equals(
+                        value, "refs/mara.png", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task A_shot_links_to_the_scene_artifact_recorded_for_its_outline()
     {
         var root = NewRoot();
@@ -259,6 +324,107 @@ public sealed class ProjectStillsRunnerTests
             Assert.Equal("failed", outcome.Status);
             Assert.Equal(1, result.FailedCount);
             Assert.Contains("graph write failed", outcome.Error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Plan_states_that_a_reference_image_is_recorded_only()
+    {
+        var root = NewRoot();
+        try
+        {
+            var workspace = await CreateProjectAsync(root);
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = workspace.DraftsDirectory }, Clock());
+            var outline = await store.SaveOutlineStageAsync(
+                SampleData.BriefWithoutLength(),
+                SampleData.Outline(),
+                OutlineReview.Draft,
+                GenerationStageProvenance.ForDeterministic(
+                    GenerationStageKind.Outline,
+                    EpisodePromptBuilder.OutlineVersion,
+                    new string('a', 64),
+                    SampleData.Now,
+                    new[] { ArtifactTypes.Outline }),
+                workspace.DraftScope(),
+                new[] { "mara" },
+                Array.Empty<string>(),
+                Array.Empty<string>());
+            await store.ApproveOutlineAsync(Path.GetFileName(outline.Directory), "reviewer", null);
+            var approved = await store.LoadOutlineAsync(Path.GetFileName(outline.Directory));
+            var scenePlan = EpisodeScenePlanBuilder.Create(
+                SampleData.Outline(), SampleData.BriefWithoutLength());
+            await store.SaveScenePlanAsync(
+                approved,
+                scenePlan,
+                GenerationStageProvenance.ForDeterministic(
+                    GenerationStageKind.ScenePlan,
+                    EpisodePromptBuilder.ScenePlanVersion,
+                    ArtifactContentHash.OfText(scenePlan.RenderMarkdown()),
+                    SampleData.Now,
+                    new[] { ArtifactTypes.ScenePlan }));
+            var graph = new ArtifactGraph("demo");
+            graph.AddNode(ArtifactNode.Create(
+                "demo",
+                new ArtifactRef(
+                    DraftArtifactFamily.For("episode-1", ArtifactTypes.ScenePlan), 1),
+                ArtifactTypes.ScenePlan,
+                ArtifactStatus.Approved,
+                SampleData.Now,
+                episodeId: "episode-1",
+                recordId: Path.GetFileName(outline.Directory),
+                contentHash: ShotPlanBuilder.ScenePlanHash(scenePlan)));
+            await GraphStore(workspace).SaveAsync(graph);
+            var style = Style() with
+            {
+                CharacterReferences = new[]
+                {
+                    new CharacterReference
+                    {
+                        CharacterId = "mara",
+                        ImagePath = "refs/mara.png",
+                    },
+                },
+            };
+            await new StyleBibleStore(workspace.Project.Directory).SaveAsync(style);
+            var text = new StringWriter();
+            var command = new EpisodeCommand(new NoOutlineService(), Clock());
+
+            var exit = await command.PlanShotsAsync(
+                Path.GetFileName(outline.Directory),
+                workspace,
+                store,
+                GraphStore(workspace),
+                text);
+
+            var plan = ShotPlanBuilder.Create(scenePlan, style);
+            Assert.Equal(0, exit);
+            var lines = text.ToString().Split('\n')
+                .Select(line => line.TrimEnd('\r'))
+                .ToArray();
+            Assert.Contains(
+                $"references={plan.Shots.Sum(shot => shot.ReferenceImagePaths.Count)}",
+                lines);
+            Assert.Contains("referencesNote=recorded only; no engine reads them", lines);
+
+            await new StyleBibleStore(workspace.Project.Directory).SaveAsync(Style());
+            var withoutReferences = new StringWriter();
+            Assert.Equal(
+                0,
+                await command.PlanShotsAsync(
+                    Path.GetFileName(outline.Directory),
+                    workspace,
+                    store,
+                    GraphStore(workspace),
+                    withoutReferences));
+            Assert.DoesNotContain(
+                withoutReferences.ToString().Split('\n')
+                    .Select(line => line.TrimEnd('\r')),
+                line => line.StartsWith("references", StringComparison.Ordinal));
         }
         finally
         {

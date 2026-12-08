@@ -316,6 +316,15 @@ public sealed class EpisodeCommand
         await output.WriteLineAsync($"outline={outline.Directory}").ConfigureAwait(false);
         await output.WriteLineAsync($"shotPlan={stored.Path}").ConfigureAwait(false);
         await output.WriteLineAsync($"shots={plan.Shots.Count}").ConfigureAwait(false);
+        var references = plan.Shots.Sum(shot => shot.ReferenceImagePaths.Count);
+        if (references > 0)
+        {
+            await output.WriteLineAsync($"references={references}").ConfigureAwait(false);
+            await output.WriteLineAsync(
+                    "referencesNote=recorded only; no engine reads them")
+                .ConfigureAwait(false);
+        }
+
         await output.WriteLineAsync($"planHash={plan.Hash()}").ConfigureAwait(false);
         return 0;
     }

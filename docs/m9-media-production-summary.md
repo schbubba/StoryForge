@@ -41,6 +41,11 @@ stores it like any other asset. `episode shots style` writes or prints the style
 bible the plan is derived from. A shot with no stored still blocks assembly rather
 than rendering a blank frame.
 
+Reference images are recorded only: they appear in the shot list, the prompt
+names them, and `episode shots plan` prints a `referencesNote=` line that says no
+engine reads them. The media contract has no image input, so no engine receives
+the file and no `reference_*` parameter is sent.
+
 ### Voice (#169)
 
 `voice cast set` records one engine and voice per character, with optional rate,
