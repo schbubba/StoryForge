@@ -54,6 +54,14 @@ public sealed class ArtifactDiffCommand
                 $"Artifact versions '{from}' and '{to}' have different types.");
         }
 
+        if (ArtifactTypes.IsMedia(fromNode.ArtifactType)
+            || string.Equals(
+                fromNode.ArtifactType, ArtifactTypes.Media, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Artifact '{artifactId}' is media and cannot be diffed.");
+        }
+
         var fromContent = await _contents
             .ReadAsync(stored.Details.Directory, fromNode, cancellationToken)
             .ConfigureAwait(false);

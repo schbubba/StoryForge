@@ -153,6 +153,7 @@ public sealed class ProjectArtifactContentReader
                     $"Tool result '{recordId}' is missing for artifact '{node.Ref}'.");
             }
 
+            ArtifactTextLimit.EnsureFileSize(path);
             var text = await File.ReadAllTextAsync(path, cancellationToken)
                 .ConfigureAwait(false);
             if (!string.Equals(
@@ -368,6 +369,7 @@ public sealed class ProjectArtifactContentReader
             return null;
         }
 
+        ArtifactTextLimit.EnsureFileSize(path);
         var text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
         return string.Equals(
             ArtifactContentHash.OfText(text), contentHash, StringComparison.Ordinal)
@@ -386,6 +388,7 @@ public sealed class ProjectArtifactContentReader
             return null;
         }
 
+        ArtifactTextLimit.EnsureFileSize(path);
         try
         {
             using var document = JsonDocument.Parse(
@@ -417,6 +420,7 @@ public sealed class ProjectArtifactContentReader
             return null;
         }
 
+        ArtifactTextLimit.EnsureFileSize(path);
         try
         {
             using var document = JsonDocument.Parse(

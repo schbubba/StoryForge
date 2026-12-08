@@ -523,6 +523,166 @@ public sealed class ArtifactDiffCommandTests
         }
     }
 
+    [Fact]
+    public async Task Refuses_a_media_artifact_before_reading_it()
+    {
+        var root = NewRoot();
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var store = await CreateProjectAsync(root, clock);
+            var project = await store.OpenAsync("demo");
+            var graph = new ArtifactGraph("demo");
+            graph.AddNode(Node(
+                "ep-1:still", 1, ArtifactTypes.Media, "rec-1", new string('a', 64)));
+            graph.AddNode(Node(
+                "ep-1:still", 2, ArtifactTypes.Media, "rec-2", new string('b', 64)));
+            await new ArtifactGraphRepository(new ProjectDatabase(project.Directory))
+                .SaveAsync(graph);
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => new ArtifactDiffCommand(store, clock).ExecuteAsync(
+                    "demo",
+                    "ep-1:still",
+                    fromVersion: 1,
+                    toVersion: 2,
+                    new StringWriter()));
+
+            Assert.Contains("media", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("cannot be diffed", exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_artifact_text_above_the_read_limit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var store = await CreateProjectAsync(root, clock);
+            var project = await store.OpenAsync("demo");
+            var big = new string('a', (int)ArtifactTextLimit.MaxBytes + 1);
+            var oldHash = ArtifactContentHash.OfText("one");
+            var newHash = ArtifactContentHash.OfText(big);
+            await WriteRecordAsync(
+                project.Directory, "rec-1", "episodeDraft", "draft.md", "one");
+            await WriteRecordAsync(
+                project.Directory, "rec-2", "episodeDraft", "draft.md", big);
+            var graph = new ArtifactGraph("demo");
+            graph.AddNode(Node("ep-1:episodeDraft", 1, "episodeDraft", "rec-1", oldHash));
+            graph.AddNode(Node("ep-1:episodeDraft", 2, "episodeDraft", "rec-2", newHash));
+            await new ArtifactGraphRepository(new ProjectDatabase(project.Directory))
+                .SaveAsync(graph);
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => new ArtifactDiffCommand(store, clock).ExecuteAsync(
+                    "demo",
+                    "ep-1:episodeDraft",
+                    fromVersion: 1,
+                    toVersion: 2,
+                    new StringWriter()));
+
+            Assert.Contains("too large", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("bytes", exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Application_prints_the_too_large_message_and_returns_three()
+    {
+        var root = NewRoot();
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var store = await CreateProjectAsync(root, clock);
+            var project = await store.OpenAsync("demo");
+            var many = string.Join(
+                '\n', Enumerable.Repeat("line", ArtifactDiff.MaxLines + 1));
+            var oldHash = ArtifactContentHash.OfText("one");
+            var newHash = ArtifactContentHash.OfText(many);
+            await WriteRecordAsync(
+                project.Directory, "rec-1", "episodeDraft", "draft.md", "one");
+            await WriteRecordAsync(
+                project.Directory, "rec-2", "episodeDraft", "draft.md", many);
+            var graph = new ArtifactGraph("demo");
+            graph.AddNode(Node("ep-1:episodeDraft", 1, "episodeDraft", "rec-1", oldHash));
+            graph.AddNode(Node("ep-1:episodeDraft", 2, "episodeDraft", "rec-2", newHash));
+            await new ArtifactGraphRepository(new ProjectDatabase(project.Directory))
+                .SaveAsync(graph);
+            var error = new StringWriter();
+
+            var code = await Application.RunAsync(
+                new[]
+                {
+                    "diff", "--project", "demo",
+                    "--artifact", "ep-1:episodeDraft",
+                    "--from", "1", "--to", "2",
+                    "--projects", root,
+                },
+                new StringWriter(),
+                error);
+
+            Assert.Equal(3, code);
+            Assert.Contains(
+                "Diff is too large",
+                error.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_a_diff_above_the_line_limit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var clock = new FixedTimeProvider(SampleData.Now);
+            var store = await CreateProjectAsync(root, clock);
+            var project = await store.OpenAsync("demo");
+            var many = string.Join(
+                '\n', Enumerable.Repeat("line", ArtifactDiff.MaxLines + 1));
+            var oldHash = ArtifactContentHash.OfText("one");
+            var newHash = ArtifactContentHash.OfText(many);
+            await WriteRecordAsync(
+                project.Directory, "rec-1", "episodeDraft", "draft.md", "one");
+            await WriteRecordAsync(
+                project.Directory, "rec-2", "episodeDraft", "draft.md", many);
+            var graph = new ArtifactGraph("demo");
+            graph.AddNode(Node("ep-1:episodeDraft", 1, "episodeDraft", "rec-1", oldHash));
+            graph.AddNode(Node("ep-1:episodeDraft", 2, "episodeDraft", "rec-2", newHash));
+            await new ArtifactGraphRepository(new ProjectDatabase(project.Directory))
+                .SaveAsync(graph);
+            var command = new ArtifactDiffCommand(store, clock);
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(
+                () => command.ExecuteAsync(
+                    "demo",
+                    "ep-1:episodeDraft",
+                    fromVersion: 1,
+                    toVersion: 2,
+                    new StringWriter()));
+
+            Assert.Contains("too large", exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static ArtifactNode Node(
         string artifactId,
         int version,
