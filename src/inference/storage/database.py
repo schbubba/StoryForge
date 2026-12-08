@@ -4,10 +4,15 @@ The service owns one small database file. It holds runtime configuration and
 API-key hashes; it never stores story data, artifacts or inference output.
 Connections are short-lived so requests do not share a mutable connection across
 threads, and WAL keeps a reader from blocking a configuration write.
+
+Because that file carries secrets, its directory is owner-only and so are the
+file and the WAL and SHM files SQLite creates beside it, where the platform
+enforces file modes.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -15,6 +20,16 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+
+_POSIX = os.name != "nt"
+
+# SQLite creates the WAL and SHM beside the database with the process umask, and
+# the WAL can hold the same configuration document and key hashes as the database.
+# A rollback journal can appear while the journal mode changes.
+_WAL_SIDECARS = ("-wal", "-shm")
+_SIDECAR_SUFFIXES = (*_WAL_SIDECARS, "-journal")
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runtime_config (
@@ -45,13 +60,16 @@ class Database:
         self.path = Path(path)
         if not str(self.path).strip():
             raise ValueError("database path must not be empty")
+        self._directory_restricted: bool | None = None
+        self._reported: set[str] = set()
 
     def initialize(self) -> None:
         parent = self.path.parent
-        created_parent = not parent.exists()
         parent.mkdir(parents=True, exist_ok=True)
-        if created_parent and os.name != "nt":
-            parent.chmod(0o700)
+        # Tighten the directory before the file exists: SQLite creates the
+        # database, its WAL and its SHM with the process umask, so a private
+        # directory keeps them unreachable until they are restricted below.
+        self._restrict_permissions(strict=True)
         with self.connect() as connection:
             connection.executescript(_SCHEMA)
             current = connection.execute("PRAGMA user_version").fetchone()[0]
@@ -62,25 +80,126 @@ class Database:
                 )
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
-        self._restrict_permissions()
+        self._restrict_permissions(strict=True)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
+        self._reserve_sidecars()
         connection = sqlite3.connect(self.path, timeout=5.0)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA busy_timeout = 5000")
         connection.execute("PRAGMA foreign_keys = ON")
+        # Best effort: a store an administrator left open to others must not turn
+        # every request into a failure, and startup has already reported it.
+        self._restrict_permissions()
         try:
             yield connection
         finally:
-            connection.close()
+            try:
+                # A connection that wrote has created or reused the WAL and SHM.
+                self._restrict_permissions()
+            finally:
+                connection.close()
 
-    def _restrict_permissions(self) -> None:
+    def _restrict_permissions(self, *, strict: bool = False) -> None:
         """Keep configuration secrets and key hashes private to the owner."""
-        if os.name == "nt" or not self.path.exists():
+        self._restrict_directory(strict=strict)
+        self._restrict(self.path, 0o600, strict=strict)
+        for suffix in _SIDECAR_SUFFIXES:
+            self._restrict(
+                self.path.with_name(self.path.name + suffix), 0o600, strict=strict
+            )
+
+    def _reserve_sidecars(self) -> None:
+        """Create the WAL sidecars owner-only before SQLite opens them.
+
+        SQLite creates them with the process umask, which would leave the WAL
+        readable until the connection ends. An empty WAL or SHM is the state after
+        a checkpoint, and SQLite initialises it before writing.
+        """
+        if not _POSIX:
             return
-        self.path.chmod(0o600)
+
+        for suffix in _WAL_SIDECARS:
+            sidecar = self.path.with_name(self.path.name + suffix)
+            try:
+                descriptor = os.open(
+                    sidecar, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
+                )
+            except OSError:
+                # The sidecar is already there, or the directory cannot take it;
+                # SQLite reports the second case when it opens the database.
+                continue
+            os.close(descriptor)
+
+    def _restrict_directory(self, *, strict: bool) -> None:
+        if not _POSIX:
+            return
+
+        directory = self.path.parent
+        if self._directory_restricted is None:
+            if directory.resolve() == Path.cwd().resolve():
+                # Never chmod the working directory: it may hold a checkout or
+                # other projects. The database itself is still tightened.
+                self._directory_restricted = False
+                self._warn_once(
+                    directory,
+                    "the database sits in the working directory, which is not "
+                    "restricted; point INFERENCE_DATABASE_PATH at a dedicated directory "
+                    "so the database directory can be kept owner-only",
+                )
+                return
+
+            self._directory_restricted = self._directory_is_dedicated()
+            if not self._directory_restricted:
+                # The layout belongs to the operator, so a shared directory is
+                # reported rather than refused; the files in it are still tightened.
+                self._warn_once(
+                    directory,
+                    f"database directory '{directory}' holds files other than the "
+                    "database, so it was left as it is; point INFERENCE_DATABASE_PATH at "
+                    "a dedicated directory to keep it owner-only",
+                )
+                return
+
+        if self._directory_restricted:
+            self._restrict(directory, 0o700, strict=strict)
+
+    def _directory_is_dedicated(self) -> bool:
+        """Whether the directory holds nothing but this database and its sidecars."""
+        names = {self.path.name}
+        names.update(self.path.name + suffix for suffix in _SIDECAR_SUFFIXES)
+        try:
+            entries = {entry.name for entry in self.path.parent.iterdir()}
+        except OSError:
+            return False
+        return entries <= names
+
+    def _restrict(self, path: Path, mode: int, *, strict: bool) -> None:
+        if not _POSIX or not path.exists():
+            return
+
+        try:
+            path.chmod(mode)
+        except OSError as error:
+            self._report(
+                path,
+                f"database state '{path}' could not be restricted to {mode:0o}: {error}",
+                strict=strict,
+            )
+
+    def _report(self, path: Path, message: str, *, strict: bool) -> None:
+        if strict:
+            raise RuntimeError(message)
+        self._warn_once(path, message)
+
+    def _warn_once(self, path: Path, message: str) -> None:
+        key = str(path)
+        if key in self._reported:
+            return
+        self._reported.add(key)
+        logger.warning(message, extra={"path": key})
 
 
 __all__ = ["Database", "SCHEMA_VERSION"]

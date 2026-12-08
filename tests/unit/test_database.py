@@ -1,0 +1,234 @@
+"""Owner-only permissions for the database directory, file and WAL sidecars.
+
+The database holds runtime configuration and API-key hashes. A private main file
+is not enough on a multi-user host: a permissive parent directory exposes the
+file, and SQLite creates its WAL and SHM files with the process umask.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+import stat
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from inference.main import create_app
+from inference.storage import database as database_module
+from inference.storage.database import Database
+from tests.mocks.providers import MockProvider
+from tests.support import make_settings
+
+POSIX_ONLY = pytest.mark.skipif(
+    os.name == "nt", reason="file modes are enforced by the OS on POSIX only"
+)
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def _wal_sidecars(database: Database) -> list[Path]:
+    return [
+        database.path.with_name(database.path.name + suffix)
+        for suffix in database_module._WAL_SIDECARS
+    ]
+
+
+@POSIX_ONLY
+def test_initialize_creates_the_directory_owner_only(tmp_path: Path) -> None:
+    database = Database(tmp_path / "created" / "inference.db")
+
+    database.initialize()
+
+    assert _mode(tmp_path / "created") == 0o700
+    assert _mode(database.path) == 0o600
+
+
+@POSIX_ONLY
+def test_initialize_tightens_a_preexisting_directory(tmp_path: Path) -> None:
+    parent = tmp_path / "state"
+    parent.mkdir()
+    parent.chmod(0o755)
+    database = Database(parent / "inference.db")
+
+    database.initialize()
+
+    assert _mode(parent) == 0o700
+    assert _mode(database.path) == 0o600
+
+
+@POSIX_ONLY
+def test_a_write_leaves_every_database_path_owner_only(tmp_path: Path) -> None:
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+    previous = os.umask(0o022)
+    try:
+        with database.connect() as connection:
+            connection.execute(
+                "INSERT INTO api_keys (key_id, name, token_hash, scopes, created_at)"
+                " VALUES ('key-1', 'test', 'hash', '[]', '2026-12-08T00:00:00Z')"
+            )
+            connection.commit()
+
+            written = [sidecar for sidecar in _wal_sidecars(database) if sidecar.exists()]
+            assert written
+            assert _mode(database.path.parent) == 0o700
+            assert _mode(database.path) == 0o600
+            assert {_mode(sidecar) for sidecar in written} == {0o600}
+    finally:
+        os.umask(previous)
+
+
+@POSIX_ONLY
+def test_initialize_names_a_directory_it_cannot_restrict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "state"
+    parent.mkdir()
+
+    def deny(path: Path, mode: int, *args: object, **kwargs: object) -> None:
+        if path == parent:
+            raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "chmod", deny)
+    database = Database(parent / "inference.db")
+
+    with pytest.raises(RuntimeError, match="could not be restricted"):
+        database.initialize()
+
+
+def test_a_database_in_the_working_directory_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The working directory is never chmodded, even when it holds only the database."""
+    monkeypatch.setattr(database_module, "_POSIX", True)
+    tightened: list[tuple[Path, int]] = []
+
+    def record(path: Path, mode: int, *args: object, **kwargs: object) -> None:
+        tightened.append((path, mode))
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "chmod", record)
+    database = Database("state.db")
+
+    with caplog.at_level(logging.WARNING, logger="inference.storage.database"):
+        database.initialize()
+
+    assert (database.path, 0o600) in tightened
+    assert all(mode != 0o700 for _, mode in tightened)
+    assert len(caplog.records) == 1
+    assert "working directory" in caplog.records[0].getMessage()
+
+
+def test_startup_restricts_the_database_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The application lifespan is where the strict pass runs."""
+    monkeypatch.setattr(database_module, "_POSIX", True)
+    tightened: list[tuple[Path, int]] = []
+
+    def record(path: Path, mode: int, *args: object, **kwargs: object) -> None:
+        tightened.append((path, mode))
+
+    monkeypatch.setattr(Path, "chmod", record)
+    settings = make_settings(database_path=str(tmp_path / "state" / "inference.db"))
+
+    with TestClient(create_app(settings, [MockProvider()], enable_database=True)):
+        pass
+
+    assert (tmp_path / "state", 0o700) in tightened
+    assert (tmp_path / "state" / "inference.db", 0o600) in tightened
+
+
+def test_every_database_path_is_restricted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The directory, the file and both WAL sidecars are tightened."""
+    monkeypatch.setattr(database_module, "_POSIX", True)
+    tightened: list[tuple[Path, int]] = []
+
+    def record(path: Path, mode: int, *args: object, **kwargs: object) -> None:
+        tightened.append((path, mode))
+
+    monkeypatch.setattr(Path, "chmod", record)
+    database = Database(tmp_path / "state" / "inference.db")
+
+    database.initialize()
+    tightened.clear()
+    with database.connect():
+        assert all(sidecar.exists() for sidecar in _wal_sidecars(database))
+
+    assert (database.path.parent, 0o700) in tightened
+    assert (database.path, 0o600) in tightened
+    for sidecar in _wal_sidecars(database):
+        assert (sidecar, 0o600) in tightened
+
+
+def test_a_shared_directory_is_reported_and_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A directory holding other files is never chmodded; the file still is."""
+    monkeypatch.setattr(database_module, "_POSIX", True)
+    tightened: list[tuple[Path, int]] = []
+
+    def record(path: Path, mode: int, *args: object, **kwargs: object) -> None:
+        tightened.append((path, mode))
+
+    parent = tmp_path / "shared"
+    parent.mkdir()
+    (parent / "other-service.conf").write_text("settings", encoding="utf-8")
+    database = Database(parent / "inference.db")
+
+    with caplog.at_level(logging.WARNING, logger="inference.storage.database"):
+        monkeypatch.setattr(Path, "chmod", record)
+        database.initialize()
+        with database.connect() as connection:
+            assert connection.execute("SELECT 1").fetchone()[0] == 1
+
+    assert (parent, 0o700) not in tightened
+    assert (database.path, 0o600) in tightened
+    assert len(caplog.records) == 1
+    assert str(parent) in caplog.records[0].getMessage()
+
+
+def test_a_rollback_journal_counts_as_database_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(database_module, "_POSIX", True)
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+    database.path.with_name(database.path.name + "-journal").write_bytes(b"")
+
+    with caplog.at_level(logging.WARNING, logger="inference.storage.database"):
+        with database.connect() as connection:
+            assert connection.execute("SELECT 1").fetchone()[0] == 1
+
+    assert caplog.records == []
+
+
+def test_a_body_failure_is_not_masked_by_a_permission_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(database_module, "_POSIX", True)
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+
+    def deny(path: Path, mode: int, *args: object, **kwargs: object) -> None:
+        if path == database.path:
+            raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "chmod", deny)
+    opened: sqlite3.Connection | None = None
+
+    with pytest.raises(ValueError, match="the real failure"):
+        with database.connect() as connection:
+            opened = connection
+            raise ValueError("the real failure")
+
+    assert opened is not None
+    with pytest.raises(sqlite3.ProgrammingError):
+        opened.execute("SELECT 1")

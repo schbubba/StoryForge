@@ -221,7 +221,7 @@ Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes; empty keeps environment-only mode |
+| `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes, in a dedicated directory; empty keeps environment-only mode |
 | `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address; a non-loopback host requires authentication or startup is refused |
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
@@ -273,7 +273,14 @@ metadata, or startup wait for the 300-second inference timeout.
 ### Database, authentication and admin API
 
 The service creates `data/inference.db` (or `INFERENCE_DATABASE_PATH`) with WAL mode,
-a versioned schema and owner-only permissions where the platform supports them. It
+a versioned schema and owner-only permissions where the platform supports them. That
+covers the database file at `0600`, the WAL and SHM files, which are created `0600`
+before SQLite opens them so a write is never briefly readable by others, and the
+database directory, which is created or tightened to `0700` when it holds nothing but
+the database. A directory holding other files is left alone and named in a warning
+that suggests a dedicated directory, the working directory is never chmodded even when
+it holds only the database, and a directory or file that cannot be restricted is
+reported at startup. It
 stores one runtime-configuration document and API-key hashes, and no inference output.
 Back up the file if the configuration and keys matter to you. A corrupt or invalid
 stored document fails startup with the offending setting named, and it must be fixed by
