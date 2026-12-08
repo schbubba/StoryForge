@@ -193,7 +193,7 @@ public sealed class RevisionStore
         var directory = RevisionDirectory(RevisionsRoot(projectDirectory), revisionId);
         var gate = DecisionLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        FileStream? projectLock = null;
+        PathLock? projectLock = null;
         try
         {
             if (lockProject)
@@ -268,7 +268,7 @@ public sealed class RevisionStore
         var directory = RevisionDirectory(RevisionsRoot(projectDirectory), revisionId);
         var gate = DecisionLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        FileStream? projectLock = null;
+        PathLock? projectLock = null;
         try
         {
             if (lockProject)
@@ -316,7 +316,7 @@ public sealed class RevisionStore
         bool lockProject = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
-        FileStream? projectLock = null;
+        PathLock? projectLock = null;
         try
         {
             if (lockProject)
@@ -354,7 +354,7 @@ public sealed class RevisionStore
         var directory = RevisionDirectory(RevisionsRoot(projectDirectory), revisionId);
         var gate = DecisionLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        FileStream? projectLock = null;
+        PathLock? projectLock = null;
         try
         {
             if (lockProject)
@@ -435,34 +435,26 @@ public sealed class RevisionStore
             : null;
     }
 
-    public static async Task<FileStream> AcquireProjectLockAsync(
+    public static async Task<PathLock> AcquireProjectLockAsync(
         string projectDirectory,
         CancellationToken cancellationToken)
     {
         var root = RevisionsRoot(projectDirectory);
-        System.IO.Directory.CreateDirectory(root);
-        var path = Path.Combine(root, DecisionLockFileName);
-        for (var attempt = 0; attempt < 50; attempt++)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                return new FileStream(
-                    path,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
-            }
-            catch (IOException) when (attempt < 49)
-            {
-                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-            }
+            return await PathLock
+                .AcquireAsync(
+                    Path.Combine(root, DecisionLockFileName),
+                    TimeSpan.FromSeconds(2.5),
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
-
-        throw new IOException(
-            $"Cannot lock revision decisions for '{projectDirectory}'.");
+        catch (TimeoutException exception)
+        {
+            throw new IOException(
+                $"Cannot lock revision decisions for '{projectDirectory}'.",
+                exception);
+        }
     }
 
     private static async Task<StoredRevision> ReadDirectoryAsync(

@@ -136,7 +136,7 @@ public sealed class JobStore
         ArgumentNullException.ThrowIfNull(job);
         job.Validate();
 
-        using var lease = await AcquireLockAsync(job.Id, cancellationToken)
+        await using var lease = await AcquireLockAsync(job.Id, cancellationToken)
             .ConfigureAwait(false);
         await WriteCoreAsync(job, cancellationToken).ConfigureAwait(false);
     }
@@ -153,7 +153,7 @@ public sealed class JobStore
     {
         ArgumentNullException.ThrowIfNull(update);
 
-        using var lease = await AcquireLockAsync(jobId, cancellationToken)
+        await using var lease = await AcquireLockAsync(jobId, cancellationToken)
             .ConfigureAwait(false);
         var current = await ReadAsync(jobId, cancellationToken).ConfigureAwait(false);
         var changed = update(current)
@@ -249,34 +249,21 @@ public sealed class JobStore
         }
     }
 
-    private async Task<FileStream> AcquireLockAsync(
+    private async Task<PathLock> AcquireLockAsync(
         string jobId,
         CancellationToken cancellationToken)
     {
-        var path = JobPath(jobId);
-        var directory = Path.GetDirectoryName(path)!;
-        System.IO.Directory.CreateDirectory(directory);
-        var lockPath = Path.Combine(directory, ".lock");
-        for (var attempt = 0; attempt < 100; attempt++)
+        var directory = Path.GetDirectoryName(JobPath(jobId))!;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                return new FileStream(
-                    lockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
-            }
-            catch (IOException) when (attempt < 99)
-            {
-                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
-            }
+            return await PathLock
+                .AcquireDirectoryAsync(directory, TimeSpan.FromSeconds(1), cancellationToken)
+                .ConfigureAwait(false);
         }
-
-        throw new IOException($"Could not lock job '{jobId}'.");
+        catch (TimeoutException exception)
+        {
+            throw new IOException($"Could not lock job '{jobId}'.", exception);
+        }
     }
 
     private string JobPath(string jobId)
