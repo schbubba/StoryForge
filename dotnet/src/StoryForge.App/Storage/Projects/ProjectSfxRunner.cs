@@ -19,7 +19,9 @@ public sealed record SfxOutcome(
     string? Error = null);
 
 /// <summary>Every requested placement's outcome.</summary>
-public sealed record SfxRunResult(IReadOnlyList<SfxOutcome> Outcomes)
+public sealed record SfxRunResult(
+    IReadOnlyList<SfxOutcome> Outcomes,
+    string? CreditError = null)
 {
     public int FailedCount => Outcomes.Count(outcome => outcome.Status == "failed");
 
@@ -153,8 +155,6 @@ public sealed class ProjectSfxRunner
         {
             await _store.SaveResultsAsync(plan.Hash(), existing.Values, cancellationToken)
                 .ConfigureAwait(false);
-            await WriteCreditsAsync(existing.Values, assets, cancellationToken)
-                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -162,6 +162,7 @@ public sealed class ProjectSfxRunner
         }
         catch (Exception exception)
         {
+            // The results did not land, so the placements did not land either.
             for (var index = 0; index < placements.Count; index++)
             {
                 if (placements[index].Status is "placed")
@@ -173,9 +174,28 @@ public sealed class ProjectSfxRunner
                     };
                 }
             }
+
+            return new SfxRunResult(placements);
         }
 
-        return new SfxRunResult(placements);
+        string? creditError = null;
+        try
+        {
+            await WriteCreditsAsync(existing.Values, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // results.json already holds the placed rows, so a credit failure is a
+            // warning, not a reason to report the placements as failures.
+            creditError = exception.Message;
+        }
+
+        return new SfxRunResult(placements, creditError);
     }
 
     private async Task<SfxOutcome> ResolveAsync(
@@ -518,23 +538,13 @@ public sealed class ProjectSfxRunner
         }
     }
 
-    private async Task WriteCreditsAsync(
+    private Task WriteCreditsAsync(
         IEnumerable<SfxResultRecord> results,
-        IReadOnlyDictionary<string, SoundEffectAsset> assets,
-        CancellationToken cancellationToken)
-    {
-        var used = results
-            .Where(result => result.Status == "placed")
-            .Select(result => assets.GetValueOrDefault(result.EffectId))
-            .Where(asset => asset is not null)
-            .Select(asset => asset!)
-            .ToArray();
-        await File.WriteAllTextAsync(
-                Path.Combine(_store.DirectoryPath, "credits.md"),
-                SfxCredits.Render(used),
-                cancellationToken)
-            .ConfigureAwait(false);
-    }
+        CancellationToken cancellationToken) =>
+        SfxPlacementStore.WriteAtomicallyAsync(
+            Path.Combine(_store.DirectoryPath, "credits.md"),
+            SfxCredits.Render(results),
+            cancellationToken);
 
     private static string MediaTypeFor(string path) =>
         Path.GetExtension(path).ToLowerInvariant() switch

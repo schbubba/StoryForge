@@ -254,6 +254,12 @@ public sealed class SfxCommand
             await output.WriteLineAsync($"cue=- scene={scene} status=none").ConfigureAwait(false);
         }
 
+        if (result.CreditError is not null)
+        {
+            await output.WriteLineAsync($"credits=warning error={result.CreditError}")
+                .ConfigureAwait(false);
+        }
+
         return result.ExitCode;
     }
 
@@ -286,23 +292,17 @@ public sealed class SfxCommand
                 + "run 'sfx render' again.");
         }
 
-        var manifest = await new SfxManifestStore(workspace.Project.Directory)
-            .LoadAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var assets = manifest.ById();
-        var used = results.Results
-            .Where(result => result.Status == "placed")
-            .Select(result => assets.GetValueOrDefault(result.EffectId))
-            .Where(asset => asset is not null)
-            .Select(asset => asset!)
-            .ToArray();
-        var credits = SfxCredits.Render(used);
         var path = Path.Combine(store.DirectoryPath, "credits.md");
-        await File.WriteAllTextAsync(path, credits, cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"credits={path}").ConfigureAwait(false);
-        await output.WriteLineAsync(
-                $"effects={used.Select(asset => asset.Id).Distinct(StringComparer.Ordinal).Count()}")
+        await SfxPlacementStore
+            .WriteAtomicallyAsync(path, SfxCredits.Render(results.Results), cancellationToken)
             .ConfigureAwait(false);
+        var effects = results.Results
+            .Where(result => result.Status == "placed")
+            .Select(result => result.EffectId)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        await output.WriteLineAsync($"credits={path}").ConfigureAwait(false);
+        await output.WriteLineAsync($"effects={effects}").ConfigureAwait(false);
         return 0;
     }
 
