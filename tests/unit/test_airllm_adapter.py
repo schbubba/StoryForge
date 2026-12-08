@@ -1,6 +1,7 @@
 import asyncio
 import importlib.util
 import json
+import queue
 import threading
 import time
 
@@ -25,7 +26,7 @@ from inference.contracts.exceptions import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from inference.providers.airllm.adapter import AirLLMProvider
+from inference.providers.airllm.adapter import AirLLMProvider, _EngineWorker, _WorkerClosed
 from inference.providers.airllm.client import AirLLMClient
 from tests.mocks.airllm import FakeAirLLMRuntime, SlowAirLLMRuntime
 from tests.support import make_client
@@ -539,3 +540,182 @@ async def test_shutdown_closes_the_engine_after_a_timeout():
 
     await provider.shutdown()
     assert runtime.unloaded == 1
+
+
+class _GatedQueue(queue.Queue):
+    """A job queue that holds the first job until the test opens the gate.
+
+    Used to stand between ``submit``'s closed check and its queue put, which is
+    where a shutdown can otherwise slip in and strand the job behind the sentinel.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.block = False
+        self.entered = threading.Event()
+        self.gate = threading.Event()
+
+    def put(self, item, block=True, timeout=None):
+        if item is not None and self.block:
+            self.block = False
+            self.entered.set()
+            assert self.gate.wait(5.0)
+        super().put(item, block=block, timeout=timeout)
+
+
+def test_a_job_submitted_as_shutdown_starts_never_stays_pending():
+    """A submit that wins the closed check must still run before the sentinel."""
+    worker = _EngineWorker()
+    gated = _GatedQueue()
+    gated.block = True
+    worker._jobs = gated
+    outcome: dict[str, object] = {}
+
+    def submit() -> None:
+        try:
+            outcome["future"] = worker.submit(lambda: 42)
+        except _WorkerClosed as exc:
+            outcome["closed"] = exc
+
+    submitter = threading.Thread(target=submit, daemon=True)
+    submitter.start()
+    assert gated.entered.wait(2.0)
+
+    stopper = threading.Thread(target=worker.shutdown, daemon=True)
+    stopper.start()
+    deadline = time.monotonic() + 0.3
+    while not worker._closed and time.monotonic() < deadline:
+        time.sleep(0.005)
+    gated.gate.set()
+
+    submitter.join(2.0)
+    stopper.join(2.0)
+    assert not submitter.is_alive()
+    assert not stopper.is_alive()
+
+    accepted = outcome.get("future")
+    if accepted is None:
+        assert isinstance(outcome.get("closed"), _WorkerClosed)
+    else:
+        assert accepted.result(timeout=1.0) == 42
+
+
+@pytest.mark.asyncio
+async def test_inference_timeout_covers_waiting_for_the_engine_lock():
+    """A queued request must not wait longer than the generation budget."""
+    runtime = FakeAirLLMRuntime()
+    settings = _settings().model_copy(update={"generation_timeout_seconds": 0.1})
+    provider = AirLLMProvider(settings, runtime=runtime)
+    model = await provider.load_model("tiny")
+
+    await provider._lock.acquire()
+    try:
+        with pytest.raises(ProviderTimeoutError):
+            await asyncio.wait_for(provider.infer(_request(), model), timeout=1.0)
+    finally:
+        provider._lock.release()
+    await provider.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_load_timeout_covers_waiting_for_the_engine_lock():
+    runtime = FakeAirLLMRuntime()
+    settings = _settings().model_copy(update={"load_timeout_seconds": 0.1})
+    provider = AirLLMProvider(settings, runtime=runtime)
+
+    await provider._lock.acquire()
+    try:
+        with pytest.raises(ModelLoadError):
+            await asyncio.wait_for(provider.load_model("tiny"), timeout=1.0)
+    finally:
+        provider._lock.release()
+
+    assert provider._state["tiny"] is ModelState.ERROR
+    await provider.shutdown()
+
+
+class _UnreadableStateRuntime(FakeAirLLMRuntime):
+    """A runtime whose ``is_loaded`` starts failing, as a dying engine would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = False
+
+    def is_loaded(self, reference: str) -> bool:
+        if self.fail:
+            raise RuntimeError("runtime is gone")
+        return super().is_loaded(reference)
+
+
+@pytest.mark.asyncio
+async def test_a_runtime_that_cannot_report_state_still_times_out_cleanly():
+    """A failing ``is_loaded`` must not replace the timeout or strand the state."""
+    runtime = _UnreadableStateRuntime()
+    settings = _settings().model_copy(update={"load_timeout_seconds": 0.1})
+    provider = AirLLMProvider(settings, runtime=runtime)
+
+    await provider._lock.acquire()
+    try:
+        # Let the load pass its "already resident?" check, then kill the runtime
+        # so only the timeout branch's own state read fails.
+        loading = asyncio.create_task(provider.load_model("tiny"))
+        await asyncio.sleep(0)
+        runtime.fail = True
+        with pytest.raises(ModelLoadError):
+            await asyncio.wait_for(loading, timeout=1.0)
+        assert provider._state["tiny"] is ModelState.ERROR
+
+        runtime.loaded = "org/tiny-model"
+        provider._loaded_model_id = "tiny"
+        provider._state["tiny"] = ModelState.LOADED
+        with pytest.raises(ProviderTimeoutError):
+            await asyncio.wait_for(provider.unload_model("tiny"), timeout=1.0)
+        assert provider._state["tiny"] is ModelState.LOADED
+        assert provider._loaded_model_id == "tiny"
+    finally:
+        provider._lock.release()
+
+    await provider.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_a_load_timeout_that_left_the_model_resident_stays_unloadable():
+    """A timed-out load that still landed must not strand the resident model."""
+    runtime = FakeAirLLMRuntime()
+    settings = _settings().model_copy(update={"load_timeout_seconds": 0.1})
+    provider = AirLLMProvider(settings, runtime=runtime)
+
+    await provider._lock.acquire()
+    try:
+        loading = asyncio.create_task(provider.load_model("tiny"))
+        await asyncio.sleep(0)
+        # The load that held the engine finished while this one waited.
+        runtime.loaded = "org/tiny-model"
+        with pytest.raises(ModelLoadError):
+            await asyncio.wait_for(loading, timeout=1.0)
+        assert provider._state["tiny"] is ModelState.LOADED
+        assert provider._loaded_model_id == "tiny"
+    finally:
+        provider._lock.release()
+
+    await provider.unload_model("tiny")
+    assert runtime.unloaded == 1
+    await provider.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_unload_timeout_covers_waiting_for_the_engine_lock():
+    runtime = FakeAirLLMRuntime()
+    settings = _settings().model_copy(update={"load_timeout_seconds": 0.1})
+    provider = AirLLMProvider(settings, runtime=runtime)
+    await provider.load_model("tiny")
+
+    await provider._lock.acquire()
+    try:
+        with pytest.raises(ProviderTimeoutError):
+            await asyncio.wait_for(provider.unload_model("tiny"), timeout=1.0)
+    finally:
+        provider._lock.release()
+
+    assert provider._loaded_model_id == "tiny"
+    await provider.shutdown()

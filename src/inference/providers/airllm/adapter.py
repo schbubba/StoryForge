@@ -94,6 +94,10 @@ class _EngineWorker:
         self._closed = False
 
     def submit(self, call: Callable[[], object]) -> Future:
+        future: Future = Future()
+        # The put happens under the same lock that shutdown takes: otherwise a
+        # shutdown between the closed check and the put would queue this job
+        # behind the sentinel, leaving its future pending forever.
         with self._start_lock:
             if self._closed:
                 raise _WorkerClosed("engine worker is shut down")
@@ -102,8 +106,7 @@ class _EngineWorker:
                     target=self._run, name="airllm-engine", daemon=True
                 )
                 self._thread.start()
-        future: Future = Future()
-        self._jobs.put((call, future))
+            self._jobs.put((call, future))
         return future
 
     def _run(self) -> None:
@@ -328,6 +331,22 @@ class AirLLMProvider(InferenceProvider):
             metadata=public_metadata,
         )
 
+    def _runtime_model_state(self, config: AirLLMModelConfig) -> bool | None:
+        """Ask the runtime whether the reference is resident, ``None`` if unknown.
+
+        Only used to describe a timeout: a runtime that cannot answer must not
+        replace the timeout error or leave the model state unreported.
+        """
+        try:
+            return self._client.is_loaded(config.reference)
+        except Exception:  # noqa: BLE001 - diagnostics never replace the error
+            logger.debug(
+                "Could not determine whether the AirLLM model is loaded",
+                exc_info=True,
+                extra={"provider_id": self.provider_id, "model_id": config.model_id},
+            )
+            return None
+
     def _require_config(self, model_id: str) -> AirLLMModelConfig:
         config = self._catalog.get(model_id)
         if config is None:
@@ -360,9 +379,11 @@ class AirLLMProvider(InferenceProvider):
         max_sequence_length = options.max_sequence_length or config.context_window
         self._state[model_id] = ModelState.LOADING
         try:
-            async with self._lock:
-                await asyncio.wait_for(
-                    self._run_in_engine(
+            # The budget covers waiting for the engine as well as the load: a
+            # queued request must not wait longer than its configured timeout.
+            async with asyncio.timeout(self._settings.load_timeout_seconds):
+                async with self._lock:
+                    await self._run_in_engine(
                         functools.partial(
                             self._client.load,
                             config.reference,
@@ -371,11 +392,19 @@ class AirLLMProvider(InferenceProvider):
                             compression=options.quantization
                             or self._settings.compression,
                         )
-                    ),
-                    timeout=self._settings.load_timeout_seconds,
-                )
+                    )
         except TimeoutError as exc:
-            self._state[model_id] = ModelState.ERROR
+            # A load queued behind another request can land before this one
+            # gives up, so report what the runtime says rather than assuming
+            # failure - and record it as the resident model, or a later unload
+            # would refuse to free it.
+            if self._runtime_model_state(config):
+                if self._loaded_model_id and self._loaded_model_id != model_id:
+                    self._state[self._loaded_model_id] = ModelState.NOT_LOADED
+                self._loaded_model_id = model_id
+                self._state[model_id] = ModelState.LOADED
+            else:
+                self._state[model_id] = ModelState.ERROR
             raise ModelLoadError(
                 f"Loading '{model_id}' exceeded {self._settings.load_timeout_seconds}s",
                 provider_id=self.provider_id,
@@ -394,13 +423,31 @@ class AirLLMProvider(InferenceProvider):
         return self._model_info(config)
 
     async def unload_model(self, model_id: str) -> None:
-        self._require_config(model_id)
+        config = self._require_config(model_id)
         if self._loaded_model_id != model_id:
             self._state[model_id] = ModelState.NOT_LOADED
             return
         self._state[model_id] = ModelState.UNLOADING
-        async with self._lock:
-            await self._run_in_engine(self._client.unload)
+        try:
+            async with asyncio.timeout(self._settings.load_timeout_seconds):
+                async with self._lock:
+                    await self._run_in_engine(self._client.unload)
+        except TimeoutError as exc:
+            # The queued unload can still run on the engine worker, so ask the
+            # runtime rather than assuming either outcome; unknown keeps the
+            # model listed while that queued unload may still land.
+            loaded = self._runtime_model_state(config)
+            self._state[model_id] = (
+                ModelState.NOT_LOADED if loaded is False else ModelState.LOADED
+            )
+            if loaded is False:
+                self._loaded_model_id = None
+            raise ProviderTimeoutError(
+                f"Unloading '{model_id}' exceeded {self._settings.load_timeout_seconds}s",
+                provider_id=self.provider_id,
+                model_id=model_id,
+                cause=exc,
+            ) from exc
         self._state[model_id] = ModelState.NOT_LOADED
         self._loaded_model_id = None
 
@@ -460,27 +507,26 @@ class AirLLMProvider(InferenceProvider):
         max_new_tokens = self._max_new_tokens(config, request)
 
         started = time.perf_counter()
-        async with self._lock:
-            try:
-                result = await asyncio.wait_for(
-                    self._run_in_engine(
+        try:
+            # The budget covers waiting for the engine as well as generating.
+            async with asyncio.timeout(self._settings.generation_timeout_seconds):
+                async with self._lock:
+                    result = await self._run_in_engine(
                         functools.partial(
                             self._client.generate,
                             request.messages,
                             request.parameters,
                             max_new_tokens,
                         )
-                    ),
-                    timeout=self._settings.generation_timeout_seconds,
-                )
-            except TimeoutError as exc:
-                raise ProviderTimeoutError(
-                    f"AirLLM generation exceeded {self._settings.generation_timeout_seconds}s",
-                    provider_id=self.provider_id,
-                    model_id=model.model_id,
-                    details={"max_new_tokens": max_new_tokens},
-                    cause=exc,
-                ) from exc
+                    )
+        except TimeoutError as exc:
+            raise ProviderTimeoutError(
+                f"AirLLM generation exceeded {self._settings.generation_timeout_seconds}s",
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details={"max_new_tokens": max_new_tokens},
+                cause=exc,
+            ) from exc
 
         logger.debug(
             "AirLLM inference completed",

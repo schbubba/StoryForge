@@ -248,8 +248,8 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_AIRLLM_COMPRESSION` | unset | `4bit` or `8bit` |
 | `INFERENCE_AIRLLM_LAYER_SHARDS_PATH` | unset | AirLLM shard cache directory |
 | `INFERENCE_AIRLLM_HF_TOKEN` | unset | Hugging Face token for gated models |
-| `INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS` | `600` | Generation timeout |
-| `INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS` | `900` | Model load timeout |
+| `INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS` | `600` | Generation timeout, including time spent queued behind another request |
+| `INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS` | `900` | Model load and unload timeout, including queue wait |
 | `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
 | `INFERENCE_COLIBRI_ENABLED` | `true` | Register the Colibri provider |
 | `INFERENCE_COLIBRI_BASE_URL` | unset | `coli serve` root, e.g. `http://127.0.0.1:8000` |
@@ -507,7 +507,13 @@ Investigated behaviour (`airllm >= 3.0`):
   token streaming, not simulated.
 - `model.tokenizer` is a normal Hugging Face tokenizer; chat prompts use its chat
   template when the checkpoint ships one.
-- One model is resident at a time and generation is serialised behind a lock.
+- One model is resident at a time and generation is serialised behind a lock. A
+  request's timeout covers waiting for that lock as well as the engine call, so a
+  queued request past its budget fails with a timeout error instead of waiting for a
+  free engine; unload is bounded by the load timeout. A generation already running when
+  the service shuts down still finishes (the engine cannot be interrupted) - shutdown
+  stops the wait, not the engine; requests that arrive once shutdown has begun are
+  rejected as unavailable.
 
 `providers/airllm/client.py` is the only module that imports `airllm`/`torch`
 (lazily). The adapter depends on the `AirLLMRuntime` protocol, so the full adapter is
