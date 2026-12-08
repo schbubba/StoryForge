@@ -347,7 +347,10 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
         var information = _api.V1.Media.Generate
             .ToPostRequestInformation(WireMapper.ToWire(request));
         var model = await GetJsonAsync<G.MediaResponse>(
-            information, "generate media", cancellationToken).ConfigureAwait(false);
+            information,
+            "generate media",
+            cancellationToken,
+            guard: RequireMediaFields).ConfigureAwait(false);
         var result = WireMapper.ToContract(model);
 
         _logger.LogInformation(
@@ -370,14 +373,17 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
             throw await CreateExceptionAsync(response, "get metrics", timeout.Token).ConfigureAwait(false);
         }
 
-        return await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+        var body = await ReadBodyAsync(response, "get metrics", timeout.Token)
+            .ConfigureAwait(false);
+        return Encoding.UTF8.GetString(body);
     }
 
     private async Task<T> GetJsonAsync<T>(
         RequestInformation information,
         string operation,
         CancellationToken cancellationToken,
-        HttpStatusCode? acceptedStatus = null)
+        HttpStatusCode? acceptedStatus = null,
+        Action<JsonElement>? guard = null)
         where T : IParsable
     {
         using var timeout = CreateTimeout(_options.RequestTimeout, cancellationToken);
@@ -387,7 +393,41 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
             throw await CreateExceptionAsync(response, operation, timeout.Token).ConfigureAwait(false);
         }
 
-        return await DeserializeAsync<T>(response, operation, timeout.Token).ConfigureAwait(false);
+        var body = await ReadBodyAsync(response, operation, timeout.Token).ConfigureAwait(false);
+        return await DeserializeAsync<T>(response, operation, body, timeout.Token, guard)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A media response must name its status and where it ran. The generated model
+    /// defaults both, so an absent field would read as a succeeded local result;
+    /// the guard checks the received JSON instead of the filled-in defaults.
+    /// </summary>
+    private static void RequireMediaFields(JsonElement response)
+    {
+        if (response.ValueKind != JsonValueKind.Object)
+        {
+            throw new InferenceServiceException("The media response is not a JSON object.");
+        }
+
+        if (!response.TryGetProperty("status", out var status)
+            || status.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(status.GetString()))
+        {
+            throw new InferenceServiceException(
+                "The media response is missing 'status'; a result is never assumed to "
+                + "have succeeded.");
+        }
+
+        if (!response.TryGetProperty("provenance", out var provenance)
+            || provenance.ValueKind != JsonValueKind.Object
+            || !provenance.TryGetProperty("execution", out var execution)
+            || execution.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(execution.GetString()))
+        {
+            throw new InferenceServiceException(
+                "The media response is missing 'provenance.execution'.");
+        }
     }
 
     private async Task<HttpResponseMessage> SendCoreAsync(
@@ -445,10 +485,11 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
     private static async Task<T> DeserializeAsync<T>(
         HttpResponseMessage response,
         string operation,
-        CancellationToken cancellationToken)
+        byte[] body,
+        CancellationToken cancellationToken,
+        Action<JsonElement>? guard = null)
         where T : IParsable
     {
-        var body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         if (body.Length == 0)
         {
             throw EmptyBody(response, operation);
@@ -456,6 +497,12 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
 
         try
         {
+            if (guard is not null)
+            {
+                using var document = JsonDocument.Parse(body);
+                guard(document.RootElement);
+            }
+
             await using var stream = new MemoryStream(body, writable: false);
             return await KiotaJsonSerializer.DeserializeAsync<T>(stream, cancellationToken).ConfigureAwait(false)
                 ?? throw EmptyBody(response, operation);
@@ -467,9 +514,20 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
                 + $"contract for '{operation}'.",
                 statusCode: (int)response.StatusCode,
                 requestId: ReadHeader(response),
-                responseSnippet: Truncate(Encoding.UTF8.GetString(body)),
+                responseSnippet: Snippet(body),
                 innerException: ex);
         }
+    }
+
+    /// <summary>
+    /// The start of a body for a diagnostic snippet. Only the first few kilobytes
+    /// are decoded, so a large body does not become a large string to keep 512
+    /// characters.
+    /// </summary>
+    private static string? Snippet(byte[] body)
+    {
+        const int limit = 2048;
+        return Truncate(Encoding.UTF8.GetString(body, 0, Math.Min(body.Length, limit)));
     }
 
     private static InferenceServiceException EmptyBody(HttpResponseMessage response, string operation) =>
@@ -480,7 +538,8 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
 
     /// <summary>
     /// Reads a response body after the headers arrived, under the caller's
-    /// request budget, and reports a stall as a timeout rather than hanging.
+    /// request budget and the same size limit as every other body, and reports a
+    /// stall as a timeout rather than hanging.
     /// </summary>
     private async Task<string> ReadBodyBoundedAsync(
         HttpResponseMessage response,
@@ -491,7 +550,9 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
         using var timeout = CreateTimeout(_options.RequestTimeout, cancellationToken);
         try
         {
-            return await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            var body = await ReadBodyAsync(response, operation, timeout.Token)
+                .ConfigureAwait(false);
+            return Encoding.UTF8.GetString(body);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -501,15 +562,64 @@ public sealed class InferenceServiceClient : IInferenceServiceClient
         }
     }
 
-    private static async Task<InferenceServiceException> CreateExceptionAsync(
+    private async Task<InferenceServiceException> CreateExceptionAsync(
         HttpResponseMessage message,
         string operation,
         CancellationToken cancellationToken)
     {
-        var body = await message.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var body = Encoding.UTF8.GetString(
+            await ReadBodyAsync(message, operation, cancellationToken).ConfigureAwait(false));
         return await CreateExceptionAsync(message, operation, body, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Reads a response body as a bounded stream. The whole body is buffered only
+    /// after it fits the configured limit, so a misconfigured or hostile service
+    /// cannot exhaust memory with a success or an error response.
+    /// </summary>
+    /// <exception cref="InferenceServiceException">The body is larger than the limit.</exception>
+    private async Task<byte[]> ReadBodyAsync(
+        HttpResponseMessage response,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        var limit = _options.MaxResponseBodyBytes;
+        if (response.Content.Headers.ContentLength is long declared && declared > limit)
+        {
+            throw BodyTooLarge(response, operation, limit);
+        }
+
+        await using var stream = await response.Content
+            .ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var buffer = new byte[8192];
+        await using var body = new MemoryStream();
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return body.ToArray();
+            }
+
+            if (body.Length + read > limit)
+            {
+                throw BodyTooLarge(response, operation, limit);
+            }
+
+            body.Write(buffer, 0, read);
+        }
+    }
+
+    private static InferenceServiceException BodyTooLarge(
+        HttpResponseMessage response,
+        string operation,
+        long limit) =>
+        new(
+            $"The inference service returned a body larger than {limit} bytes for "
+            + $"'{operation}'; the client stops reading at that limit.",
+            statusCode: (int)response.StatusCode,
+            requestId: ReadHeader(response));
 
     private static async Task<InferenceServiceException> CreateExceptionAsync(
         HttpResponseMessage message,

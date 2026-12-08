@@ -112,6 +112,7 @@ future Kiota version starts generating `StreamEvent`, that test fails on purpose
   512-character `ResponseSnippet`; it is never logged.
 - A 200 body that does not match the contract raises the same exception type rather
   than returning a partially-filled result.
+- A body larger than `MaxResponseBodyBytes` fails the same way, before it is buffered.
 - Cancellation propagates as `OperationCanceledException`.
 - Client-side timeouts raise `TimeoutException`.
 - There is no automatic retry, provider substitution or degradation. Those are
@@ -123,6 +124,21 @@ future Kiota version starts generating `StreamEvent`, that test fails on purpose
 read. `StreamIdleTimeout` bounds the gap between stream frames, so a long generation is
 not cut off by a single wall-clock limit. `HttpClient.Timeout` is disabled in the DI
 registration because the client owns both timers.
+
+`MaxResponseBodyBytes` caps every response body the client reads, success or error,
+including metrics and the diagnostic body of a failed stream. The body is read as a
+bounded stream, so a misconfigured or hostile service fails with
+`InferenceServiceException` naming the limit instead of growing the process; an
+oversized error body reports the status and the limit, so its service envelope is
+not parsed and no error code is attached. The
+default is 64 MiB (67108864), enough for a base64 video artifact; raise it when a
+longer or larger video is expected, and keep it below the memory the machine can
+spare.
+
+A media response must carry `status` and `provenance.execution`. The generated model
+defaults both, so an absent field would read as a succeeded local result; the client
+checks the received JSON and rejects either omission. An unknown value is rejected by
+the enum bridge rather than mapped to a default.
 
 Logging uses counters and identifiers only: request id, provider id, model id, finish
 reason, token totals, status codes, latency. Prompts, generated text and error bodies
@@ -1226,6 +1242,7 @@ environment variables using `__` as the separator. The host validates it at star
 | `StoryForge:Inference:BaseAddress` | `http://127.0.0.1:8080` |
 | `StoryForge:Inference:RequestTimeout` | `00:10:00` |
 | `StoryForge:Inference:StreamIdleTimeout` | `00:05:00` |
+| `StoryForge:Inference:MaxResponseBodyBytes` | `67108864` |
 | `StoryForge:Inference:BearerToken` | unset |
 | `StoryForge:Drafting:TokensPerWord` | `2.0` |
 | `StoryForge:Drafting:Temperature` | unset (provider default) |

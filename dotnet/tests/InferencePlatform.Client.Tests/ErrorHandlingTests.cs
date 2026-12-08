@@ -68,6 +68,95 @@ public sealed class ErrorHandlingTests
     }
 
     [Fact]
+    public async Task An_oversized_success_body_fails_with_a_clear_error()
+    {
+        var (client, handler) = TestClient.Create(
+            options => options.MaxResponseBodyBytes = 1024);
+        handler.Json(HttpStatusCode.OK, new string('x', 5000));
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.InferAsync(SimpleRequest()));
+
+        Assert.Contains("larger than", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("1024", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(200, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_oversized_error_body_fails_with_the_same_limit()
+    {
+        var (client, handler) = TestClient.Create(
+            options => options.MaxResponseBodyBytes = 1024);
+        handler.Text(HttpStatusCode.BadGateway, new string('x', 5000));
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.InferAsync(SimpleRequest()));
+
+        Assert.Contains("larger than", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(502, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_oversized_stream_error_body_fails_with_the_same_limit()
+    {
+        var (client, handler) = TestClient.Create(
+            options => options.MaxResponseBodyBytes = 1024);
+        handler.Text(HttpStatusCode.BadGateway, new string('x', 5000));
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => TestClient.CollectAsync(client.StreamAsync(SimpleRequest())));
+
+        Assert.Contains("larger than", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(502, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_oversized_non_stream_body_fails_under_the_limit()
+    {
+        var (client, handler) = TestClient.Create(
+            options => options.MaxResponseBodyBytes = 1024);
+        handler.Json(HttpStatusCode.OK, new string('x', 5000));
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => TestClient.CollectAsync(client.StreamAsync(SimpleRequest())));
+
+        Assert.Contains("larger than", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(200, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_body_without_a_length_fails_when_it_passes_the_limit()
+    {
+        var (client, handler) = TestClient.Create(
+            options => options.MaxResponseBodyBytes = 1024);
+        handler.Content(
+            HttpStatusCode.OK,
+            new UnknownLengthContent(
+                System.Text.Encoding.UTF8.GetBytes(new string('x', 5000)),
+                "application/json"));
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.InferAsync(SimpleRequest()));
+
+        Assert.Contains("larger than", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(200, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_body_exactly_at_the_limit_is_read()
+    {
+        var (client, handler) = TestClient.Create(
+            options => options.MaxResponseBodyBytes = 1024);
+        handler.Json(HttpStatusCode.OK, new string('x', 1024));
+
+        var exception = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.InferAsync(SimpleRequest()));
+
+        Assert.DoesNotContain("larger than", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(InferenceContract.Version, exception.Message);
+    }
+
+    [Fact]
     public async Task A_200_response_that_is_not_the_contract_is_rejected()
     {
         var (client, handler) = TestClient.Create();

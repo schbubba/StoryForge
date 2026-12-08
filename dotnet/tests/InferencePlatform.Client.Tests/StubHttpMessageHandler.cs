@@ -66,6 +66,27 @@ internal sealed class StubHttpMessageHandler : HttpMessageHandler
     }
 }
 
+/// <summary>A response body that declares no length, so the read is capped by size only.</summary>
+internal sealed class UnknownLengthContent : HttpContent
+{
+    private readonly byte[] _bytes;
+
+    public UnknownLengthContent(byte[] bytes, string mediaType)
+    {
+        _bytes = bytes;
+        Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mediaType);
+    }
+
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+        stream.WriteAsync(_bytes, 0, _bytes.Length);
+
+    protected override bool TryComputeLength(out long length)
+    {
+        length = 0;
+        return false;
+    }
+}
+
 /// <summary>A stream that stays open and silent, to exercise the idle timeout.</summary>
 internal sealed class NeverEndingStream : Stream
 {

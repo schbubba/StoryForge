@@ -152,13 +152,20 @@ internal static class WireEnums
             "The media response carries an unknown modality."),
     };
 
-    public static Contract.MediaGenerationStatus ToContract(Wire.MediaStatus? value) =>
-        value is Wire.MediaStatus.Failed
-            ? Contract.MediaGenerationStatus.Failed
-            : Contract.MediaGenerationStatus.Succeeded;
+    public static Contract.MediaGenerationStatus ToContract(Wire.MediaStatus? value) => value switch
+    {
+        Wire.MediaStatus.Succeeded => Contract.MediaGenerationStatus.Succeeded,
+        Wire.MediaStatus.Failed => Contract.MediaGenerationStatus.Failed,
+        _ => throw new InferenceServiceException(
+            "The media response carries a missing or unknown 'status'; a result is "
+            + "never assumed to have succeeded."),
+    };
 
-    public static Contract.MediaExecution ToContract(Wire.MediaExecution? value) =>
-        value is Wire.MediaExecution.Hosted
-            ? Contract.MediaExecution.Hosted
-            : Contract.MediaExecution.Local;
+    public static Contract.MediaExecution ToContract(Wire.MediaExecution? value) => value switch
+    {
+        Wire.MediaExecution.Local => Contract.MediaExecution.Local,
+        Wire.MediaExecution.Hosted => Contract.MediaExecution.Hosted,
+        _ => throw new InferenceServiceException(
+            "The media response carries a missing or unknown 'provenance.execution'."),
+    };
 }

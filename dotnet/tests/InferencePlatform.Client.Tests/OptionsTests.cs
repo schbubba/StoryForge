@@ -58,6 +58,14 @@ public sealed class OptionsTests
         options.Validate();
     }
 
+    [Fact]
+    public void MaxResponseBodyBytes_must_be_positive()
+    {
+        var options = new InferenceServiceOptions { MaxResponseBodyBytes = 0 };
+
+        Assert.Throws<ArgumentOutOfRangeException>(options.Validate);
+    }
+
     [Theory]
     [InlineData(" leading")]
     [InlineData("trailing ")]
