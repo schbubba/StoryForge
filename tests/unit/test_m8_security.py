@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from inference.configuration.runtime import (
@@ -302,6 +304,94 @@ def test_health_stays_public_when_auth_is_enabled(tmp_path):
         response = client.get("/v1/health")
 
     assert response.status_code == 200
+
+
+#: The only API route a request may reach without a key; the docs routes are
+#: served outside ``/v1``. A new public route has to be added here on purpose,
+#: and the sweep below then proves it declares no scope and answers anonymously.
+PUBLIC_ROUTES = frozenset({"/v1/health"})
+
+
+def _served_api_routes(routes, prefix: str = "") -> list[tuple[str, APIRoute]]:
+    """Every API route with the path it is served under.
+
+    FastAPI keeps an included router nested: its ``original_router`` holds the
+    routes and ``include_context`` holds the prefix they are mounted under. The
+    walk is recursive so a router that includes another router cannot hide its
+    routes from the sweep, and the test compares the result with the published
+    OpenAPI paths so a shape change fails instead of sweeping nothing.
+    """
+    served: list[tuple[str, APIRoute]] = []
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            mounted = getattr(getattr(route, "include_context", None), "prefix", "")
+            served.extend(_served_api_routes(inner.routes, prefix + mounted))
+        elif isinstance(route, APIRoute):
+            served.append((prefix + route.path, route))
+        else:
+            # A mounted app holds its own routes and its own path prefix; a plain
+            # route holds neither.
+            children = getattr(route, "routes", None)
+            if children:
+                served.extend(_served_api_routes(children, prefix + route.path))
+    return served
+
+
+def _published(path: str) -> str:
+    """A route path as OpenAPI writes it: a ``:path`` converter is dropped."""
+    return re.sub(r":path\}", "}", path)
+
+
+def _declared_scopes(route: APIRoute) -> tuple[ApiScope, ...]:
+    """Every scope a route's own ``require_scope`` dependencies ask for."""
+    scopes: list[ApiScope] = []
+    pending = list(route.dependant.dependencies)
+    while pending:
+        dependency = pending.pop()
+        scopes.extend(getattr(dependency.call, "required_scopes", ()))
+        pending.extend(dependency.dependencies)
+    return tuple(scopes)
+
+
+def test_every_route_except_health_requires_a_key(tmp_path):
+    client, _, _, _ = _admin_client(tmp_path)
+
+    with client:
+        routes = _served_api_routes(client.app.router.routes)
+        swept = {path for path, _ in routes}
+        # The sweep is only worth anything as a whole. Every published path must
+        # be in it, so a router shape this walk cannot see fails here instead of
+        # leaving routes unaudited. ``{model_id:path}`` is published as
+        # ``{model_id}``, hence the normalisation.
+        published = {_published(path) for path in client.app.openapi()["paths"]}
+        missing = published - {_published(path) for path in swept}
+        assert not missing, f"the sweep missed {missing}"
+        assert "/v1/health" in swept
+        assert all(path.startswith("/v1/") for path in swept)
+
+        for path, route in routes:
+            scopes = _declared_scopes(route)
+            # One placeholder per path parameter: the guard answers before the
+            # handler looks the value up, so the value itself does not matter.
+            target = re.sub(r"\{[^}]*\}", "sweep-placeholder", path)
+
+            if path in PUBLIC_ROUTES:
+                assert not scopes, f"{path} is public but declares {scopes}"
+                for method in sorted(route.methods):
+                    response = client.request(method, target)
+                    assert response.status_code == 200, f"{method} {path} is not public"
+                continue
+
+            # A route that declares no scope is authenticated by omission, which
+            # is the regression this sweep exists to catch.
+            assert scopes, f"{path} declares no scope"
+            for method in sorted(route.methods):
+                response = client.request(method, target)
+                assert response.status_code == 401, (
+                    f"{method} {target} answered {response.status_code} without a key"
+                )
+                assert response.json()["error"]["code"] == "unauthorized"
 
 
 def test_missing_and_malformed_tokens_are_unauthorized(tmp_path):
