@@ -457,6 +457,297 @@ public sealed class QaContinuityTests
         }
     }
 
+    [Fact]
+    public void Treats_an_additive_statement_about_canon_as_a_possible_detail()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is exhausted.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_detail_differs", finding.Code);
+        Assert.False(finding.IsHard);
+        Assert.Equal("mara-handed", finding.FactId);
+    }
+
+    [Fact]
+    public void Treats_a_different_attribute_as_a_possible_detail()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("door-red", "The door is red.", subject: "The door"));
+
+        var findings = new QaContinuityChecker().Check(
+            "The door is locked.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_detail_differs", finding.Code);
+        Assert.False(finding.IsHard);
+    }
+
+    [Fact]
+    public void Reports_a_disjoint_object_as_a_possible_detail()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("door-red", "The door is red.", subject: "The door"));
+
+        var findings = new QaContinuityChecker().Check(
+            "The door is blue.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_detail_differs", finding.Code);
+        Assert.False(finding.IsHard);
+    }
+
+    [Fact]
+    public void Treats_less_detail_about_the_same_attribute_as_compatible()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-surgeon", "Mara is the station surgeon."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is a surgeon.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Does_not_report_a_knowledge_entry_inside_a_longer_word()
+    {
+        var bible = Bible(Character.Create(
+            "mara", "Mara", Now, knowledge: new[] { "code" }));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara does not know the barcode.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Treats_a_denial_of_a_different_value_as_compatible()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is not right-handed.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Reports_a_different_value_for_the_same_attribute_as_hard()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-surgeon", "Mara is the station surgeon.", subject: "Mara"));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is the clinic surgeon.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+        Assert.Equal("mara-surgeon", finding.FactId);
+    }
+
+    [Fact]
+    public void Reports_a_denial_of_the_canon_value_as_hard()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-code", "Mara knows the access code."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara does not know the access code.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+    }
+
+    [Fact]
+    public void Reports_a_denial_that_adds_detail_as_hard()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-handed", "Mara is left-handed."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara is not left-handed and tired.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+    }
+
+    [Fact]
+    public void Reports_a_denial_of_knowledge_with_extra_detail_as_hard()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-code", "Mara knows the access code."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara does not know the access code to the vault.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("canon_contradiction", finding.Code);
+        Assert.True(finding.IsHard);
+    }
+
+    [Fact]
+    public void Does_not_report_a_denial_of_a_different_value_as_hard()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-code", "Mara knows the access code."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara does not know the launch date.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.DoesNotContain(findings, finding => finding.IsHard);
+    }
+
+    [Fact]
+    public void Does_not_report_an_unrelated_denial_as_hard()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            ApprovedFact("mara-brother", "Mara has a brother.", subject: "Mara"));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara does not have a sister.",
+            Context(bible, sceneId: "scene-01"));
+
+        Assert.DoesNotContain(findings, finding => finding.IsHard);
+    }
+
+    [Fact]
+    public void Reports_a_knowledge_change_once()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now, knowledge: new[] { "the access code" }),
+            ApprovedFact("mara-code", "Mara knows the access code."));
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara knows the launch date.",
+            Context(bible, sceneId: "scene-01"));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("unapproved_knowledge", finding.Code);
+    }
+
+    [Fact]
+    public void Does_not_report_a_character_name_inside_a_longer_word()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            Character.Create("art", "Art", Now));
+
+        var findings = new QaContinuityChecker().Check(
+            "They stand apart from the others.",
+            Context(bible, sceneId: "scene-01", characterIds: new[] { "mara" }));
+
+        Assert.DoesNotContain(
+            findings, finding => finding.Code == "unplanned_character");
+    }
+
+    [Fact]
+    public void Still_reports_a_whole_word_character_mention()
+    {
+        var bible = Bible(
+            Character.Create("mara", "Mara", Now),
+            Character.Create("art", "Art", Now));
+
+        var findings = new QaContinuityChecker().Check(
+            "Art waits by the lift.",
+            Context(bible, sceneId: "scene-01", characterIds: new[] { "mara" }));
+
+        Assert.Contains(
+            findings,
+            finding => finding.Code == "unplanned_character"
+                && finding.Evidence.Contains("Art", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Does_not_report_a_location_name_inside_a_longer_word()
+    {
+        var bible = StoryBible.Create(
+            characters: new[] { Character.Create("mara", "Mara", Now) },
+            locations: new[]
+            {
+                Location.Create("lab", "Lab", Now),
+                Location.Create("home", "Home", Now),
+            });
+
+        var findings = new QaContinuityChecker().Check(
+            "She does her homework after the shift.",
+            Context(bible, sceneId: "scene-01", locationId: "lab"));
+
+        Assert.DoesNotContain(
+            findings, finding => finding.Code == "unplanned_location");
+    }
+
+    [Fact]
+    public void Reports_a_location_mentioned_but_not_planned()
+    {
+        var bible = StoryBible.Create(
+            characters: new[] { Character.Create("mara", "Mara", Now) },
+            locations: new[]
+            {
+                Location.Create("lab", "Lab", Now),
+                Location.Create("corridor", "Corridor", Now),
+            });
+
+        var findings = new QaContinuityChecker().Check(
+            "Mara waits in the corridor.",
+            Context(bible, sceneId: "scene-01", locationId: "lab"));
+
+        Assert.Contains(
+            findings,
+            finding => finding.Code == "unplanned_location"
+                && finding.Evidence.Contains("Corridor", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reports_a_prop_mentioned_but_not_planned()
+    {
+        var bible = StoryBible.Create(
+            characters: new[] { Character.Create("mara", "Mara", Now) },
+            locations: new[] { Location.Create("lab", "Lab", Now, props: new[] { "lamp" }) });
+
+        var findings = new QaContinuityChecker().Check(
+            "She switches on the lamp.",
+            Context(
+                bible,
+                sceneId: "scene-01",
+                locationId: "lab",
+                props: new[] { "desk" }));
+
+        Assert.Contains(
+            findings,
+            finding => finding.Code == "unplanned_prop"
+                && finding.Evidence.Contains("lamp", StringComparison.Ordinal));
+    }
+
     private static QaContinuityContext Context(
         StoryBible bible,
         string? sceneId = null,
@@ -480,8 +771,11 @@ public sealed class QaContinuityTests
         return StoryBible.Create(characters, canonFacts: facts);
     }
 
-    private static CanonFact ApprovedFact(string id, string statement) =>
-        CanonFact.Create(id, statement, "Mara", "test", Now)
+    private static CanonFact ApprovedFact(
+        string id,
+        string statement,
+        string subject = "Mara") =>
+        CanonFact.Create(id, statement, subject, "test", Now)
             .Decide(CanonFactStatus.Approved, Now);
 
     private static DraftStore NewStore(string root) =>
