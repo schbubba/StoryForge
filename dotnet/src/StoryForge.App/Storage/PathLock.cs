@@ -55,20 +55,12 @@ public sealed class PathLock : IDisposable, IAsyncDisposable
         }
 
         var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < timeout)
+        while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            try
+            if (TryOpen(path, out var stream))
             {
-                return new PathLock(Open(path));
-            }
-            catch (IOException)
-            {
-                // Held by someone else; wait and try again.
-            }
-            catch (UnauthorizedAccessException exception)
-            {
-                throw new IOException($"Cannot open the lock file '{path}'.", exception);
+                return new PathLock(stream);
             }
 
             var remaining = timeout - elapsed.Elapsed;
@@ -86,22 +78,39 @@ public sealed class PathLock : IDisposable, IAsyncDisposable
                 .ConfigureAwait(false);
         }
 
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        if (TryOpen(path, out var last))
         {
-            // One last attempt: a holder that releases at the deadline should win.
-            return new PathLock(Open(path));
+            // A holder that released at the deadline should still win.
+            return new PathLock(last);
         }
-        catch (IOException exception)
-        {
-            throw new TimeoutException(
-                $"Timed out after {timeout.TotalSeconds:0.#}s waiting for the lock '{path}'.",
-                exception);
-        }
+
+        throw new TimeoutException(
+            $"Timed out after {timeout.TotalSeconds:0.#}s waiting for the lock '{path}'.");
     }
 
     public void Dispose() => _stream.Dispose();
 
     public ValueTask DisposeAsync() => _stream.DisposeAsync();
+
+    private static bool TryOpen(string path, out FileStream stream)
+    {
+        try
+        {
+            stream = Open(path);
+            return true;
+        }
+        catch (IOException)
+        {
+            // Held by someone else; the caller decides whether to wait again.
+            stream = null!;
+            return false;
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new IOException($"Cannot open the lock file '{path}'.", exception);
+        }
+    }
 
     private static FileStream Open(string path) => new(
         path,
