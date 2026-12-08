@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 
 namespace StoryForge.Tests;
@@ -51,6 +52,31 @@ public sealed class LegacyDraftImportPlannerTests
 
             var skip = Assert.Single(plan.Skipped);
             Assert.Contains("does not exist", skip.Reason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Skips_a_record_larger_than_the_limit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var directory = Path.Combine(root, "huge");
+            Directory.CreateDirectory(directory);
+            await using (var stream = new FileStream(
+                Path.Combine(directory, "record.json"), FileMode.CreateNew))
+            {
+                stream.SetLength(DraftStore.MaxRecordBytes + 1);
+            }
+
+            var plan = await new LegacyDraftImportPlanner().PlanAsync(root);
+
+            var skip = Assert.Single(plan.Skipped);
+            Assert.Contains("4 MiB", skip.Reason, StringComparison.Ordinal);
         }
         finally
         {

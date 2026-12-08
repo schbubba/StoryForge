@@ -57,8 +57,8 @@ public sealed class LegacyDraftImportPlanner
                 $"Drafts directory '{root}' does not exist.");
         }
 
-        var records = System.IO.Directory
-            .EnumerateFiles(root, "record.json", SearchOption.AllDirectories)
+        var records = DraftStore
+            .EnumerateRecordFiles(root)
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
 
@@ -79,7 +79,8 @@ public sealed class LegacyDraftImportPlanner
             }
             catch (Exception exception) when (
                 exception is IOException or UnauthorizedAccessException or JsonException
-                or FormatException or InvalidOperationException or ArgumentException)
+                or FormatException or InvalidOperationException or ArgumentException
+                or InvalidDataException)
             {
                 skipped.Add(new LegacyDraftSkip(recordPath, exception.Message));
                 continue;
@@ -127,7 +128,8 @@ public sealed class LegacyDraftImportPlanner
         var directory = Path.GetDirectoryName(recordPath)
             ?? throw new InvalidOperationException($"Cannot determine the directory for '{recordPath}'.");
 
-        var json = await File.ReadAllTextAsync(recordPath, cancellationToken).ConfigureAwait(false);
+        var json = await DraftStore.ReadRecordTextAsync(recordPath, cancellationToken)
+            .ConfigureAwait(false);
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
 

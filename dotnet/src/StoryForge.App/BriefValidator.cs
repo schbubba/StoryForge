@@ -54,7 +54,8 @@ public sealed class BriefValidator
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        var json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        var json = await BriefFile.ReadTextAsync(path, cancellationToken)
+            .ConfigureAwait(false);
         return Validate(json);
     }
 

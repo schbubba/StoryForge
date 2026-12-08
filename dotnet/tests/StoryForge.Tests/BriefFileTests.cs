@@ -173,4 +173,99 @@ public sealed class BriefFileTests
     {
         Assert.Throws<ArgumentException>(() => BriefFile.Parse("   "));
     }
+
+    [Fact]
+    public async Task Rejects_a_brief_larger_than_the_limit()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            // Sparse, so the test does not write a megabyte to prove a cap.
+            await using (var stream = new FileStream(path, FileMode.CreateNew))
+            {
+                stream.SetLength(BriefFile.MaxBytes + 1);
+            }
+
+            var error = await Assert.ThrowsAsync<ArgumentException>(
+                () => BriefFile.ReadAsync(path));
+
+            Assert.Contains("1 MiB", error.Message, StringComparison.Ordinal);
+            Assert.Contains(path, error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Validator_rejects_the_same_oversized_brief()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await using (var stream = new FileStream(path, FileMode.CreateNew))
+            {
+                stream.SetLength(BriefFile.MaxBytes + 1);
+            }
+
+            var error = await Assert.ThrowsAsync<ArgumentException>(
+                () => new BriefValidator().ValidateFileAsync(path));
+
+            Assert.Contains("1 MiB", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_a_utf16_brief_like_a_whole_file_read_did()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(
+                path,
+                """{ "title": "Solo", "premise": "One room." }""",
+                new System.Text.UnicodeEncoding(
+                    bigEndian: false, byteOrderMark: true));
+
+            var brief = await BriefFile.ReadAsync(path);
+            var result = await new BriefValidator().ValidateFileAsync(path);
+
+            Assert.Equal("Solo", brief.Title);
+            Assert.True(result.IsValid);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_a_file_with_a_byte_order_mark()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(), $"storyforge-brief-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(
+                path,
+                """{ "title": "Solo", "premise": "One room." }""",
+                new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+            var brief = await BriefFile.ReadAsync(path);
+
+            Assert.Equal("Solo", brief.Title);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
