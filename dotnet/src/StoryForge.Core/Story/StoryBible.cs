@@ -171,6 +171,27 @@ public sealed record StoryBible
             }
         }
 
+        // Two approved facts that supersede the same fact would make the
+        // authoritative chain depend on storage order.
+        var approvedSuccessors = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var fact in facts)
+        {
+            if (!fact.IsApproved || fact.SupersedesId is null)
+            {
+                continue;
+            }
+
+            if (approvedSuccessors.TryGetValue(fact.SupersedesId, out var existing))
+            {
+                throw new ArgumentException(
+                    $"Canon facts '{existing}' and '{fact.Id}' are both approved and supersede "
+                    + $"'{fact.SupersedesId}'.",
+                    nameof(canonFacts));
+            }
+
+            approvedSuccessors[fact.SupersedesId] = fact.Id;
+        }
+
         foreach (var fact in facts)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -325,7 +346,8 @@ public sealed record StoryBible
     /// Returns the approved fact that directly supersedes the supplied fact, or
     /// <see langword="null" /> when none does. A proposed or rejected superseder
     /// leaves the supplied fact authoritative, and stored statuses are not
-    /// rewritten.
+    /// rewritten. A bible cannot hold two approved direct superseders for one
+    /// fact, so the answer is never ambiguous.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No fact has that id.</exception>
     public CanonFact? FindSuperseding(string id)

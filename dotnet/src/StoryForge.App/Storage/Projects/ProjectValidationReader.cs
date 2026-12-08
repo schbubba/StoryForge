@@ -681,6 +681,26 @@ public sealed partial class ProjectDatabase
         List<ProjectValidationIssue> issues)
     {
         var factsById = facts.ToDictionary(fact => fact.Id, StringComparer.Ordinal);
+        var approvedSuccessors = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var fact in facts)
+        {
+            if (!fact.IsApproved || fact.SupersedesId is null)
+            {
+                continue;
+            }
+
+            if (approvedSuccessors.TryGetValue(fact.SupersedesId, out var existing))
+            {
+                issues.Add(new ProjectValidationIssue(
+                    $"project.db/story-bible/canon-facts/{fact.SupersedesId}/supersedes_id",
+                    $"is superseded by approved facts '{existing}' and '{fact.Id}'; only "
+                    + "one approved fact may supersede it."));
+                continue;
+            }
+
+            approvedSuccessors[fact.SupersedesId] = fact.Id;
+        }
+
         foreach (var fact in facts)
         {
             if (fact.SupersedesId is null)

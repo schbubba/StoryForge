@@ -284,6 +284,43 @@ public sealed class ProjectValidateCommandTests
         }
     }
 
+    [Fact]
+    public async Task Reports_two_approved_facts_that_supersede_the_same_fact()
+    {
+        var root = NewRoot();
+        try
+        {
+            await CreateRichProjectAsync(root);
+            await ExecuteAsync(
+                DatabasePath(root),
+                "INSERT INTO canon_facts (id, statement, subject, source, status, "
+                + "supersedes_id, created_at, decided_at, decision_note, position) VALUES "
+                + "('first', 'Mara worked eleven years.', 'Mara Vance', 'outline', 'Approved', "
+                + "'mara-eleven-years', '2026-12-08T00:00:00.0000000+00:00', "
+                + "'2026-12-08T00:00:00.0000000+00:00', NULL, 2), "
+                + "('second', 'Mara worked twelve years.', 'Mara Vance', 'outline', 'Approved', "
+                + "'mara-eleven-years', '2026-12-08T00:00:00.0000000+00:00', "
+                + "'2026-12-08T00:00:00.0000000+00:00', NULL, 3);");
+            var output = new StringWriter();
+
+            var exitCode = await NewCommand(root).ExecuteAsync("demo", output);
+
+            Assert.Equal(3, exitCode);
+            var report = output.ToString();
+            Assert.Contains(
+                "  project.db/story-bible/canon-facts/mara-eleven-years/supersedes_id: ",
+                report,
+                StringComparison.Ordinal);
+            Assert.Contains("'first'", report, StringComparison.Ordinal);
+            Assert.Contains("'second'", report, StringComparison.Ordinal);
+            Assert.Contains("validate: failed (1 error)", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static async Task CreateRichProjectAsync(string root)
     {
         var store = NewStore(root);

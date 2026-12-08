@@ -317,6 +317,48 @@ public sealed class StoryBibleTests
     }
 
     [Fact]
+    public void Rejects_two_approved_facts_that_supersede_the_same_fact()
+    {
+        var baseFact = CanonFact.Create(
+                "fact-a", "Mara worked nights.", "Mara", "draft", SampleData.Now)
+            .Decide(CanonFactStatus.Approved, SampleData.Now);
+        var first = CanonFact.Create(
+                "fact-b", "Mara worked nights for a year.", "Mara", "draft",
+                SampleData.Now, "fact-a")
+            .Decide(CanonFactStatus.Approved, SampleData.Now);
+        var second = CanonFact.Create(
+                "fact-c", "Mara worked nights for two years.", "Mara", "draft",
+                SampleData.Now, "fact-a")
+            .Decide(CanonFactStatus.Approved, SampleData.Now);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => StoryBible.Create(canonFacts: new[] { baseFact, first, second }));
+
+        Assert.Contains("'fact-b'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'fact-c'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'fact-a'", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Allows_a_proposed_second_superseder()
+    {
+        var baseFact = CanonFact.Create(
+                "fact-a", "Mara worked nights.", "Mara", "draft", SampleData.Now)
+            .Decide(CanonFactStatus.Approved, SampleData.Now);
+        var first = CanonFact.Create(
+                "fact-b", "Mara worked nights for a year.", "Mara", "draft",
+                SampleData.Now, "fact-a")
+            .Decide(CanonFactStatus.Approved, SampleData.Now);
+        var second = CanonFact.Create(
+            "fact-c", "Mara worked nights for two years.", "Mara", "draft",
+            SampleData.Now, "fact-a");
+
+        var bible = StoryBible.Create(canonFacts: new[] { baseFact, first, second });
+
+        Assert.Same(first, bible.FindSuperseding("fact-a"));
+    }
+
+    [Fact]
     public void WithCanonFact_appends_and_replaces_in_place()
     {
         var bible = StoryBible.Create(
