@@ -7,9 +7,9 @@ the returned WAV.
 
 from __future__ import annotations
 
-import importlib.util
 import math
 import struct
+import threading
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -37,8 +37,16 @@ SAMPLE_RATE = 22_050
 
 
 def acestep_available() -> bool:
-    """Whether the optional ACE-Step dependency is importable."""
-    return importlib.util.find_spec("diffusers") is not None
+    """Whether the optional ACE-Step pipeline itself is importable.
+
+    ``diffusers`` alone is not enough: an install without ``AceStepPipeline``
+    would advertise an engine that can only fail at request time.
+    """
+    try:
+        from diffusers import AceStepPipeline  # noqa: PLC0415,F401 - optional
+    except Exception:  # noqa: BLE001 - a broken optional install is unavailable
+        return False
+    return True
 
 
 def parse_music_parameters(request: MediaRequest) -> tuple[str, float, float]:
@@ -174,12 +182,23 @@ class AceStepMusicEngine(MediaEngine):
     modality = MediaModality.MUSIC
 
     def __init__(self) -> None:
+        # Through the base class, so the engine-id, model, licence and modality
+        # checks run for this engine too.
+        super().__init__()
         self._pipeline = None
+        self._pipeline_lock = threading.Lock()
 
     def _load_pipeline(self):
         from diffusers import AceStepPipeline  # noqa: PLC0415
 
         return AceStepPipeline.from_pretrained(self.model_id)
+
+    def _get_pipeline(self):
+        """The loaded pipeline, built once even under concurrent first calls."""
+        with self._pipeline_lock:
+            if self._pipeline is None:
+                self._pipeline = self._load_pipeline()
+            return self._pipeline
 
     async def generate(self, request: MediaRequest) -> list[MediaArtifact]:
         mood, duration, level = parse_music_parameters(request)
@@ -192,11 +211,10 @@ class AceStepMusicEngine(MediaEngine):
                 details={"engine_id": self.engine_id},
             ) from exc
 
-        if self._pipeline is None:
-            self._pipeline = self._load_pipeline()
+        pipeline = self._get_pipeline()
         try:
             generator = torch.Generator().manual_seed(request.seed)
-            result = self._pipeline(
+            result = pipeline(
                 prompt=f"{mood} instrumental score. {request.prompt}",
                 lyrics="",
                 audio_duration=duration,

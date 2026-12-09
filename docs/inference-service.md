@@ -628,7 +628,9 @@ installed:
 network access, applies pitch by resampling, normalizes RMS level, and returns a mono
 16-bit WAV with its duration. An unknown Kokoro voice is a `400`; a synthesis failure
 is a `502`. Provenance records the engine, model `kokoro-82m`, licence, voice and
-parameters, so the orchestrator never performs audio processing.
+parameters, so the orchestrator never performs audio processing. One pipeline
+stays loaded per language code for the life of the engine, so a dialogue pays the
+model load once per language, not once per line.
 
 Deepgram Aura-2 is available as an explicit hosted quality pass only when
 `DEEPGRAM_API_KEY` is set. It joins the catalog as `deepgram-aura-2`, declares
@@ -636,6 +638,10 @@ Deepgram Aura-2 is available as an explicit hosted quality pass only when
 unnamed speech request stays ambiguous rather than falling back to a paid service.
 It needs an explicit `voice_id` such as `aura-2-thalia-en`. The orchestrator must
 name the engine to use it.
+
+The optional `ace-step` music engine joins the catalog only when `diffusers`
+provides `AceStepPipeline`. A `diffusers` install without that pipeline class does
+not advertise the engine, so it is never offered as a choice that can only fail.
 
 Inference request:
 

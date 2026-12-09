@@ -4,13 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import sys
+import threading
+import time
+import types
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from inference.contracts.exceptions import InvalidRequestError
+from inference.contracts.exceptions import ConfigurationError, InvalidRequestError
 from inference.contracts.media import MediaInput, MediaModality, MediaRequest
 from inference.media import FakeMusicEngine, default_media_engines
-from inference.media.music import parse_music_parameters, render_cue_wav
+from inference.media.music import (
+    AceStepMusicEngine,
+    acestep_available,
+    parse_music_parameters,
+    render_cue_wav,
+)
 from inference.media.speech import pcm16_samples, rms_dbfs
 
 HASH = "b" * 64
@@ -110,6 +120,60 @@ def test_ace_step_joins_the_catalog_only_when_requested():
     assert descriptor.model_id == "ACE-Step/ACE-Step-v1-5"
     assert descriptor.licence == "MIT"
     assert descriptor.execution.value == "local"
+
+
+def test_ace_step_is_advertised_only_when_its_pipeline_class_imports(monkeypatch):
+    # A diffusers install without the ACE-Step pipeline would advertise music
+    # that can only fail at request time, so the class is what proves it.
+    fake = types.ModuleType("diffusers")
+    monkeypatch.setitem(sys.modules, "diffusers", fake)
+
+    assert acestep_available() is False
+    assert "ace-step" not in [engine.engine_id for engine in default_media_engines()]
+
+    fake.AceStepPipeline = object
+
+    assert acestep_available() is True
+    assert "ace-step" in [engine.engine_id for engine in default_media_engines()]
+
+
+def test_ace_step_construction_runs_the_engine_contract():
+    class Unlicensed(AceStepMusicEngine):
+        licence = ""
+
+    with pytest.raises(ConfigurationError, match="model_id and licence"):
+        Unlicensed()
+
+    assert AceStepMusicEngine().descriptor().modality is MediaModality.MUSIC
+
+
+def test_ace_step_loads_its_pipeline_once_under_concurrency():
+    engine = AceStepMusicEngine()
+    loaded = []
+    sentinel = object()
+    start = threading.Barrier(4)
+
+    def slow_load():
+        loaded.append(1)
+        # Long enough that a missing guard lets the other threads in.
+        time.sleep(0.05)
+        return sentinel
+
+    engine._load_pipeline = slow_load
+
+    def first_call():
+        start.wait()
+        return engine._get_pipeline()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(first_call) for _ in range(4)]
+        results = [future.result(timeout=5) for future in futures]
+
+    assert loaded == [1]
+    assert results == [sentinel] * 4
+    # A later call reuses the loaded pipeline rather than loading again.
+    assert engine._get_pipeline() is sentinel
+    assert loaded == [1]
 
 
 def test_render_cue_wav_is_exact_and_loop_consistent():
