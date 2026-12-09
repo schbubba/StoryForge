@@ -14,7 +14,7 @@ import hashlib
 import math
 import struct
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from ..contracts.media import (
     MediaArtifact,
@@ -24,10 +24,10 @@ from ..contracts.media import (
     MediaModality,
     MediaRequest,
 )
+from .availability import optional_engine_reason
 from .base import MediaEngine
 from .music import (
     AceStepMusicEngine,
-    acestep_available,
     parse_music_parameters,
     render_cue_wav,
 )
@@ -276,26 +276,28 @@ class FakeVideoEngine(_FakeEngine):
         ]
 
 
-def default_media_engines(
+def media_engines_and_availability(
     *,
     include_kokoro: bool | None = None,
     include_deepgram: bool | None = None,
     include_ace_step: bool | None = None,
-) -> list[MediaEngine]:
-    """Every engine this build ships. Adding one means adding a line here.
+) -> tuple[list[MediaEngine], dict[str, str]]:
+    """Every engine this build ships, plus why each missing optional one is absent.
 
-    Kokoro is an optional dependency, so it joins the catalog only when its
-    package is importable. Deepgram is hosted, so it joins only when an API key
-    is configured; it is never selected for an unnamed request either way.
-    ``include_*`` exists for tests that assert the catalog with and without the
-    extra and never downloads or calls anything.
+    Kokoro and ACE-Step are optional dependencies, so they join the catalog only
+    when their pipeline class imports, and the probe's reason is returned for the
+    capability report. Deepgram is hosted, so it joins only when an API key is
+    configured; it is never selected for an unnamed request either way. An
+    explicit ``include_*`` states an operator or test decision and bypasses the
+    probe.
     """
-    from .hosted import DeepgramSpeechEngine, deepgram_available  # noqa: PLC0415
-    from .speech import KokoroSpeechEngine, kokoro_available  # noqa: PLC0415
+    from .hosted import (  # noqa: PLC0415
+        DeepgramSpeechEngine,
+        deepgram_available,
+        deepgram_unavailable_reason,
+    )
+    from .speech import KokoroSpeechEngine  # noqa: PLC0415
 
-    resolved = kokoro_available() if include_kokoro is None else include_kokoro
-    hosted = deepgram_available() if include_deepgram is None else include_deepgram
-    ace_step = acestep_available() if include_ace_step is None else include_ace_step
     engines: list[MediaEngine] = [
         FakeImageEngine(),
         FakeSpeechEngine(),
@@ -303,12 +305,51 @@ def default_media_engines(
         FakeSoundEffectEngine(),
         FakeVideoEngine(),
     ]
-    if resolved:
-        engines.append(KokoroSpeechEngine())
+    unavailable: dict[str, str] = {}
+
+    def add_optional(
+        engine_id: str,
+        module: str,
+        symbol: str,
+        create: Callable[[], MediaEngine],
+        include: bool | None,
+    ) -> None:
+        if include is False:
+            return
+        if include is True:
+            engines.append(create())
+            return
+        reason = optional_engine_reason(engine_id, module, symbol)
+        if reason is None:
+            engines.append(create())
+        else:
+            unavailable[engine_id] = reason
+
+    add_optional("kokoro", "kokoro", "KPipeline", KokoroSpeechEngine, include_kokoro)
+    hosted = deepgram_available() if include_deepgram is None else include_deepgram
     if hosted:
         engines.append(DeepgramSpeechEngine())
-    if ace_step:
-        engines.append(AceStepMusicEngine())
+    elif include_deepgram is None:
+        # Hosted is opt-in; say what would enable it.
+        unavailable["deepgram-aura-2"] = deepgram_unavailable_reason()
+    add_optional(
+        "ace-step", "diffusers", "AceStepPipeline", AceStepMusicEngine, include_ace_step
+    )
+    return engines, unavailable
+
+
+def default_media_engines(
+    *,
+    include_kokoro: bool | None = None,
+    include_deepgram: bool | None = None,
+    include_ace_step: bool | None = None,
+) -> list[MediaEngine]:
+    """Every engine this build can run. Adding one means adding a line here."""
+    engines, _ = media_engines_and_availability(
+        include_kokoro=include_kokoro,
+        include_deepgram=include_deepgram,
+        include_ace_step=include_ace_step,
+    )
     return engines
 
 
@@ -320,5 +361,6 @@ __all__ = [
     "FakeVideoEngine",
     "MediaEngineDescriptor",
     "default_media_engines",
+    "media_engines_and_availability",
     "rms_dbfs",
 ]

@@ -595,7 +595,7 @@ the committed `openapi.json` is the same schema.
 | GET | `/v1/models/{model_id}` | Accepts `model`, `provider:model`, `provider/model` |
 | POST | `/v1/providers/{provider_id}/models/{model_id}/load` | Loads or warms a model; returns refreshed metadata |
 | POST | `/v1/providers/{provider_id}/models/{model_id}/unload` | Releases a model; 204 on success, `capability_not_supported` for engines that own their process |
-| GET | `/v1/capabilities` | Aggregated provider/model capability report |
+| GET | `/v1/capabilities` | Aggregated provider/model capability report, plus every media engine and why an optional one is absent |
 | POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
 | POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
 | POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
@@ -643,13 +643,16 @@ The optional `ace-step` music engine joins the catalog only when `diffusers`
 provides `AceStepPipeline`. A `diffusers` install without that pipeline class does
 not advertise the engine, so it is never offered as a choice that can only fail.
 
-Both optional engines ask the same availability check. When one cannot run, the
-service logs the reason once, as the catalog is built: the package is not
-installed (`INFO`), or an installed package is missing its pipeline class or a
-dependency (`WARNING`). A missing engine is then visible in the log instead of
-only as a `404` when the first request names it. The check imports an installed
-package while the catalog is built, so that import moves from the first request
-to startup.
+Both local optional engines ask the same availability check. When one cannot
+run, the service logs the reason once, as the catalog is built: the package is
+not installed (`INFO`), or an installed package is missing its pipeline class or
+a dependency (`WARNING`). The hosted engine reports a missing
+`DEEPGRAM_API_KEY`. The same short reasons are returned in the `media_engines`
+list of `GET /v1/capabilities`; the underlying error text stays in the log, never
+on the wire. A missing engine is therefore visible in the log and in the report
+instead of only as a `404` when the first request names it. The check imports an
+installed package while the catalog is built, so that import moves from the first
+request to startup.
 
 Inference request:
 

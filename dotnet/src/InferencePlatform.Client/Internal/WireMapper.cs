@@ -323,6 +323,16 @@ internal static class WireMapper
                 ModelId = Required(model.ModelId, "model_id"),
                 Capabilities = ToContract(model.Capabilities),
             }),
+            MediaEngines = Map(report.MediaEngines, engine => new MediaEngineAvailability
+            {
+                EngineId = Required(engine.EngineId, "engine_id"),
+                // The contract makes this required, so a silent false would read
+                // as "unavailable" instead of a malformed response.
+                Available = engine.Available
+                    ?? throw new InferenceServiceException(
+                        "The capabilities response is missing 'available' for a media engine."),
+                Reason = engine.Reason,
+            }),
         };
     }
 

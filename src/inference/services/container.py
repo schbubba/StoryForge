@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from ..configuration.settings import ServiceSettings
 from ..contracts.models import ModelInfo, ProviderInfo
 from ..contracts.requests import LoadModelOptions
-from ..media import MediaEngine, MediaEngineCatalog, MediaService, default_media_engines
+from ..media import (
+    MediaEngine,
+    MediaEngineCatalog,
+    MediaService,
+    media_engines_and_availability,
+)
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
@@ -90,7 +95,14 @@ async def build_container(
     await registry.startup_all()
 
     models = ModelRegistry(registry, cache_ttl_seconds=settings.model_cache_ttl_seconds)
-    capabilities = CapabilityService(registry, models)
+    if media_engines is not None:
+        media_catalog = MediaEngineCatalog(media_engines)
+        unavailable_engines: dict[str, str] = {}
+    else:
+        resolved_engines, unavailable_engines = media_engines_and_availability()
+        media_catalog = MediaEngineCatalog(resolved_engines)
+    media = MediaService(media_catalog, unavailable_engines)
+    capabilities = CapabilityService(registry, models, media)
     selection = ModelSelectionService(
         providers=registry, models=models, discovery=discovery
     )
@@ -101,11 +113,6 @@ async def build_container(
         capabilities=capabilities,
         metrics=metrics,
         settings=settings,
-    )
-    media = MediaService(
-        MediaEngineCatalog(
-            media_engines if media_engines is not None else default_media_engines()
-        )
     )
     container = ServiceContainer(
         settings=settings,

@@ -9,17 +9,25 @@ from ..contracts.exceptions import CapabilityNotSupportedError
 from ..contracts.models import ModelInfo
 from ..contracts.responses import (
     CapabilityReport,
+    MediaEngineAvailability,
     ModelCapabilityEntry,
     ProviderCapabilityEntry,
 )
+from ..media.service import MediaService
 from ..providers.registry import ProviderRegistry
 from .model_registry import ModelRegistry
 
 
 class CapabilityService:
-    def __init__(self, providers: ProviderRegistry, models: ModelRegistry) -> None:
+    def __init__(
+        self,
+        providers: ProviderRegistry,
+        models: ModelRegistry,
+        media: MediaService | None = None,
+    ) -> None:
         self._providers = providers
         self._models = models
+        self._media = media
 
     async def report(self) -> CapabilityReport:
         models = await self._models.list_models()
@@ -50,6 +58,16 @@ class CapabilityService:
                     capabilities=model.capabilities,
                 )
                 for model in models
+            ],
+            # Each optional engine says why it is absent, using the probe text
+            # that was logged when the catalog was built.
+            media_engines=[
+                MediaEngineAvailability(
+                    engine_id=engine_id, available=is_available, reason=reason
+                )
+                for engine_id, is_available, reason in (
+                    self._media.availability() if self._media is not None else []
+                )
             ],
         )
 

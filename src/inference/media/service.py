@@ -21,11 +21,23 @@ from .catalog import MediaEngineCatalog
 
 
 class MediaService:
-    def __init__(self, engines: MediaEngineCatalog) -> None:
+    def __init__(
+        self, engines: MediaEngineCatalog, unavailable: dict[str, str] | None = None
+    ) -> None:
         self.engines = engines
+        #: Optional engines this build cannot run, with the reason the probe gave.
+        self.unavailable = dict(unavailable or {})
 
     def descriptors(self) -> list[MediaEngineDescriptor]:
         return self.engines.descriptors()
+
+    def availability(self) -> list[tuple[str, bool, str | None]]:
+        """Every engine this build ships: ``(engine_id, available, reason)``."""
+        rows = [(engine_id, True, None) for engine_id in self.engines.ids()]
+        rows.extend(
+            (engine_id, False, reason) for engine_id, reason in self.unavailable.items()
+        )
+        return sorted(rows)
 
     async def generate(self, request: MediaRequest) -> MediaResponse:
         engine = self.engines.resolve(request)

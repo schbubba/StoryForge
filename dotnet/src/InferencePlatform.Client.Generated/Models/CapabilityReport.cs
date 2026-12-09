@@ -21,6 +21,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public List<string> Capabilities { get; set; }
 #endif
+        /// <summary>The media_engines property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.MediaEngineAvailability>? MediaEngines { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.MediaEngineAvailability> MediaEngines { get; set; }
+#endif
         /// <summary>The models property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -56,6 +64,7 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "capabilities", n => { Capabilities = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
+                { "media_engines", n => { MediaEngines = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.MediaEngineAvailability>(global::InferencePlatform.Generated.Models.MediaEngineAvailability.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "models", n => { Models = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ModelCapabilityEntry>(global::InferencePlatform.Generated.Models.ModelCapabilityEntry.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "providers", n => { Providers = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ProviderCapabilityEntry>(global::InferencePlatform.Generated.Models.ProviderCapabilityEntry.CreateFromDiscriminatorValue)?.AsList(); } },
             };
@@ -68,6 +77,7 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteCollectionOfPrimitiveValues<string>("capabilities", Capabilities);
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.MediaEngineAvailability>("media_engines", MediaEngines);
             writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ModelCapabilityEntry>("models", Models);
             writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ProviderCapabilityEntry>("providers", Providers);
         }

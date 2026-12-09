@@ -179,6 +179,55 @@ public sealed class CatalogTests
     }
 
     [Fact]
+    public async Task Capabilities_explain_a_missing_media_engine()
+    {
+        var (client, handler) = TestClient.Create();
+        handler.Json(
+            HttpStatusCode.OK,
+            """
+            {
+              "capabilities": [],
+              "media_engines": [
+                { "engine_id": "fake-image", "available": true },
+                {
+                  "engine_id": "ace-step",
+                  "available": false,
+                  "reason": "the 'diffusers' package is not installed"
+                }
+              ]
+            }
+            """);
+
+        var report = await client.GetCapabilitiesAsync();
+
+        Assert.Equal(2, report.MediaEngines.Count);
+        Assert.True(report.MediaEngines[0].Available);
+        Assert.Null(report.MediaEngines[0].Reason);
+        var missing = Assert.Single(report.MediaEngines, engine => !engine.Available);
+        Assert.Equal("ace-step", missing.EngineId);
+        Assert.Equal("the 'diffusers' package is not installed", missing.Reason);
+    }
+
+    [Fact]
+    public async Task Capabilities_reject_a_media_engine_without_an_available_flag()
+    {
+        var (client, handler) = TestClient.Create();
+        handler.Json(
+            HttpStatusCode.OK,
+            """
+            {
+              "capabilities": [],
+              "media_engines": [ { "engine_id": "ace-step" } ]
+            }
+            """);
+
+        var error = await Assert.ThrowsAsync<InferenceServiceException>(
+            () => client.GetCapabilitiesAsync());
+
+        Assert.Contains("'available'", error.Message);
+    }
+
+    [Fact]
     public async Task Health_returns_the_diagnostic_body_of_a_503_instead_of_throwing()
     {
         var (client, handler) = TestClient.Create();

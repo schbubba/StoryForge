@@ -7,9 +7,12 @@ import sys
 import types
 
 import pytest
+from fastapi.testclient import TestClient
 
+from inference.main import create_app
 from inference.media import acestep_available, default_media_engines, kokoro_available
-from inference.media.availability import optional_engine_available
+from inference.media.availability import optional_engine_available, optional_engine_reason
+from tests.support import make_settings
 
 LOGGER = "inference.media.availability"
 
@@ -171,6 +174,62 @@ def test_the_catalog_logs_each_missing_engine_with_its_reason(monkeypatch, caplo
     # The absent extra is normal and only informs; the broken install warns.
     assert any("kokoro" in message and "not installed" in message for message in infos)
     assert any("ace-step" in message and "AceStepPipeline" in message for message in warnings)
+
+
+def test_a_lazy_export_error_keeps_its_path_out_of_the_reason(monkeypatch, caplog):
+    class Lazy(types.ModuleType):
+        def __getattr__(self, name: str):
+            raise ImportError(f"cannot load /home/operator/private/{name}.bin")
+
+    monkeypatch.setitem(sys.modules, "diffusers", Lazy("diffusers"))
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        reason = optional_engine_reason("ace-step", "diffusers", "AceStepPipeline")
+
+    # The report is a public payload: a short cause, not an upstream path.
+    assert reason == "'diffusers' does not provide 'AceStepPipeline'"
+    assert "/home/operator" not in reason
+    # The diagnostic stays in the log, where the operator can read it.
+    assert any("/home/operator" in record.getMessage() for record in caplog.records)
+
+
+def test_the_report_names_what_would_enable_the_hosted_engine(monkeypatch):
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    client = TestClient(create_app(make_settings(), []))
+
+    with client:
+        report = client.get("/v1/capabilities").json()
+
+    entries = {entry["engine_id"]: entry for entry in report["media_engines"]}
+    assert entries["deepgram-aura-2"] == {
+        "engine_id": "deepgram-aura-2",
+        "available": False,
+        "reason": "DEEPGRAM_API_KEY is not set",
+    }
+
+
+def test_the_capability_report_explains_a_missing_engine(monkeypatch, caplog):
+    # diffusers present without the pipeline class: a broken install, not an
+    # absent extra, so the report must carry the probe's own warning text.
+    monkeypatch.setitem(sys.modules, "diffusers", fake_module("diffusers"))
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        client = TestClient(create_app(make_settings(), []))
+    with client:
+        report = client.get("/v1/capabilities").json()
+
+    entries = {entry["engine_id"]: entry for entry in report["media_engines"]}
+    assert entries["ace-step"]["available"] is False
+    reason = entries["ace-step"]["reason"]
+    assert "AceStepPipeline" in reason
+    # An engine this build can run is listed as available, with no reason.
+    assert entries["fake-image"] == {
+        "engine_id": "fake-image",
+        "available": True,
+        "reason": None,
+    }
+    # The reason is the same text the probe logged, not a second explanation.
+    assert any(reason in record.getMessage() for record in caplog.records)
 
 
 def test_a_complete_install_is_available_and_quiet(monkeypatch, caplog):
