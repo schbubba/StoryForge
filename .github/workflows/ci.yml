@@ -239,4 +239,5 @@ jobs:
       # the wheel. Loading them from the installed package proves the runtime
       # path points at packaged data rather than the checkout.
       - name: Load the shipped catalog from the installed wheel
-        run: "$RUNNER_TEMP/venv/bin/python" scripts/check_shipped_catalog.py
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/check_shipped_catalog.py
