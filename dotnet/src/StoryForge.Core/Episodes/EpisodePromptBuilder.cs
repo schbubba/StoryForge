@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Common;
 using StoryForge.Core.Context;
 
 namespace StoryForge.Core.Episodes;
@@ -36,7 +37,13 @@ public sealed partial class EpisodePromptBuilder
 
     /// <summary>
     /// Identifier recorded with every initial draft. Bump it whenever the
-    /// instructions or the brief rendering change, so results map to a template.
+    /// instructions, the field order or the wording of the brief rendering change,
+    /// so results map to a template. Flattening stored text onto one line is input
+    /// normalisation, not a template change, so it does not bump this version or any
+    /// other prompt version that embeds the brief: each draft already records the
+    /// hash of the exact prompt it used, and a bump would make every stored artifact
+    /// unreadable through <see cref="EpisodePromptVersions"/>, which only accepts the
+    /// current constants.
     /// </summary>
     public const string Version = "episode-v8";
 
@@ -328,12 +335,12 @@ public sealed partial class EpisodePromptBuilder
     private static string BuildBriefText(EpisodeBrief brief)
     {
         var user = new StringBuilder()
-            .Append("Title: ").Append(brief.Title).Append('\n')
-            .Append("Premise: ").Append(brief.Premise).Append('\n');
+            .Append("Title: ").Append(PromptText.Inline(brief.Title)).Append('\n')
+            .Append("Premise: ").Append(PromptText.Inline(brief.Premise)).Append('\n');
 
         if (brief.Tone is not null)
         {
-            user.Append("Tone: ").Append(brief.Tone).Append('\n');
+            user.Append("Tone: ").Append(PromptText.Inline(brief.Tone)).Append('\n');
         }
 
         var length = DescribeLength(brief.Length);
@@ -347,15 +354,15 @@ public sealed partial class EpisodePromptBuilder
             user.Append("Cast:\n");
             foreach (var member in brief.Cast)
             {
-                user.Append("- ").Append(member.Name);
+                user.Append("- ").Append(PromptText.Inline(member.Name));
                 if (member.Role is not null)
                 {
-                    user.Append(" (").Append(member.Role).Append(')');
+                    user.Append(" (").Append(PromptText.Inline(member.Role)).Append(')');
                 }
 
                 if (member.Description is not null)
                 {
-                    user.Append(": ").Append(member.Description);
+                    user.Append(": ").Append(PromptText.Inline(member.Description));
                 }
 
                 user.Append('\n');
@@ -367,20 +374,20 @@ public sealed partial class EpisodePromptBuilder
             user.Append("Constraints:\n");
             foreach (var constraint in brief.Constraints)
             {
-                user.Append("- ").Append(constraint).Append('\n');
+                user.Append("- ").Append(PromptText.Inline(constraint)).Append('\n');
             }
         }
 
         if (brief.BannedTerms.Count > 0)
         {
             user.Append("Banned terms (never use these): ");
-            user.AppendJoin(", ", brief.BannedTerms).Append('\n');
+            user.AppendJoin(", ", brief.BannedTerms.Select(PromptText.Inline)).Append('\n');
         }
 
         if (brief.RequiredMentions.Count > 0)
         {
             user.Append("Must mention: ");
-            user.AppendJoin(", ", brief.RequiredMentions).Append('\n');
+            user.AppendJoin(", ", brief.RequiredMentions.Select(PromptText.Inline)).Append('\n');
         }
 
         if (brief.MaxScenes is int maxScenes)

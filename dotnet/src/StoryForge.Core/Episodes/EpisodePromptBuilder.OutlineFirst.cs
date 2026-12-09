@@ -1,5 +1,6 @@
 using System.Text;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Common;
 using StoryForge.Core.Context;
 
 namespace StoryForge.Core.Episodes;
@@ -191,7 +192,9 @@ public sealed partial class EpisodePromptBuilder
             + "\nAllowed location ids: "
             + (locationIds.Length == 0 ? "(none)" : string.Join(", ", locationIds))
             + "\nAllowed props: "
-            + (props.Length == 0 ? "(none)" : string.Join(", ", props))
+            + (props.Length == 0
+                ? "(none)"
+                : string.Join(", ", props.Select(PromptText.Inline)))
             + "\nUse only these ids for scene characters and locations, and only "
             + "these names for props.\n";
     }
