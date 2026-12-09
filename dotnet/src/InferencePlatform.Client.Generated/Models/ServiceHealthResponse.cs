@@ -13,6 +13,14 @@ namespace InferencePlatform.Generated.Models
     public partial class ServiceHealthResponse : ApiException, IParsable
     #pragma warning restore CS1591
     {
+        /// <summary>The catalog_hash property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? CatalogHash { get; set; }
+#nullable restore
+#else
+        public string CatalogHash { get; set; }
+#endif
         /// <summary>The contract_version property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -84,6 +92,7 @@ namespace InferencePlatform.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "catalog_hash", n => { CatalogHash = n.GetStringValue(); } },
                 { "contract_version", n => { ContractVersion = n.GetStringValue(); } },
                 { "details", n => { Details = n.GetObjectValue<global::InferencePlatform.Generated.Models.ServiceHealthResponse_details>(global::InferencePlatform.Generated.Models.ServiceHealthResponse_details.CreateFromDiscriminatorValue); } },
                 { "providers", n => { Providers = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ProviderHealthEntry>(global::InferencePlatform.Generated.Models.ProviderHealthEntry.CreateFromDiscriminatorValue)?.AsList(); } },
@@ -100,6 +109,7 @@ namespace InferencePlatform.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteStringValue("catalog_hash", CatalogHash);
             writer.WriteStringValue("contract_version", ContractVersion);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ServiceHealthResponse_details>("details", Details);
             writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.ProviderHealthEntry>("providers", Providers);

@@ -55,6 +55,8 @@ class ServiceHealthResponse(InferenceBaseModel):
     version: str
     #: Wire contract the client must speak, independent of the build version.
     contract_version: str = CONTRACT_VERSION
+    #: Content hash of the shipped integration catalog loaded at startup.
+    catalog_hash: str
     timestamp: datetime = Field(default_factory=utc_now)
     providers: list[ProviderHealthEntry] = Field(default_factory=list)
     details: dict[str, Any] = Field(default_factory=dict)

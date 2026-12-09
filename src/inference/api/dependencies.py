@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ..integrations import IntegrationCatalog
 from ..security import ANONYMOUS, AuthService, Principal
 from ..services.container import ServiceContainer
 from ..storage.keys import ApiScope
@@ -23,6 +24,13 @@ def get_container(request: Request) -> ServiceContainer:
     if container is None:  # pragma: no cover - lifespan always sets this
         raise HTTPException(status_code=503, detail="Service container is not initialized")
     return container
+
+
+def get_catalog(request: Request) -> IntegrationCatalog:
+    catalog = getattr(request.app.state, "catalog", None)
+    if catalog is None:  # pragma: no cover - lifespan always sets this
+        raise HTTPException(status_code=503, detail="Integration catalog is not initialized")
+    return catalog
 
 
 def _auth(request: Request) -> AuthService | None:
@@ -48,4 +56,4 @@ def require_scope(scope: ApiScope):
     return dependency
 
 
-__all__ = ["bearer_scheme", "get_container", "require_scope"]
+__all__ = ["bearer_scheme", "get_catalog", "get_container", "require_scope"]
