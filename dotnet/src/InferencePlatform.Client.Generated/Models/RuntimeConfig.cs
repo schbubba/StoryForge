@@ -51,7 +51,7 @@ namespace InferencePlatform.Generated.Models
         public int? MaxRequestBytes { get; set; }
         /// <summary>The model_cache_ttl_seconds property</summary>
         public double? ModelCacheTtlSeconds { get; set; }
-        /// <summary>A hosted OpenAI-compatible endpoint. Off by default.</summary>
+        /// <summary>A hosted or local OpenAI-compatible endpoint. Off by default.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
         public global::InferencePlatform.Generated.Models.OpenAISettings? Openai { get; set; }

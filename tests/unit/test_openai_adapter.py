@@ -18,6 +18,7 @@ from inference.contracts import (
     GenerationParameters,
     HealthStatus,
     InferenceRequest,
+    Locality,
     MessageRole,
     ModelState,
     ResponseFormat,
@@ -66,17 +67,23 @@ COMPLETION = {
 }
 
 
-def _provider(handler, *, api_key: str | None = "sk-test", **overrides) -> OpenAICompatibleProvider:
+def _provider(
+    handler,
+    *,
+    api_key: str | None = "sk-test",
+    base_url: str = "https://openai.test/v1",
+    **overrides,
+) -> OpenAICompatibleProvider:
     settings = OpenAISettings(
         _env_file=None,
         enabled=True,
-        base_url="https://openai.test/v1",
+        base_url=base_url,
         api_key=api_key,
         **overrides,
     )
     client = OpenAIHTTPClient(
         base_url=settings.base_url,
-        api_key=settings.api_key or "",
+        api_key=settings.api_key,
         transport=httpx.MockTransport(handler),
     )
     return OpenAICompatibleProvider(settings, client=client)
@@ -532,3 +539,54 @@ def test_the_factory_is_opt_in():
     provider = create_openai_provider(settings)
     assert provider is not None
     assert provider.provider_id == "openai"
+
+
+@pytest.mark.asyncio
+async def test_a_loopback_provider_runs_without_a_key_or_authorization_header():
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization"))
+        return _router(request)
+
+    provider = _provider(
+        handler,
+        api_key=None,
+        base_url="http://127.0.0.1:1234/v1",
+        locality=Locality.LOCAL,
+    )
+
+    assert provider.locality is Locality.LOCAL
+    assert (await provider.health()).status is HealthStatus.HEALTHY
+    model = await _model(provider)
+    assert model.provider_id == "openai"
+    response = await provider.infer(_request(), model)
+
+    assert response.output.text == "Paris"
+    assert seen
+    assert all(value is None for value in seen)
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_key_is_not_echoed_in_the_error():
+    provider = _provider(
+        _serving(
+            lambda request: httpx.Response(
+                401, json={"error": {"message": "invalid key"}}
+            )
+        ),
+        api_key="sk-must-not-leak",
+    )
+    model = await _model(provider)
+
+    with pytest.raises(ProviderAuthenticationError) as caught:
+        await provider.infer(_request(), model)
+
+    rendered = f"{caught.value} {json.dumps(caught.value.details, default=str)}"
+    assert "sk-must-not-leak" not in rendered
+
+
+def test_a_loopback_url_does_not_make_the_provider_local():
+    provider = _provider(_router, api_key=None, base_url="http://127.0.0.1:1234/v1")
+
+    assert provider.locality is Locality.CLOUD

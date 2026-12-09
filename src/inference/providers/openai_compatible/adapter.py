@@ -159,7 +159,7 @@ def _parse_logprobs(payload: Any) -> list[TokenLogprob]:
 
 class OpenAICompatibleProvider(InferenceProvider):
     provider_id = "openai"
-    description = "Hosted OpenAI-compatible chat-completions adapter."
+    description = "OpenAI-compatible chat-completions adapter."
     transport = "http"
 
     def __init__(
@@ -171,7 +171,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         self.display_name = settings.display_name
         self._client = client or OpenAIHTTPClient(
             base_url=settings.base_url,
-            api_key=settings.api_key or "",
+            api_key=settings.api_key,
             timeout=settings.request_timeout_seconds,
             connect_timeout=settings.connect_timeout_seconds,
             discovery_timeout=settings.discovery_timeout_seconds,
@@ -189,7 +189,7 @@ class OpenAICompatibleProvider(InferenceProvider):
 
     @property
     def locality(self) -> Locality:
-        return Locality.CLOUD
+        return self._settings.locality
 
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(
@@ -199,7 +199,7 @@ class OpenAICompatibleProvider(InferenceProvider):
             manages_model_lifecycle=False,
             max_concurrency=self._settings.max_concurrency,
             notes=[
-                "Hosted provider: this service does not load or unload its models.",
+                "The provider owns its models; this service does not load or unload them.",
                 "Model-list entries that are not chat models are hidden by "
                 "excluded_model_patterns.",
                 "Reasoning text is not returned by the chat API and is rejected.",
@@ -340,7 +340,7 @@ class OpenAICompatibleProvider(InferenceProvider):
             capabilities=ModelCapabilities(
                 values=sorted(_CAPABILITIES),
                 notes=[
-                    "Model lifecycle is owned by the hosted provider.",
+                    "Model lifecycle is owned by the provider.",
                     "Reasoning text is not returned by the chat API.",
                 ],
             ),

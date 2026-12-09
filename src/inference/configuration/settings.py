@@ -11,6 +11,9 @@ differs between machines is read from the environment (or a ``.env`` file):
 
 from __future__ import annotations
 
+import ipaddress
+from urllib.parse import urlsplit
+
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -128,12 +131,29 @@ class ColibriSettings(BaseSettings):
         return value
 
 
+def _is_loopback_host(host: str | None) -> bool:
+    """True for a literal loopback address or ``localhost``.
+
+    No name resolution happens during validation, so a name that could point
+    anywhere must use https.
+    """
+    if not host:
+        return False
+    if host.lower().rstrip(".") == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class OpenAISettings(BaseSettings):
-    """A hosted OpenAI-compatible endpoint. Off by default."""
+    """A hosted or local OpenAI-compatible endpoint. Off by default."""
 
     # The provider is remote, metered and sends its key to a third party, so an
     # operator opts in. The default endpoint is OpenAI itself; a compatible
-    # server only needs its own base_url.
+    # server only needs its own base_url. A loopback endpoint may use http and
+    # needs no key, which is how a local server such as LM Studio is reached.
 
     model_config = SettingsConfigDict(
         env_prefix="INFERENCE_OPENAI_",
@@ -143,6 +163,10 @@ class OpenAISettings(BaseSettings):
     )
 
     enabled: bool = False
+    #: Where the provider runs. Explicit deployment posture, never inferred from
+    #: the URL: a tunnel can point at localhost and a LAN address can still be
+    #: local. Set it to ``local`` for a server on this machine.
+    locality: Locality = Locality.CLOUD
     #: Includes the API version segment, e.g. https://api.openai.com/v1.
     base_url: str = "https://api.openai.com/v1"
     api_key: str | None = None
@@ -184,11 +208,13 @@ class OpenAISettings(BaseSettings):
     @classmethod
     def _validate_url(cls, value: str) -> str:
         value = value.strip().rstrip("/")
-        if not value.startswith("https://"):
-            raise ValueError("base_url must use https")
-        host = value[len("https://") :].split("/", 1)[0]
-        if not host or "@" in host:
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError("base_url must start with http:// or https://")
+        if not parsed.hostname or "@" in parsed.netloc:
             raise ValueError("base_url must be an absolute URL with a host")
+        if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
+            raise ValueError("base_url must use https unless the host is loopback")
         return value
 
     @field_validator("api_key")
@@ -200,9 +226,17 @@ class OpenAISettings(BaseSettings):
         return value or None
 
     @property
+    def loopback(self) -> bool:
+        """True when the endpoint is a loopback address.
+
+        This decides whether a key is required, not the reported locality.
+        """
+        return _is_loopback_host(urlsplit(self.base_url).hostname)
+
+    @property
     def configured(self) -> bool:
-        """A hosted provider needs both an address and a key."""
-        return bool(self.api_key)
+        """A remote endpoint needs a key; a loopback endpoint does not."""
+        return bool(self.api_key) or self.loopback
 
 
 class ModelPricing(BaseModel):

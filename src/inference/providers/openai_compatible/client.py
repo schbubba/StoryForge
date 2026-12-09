@@ -66,7 +66,7 @@ class OpenAIHTTPClient:
         self,
         *,
         base_url: str,
-        api_key: str,
+        api_key: str | None,
         timeout: float = 300.0,
         connect_timeout: float = 5.0,
         discovery_timeout: float = 10.0,
@@ -77,13 +77,15 @@ class OpenAIHTTPClient:
         self._discovery_timeout = httpx.Timeout(
             discovery_timeout, connect=min(connect_timeout, discovery_timeout)
         )
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "python-inference/0.1",
+        }
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         self._client = httpx.AsyncClient(
             base_url=f"{self._base_url}/",
-            headers={
-                "Accept": "application/json",
-                "Authorization": f"Bearer {api_key}",
-                "User-Agent": "python-inference/0.1",
-            },
+            headers=headers,
             timeout=httpx.Timeout(timeout, connect=connect_timeout),
             verify=verify_tls,
             transport=transport,
