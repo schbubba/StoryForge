@@ -12,7 +12,12 @@ from typing import Any
 from pydantic import Field, field_validator, model_validator
 
 from ..configuration.runtime import INFRASTRUCTURE_FIELDS, unknown_runtime_setting
-from ..configuration.settings import AirLLMSettings, ColibriSettings, PricingSettings
+from ..configuration.settings import (
+    AirLLMSettings,
+    ColibriSettings,
+    OpenAISettings,
+    PricingSettings,
+)
 from ..contracts.models import (
     HealthReport,
     HealthStatus,
@@ -71,6 +76,7 @@ class RuntimeConfig(InferenceBaseModel):
     max_request_bytes: int = Field(default=1_048_576, ge=1)
     airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
+    openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
 
     @model_validator(mode="before")

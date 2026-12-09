@@ -6,6 +6,7 @@ differs between machines is read from the environment (or a ``.env`` file):
     INFERENCE_HOST / INFERENCE_PORT / INFERENCE_LOG_LEVEL
     INFERENCE_AIRLLM_ENABLED / INFERENCE_AIRLLM_MODELS (JSON array) / ...
     INFERENCE_COLIBRI_ENABLED / INFERENCE_COLIBRI_BASE_URL / INFERENCE_COLIBRI_API_KEY
+    INFERENCE_OPENAI_ENABLED / INFERENCE_OPENAI_API_KEY
 """
 
 from __future__ import annotations
@@ -127,6 +128,83 @@ class ColibriSettings(BaseSettings):
         return value
 
 
+class OpenAISettings(BaseSettings):
+    """A hosted OpenAI-compatible endpoint. Off by default."""
+
+    # The provider is remote, metered and sends its key to a third party, so an
+    # operator opts in. The default endpoint is OpenAI itself; a compatible
+    # server only needs its own base_url.
+
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_OPENAI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enabled: bool = False
+    #: Includes the API version segment, e.g. https://api.openai.com/v1.
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str | None = None
+    display_name: str = "OpenAI"
+    request_timeout_seconds: float = Field(default=300.0, gt=0)
+    #: Model listing also serves as the health probe, so it gets its own bound.
+    discovery_timeout_seconds: float = Field(default=10.0, gt=0)
+    connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    verify_tls: bool = True
+    #: Concurrent requests this service sends to the hosted API. It is not one
+    #: model process, so the single-engine admission rule would throttle batches.
+    max_concurrency: int = Field(default=8, ge=1)
+    #: fnmatch patterns for catalogue entries that are not chat models. OpenAI's
+    #: model list includes embeddings, audio, image and moderation models, which
+    #: this chat contract cannot use.
+    excluded_model_patterns: list[str] = Field(
+        default_factory=lambda: [
+            "*embedding*",
+            "*moderation*",
+            "*whisper*",
+            "*transcribe*",
+            "*tts*",
+            "*dall-e*",
+            "*gpt-image*",
+            "*realtime*",
+            "*computer-use*",
+            "*sora*",
+            "*diarize*",
+            "*codex*",
+            "*deep-research*",
+            "*-pro",
+            "gpt-*instruct*",
+            "davinci*",
+            "babbage*",
+        ]
+    )
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value.startswith("https://"):
+            raise ValueError("base_url must use https")
+        host = value[len("https://") :].split("/", 1)[0]
+        if not host or "@" in host:
+            raise ValueError("base_url must be an absolute URL with a host")
+        return value
+
+    @field_validator("api_key")
+    @classmethod
+    def _normalise_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+    @property
+    def configured(self) -> bool:
+        """A hosted provider needs both an address and a key."""
+        return bool(self.api_key)
+
+
 class ModelPricing(BaseModel):
     """Per-million-token prices in US dollars for one model entry."""
 
@@ -223,6 +301,7 @@ class ServiceSettings(BaseSettings):
 
     airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
+    openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
 
     @field_validator("database_path")

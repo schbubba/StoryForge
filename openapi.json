@@ -1780,6 +1780,71 @@
         "title": "ModelState",
         "type": "string"
       },
+      "OpenAISettings": {
+        "description": "A hosted OpenAI-compatible endpoint. Off by default.",
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "default": "https://api.openai.com/v1",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "connect_timeout_seconds": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Connect Timeout Seconds",
+            "type": "number"
+          },
+          "discovery_timeout_seconds": {
+            "default": 10.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Discovery Timeout Seconds",
+            "type": "number"
+          },
+          "display_name": {
+            "default": "OpenAI",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "excluded_model_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded Model Patterns",
+            "type": "array"
+          },
+          "max_concurrency": {
+            "default": 8,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "request_timeout_seconds": {
+            "default": 300.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Request Timeout Seconds",
+            "type": "number"
+          },
+          "verify_tls": {
+            "default": true,
+            "title": "Verify Tls",
+            "type": "boolean"
+          }
+        },
+        "title": "OpenAISettings",
+        "type": "object"
+      },
       "PricingSettings": {
         "description": "Operator-supplied price book.\n\nKeys match a qualified ``provider:model`` id first, then a bare model id,\nthen a ``provider:*`` wildcard. A model without an entry has no cost, which\nkeeps local and unpriced deployments honest rather than defaulting to zero.",
         "properties": {
@@ -2184,6 +2249,9 @@
             "minimum": 0.0,
             "title": "Model Cache Ttl Seconds",
             "type": "number"
+          },
+          "openai": {
+            "$ref": "#/components/schemas/OpenAISettings"
           },
           "pricing": {
             "$ref": "#/components/schemas/PricingSettings"

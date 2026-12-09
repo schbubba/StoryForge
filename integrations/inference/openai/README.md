@@ -1,0 +1,83 @@
+# OpenAI
+
+Hosted adapter for the OpenAI chat-completions API.
+
+The endpoint defaults to `https://api.openai.com/v1` and is configurable. This
+is a remote, metered provider, so the adapter is off until an operator enables
+it and sets a key. The key comes from the secret store and is never written in
+this definition.
+
+## What it supports
+
+- Chat completions over `POST /chat/completions`.
+- Streaming responses as server-sent events.
+- Model listing over `GET /models`.
+- Tool calls, in non-streaming requests.
+- Structured output: `json_object` and `json_schema`. The shared contract
+  carries the schema object; the adapter supplies the name OpenAI requires.
+- Stop sequences, seed, token penalties and token log probabilities.
+
+Capabilities: `chat` (streaming, tools, structured output), `list_models`.
+
+## What it does not support
+
+- `developer_role`. The shared contract has no developer role; use the system
+  role.
+- `streaming_tool_calls`. The service refuses a stream that carries tools; tool
+  calls work in a non-streaming request.
+- `reasoning`. The chat API returns no reasoning text, so a request that asks
+  for it is rejected.
+- `top_k`. It is not an OpenAI parameter; the request is rejected locally.
+- `message_names`. Message names are not verified for this contract; the
+  request is rejected.
+- `model_loading`. The hosted provider owns its models; this service cannot
+  load or unload one.
+
+A model can reject a feature the adapter advertises, for example a token limit
+or a temperature on a reasoning model. The provider's error is surfaced with
+its status and message. It is never silently dropped.
+
+## Settings
+
+| Setting | Required | Secret | Meaning |
+| --- | --- | --- | --- |
+| `api_key` | yes | yes | Bearer token for the hosted API. |
+
+`api_key` is the only secret. It comes from the secret store. It is never
+written in this definition.
+
+## Capabilities and limits
+
+| Capability | Streaming | Meaning |
+| --- | --- | --- |
+| `chat` | yes | One chat completion. Tools and structured output are not streamed. |
+| `list_models` | no | The models the hosted account can use. |
+
+The token limit is sent as `max_completion_tokens`, the current OpenAI chat
+field. A request stops after 300 s (`timeoutSeconds`). Model listing and the
+health probe use a shorter timeout, so neither inherits the inference timeout.
+Non-chat entries in the account's model list are hidden by default, so the
+service never offers an embedding or audio model as a chat model.
+
+## Behaviour and errors
+
+- The server is remote. This service does not load or unload its models.
+- Concurrent requests are bounded by configuration, not by one engine slot.
+- A model refusal is surfaced as an error, not as an empty completion.
+- Unadvertised capabilities are rejected, never ignored.
+- An error inside a stream ends the stream with an error. The service does not
+  report a truncated stream as success.
+- Model listing is the health probe: a rejected key and a rate limit each keep
+  their own health state.
+- Streaming tool calls are not supported by this service yet, so a stream that
+  carries tools is rejected before it starts.
+
+## Example
+
+```bash
+# List the models this account can use.
+curl -s http://127.0.0.1:8080/providers/openai/models
+
+# Inspect the provider descriptor and its health.
+curl -s http://127.0.0.1:8080/providers/openai
+```

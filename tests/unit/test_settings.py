@@ -1,13 +1,21 @@
 import pytest
 from pydantic import ValidationError
 
-from inference.configuration.settings import AirLLMSettings, ColibriSettings, ServiceSettings
+from inference.configuration.settings import (
+    AirLLMSettings,
+    ColibriSettings,
+    OpenAISettings,
+    ServiceSettings,
+)
 
 
 def test_defaults_do_not_hardcode_endpoints_or_models():
     settings = ServiceSettings(_env_file=None)
     assert settings.airllm.models == []
     assert settings.colibri.base_url is None
+    assert settings.openai.enabled is False
+    assert settings.openai.base_url == "https://api.openai.com/v1"
+    assert settings.openai.api_key is None
     assert settings.host == "127.0.0.1"
     assert settings.max_request_bytes == 1_048_576
     # Nothing optional is claimed for a Colibri model until an operator opts in.
@@ -69,3 +77,27 @@ def test_duplicate_airllm_model_ids_are_rejected():
 def test_colibri_base_url_must_be_http():
     with pytest.raises(ValidationError):
         ColibriSettings(_env_file=None, base_url="colibri:8000")
+
+
+def test_openai_reads_its_environment_and_needs_a_key(monkeypatch):
+    settings = OpenAISettings(_env_file=None, api_key="  sk-test  ")
+    assert settings.api_key == "sk-test"
+    assert settings.configured is True
+
+    monkeypatch.setenv("INFERENCE_OPENAI_ENABLED", "true")
+    monkeypatch.setenv("INFERENCE_OPENAI_API_KEY", "sk-env")
+    monkeypatch.setenv("INFERENCE_OPENAI_BASE_URL", "https://gateway.test/v1/")
+    service = ServiceSettings(_env_file=None)
+
+    assert service.openai.enabled is True
+    assert service.openai.api_key == "sk-env"
+    assert service.openai.base_url == "https://gateway.test/v1"
+
+
+def test_openai_base_url_must_be_https():
+    with pytest.raises(ValidationError):
+        OpenAISettings(_env_file=None, base_url="http://api.openai.com/v1")
+    with pytest.raises(ValidationError):
+        OpenAISettings(_env_file=None, base_url="https://")
+    with pytest.raises(ValidationError):
+        OpenAISettings(_env_file=None, base_url="https://user:key@api.openai.com/v1")

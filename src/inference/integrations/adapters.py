@@ -18,5 +18,9 @@ KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
         "airllm": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
         # OpenAI-compatible HTTP with server-sent events for streaming.
         "colibri": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
+        # The hosted implementation of the same wire contract.
+        "openai-compatible": AdapterSpec(
+            kind="inference", protocols=frozenset({"sse"})
+        ),
     }
 )

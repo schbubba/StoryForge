@@ -13,7 +13,9 @@ production state, story/character data, episode management or workflow orchestra
 provider and model discovery, capability advertisement, basic model selection, and an
 automated test suite that needs no GPU and no inference engine. AirLLM and Colibri
 adapters are implemented against their real APIs; Colibri has been exercised against a
-live engine (see [Live engine validation](#live-engine-validation)).
+live server, the hosted OpenAI-compatible adapter is exercised against a stub server
+(no key or network needed), and Colibri has been exercised against a live engine
+(see [Live engine validation](#live-engine-validation)).
 
 ## Layout
 
@@ -35,6 +37,7 @@ python-inference/
             registry.py           # provider lookup and lifecycle
             airllm/  adapter.py, client.py
             colibri/ adapter.py, client.py
+            openai_compatible/ adapter.py, client.py
         services/
             inference_service.py  # resolve → validate → load → execute → normalize
             model_registry.py     # cached model discovery + reference resolution
@@ -264,6 +267,21 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_COLIBRI_STRUCTURED_OUTPUT_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to return a JSON object |
 | `INFERENCE_COLIBRI_MESSAGE_NAME_CAPABLE_MODELS` | `[]` | fnmatch patterns for models whose template uses message `name` |
 | `INFERENCE_COLIBRI_VERIFY_TLS` | `true` | Verify TLS certificates for an `https://` Colibri endpoint |
+| `INFERENCE_OPENAI_ENABLED` | `false` | Register the hosted OpenAI-compatible provider |
+| `INFERENCE_OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base URL including the API version; must use `https` |
+| `INFERENCE_OPENAI_API_KEY` | unset | Bearer token for the hosted API; the provider reports unhealthy without one |
+| `INFERENCE_OPENAI_DISPLAY_NAME` | `OpenAI` | Display name in provider descriptors |
+| `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP and stream read timeout |
+| `INFERENCE_OPENAI_DISCOVERY_TIMEOUT_SECONDS` | `10` | Model-list timeout, also used as the health probe |
+| `INFERENCE_OPENAI_CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect timeout, capped by the shorter probe timeout |
+| `INFERENCE_OPENAI_VERIFY_TLS` | `true` | Verify TLS certificates |
+| `INFERENCE_OPENAI_MAX_CONCURRENCY` | `8` | Concurrent requests this service sends to the hosted API |
+| `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS` | non-chat families | fnmatch patterns hidden from the chat catalogue (embeddings, audio, image, moderation and similar); set to `[]` to list everything |
+
+The hosted OpenAI-compatible provider is off by default because it is remote and
+metered. With a key it lists the account's models; without one it is reported as
+unhealthy and never sends a request. It does not load or unload models. Its
+definition lives in `integrations/inference/openai/`.
 
 Provider health reports are cached briefly; concurrent callers still share a single
 in-flight probe when caching is disabled with `0`. Colibri health and model discovery
@@ -328,7 +346,8 @@ The client accepts a plaintext `http` base address only for a loopback host
 remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 `http` to any other host at startup.
 
-`GET /v1/admin/config` redacts `airllm.hf_token` and `colibri.api_key` as `********`.
+`GET /v1/admin/config` redacts `airllm.hf_token`, `colibri.api_key` and
+`openai.api_key` as `********`.
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
 every level, so sending one provider setting leaves its siblings and its stored secret
 alone. `null` clears an optional setting. An unknown key inside a provider section, a
@@ -403,21 +422,23 @@ and message names are rejected unless the model advertises `tool_calling` /
 `message_names`; streaming rejects tools and structured output; and AirLLM rejects
 `top_p`/`top_k` unless `temperature` is positive, because it would otherwise decode
 greedily and drop them. Colibri raises a protocol error when a `json_object` request
-comes back as non-JSON instead of returning text labelled as structured output.
+comes back as non-JSON instead of returning text labelled as structured output. The
+hosted adapter wraps a bare `json_schema` in the named envelope OpenAI requires, and
+rejects `reasoning`, `top_k` and message names locally.
 
-| Capability | AirLLM | Colibri |
-|---|---|---|
-| `text_generation`, `chat` | yes (tokenizer chat template, plain transcript fallback) | yes |
-| `streaming` | yes (`transformers.TextIteratorStreamer`) | yes (SSE) |
-| `stop_sequences` | no | per model, opt-in via configuration |
-| `seed`, `top_k` | yes | no (rejected, not dropped) |
-| `structured_output` | no | per model, opt-in; JSON object only (`json_schema` rejected) |
-| `tool_calling` | no | per model, opt-in via configuration (also gates tool history) |
-| `message_names` | no | per model, opt-in via configuration |
-| `penalties` | no | no (Colibri refuses token penalties) |
-| `model_loading` | yes | no (the Colibri process owns its model) |
-| `reasoning` | no | per model, opt-in via configuration and surfaced only on request |
-| `logprobs` | no | per model, opt-in via configuration; bounded to 64 tokens × 8 alternatives |
+| Capability | AirLLM | Colibri | OpenAI-compatible |
+|---|---|---|---|
+| `text_generation`, `chat` | yes (tokenizer chat template, plain transcript fallback) | yes | yes |
+| `streaming` | yes (`transformers.TextIteratorStreamer`) | yes (SSE) | yes (SSE) |
+| `stop_sequences` | no | per model, opt-in via configuration | yes (a model may reject) |
+| `seed`, `top_k` | yes | no (rejected, not dropped) | seed yes; `top_k` rejected |
+| `structured_output` | no | per model, opt-in; JSON object only (`json_schema` rejected) | yes; `json_object` and `json_schema` |
+| `tool_calling` | no | per model, opt-in via configuration (also gates tool history) | yes, non-streaming only |
+| `message_names` | no | per model, opt-in via configuration | no (rejected) |
+| `penalties` | no | no (Colibri refuses token penalties) | yes (a model may reject) |
+| `model_loading` | yes | no (the Colibri process owns its model) | no (the provider owns its models) |
+| `reasoning` | no | per model, opt-in via configuration and surfaced only on request | no (rejected) |
+| `logprobs` | no | per model, opt-in via configuration; bounded to 64 tokens × 8 alternatives | yes; bounded the same way |
 
 ### Wire contract for the .NET client
 
@@ -779,7 +800,9 @@ service installs `requirements-runtime.txt`; `scripts/engines.py` installs the s
 dependencies from that lock and rebuilds its venv with exact torch/transformers/
 accelerate pins, but the AirLLM package's own transitive dependencies are still
 resolved by pip. To reproduce CI's environment, install `requirements-ci.txt`
-instead of the `dev` extra. Regenerate and commit both locks after changing
+instead of the `dev` extra. The hosted OpenAI-compatible adapter is tested against an
+`httpx.MockTransport` stub that follows the documented chat API; a live call with a
+real key is not part of the suite. Regenerate and commit both locks after changing
 dependencies:
 
 ```bash
@@ -847,6 +870,11 @@ No contract, service or API change is required.
 
 ## Known limitations
 
+- **The hosted OpenAI-compatible adapter has no live validation here.** Its tests use a
+  stub transport. Behaviour the stub cannot show - `max_completion_tokens`, the
+  `json_schema` envelope, and account-specific model limits - is checked against the
+  published API contract only. Non-chat catalogue families are hidden by
+  `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS`; an operator can override the list.
 - **AirLLM live coverage is one small model on one machine.** The adapter was validated
   with `Qwen/Qwen2.5-1.5B-Instruct` via AirLLM 4.0.1, but it streams layers from disk at
   about 0.15 tokens/s here, so it is integration-only. The 0.5B model fails with a

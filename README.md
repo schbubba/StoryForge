@@ -6,8 +6,8 @@ result, and records the quality, lineage and revision history of every artifact.
 
 The application is a C#/.NET console host backed by SQLite project storage. Model
 inference runs through a separate Python service with provider-neutral contracts, so
-the same workflow can use a deterministic mock, Colibri, or AirLLM without changing
-the story pipeline.
+the same workflow can use a deterministic mock, Colibri, AirLLM or a hosted
+OpenAI-compatible API without changing the story pipeline.
 
 **Status:** M9 (media production) is complete for stills, dialogue, music, effects
 and episode assembly; generated video and a real image engine are not built. The
@@ -80,7 +80,8 @@ StoryForge.App (CLI / console host)
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
     │                              ├── AirLLM adapter (in-process library)
-    │                              └── Colibri adapter (external HTTP engine)
+    │                              ├── Colibri adapter (external HTTP engine)
+    │                              └── OpenAI-compatible adapter (hosted API, opt-in)
     └── SQLite project.db        hierarchy, story bible, canon, artifact graph
 ```
 
@@ -110,7 +111,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Media production | `episode shots`, `voice`, `music`, `sfx` and `episode assemble` into an MP4 |
 | Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
 | Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
-| Inference | Mock provider, AirLLM and Colibri adapters with capability discovery |
+| Inference | Mock provider, AirLLM, Colibri and an opt-in hosted OpenAI-compatible adapter, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 The CLI reports artifact identity, prompt versions and request provenance for every

@@ -647,14 +647,19 @@ def test_the_shipped_definitions_load() -> None:
     assert sorted(catalog.entries) == [
         ("inference", "airllm"),
         ("inference", "colibri"),
+        ("inference", "openai"),
     ]
     airllm = catalog.get("inference", "airllm")
     colibri = catalog.get("inference", "colibri")
-    assert airllm is not None and colibri is not None
+    openai = catalog.get("inference", "openai")
+    assert airllm is not None and colibri is not None and openai is not None
+    assert openai.definition.adapter == "openai-compatible"
     # In-process: no endpoint. External: one, and it is configurable.
     assert airllm.definition.endpoint is None
     assert colibri.definition.endpoint is not None
     assert colibri.definition.endpoint.configurable is True
+    assert openai.definition.endpoint is not None
+    assert openai.definition.endpoint.default.startswith("https://")
     assert {entry.definition.adapter for entry in catalog.entries.values()} <= set(
         KNOWN_ADAPTERS
     )

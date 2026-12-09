@@ -51,6 +51,14 @@ namespace InferencePlatform.Generated.Models
         public int? MaxRequestBytes { get; set; }
         /// <summary>The model_cache_ttl_seconds property</summary>
         public double? ModelCacheTtlSeconds { get; set; }
+        /// <summary>A hosted OpenAI-compatible endpoint. Off by default.</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.OpenAISettings? Openai { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.OpenAISettings Openai { get; set; }
+#endif
         /// <summary>Operator-supplied price book.Keys match a qualified ``provider:model`` id first, then a bare model id,then a ``provider:*`` wildcard. A model without an entry has no cost, whichkeeps local and unpriced deployments honest rather than defaulting to zero.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -112,6 +120,7 @@ namespace InferencePlatform.Generated.Models
                 { "expose_metrics", n => { ExposeMetrics = n.GetBoolValue(); } },
                 { "max_request_bytes", n => { MaxRequestBytes = n.GetIntValue(); } },
                 { "model_cache_ttl_seconds", n => { ModelCacheTtlSeconds = n.GetDoubleValue(); } },
+                { "openai", n => { Openai = n.GetObjectValue<global::InferencePlatform.Generated.Models.OpenAISettings>(global::InferencePlatform.Generated.Models.OpenAISettings.CreateFromDiscriminatorValue); } },
                 { "pricing", n => { Pricing = n.GetObjectValue<global::InferencePlatform.Generated.Models.PricingSettings>(global::InferencePlatform.Generated.Models.PricingSettings.CreateFromDiscriminatorValue); } },
                 { "provider_health_cache_seconds", n => { ProviderHealthCacheSeconds = n.GetDoubleValue(); } },
                 { "service_name", n => { ServiceName = n.GetStringValue(); } },
@@ -134,6 +143,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteBoolValue("expose_metrics", ExposeMetrics);
             writer.WriteIntValue("max_request_bytes", MaxRequestBytes);
             writer.WriteDoubleValue("model_cache_ttl_seconds", ModelCacheTtlSeconds);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.OpenAISettings>("openai", Openai);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.PricingSettings>("pricing", Pricing);
             writer.WriteDoubleValue("provider_health_cache_seconds", ProviderHealthCacheSeconds);
             writer.WriteStringValue("service_name", ServiceName);
