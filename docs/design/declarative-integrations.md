@@ -386,8 +386,9 @@ Declarative definitions stop at these points. Each one needs code:
 - **Streaming text formats.** SSE event shapes differ. A definition can name the
   adapter; it must not describe a parser grammar.
 - **Binary media handling.** Uploads, polling jobs and asset downloads are code.
-- **Provider quirks.** Tool-call dialects, error bodies, empty-content rules get
-  a distinct adapter id. Do not grow the YAML.
+- **Provider quirks.** Tool-call dialects, error bodies and empty-content rules
+  need code. Name a registered quirk next to the adapter, as §4 says. Do not
+  grow the YAML, and do not add a second adapter for one difference.
 - **Discovery.** SSDP, mDNS, device matching and fuzzy app-name lookup are code.
 - **Cost and rate rules.** Keep them in code until a second provider shows the
   same shape twice.
