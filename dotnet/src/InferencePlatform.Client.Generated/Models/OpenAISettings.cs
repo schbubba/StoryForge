@@ -8,7 +8,7 @@ using System;
 namespace InferencePlatform.Generated.Models
 {
     /// <summary>
-    /// A hosted OpenAI-compatible endpoint. Off by default.
+    /// A hosted or local OpenAI-compatible endpoint. Off by default.
     /// </summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class OpenAISettings : IAdditionalDataHolder, IParsable
@@ -53,6 +53,8 @@ namespace InferencePlatform.Generated.Models
 #else
         public List<string> ExcludedModelPatterns { get; set; }
 #endif
+        /// <summary>Where a provider runs. Never inferred from a URL.</summary>
+        public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
         /// <summary>The max_concurrency property</summary>
         public int? MaxConcurrency { get; set; }
         /// <summary>The request_timeout_seconds property</summary>
@@ -70,6 +72,7 @@ namespace InferencePlatform.Generated.Models
             DiscoveryTimeoutSeconds = 10.0;
             DisplayName = "OpenAI";
             Enabled = false;
+            Locality = global::InferencePlatform.Generated.Models.Locality.Cloud;
             MaxConcurrency = 8;
             RequestTimeoutSeconds = 300.0;
             VerifyTls = true;
@@ -99,6 +102,7 @@ namespace InferencePlatform.Generated.Models
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
                 { "enabled", n => { Enabled = n.GetBoolValue(); } },
                 { "excluded_model_patterns", n => { ExcludedModelPatterns = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
+                { "locality", n => { Locality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
                 { "max_concurrency", n => { MaxConcurrency = n.GetIntValue(); } },
                 { "request_timeout_seconds", n => { RequestTimeoutSeconds = n.GetDoubleValue(); } },
                 { "verify_tls", n => { VerifyTls = n.GetBoolValue(); } },
@@ -118,6 +122,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteStringValue("display_name", DisplayName);
             writer.WriteBoolValue("enabled", Enabled);
             writer.WriteCollectionOfPrimitiveValues<string>("excluded_model_patterns", ExcludedModelPatterns);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("locality", Locality);
             writer.WriteIntValue("max_concurrency", MaxConcurrency);
             writer.WriteDoubleValue("request_timeout_seconds", RequestTimeoutSeconds);
             writer.WriteBoolValue("verify_tls", VerifyTls);

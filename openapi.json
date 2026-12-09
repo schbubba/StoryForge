@@ -1781,7 +1781,7 @@
         "type": "string"
       },
       "OpenAISettings": {
-        "description": "A hosted OpenAI-compatible endpoint. Off by default.",
+        "description": "A hosted or local OpenAI-compatible endpoint. Off by default.",
         "properties": {
           "api_key": {
             "title": "Api Key",
@@ -1823,6 +1823,10 @@
             },
             "title": "Excluded Model Patterns",
             "type": "array"
+          },
+          "locality": {
+            "$ref": "#/components/schemas/Locality",
+            "default": "cloud"
           },
           "max_concurrency": {
             "default": 8,

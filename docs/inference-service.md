@@ -12,10 +12,10 @@ production state, story/character data, episode management or workflow orchestra
 **Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
 provider and model discovery, capability advertisement, basic model selection, and an
 automated test suite that needs no GPU and no inference engine. AirLLM and Colibri
-adapters are implemented against their real APIs; Colibri has been exercised against a
-live server, the hosted OpenAI-compatible adapter is exercised against a stub server
-(no key or network needed), and Colibri has been exercised against a live engine
-(see [Live engine validation](#live-engine-validation)).
+adapters are implemented against their real APIs. Colibri and the OpenAI-compatible
+adapter have been exercised against live servers (LM Studio for the latter), and the
+automated suite uses stub transports with no key or network. See
+[Live engine validation](#live-engine-validation).
 
 ## Layout
 
@@ -268,9 +268,10 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_COLIBRI_MESSAGE_NAME_CAPABLE_MODELS` | `[]` | fnmatch patterns for models whose template uses message `name` |
 | `INFERENCE_COLIBRI_VERIFY_TLS` | `true` | Verify TLS certificates for an `https://` Colibri endpoint |
 | `INFERENCE_OPENAI_ENABLED` | `false` | Register the hosted OpenAI-compatible provider |
-| `INFERENCE_OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base URL including the API version; must use `https` |
-| `INFERENCE_OPENAI_API_KEY` | unset | Bearer token for the hosted API; the provider reports unhealthy without one |
+| `INFERENCE_OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base URL including the API version; `https` is required unless the host is loopback (`127.0.0.1`, `::1`, `localhost`) |
+| `INFERENCE_OPENAI_API_KEY` | unset | Bearer token for a remote API; optional for a loopback endpoint, which sends no `Authorization` header |
 | `INFERENCE_OPENAI_DISPLAY_NAME` | `OpenAI` | Display name in provider descriptors |
+| `INFERENCE_OPENAI_LOCALITY` | `cloud` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
 | `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP and stream read timeout |
 | `INFERENCE_OPENAI_DISCOVERY_TIMEOUT_SECONDS` | `10` | Model-list timeout, also used as the health probe |
 | `INFERENCE_OPENAI_CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect timeout, capped by the shorter probe timeout |
@@ -278,10 +279,15 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_OPENAI_MAX_CONCURRENCY` | `8` | Concurrent requests this service sends to the hosted API |
 | `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS` | non-chat families | fnmatch patterns hidden from the chat catalogue (embeddings, audio, image, moderation and similar); set to `[]` to list everything |
 
-The hosted OpenAI-compatible provider is off by default because it is remote and
-metered. With a key it lists the account's models; without one it is reported as
-unhealthy and never sends a request. It does not load or unload models. Its
-definition lives in `integrations/inference/openai/`.
+The OpenAI-compatible provider is off by default because a remote endpoint is
+metered. With a key it lists the account's models. A loopback endpoint may use
+plain `http` and needs no key, so a local server such as LM Studio can be used:
+set `INFERENCE_OPENAI_ENABLED=true`,
+`INFERENCE_OPENAI_BASE_URL=http://127.0.0.1:1234/v1` and
+`INFERENCE_OPENAI_LOCALITY=local`. A remote endpoint without a key is reported as
+unhealthy and never sends a request. A key sent over plain `http` is not
+encrypted, so leave it unset unless the local server needs one. The provider does
+not load or unload models. Its definition lives in `integrations/inference/openai/`.
 
 At startup the service loads the shipped integration catalog through
 `shipped_catalog()` and validates every definition. `/v1/health` reports its content
@@ -804,10 +810,10 @@ service installs `requirements-runtime.txt`; `scripts/engines.py` installs the s
 dependencies from that lock and rebuilds its venv with exact torch/transformers/
 accelerate pins, but the AirLLM package's own transitive dependencies are still
 resolved by pip. To reproduce CI's environment, install `requirements-ci.txt`
-instead of the `dev` extra. The hosted OpenAI-compatible adapter is tested against an
-`httpx.MockTransport` stub that follows the documented chat API; a live call with a
-real key is not part of the suite. Regenerate and commit both locks after changing
-dependencies:
+instead of the `dev` extra. The OpenAI-compatible adapter is tested against an
+`httpx.MockTransport` stub that follows the documented chat API; the suite makes no
+live call. The live LM Studio run is recorded under Known limitations. Regenerate and
+commit both locks after changing dependencies:
 
 ```bash
 .venv/Scripts/python scripts/lock_requirements.py
@@ -874,10 +880,11 @@ No contract, service or API change is required.
 
 ## Known limitations
 
-- **The hosted OpenAI-compatible adapter has no live validation here.** Its tests use a
-  stub transport. Behaviour the stub cannot show - `max_completion_tokens`, the
-  `json_schema` envelope, and account-specific model limits - is checked against the
-  published API contract only. Non-chat catalogue families are hidden by
+- **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
+  A loopback `http` endpoint without a key and with `locality=local`, model
+  discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the
+  `json_schema` envelope - is checked against the stub transport and the published
+  contract only. Non-chat catalogue families are hidden by
   `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS`; an operator can override the list.
 - **AirLLM live coverage is one small model on one machine.** The adapter was validated
   with `Qwen/Qwen2.5-1.5B-Instruct` via AirLLM 4.0.1, but it streams layers from disk at
