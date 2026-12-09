@@ -259,7 +259,12 @@ public sealed record EpisodeCommandArguments(
                     outPath = value;
                     break;
                 case "--fps":
-                    if (!int.TryParse(value, out var parsedFps) || parsedFps is < 1 or > 120)
+                    if (!int.TryParse(
+                            value,
+                            System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            out var parsedFps)
+                        || parsedFps is < 1 or > 120)
                     {
                         return Help("Option '--fps' needs a whole number from 1 to 120.");
                     }
