@@ -11,7 +11,6 @@ meaning of an existing ``fake-speech`` request.
 from __future__ import annotations
 
 import base64
-import importlib.util
 import io
 import math
 import struct
@@ -27,6 +26,7 @@ from ..contracts.media import (
     MediaModality,
     MediaRequest,
 )
+from .availability import optional_engine_available
 from .base import MediaEngine
 
 #: Voices Kokoro-82M ships. An unknown id is a request error, not a guess.
@@ -70,8 +70,8 @@ DEFAULT_LOUDNESS_DBFS = -18.0
 
 
 def kokoro_available() -> bool:
-    """Whether the optional Kokoro dependency is importable in this build."""
-    return importlib.util.find_spec("kokoro") is not None
+    """Whether the optional Kokoro package provides its pipeline class."""
+    return optional_engine_available("kokoro", "kokoro", "KPipeline")
 
 
 def parse_speech_parameters(
