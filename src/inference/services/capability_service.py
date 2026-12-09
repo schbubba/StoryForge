@@ -9,7 +9,6 @@ from ..contracts.exceptions import CapabilityNotSupportedError
 from ..contracts.models import ModelInfo
 from ..contracts.responses import (
     CapabilityReport,
-    MediaEngineAvailability,
     ModelCapabilityEntry,
     ProviderCapabilityEntry,
 )
@@ -59,16 +58,11 @@ class CapabilityService:
                 )
                 for model in models
             ],
-            # Each optional engine says why it is absent, using the probe text
-            # that was logged when the catalog was built.
-            media_engines=[
-                MediaEngineAvailability(
-                    engine_id=engine_id, available=is_available, reason=reason
-                )
-                for engine_id, is_available, reason in (
-                    self._media.availability() if self._media is not None else []
-                )
-            ],
+            # One row per engine, with the reason the registry got when it
+            # decided the catalog, so no request re-runs a probe.
+            media_engines=(
+                self._media.availability() if self._media is not None else []
+            ),
         )
 
     def ensure(self, model: ModelInfo, required: Iterable[Capability]) -> None:

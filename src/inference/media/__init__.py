@@ -12,8 +12,6 @@ from .fakes import (
     FakeSoundEffectEngine,
     FakeSpeechEngine,
     FakeVideoEngine,
-    default_media_engines,
-    media_engines_and_availability,
 )
 from .hosted import DeepgramSpeechEngine, deepgram_available
 from .music import (
@@ -22,6 +20,7 @@ from .music import (
     parse_music_parameters,
     render_cue_wav,
 )
+from .registry import default_media_engines, media_catalog_and_availability
 from .service import MediaService
 from .speech import (
     KOKORO_VOICES,
@@ -49,7 +48,7 @@ __all__ = [
     "deepgram_available",
     "default_media_engines",
     "kokoro_available",
-    "media_engines_and_availability",
+    "media_catalog_and_availability",
     "normalize_rms",
     "parse_music_parameters",
     "pcm16_samples",

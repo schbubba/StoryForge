@@ -1,8 +1,8 @@
 """The explicit set of media engines this build ships.
 
-Adding an engine means adding one entry to the catalog built in
-``services/container.py``; there is no discovery, entry-point scanning or
-loading from disk. Selection is by explicit id or by a unique modality match.
+Adding an engine means adding it to the base catalog or the optional specs in
+``registry.py``; there is no discovery, entry-point scanning or loading from
+disk. Selection is by explicit id or by a unique modality match.
 """
 
 from __future__ import annotations

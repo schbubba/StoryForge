@@ -16,7 +16,7 @@ from ..media import (
     MediaEngine,
     MediaEngineCatalog,
     MediaService,
-    media_engines_and_availability,
+    media_catalog_and_availability,
 )
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
@@ -95,13 +95,14 @@ async def build_container(
     await registry.startup_all()
 
     models = ModelRegistry(registry, cache_ttl_seconds=settings.model_cache_ttl_seconds)
+    media_availability = None
     if media_engines is not None:
+        # Explicit engines are a test or embedding decision: all can run.
         media_catalog = MediaEngineCatalog(media_engines)
-        unavailable_engines: dict[str, str] = {}
     else:
-        resolved_engines, unavailable_engines = media_engines_and_availability()
+        resolved_engines, media_availability = media_catalog_and_availability()
         media_catalog = MediaEngineCatalog(resolved_engines)
-    media = MediaService(media_catalog, unavailable_engines)
+    media = MediaService(media_catalog, media_availability)
     capabilities = CapabilityService(registry, models, media)
     selection = ModelSelectionService(
         providers=registry, models=models, discovery=discovery
