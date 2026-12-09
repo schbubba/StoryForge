@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using InferencePlatform.Contracts.Models;
@@ -145,6 +146,72 @@ public sealed class PythonEpisodeRendererTests
             Assert.Equal(1, result.AudioStreams);
             Assert.Equal(1, result.SubtitleStreams);
             Assert.InRange(result.DurationSeconds, 0.9, 1.15);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Renderer_ends_the_renderer_tree_when_cancelled()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), $"storyforge-python-cancel-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var moduleRoot = Path.Combine(root, "modules");
+            var package = Path.Combine(moduleRoot, "inference");
+            Directory.CreateDirectory(Path.Combine(package, "media"));
+            await File.WriteAllTextAsync(Path.Combine(package, "__init__.py"), string.Empty);
+            await File.WriteAllTextAsync(
+                Path.Combine(package, "media", "__init__.py"), string.Empty);
+            var pidPath = Path.Combine(root, "renderer-pids.txt");
+            var script = string.Join(
+                "\n",
+                "import os",
+                "import subprocess",
+                "import sys",
+                "import time",
+                string.Empty,
+                "child = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(120)\"])",
+                $"with open({JsonSerializer.Serialize(pidPath)}, \"w\", encoding=\"utf-8\") as handle:",
+                "    handle.write(f\"{os.getpid()}\\n{child.pid}\\nready\\n\")",
+                "    handle.flush()",
+                string.Empty,
+                "time.sleep(120)",
+                string.Empty);
+            await File.WriteAllTextAsync(
+                Path.Combine(package, "media", "assembly.py"), script);
+
+            var timelinePath = Path.Combine(root, "timeline.json");
+            await File.WriteAllTextAsync(timelinePath, "{}");
+            var renderer = new PythonEpisodeRenderer(
+                PythonEpisodeRenderer.FindPython(), moduleRoot);
+            using var cancellation = new CancellationTokenSource();
+            var render = renderer.RenderAsync(
+                timelinePath, root, Path.Combine(root, "episode.mp4"), cancellation.Token);
+
+            var pidsTask = ReadProcessIdsAsync(pidPath);
+            if (await Task.WhenAny(render, pidsTask) == render)
+            {
+                await render;
+                throw new InvalidOperationException(
+                    "The fake renderer finished before it could be cancelled.");
+            }
+
+            var pids = await pidsTask;
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => render);
+
+            Assert.Equal(2, pids.Length);
+            foreach (var pid in pids)
+            {
+                Assert.True(
+                    await WaitUntilStoppedAsync(pid),
+                    $"Process {pid} was still running after the render was cancelled.");
+            }
         }
         finally
         {
@@ -447,6 +514,66 @@ public sealed class PythonEpisodeRendererTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task<int[]> ReadProcessIdsAsync(string path)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (File.Exists(path))
+            {
+                string[] lines;
+                try
+                {
+                    lines = await File.ReadAllLinesAsync(path);
+                }
+                catch (IOException)
+                {
+                    lines = Array.Empty<string>();
+                }
+
+                if (lines.Length == 3
+                    && lines[2] == "ready"
+                    && lines[0..2].All(line => int.TryParse(line, out _)))
+                {
+                    return lines[0..2].Select(int.Parse).ToArray();
+                }
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("The fake renderer did not report its process ids.");
+    }
+
+    private static async Task<bool> WaitUntilStoppedAsync(int pid)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!IsRunning(pid))
+            {
+                return true;
+            }
+
+            await Task.Delay(50);
+        }
+
+        return false;
+    }
+
+    private static bool IsRunning(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 

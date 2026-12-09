@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 
 namespace StoryForge.App.Storage.Projects;
@@ -43,6 +44,8 @@ public interface IEpisodeRenderer
 /// </summary>
 public sealed class PythonEpisodeRenderer : IEpisodeRenderer
 {
+    private const int StopTimeoutMilliseconds = 5_000;
+
     private readonly string? _pythonExecutable;
     private readonly string? _pythonPath;
 
@@ -96,9 +99,10 @@ public sealed class PythonEpisodeRenderer : IEpisodeRenderer
 
         int exitCode;
         string stderr;
+        Process? process = null;
         try
         {
-            using var process = Process.Start(start)
+            process = Process.Start(start)
                 ?? throw new EpisodeRenderException("The Python renderer did not start.");
             var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
@@ -107,6 +111,11 @@ public sealed class PythonEpisodeRenderer : IEpisodeRenderer
         }
         catch (OperationCanceledException)
         {
+            if (process is not null)
+            {
+                StopProcessTree(process);
+            }
+
             throw;
         }
         catch (EpisodeRenderException)
@@ -117,6 +126,10 @@ public sealed class PythonEpisodeRenderer : IEpisodeRenderer
         {
             throw new EpisodeRenderException(
                 $"The Python renderer could not start: {exception.Message}", exception);
+        }
+        finally
+        {
+            process?.Dispose();
         }
 
         if (exitCode != 0)
@@ -163,6 +176,78 @@ public sealed class PythonEpisodeRenderer : IEpisodeRenderer
             catch (IOException)
             {
                 // A leftover receipt does not change the render outcome.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ends the renderer and every child it started, so ffmpeg cannot keep
+    /// writing to the output after Ctrl+C. A cleanup failure must not replace
+    /// the cancellation that asked for it.
+    /// </summary>
+    private static void StopProcessTree(Process process)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            StopWindowsProcessTree(process);
+        }
+        else
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or System.ComponentModel.Win32Exception
+                or AggregateException)
+            {
+                // The renderer or one of its children had already exited.
+            }
+        }
+
+        process.WaitForExit(StopTimeoutMilliseconds);
+    }
+
+    /// <summary>
+    /// .NET ends a process before it collects the children on Windows, so a
+    /// child such as ffmpeg survives <c>Kill(entireProcessTree: true)</c>.
+    /// taskkill walks the tree before it ends anything.
+    /// </summary>
+    private static void StopWindowsProcessTree(Process process)
+    {
+        try
+        {
+            var kill = new ProcessStartInfo(System.IO.Path.Combine(
+                Environment.SystemDirectory, "taskkill.exe"))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            kill.ArgumentList.Add("/PID");
+            kill.ArgumentList.Add(process.Id.ToString(CultureInfo.InvariantCulture));
+            kill.ArgumentList.Add("/T");
+            kill.ArgumentList.Add("/F");
+            using var taskkill = Process.Start(kill);
+            taskkill?.WaitForExit(StopTimeoutMilliseconds);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or System.ComponentModel.Win32Exception)
+        {
+            // taskkill is best effort; the renderer itself is ended below.
+        }
+
+        if (!process.HasExited)
+        {
+            try
+            {
+                process.Kill();
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or System.ComponentModel.Win32Exception)
+            {
+                // The renderer exited before it could be ended.
             }
         }
     }
