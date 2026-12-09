@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from ..configuration.runtime import INFRASTRUCTURE_FIELDS, unknown_runtime_setting
 from ..configuration.settings import AirLLMSettings, ColibriSettings, PricingSettings
@@ -118,6 +118,17 @@ class ApiKeyListResponse(InferenceBaseModel):
 class ApiKeyCreateRequest(InferenceBaseModel):
     name: str = Field(min_length=1, max_length=100)
     scopes: list[ApiScope] = Field(min_length=1)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _trim_name(cls, value: object) -> object:
+        # Trim before the length rules, so surrounding space neither passes as a
+        # name nor counts against the 100-character limit.
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("API key name must not be blank")
+        return value
 
 
 class ApiKeyCreateResponse(ApiKeyView):

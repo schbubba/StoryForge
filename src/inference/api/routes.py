@@ -602,7 +602,7 @@ async def list_api_keys(
     response_model=ApiKeyCreateResponse,
     status_code=201,
     summary="Create an API key and return its token once",
-    responses=_error_responses(401, 403, 422, 500, 503),
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
 )
 async def create_api_key(
     request: ApiKeyCreateRequest,
@@ -610,7 +610,12 @@ async def create_api_key(
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> ApiKeyCreateResponse:
     store = _require_api_keys(container)
-    record, token = store.create(name=request.name, scopes=tuple(request.scopes))
+    try:
+        record, token = store.create(name=request.name, scopes=tuple(request.scopes))
+    except ValueError as error:
+        # The schema rejects a blank name first; this keeps any other store rule
+        # a client error instead of an unhandled 500.
+        raise InvalidRequestError(str(error)) from error
     logger.info("API key created", extra={"key_id": record.key_id})
     return ApiKeyCreateResponse(**_key_view(record).model_dump(), token=token)
 

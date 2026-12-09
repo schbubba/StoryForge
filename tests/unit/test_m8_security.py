@@ -481,6 +481,72 @@ def test_admin_can_create_a_key_that_works_immediately(tmp_path):
     assert all("token" not in key for key in listing["keys"])
 
 
+def test_whitespace_only_key_name_is_a_field_validation_error(tmp_path):
+    client, token, keys, _ = _admin_client(tmp_path)
+    before = len(keys.list())
+
+    with client:
+        created = client.post(
+            "/v1/admin/keys",
+            headers=_auth(token),
+            json={"name": "   ", "scopes": ["read"]},
+        )
+        after = len(keys.list())
+
+    body = created.json()
+    assert created.status_code == 422
+    assert body["error"]["code"] == "invalid_request"
+    assert body["error"]["details"]["errors"][0]["loc"] == ["body", "name"]
+    assert after == before
+
+
+def test_key_name_is_trimmed_before_the_length_check(tmp_path):
+    client, token, _, _ = _admin_client(tmp_path)
+    name = "  " + "r" * 100 + "  "
+    too_long = "  " + "r" * 101 + "  "
+
+    with client:
+        created = client.post(
+            "/v1/admin/keys",
+            headers=_auth(token),
+            json={"name": name, "scopes": ["read"]},
+        )
+        rejected = client.post(
+            "/v1/admin/keys",
+            headers=_auth(token),
+            json={"name": too_long, "scopes": ["read"]},
+        )
+
+    assert created.status_code == 201
+    assert created.json()["name"] == "r" * 100
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["details"]["errors"][0]["loc"] == [
+        "body",
+        "name",
+    ]
+
+
+def test_a_store_name_failure_is_a_client_error(tmp_path, monkeypatch):
+    client, token, keys, _ = _admin_client(tmp_path)
+
+    def fail(*, name, scopes):
+        raise ValueError("API key name must not be empty")
+
+    monkeypatch.setattr(keys, "create", fail)
+    with client:
+        created = client.post(
+            "/v1/admin/keys",
+            headers=_auth(token),
+            json={"name": "reader", "scopes": ["read"]},
+        )
+
+    body = created.json()
+    assert created.status_code == 400
+    assert body["error"]["code"] == "invalid_request"
+    # The handler publishes its fixed message, not the store's internal one.
+    assert body["error"]["message"] == "The request is invalid"
+
+
 def test_config_read_redacts_secrets(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
