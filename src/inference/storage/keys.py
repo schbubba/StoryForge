@@ -1,16 +1,22 @@
 """API-key storage and token hashing.
 
-Only a SHA-256 digest is persisted. The public key id is the leading part of
-that digest, which lets authentication look up one row without exposing a
+Only a digest is persisted. Generated keys are high-entropy, so their rows keep a
+fast SHA-256 digest; the human-chosen bootstrap token uses PBKDF2-HMAC-SHA256
+with a per-record salt, and a legacy SHA-256 bootstrap row is upgraded on its
+first successful authentication. The public key id is the leading part of the
+SHA-256 digest, which lets authentication look up one row without exposing a
 separate secret. Tokens are never logged or returned after creation.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import logging
 import secrets
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -40,6 +46,54 @@ def hash_token(token: str) -> str:
 
 def key_id_for_hash(token_hash: str) -> str:
     return token_hash[:16]
+
+
+# The format is `pbkdf2_sha256$<iterations>$<salt>$<digest>`; a bare 64-character
+# hex digest is the legacy fast hash and is still accepted while it upgrades.
+_KDF = "pbkdf2_sha256"
+_KDF_ITERATIONS = 210_000
+_SALT_BYTES = 16
+# A damaged or hostile row must not be able to pin a worker for minutes.
+_MAX_STORED_ITERATIONS = 2_000_000
+
+logger = logging.getLogger(__name__)
+
+
+def _slow_hash(token: str, salt: bytes, iterations: int) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", token.encode("utf-8"), salt, iterations)
+
+
+def slow_hash_token(token: str) -> str:
+    """Hash a human-chosen token slowly, with a fresh per-record salt."""
+    salt = secrets.token_bytes(_SALT_BYTES)
+    digest = _slow_hash(token, salt, _KDF_ITERATIONS)
+    return "$".join(
+        (
+            _KDF,
+            str(_KDF_ITERATIONS),
+            base64.b64encode(salt).decode("ascii"),
+            base64.b64encode(digest).decode("ascii"),
+        )
+    )
+
+
+def verify_token(token: str, stored: str) -> bool:
+    """Check a token against a slow digest, or a legacy fast SHA-256 digest."""
+    if not stored.startswith(f"{_KDF}$"):
+        return hmac.compare_digest(stored, hash_token(token))
+    try:
+        _, encoded_iterations, encoded_salt, encoded_digest = stored.split("$")
+        iterations = int(encoded_iterations)
+        if not 1 <= iterations <= _MAX_STORED_ITERATIONS:
+            return False
+        expected = _slow_hash(token, base64.b64decode(encoded_salt), iterations)
+        return hmac.compare_digest(expected, base64.b64decode(encoded_digest))
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_slow_hash(stored: str) -> bool:
+    return stored.startswith(f"{_KDF}$")
 
 
 def _utc_now() -> datetime:
@@ -73,8 +127,8 @@ class ApiKeyStore:
     def bootstrap(self, token: str) -> ApiKeyRecord | None:
         """Seed the first admin key when the table is empty.
 
-        The operator-supplied token is hashed like any other token, so it can be
-        used immediately. A non-empty table is never modified.
+        The operator-supplied token is stored with the slow KDF, unlike a generated
+        key, so it can be used immediately. A non-empty table is never modified.
         """
         if self.count() != 0:
             return None
@@ -83,7 +137,7 @@ class ApiKeyStore:
                 "The authentication bootstrap token must be at least 16 characters",
                 details={"setting": "auth_bootstrap_token"},
             )
-        return self._insert(token=token, name="bootstrap", scopes=ALL_SCOPES)
+        return self._insert(token=token, name="bootstrap", scopes=ALL_SCOPES, slow=True)
 
     def create(self, *, name: str, scopes: tuple[ApiScope, ...]) -> tuple[ApiKeyRecord, str]:
         if not name.strip():
@@ -134,13 +188,32 @@ class ApiKeyStore:
             ).fetchone()
         if row is None:
             return None
-        if not hmac.compare_digest(str(row["token_hash"]), token_hash):
+        stored = str(row["token_hash"])
+        if not verify_token(token, stored):
             return None
         if row["revoked_at"] is not None:
             return None
         record = self._record(row)
+        if record.name == "bootstrap" and not _is_slow_hash(stored):
+            # One-time migration: the bootstrap row may predate the slow hash.
+            # It keeps working and is rewritten now that the token is known.
+            # Generated keys are high-entropy and stay on the fast path.
+            self._upgrade_hash(token, record.key_id)
         self._touch(record.key_id)
         return record
+
+    def _upgrade_hash(self, token: str, key_id: str) -> None:
+        """Rewrite a legacy fast digest after a verified login."""
+        try:
+            with self._database.connect() as connection:
+                connection.execute(
+                    "UPDATE api_keys SET token_hash = ? WHERE key_id = ?",
+                    (slow_hash_token(token), key_id),
+                )
+                connection.commit()
+        except sqlite3.Error:
+            # The login already verified; a failed rewrite must not reject it.
+            logger.warning("Could not upgrade a legacy API key hash", exc_info=True)
 
     def _touch(self, key_id: str) -> None:
         """Record last use at most once a minute to avoid a write per request."""
@@ -157,10 +230,12 @@ class ApiKeyStore:
             connection.commit()
 
     def _insert(
-        self, *, token: str, name: str, scopes: tuple[ApiScope, ...]
+        self, *, token: str, name: str, scopes: tuple[ApiScope, ...], slow: bool = False
     ) -> ApiKeyRecord:
-        token_hash = hash_token(token)
-        key_id = key_id_for_hash(token_hash)
+        lookup = hash_token(token)
+        token_hash = slow_hash_token(token) if slow else lookup
+        # The key id stays the fast digest prefix, so lookup never needs the KDF.
+        key_id = key_id_for_hash(lookup)
         created_at = _utc_now()
         unique_scopes = tuple(dict.fromkeys(scopes))
         with self._database.connect() as connection:
@@ -219,4 +294,6 @@ __all__ = [
     "ApiScope",
     "hash_token",
     "key_id_for_hash",
+    "slow_hash_token",
+    "verify_token",
 ]

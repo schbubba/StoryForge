@@ -297,7 +297,11 @@ default.
 
 With `INFERENCE_AUTH_ENABLED=true` and an empty key table,
 set `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) for the first start.
-The token is stored only as a SHA-256 hash and can be used as an admin Bearer token.
+The token is stored with PBKDF2-HMAC-SHA256 and a per-record salt, so a copied
+database does not allow a fast offline guess, and it can be used as an admin Bearer
+token. A bootstrap row written by an older version keeps a fast SHA-256 digest; it
+still authenticates and is upgraded to the slow hash on its next successful use.
+Generated keys are high-entropy and stay on a fast SHA-256 digest.
 Once any key exists the bootstrap value is ignored; create further keys through the
 API. If authentication is enabled and no key can be loaded, startup fails with an
 actionable error rather than exposing the service. Revoking every key locks out the

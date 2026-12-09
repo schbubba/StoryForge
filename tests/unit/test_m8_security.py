@@ -23,7 +23,12 @@ from inference.contracts.exceptions import ConfigurationError
 from inference.main import _is_loopback_bind, _is_loopback_peer, create_app
 from inference.storage.config import REDACTED_SECRET, RuntimeConfigStore
 from inference.storage.database import Database
-from inference.storage.keys import ApiKeyStore, ApiScope
+from inference.storage.keys import (
+    ApiKeyStore,
+    ApiScope,
+    hash_token,
+    key_id_for_hash,
+)
 from tests.mocks.providers import MockProvider
 from tests.support import make_settings
 
@@ -937,6 +942,71 @@ def test_bootstrap_is_ignored_once_a_key_exists(tmp_path):
     records = keys.list()
     assert [record.key_id for record in records] == [first.key_id]
     assert records[0].name == "operator"
+
+
+def test_bootstrap_token_is_stored_with_a_slow_salted_hash(tmp_path):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    keys.bootstrap("bootstrap-secret-token")
+
+    with database.connect() as connection:
+        stored = connection.execute("SELECT token_hash FROM api_keys").fetchone()[
+            "token_hash"
+        ]
+
+    # A leaked database must not allow a fast offline guess of a human token.
+    assert stored.startswith("pbkdf2_sha256$")
+    assert hash_token("bootstrap-secret-token") not in stored
+    assert keys.authenticate("bootstrap-secret-token").name == "bootstrap"
+    assert keys.authenticate("wrong-bootstrap-token") is None
+
+
+def test_a_legacy_fast_bootstrap_hash_authenticates_and_upgrades(tmp_path):
+    database = _database(tmp_path)
+    token = "legacy-bootstrap-token"
+    legacy = hash_token(token)
+    with database.connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO api_keys (key_id, name, token_hash, scopes, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                key_id_for_hash(legacy),
+                "bootstrap",
+                legacy,
+                '["admin"]',
+                "2026-12-09T00:00:00+00:00",
+            ),
+        )
+        connection.commit()
+
+    keys = ApiKeyStore(database)
+    assert keys.authenticate(token).name == "bootstrap"
+
+    with database.connect() as connection:
+        upgraded = connection.execute("SELECT token_hash FROM api_keys").fetchone()[
+            "token_hash"
+        ]
+    assert upgraded.startswith("pbkdf2_sha256$")
+    # The same token keeps working after the one-time migration.
+    assert keys.authenticate(token).name == "bootstrap"
+
+
+def test_a_generated_key_stays_on_the_fast_hash_after_authentication(tmp_path):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    _, token = keys.create(name="reader", scopes=(ApiScope.READ,))
+
+    assert keys.authenticate(token).name == "reader"
+
+    with database.connect() as connection:
+        stored = connection.execute("SELECT token_hash FROM api_keys").fetchone()[
+            "token_hash"
+        ]
+    # A generated key is high-entropy: paying the slow KDF on every request for
+    # it would be pure cost, so only the bootstrap row may migrate.
+    assert stored == hash_token(token)
 
 
 def test_keys_are_stored_as_hashes_only(tmp_path):
