@@ -24,6 +24,7 @@ from ..providers.registry import ProviderRegistry
 from ..security import AuthService
 from ..storage.config import RuntimeConfigStore
 from ..storage.keys import ApiKeyStore
+from .admission import AdmissionController
 from .capability_service import CapabilityService
 from .inference_service import InferenceService
 from .model_registry import ModelRegistry
@@ -102,7 +103,14 @@ async def build_container(
     else:
         resolved_engines, media_availability = media_catalog_and_availability()
         media_catalog = MediaEngineCatalog(resolved_engines)
-    media = MediaService(media_catalog, media_availability)
+    # Text inference and media share one controller, so one pair of settings
+    # controls the queue in front of both kinds of engine.
+    admission = AdmissionController(
+        queue_depth=settings.admission_queue_depth,
+        wait_seconds=settings.admission_wait_seconds,
+        retry_after_seconds=settings.admission_retry_after_seconds,
+    )
+    media = MediaService(media_catalog, media_availability, admission=admission)
     capabilities = CapabilityService(registry, models, media)
     selection = ModelSelectionService(
         providers=registry, models=models, discovery=discovery
@@ -114,6 +122,7 @@ async def build_container(
         capabilities=capabilities,
         metrics=metrics,
         settings=settings,
+        admission=admission,
     )
     container = ServiceContainer(
         settings=settings,

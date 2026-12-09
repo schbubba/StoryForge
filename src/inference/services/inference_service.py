@@ -131,6 +131,7 @@ class InferenceService:
         capabilities: CapabilityService,
         metrics: MetricsRegistry,
         settings: ServiceSettings,
+        admission: AdmissionController | None = None,
     ) -> None:
         self._providers = providers
         self._models = models
@@ -138,7 +139,9 @@ class InferenceService:
         self._capabilities = capabilities
         self._metrics = metrics
         self._settings = settings
-        self._admission = AdmissionController(
+        # The container passes the shared controller so media and text read one
+        # set of queue settings; building one here keeps a bare service usable.
+        self._admission = admission or AdmissionController(
             queue_depth=settings.admission_queue_depth,
             wait_seconds=settings.admission_wait_seconds,
             retry_after_seconds=settings.admission_retry_after_seconds,

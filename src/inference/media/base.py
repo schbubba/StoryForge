@@ -34,10 +34,19 @@ class MediaEngine(ABC):
     description: str = ""
     capabilities: tuple[str, ...] = ()
     modality: MediaModality
+    #: Generations this engine can run at once. A local engine that keeps one
+    #: model or pipeline resident advertises one, so admission never loads a
+    #: second copy.
+    max_concurrency: int = 1
 
     def __init__(self) -> None:
         if not self.engine_id:
             raise ConfigurationError("Media engines must define a non-empty engine_id")
+        if self.max_concurrency < 1:
+            raise ConfigurationError(
+                f"Media engine '{self.engine_id}' must advertise a max_concurrency "
+                "of at least 1"
+            )
         if not self.model_id or not self.licence:
             raise ConfigurationError(
                 f"Media engine '{self.engine_id}' must declare model_id and licence"

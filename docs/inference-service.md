@@ -722,16 +722,26 @@ that exist on more than one provider are reported as ambiguous rather than guess
 Both engines serve one generation at a time, which is what they advertise through
 `max_concurrency`. `InferenceService` enforces that advertisement with one gate per
 provider, so the service cannot pile requests onto an engine whose own queue it does
-not control:
+not control. `MediaService` enforces the same bound in front of every media engine,
+using the `max_concurrency` the engine advertises (one for a local engine that keeps
+one model or pipeline resident):
 
-- Capacity is the provider's advertised `max_concurrency`, read when its gate is
-  created.
+- Capacity is the provider's or engine's advertised `max_concurrency`, read when its
+  gate is created.
 - At most `INFERENCE_ADMISSION_QUEUE_DEPTH` requests wait for a slot, and a waiter
   gives up after `INFERENCE_ADMISSION_WAIT_SECONDS`.
 - A rejected request receives `429` `admission_rejected` with a `Retry-After` header and
   `details.reason` of `queue_full` or `wait_timeout`, instead of timing out behind a
   generation that may run for minutes.
 - A stream holds its slot until its last frame or until the client disconnects.
+- A media request holds the engine's slot for the whole generation, so a busy local
+  engine cannot load a second pipeline; it waits within the same queue or gets the
+  same `429` `admission_rejected` with `details.engine_id` naming the engine. An
+  unknown engine is still a `404` before any slot is taken. The hosted
+  `deepgram-aura-2` engine also advertises one slot: this service does not know the
+  provider's quota, so it never opens more than one request per engine process.
+- Text inference and media engines have separate gates, so a busy media engine never
+  blocks a text request.
 
 ## Request limits
 
@@ -776,8 +786,9 @@ Covered without a GPU or any inference engine:
 - provider construction and discovery failure isolation
 - model discovery, caching/refresh, qualified and ambiguous references
 - capability aggregation and enforcement
-- admission control: capacity from the provider, bounded queue, wait timeout, and
-  `429` + `Retry-After` over HTTP for both inference endpoints
+- admission control: capacity from the provider or media engine, bounded queue, wait
+  timeout, and `429` + `Retry-After` over HTTP for both inference endpoints and for
+  media generation
 - request limits: body size including chunked uploads, message count, content length,
   and the `request_id`/`trace_id` bounds
 - normal inference and streaming (metadata/delta/done, usage, finish reasons)

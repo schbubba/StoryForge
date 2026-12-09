@@ -10,6 +10,7 @@ from inference.contracts.exceptions import AdmissionRejectedError
 from inference.main import create_app
 from inference.services.admission import AdmissionController
 from inference.services.container import build_container
+from tests.mocks.media import BlockingImageEngine
 from tests.mocks.providers import MockProvider
 from tests.support import make_settings
 
@@ -37,6 +38,24 @@ class WiderEngineProvider(MockProvider):
 
 def _message(content: str = "hi") -> dict:
     return {"role": "user", "content": content}
+
+
+def _media_payload(engine: str) -> dict:
+    return {
+        "modality": "image",
+        "prompt": "Mara waits at the switchboard.",
+        "inputs": [
+            {
+                "artifact_id": "episode-1:scene-1",
+                "version": 1,
+                "artifact_type": "scene",
+                "content_hash": "a" * 64,
+            }
+        ],
+        "engine": engine,
+        "width": 640,
+        "height": 360,
+    }
 
 
 @pytest.mark.asyncio
@@ -133,6 +152,96 @@ async def test_busy_engine_returns_429_with_retry_after_for_both_endpoints():
             admitted = await asyncio.wait_for(first, timeout=2.0)
             assert admitted.status_code == 200
             assert admitted.json()["output"]["text"] == "mock[mock-7b]: hi"
+    finally:
+        await container.aclose()
+
+
+@pytest.mark.asyncio
+async def test_media_generation_uses_the_engine_advertised_capacity():
+    controller = AdmissionController(
+        queue_depth=0, wait_seconds=1.0, retry_after_seconds=1.0
+    )
+
+    first = await controller.admit_media_engine("dual-image", 2)
+    second = await controller.admit_media_engine("dual-image", 2)
+    with pytest.raises(AdmissionRejectedError) as excinfo:
+        await controller.admit_media_engine("dual-image", 2)
+    assert "media engine 'dual-image'" in excinfo.value.message
+    assert "max_concurrency=2" in excinfo.value.message
+    assert excinfo.value.details["engine_id"] == "dual-image"
+    assert excinfo.value.details["reason"] == "queue_full"
+
+    first.release()
+    second.release()
+
+
+@pytest.mark.asyncio
+async def test_a_queued_media_request_is_admitted_after_a_release():
+    controller = AdmissionController(
+        queue_depth=1, wait_seconds=5.0, retry_after_seconds=1.0
+    )
+    first = await controller.admit_media_engine("blocking-image", 1)
+
+    waiter = asyncio.create_task(controller.admit_media_engine("blocking-image", 1))
+    await asyncio.sleep(0.01)  # let the waiter take the only queue slot
+
+    first.release()
+    second = await asyncio.wait_for(waiter, timeout=1.0)
+    second.release()
+
+
+@pytest.mark.asyncio
+async def test_a_media_waiter_gives_up_with_the_engine_named():
+    controller = AdmissionController(
+        queue_depth=1, wait_seconds=0.05, retry_after_seconds=2.0
+    )
+    lease = await controller.admit_media_engine("blocking-image", 1)
+    try:
+        with pytest.raises(AdmissionRejectedError) as excinfo:
+            await controller.admit_media_engine("blocking-image", 1)
+    finally:
+        lease.release()
+
+    assert excinfo.value.details["reason"] == "wait_timeout"
+    assert excinfo.value.details["engine_id"] == "blocking-image"
+    assert excinfo.value.retry_after_seconds == 2.0
+
+
+@pytest.mark.asyncio
+async def test_a_busy_media_engine_returns_429_with_retry_after():
+    engine = BlockingImageEngine()
+    settings = make_settings(
+        admission_queue_depth=0,
+        admission_wait_seconds=1.0,
+        admission_retry_after_seconds=7.0,
+    )
+    container = await build_container(settings, [], media_engines=[engine])
+    app = create_app(settings, [], media_engines=[engine])
+    app.state.container = container
+    payload = _media_payload("blocking-image")
+
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            first = asyncio.create_task(
+                client.post("/v1/media/generate", json=payload)
+            )
+            await asyncio.wait_for(engine.entered.wait(), timeout=2.0)
+
+            busy = await client.post("/v1/media/generate", json=payload)
+            assert busy.status_code == 429
+            assert busy.headers["retry-after"] == "7"
+            error = busy.json()["error"]
+            assert error["code"] == "admission_rejected"
+            assert error["details"]["reason"] == "queue_full"
+            assert error["details"]["engine_id"] == "blocking-image"
+
+            engine.released.set()
+            admitted = await asyncio.wait_for(first, timeout=2.0)
+            assert admitted.status_code == 200
+            assert admitted.json()["provenance"]["engine_id"] == "blocking-image"
     finally:
         await container.aclose()
 
