@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from inference.contracts.exceptions import (
+    AdmissionRejectedError,
+    ConfigurationError,
     InvalidRequestError,
     MediaEngineNotFoundError,
     MediaGenerationFailedError,
@@ -35,9 +37,21 @@ from inference.media import (
     MediaService,
     default_media_engines,
 )
+from inference.services.admission import AdmissionController
+from tests.mocks.media import BlockingImageEngine
 from tests.support import make_settings
 
 HASH = "a" * 64
+
+
+def _service(engines) -> MediaService:
+    """A service with a zero-depth gate, so a leaked slot is visible."""
+    return MediaService(
+        MediaEngineCatalog(engines),
+        admission=AdmissionController(
+            queue_depth=0, wait_seconds=1.0, retry_after_seconds=1.0
+        ),
+    )
 
 
 def scene_input() -> MediaInput:
@@ -205,8 +219,29 @@ def test_fake_engines_are_deterministic_and_match_their_modality():
         assert len(base64.b64decode(artifact.content_base64)) == artifact.byte_length
 
 
+def test_every_shipped_engine_advertises_a_concurrency_of_at_least_one():
+    engines = default_media_engines()
+    assert engines
+    assert all(engine.max_concurrency >= 1 for engine in engines)
+
+    class ZeroConcurrency(MediaEngine):
+        engine_id = "zero-image"
+        display_name = "Zero image"
+        version = "1.0.0"
+        model_id = "zero-v1"
+        licence = "none"
+        modality = MediaModality.IMAGE
+        max_concurrency = 0
+
+        async def generate(self, request: MediaRequest):
+            return []
+
+    with pytest.raises(ConfigurationError):
+        ZeroConcurrency()
+
+
 def test_service_records_complete_provenance():
-    service = MediaService(MediaEngineCatalog(default_media_engines()))
+    service = _service(default_media_engines())
     request = media_request(
         MediaModality.SPEECH,
         text="Mara: hello",
@@ -244,7 +279,7 @@ class FailingImageEngine(MediaEngine):
 
 
 def test_service_wraps_engine_failures_as_typed_errors():
-    service = MediaService(MediaEngineCatalog([FailingImageEngine()]))
+    service = _service([FailingImageEngine()])
 
     with pytest.raises(MediaGenerationFailedError) as error:
         asyncio.run(service.generate(media_request(MediaModality.IMAGE, engine="failing-image")))
@@ -252,6 +287,57 @@ def test_service_wraps_engine_failures_as_typed_errors():
     assert error.value.http_status == 502
     assert error.value.code == "media_generation_failed"
     assert error.value.details["engine_id"] == "failing-image"
+
+
+def test_service_releases_its_slot_after_success_and_failure():
+    speech = media_request(
+        MediaModality.SPEECH,
+        engine="fake-speech",
+        text="Mara: hello",
+        voice_id="af_heart",
+        duration_seconds=1.5,
+    )
+    # The gate has no queue, so a leaked slot would reject the second call.
+    service = _service(default_media_engines())
+    for _ in range(2):
+        response = asyncio.run(service.generate(speech))
+        assert response.status.value == "succeeded"
+
+    failing = _service([FailingImageEngine()])
+    for _ in range(2):
+        with pytest.raises(MediaGenerationFailedError):
+            asyncio.run(
+                failing.generate(media_request(MediaModality.IMAGE, engine="failing-image"))
+            )
+
+
+def test_service_admits_up_to_the_engine_advertised_concurrency():
+    engine = BlockingImageEngine(max_concurrency=2)
+    service = _service([engine])
+    request = media_request(
+        MediaModality.IMAGE, engine="blocking-image", width=640, height=360
+    )
+
+    async def scenario():
+        in_flight = [asyncio.create_task(service.generate(request)) for _ in range(2)]
+
+        # A hardcoded capacity of one would never admit the second generation.
+        await asyncio.wait_for(engine.full.wait(), timeout=2.0)
+
+        with pytest.raises(AdmissionRejectedError) as error:
+            await service.generate(request)
+        assert error.value.http_status == 429
+        assert error.value.details["engine_id"] == "blocking-image"
+
+        engine.released.set()
+        responses = await asyncio.gather(*in_flight)
+        assert [response.status.value for response in responses] == [
+            "succeeded",
+            "succeeded",
+        ]
+        assert engine.peak == 2
+
+    asyncio.run(scenario())
 
 
 def _client(media_engines=None) -> TestClient:

@@ -46,6 +46,7 @@ namespace InferencePlatform.Generated.V1.Media.Generate
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 404 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 413 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 422 status code</exception>
+        /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 429 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 500 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 502 status code</exception>
         /// <exception cref="global::InferencePlatform.Generated.Models.ErrorResponse">When receiving a 503 status code</exception>
@@ -68,6 +69,7 @@ namespace InferencePlatform.Generated.V1.Media.Generate
                 { "404", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "413", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "422", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
+                { "429", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "500", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "502", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },
                 { "503", global::InferencePlatform.Generated.Models.ErrorResponse.CreateFromDiscriminatorValue },

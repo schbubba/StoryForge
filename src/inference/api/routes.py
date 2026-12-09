@@ -306,7 +306,7 @@ async def infer(
     "/media/generate",
     response_model=MediaResponse,
     summary="Generate an image, speech, music, effect or video asset",
-    responses=_error_responses(400, 401, 403, 404, 413, 422, 500, 502, 503),
+    responses=_error_responses(400, 401, 403, 404, 413, 422, 429, 500, 502, 503),
 )
 async def generate_media(
     request: MediaRequest,

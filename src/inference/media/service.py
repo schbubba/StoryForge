@@ -1,11 +1,12 @@
-"""Media generation service: resolve an engine, run it, wrap the output.
+"""Media generation service: resolve an engine, admit it, run it, wrap the output.
 
-The service owns validation and provenance. Engines only produce bytes.
+The service owns validation, admission and provenance. Engines only produce bytes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
@@ -22,14 +23,21 @@ from ..contracts.responses import MediaEngineAvailability
 from .base import MediaEngine
 from .catalog import MediaEngineCatalog
 
+if TYPE_CHECKING:  # services re-exports the capability service, so importing it
+    from ..services.admission import AdmissionController  # at runtime would cycle
+
 
 class MediaService:
     def __init__(
         self,
         engines: MediaEngineCatalog,
         availability: Sequence[MediaEngineAvailability] | None = None,
+        *,
+        admission: AdmissionController,
     ) -> None:
         self.engines = engines
+        #: One gate per engine, shared with text inference's queue settings.
+        self._admission = admission
         #: Every engine this build ships, including optional ones it cannot run.
         rows = (
             availability
@@ -51,7 +59,21 @@ class MediaService:
         return [row.model_copy() for row in self._availability]
 
     async def generate(self, request: MediaRequest) -> MediaResponse:
+        """Generate one response, holding one of the engine's slots throughout.
+
+        An unknown engine is a 404 before any slot is taken, and a busy engine
+        answers 429 with ``Retry-After`` instead of loading another pipeline.
+        """
         engine = self.engines.resolve(request)
+        lease = await self._admission.admit_media_engine(
+            engine.engine_id, engine.max_concurrency
+        )
+        try:
+            return await self._run(engine, request)
+        finally:
+            lease.release()
+
+    async def _run(self, engine: MediaEngine, request: MediaRequest) -> MediaResponse:
         started_at = utc_now()
         try:
             artifacts = list(await engine.generate(request))
