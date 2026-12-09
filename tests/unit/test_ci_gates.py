@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
@@ -26,6 +28,15 @@ def _job(name: str) -> str:
             break
         body.append(line)
     return "\n".join(body)
+
+
+def test_the_workflow_parses_as_yaml() -> None:
+    # A malformed scalar makes GitHub fail the whole run at startup, before any
+    # job exists, so no named check reports and the cause is easy to miss.
+    document = yaml.safe_load(CI.read_text(encoding="utf-8"))
+
+    assert isinstance(document, dict)
+    assert document["jobs"]
 
 
 def test_ci_lints_the_same_trees_the_repository_lints() -> None:
