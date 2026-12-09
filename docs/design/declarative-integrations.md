@@ -1,6 +1,10 @@
 # Declarative integration catalog
 
-Status: design proposal for issue #263. Nothing is implemented.
+Status: the catalog, its check and one hosted adapter are implemented (steps 1-3
+of §11, plus the first adapter of step 4). The service does not load the catalog
+yet; §6 describes that step as the design, not as behaviour. A second hosted
+adapter is not decided. §12 records two cases from shipped code and three
+decisions.
 
 Source of the pattern: the StrangeWave Conductor application
 (`schbubba/strangewave-conductor`). That application already runs device
@@ -67,10 +71,16 @@ keeps the shape and removes that repetition.
 ```
 integrations/
   inference/
-    openai-compatible/
+    airllm/
       integration.yaml
       README.md
-  media/
+    colibri/
+      integration.yaml
+      README.md
+    openai/
+      integration.yaml
+      README.md
+  media/            # planned (§8); no media definition ships yet
     openai-images/
       integration.yaml
       README.md
@@ -89,9 +99,9 @@ Rules:
 Install layout:
 
 - Shipped definitions are authored in the repository `integrations/` directory
-  and ship inside the wheel as `inference/integrations/catalog`. The code reads
-  them through `inference.integrations.shipped_catalog()`; in a source checkout
-  that function resolves to the repository directory.
+  and ship inside the wheel as `inference/integrations/catalog`.
+  `inference.integrations.shipped_catalog()` returns the installed directory; in
+  a source checkout it resolves to the repository directory.
 - A user override directory (`%APPDATA%\StoryForge\integrations` on Windows,
   `~/.config/storyforge/integrations` elsewhere) is read after the shipped
   directory. An override replaces a definition with the same `kind`, `id` and
@@ -226,8 +236,9 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - usage and token counts;
 - reasoning metadata.
 
-The Python service has two local engine adapters (`airllm`, `colibri`). It has
-no hosted inference adapter. The first adapter in §11 would add one.
+The Python service has two local engine adapters (`airllm`, `colibri`) and one
+hosted adapter (`openai-compatible`, shipped as `openai`). Step 4 of §11 added
+the hosted one; a second hosted adapter is not decided.
 
 ### Media
 
@@ -340,8 +351,9 @@ unsupported:
     reason: The chat contract has no video request.
 ```
 
-The C# client does not change. The Python side needs one new adapter for this
-definition; §11 places it after the schema and the catalog exist.
+The C# client does not change. The `openai-compatible` adapter implements this
+definition. The shipped `openai` definition uses the same adapter with its own
+id and unsupported list.
 
 ### Media: image generation over REST
 
@@ -436,3 +448,109 @@ not YAML.
 4. Add one adapter for one hosted provider, and only then decide about a second.
 
 This keeps the first change small and proves the schema against real providers.
+
+## 12. Questions the first providers settled
+
+§3 left five questions open. Two have a real case in the shipped adapters:
+models are discovered, not listed in a definition (§12.2), and failures are
+mapped and surfaced (§12.3). Three are decisions that the schema and the
+current code force now, before a second case exists. Each entry names the case
+and the decision, plus an assumption or a reopen condition where one exists. A
+later provider can reopen any decision with a case that breaks it.
+
+### 12.1 Capability states
+
+Observation. The `openai` definition declares `tools` and `structured_output` for the
+integration, not for each model. The adapter claims both for every chat model,
+and the stub tests assert that claim. No live model has rejected one yet. Before
+its first model list, the provider advertises no capabilities at all.
+
+Decision. Two states stay. A capability flag is a claim about the adapter and
+the definition: `true` means the adapter can send the feature, and a missing
+flag means it cannot. "Unknown" is not a third YAML state. Model-level
+differences are model data, not definition data; §12.2 covers them.
+
+Assumption. A model that rejects a declared feature returns its own error, and
+the caller sees it. The service does not retry with the feature removed.
+
+Reopen when. One model's support changes at run time for the same provider and
+model id, for example by plan or region, so a boolean cannot describe it.
+
+### 12.2 Models and model metadata
+
+Case. `openai` and `colibri` discover models from `GET /models`. Neither
+definition lists a model. The OpenAI list contains non-chat entries, and the
+operator hides them with `excluded_model_patterns`, a setting, not a
+definition field.
+
+Decision. A definition never enumerates models. It names the discovery
+capability (`list_models`), and the adapter turns the provider list into
+`ModelInfo`. A `config` default, such as the media example's model, is adapter
+input and not a catalog entry. Each adapter maps only the fields it
+understands: OpenAI maps id, family and context window; Colibri also maps
+display name and max output tokens; both keep unread fields in
+`ModelInfo.metadata.raw`. The non-chat denylist stays an operator setting
+because it is deployment policy, not provider identity.
+
+Consequence. The catalog and its hash do not change when a provider adds or
+removes a model. The registry serves cached models until its TTL ends, and a
+failed refresh keeps the previous set. A stale model list is normal operation,
+not a catalog error.
+
+Reopen when. A second provider exposes the same richer metadata (price,
+modality, limits) and a caller must choose a model before a list request.
+
+### 12.3 Failure behaviour
+
+Case. `openai-compatible` maps 401 and 403 to an authentication error, 429 to
+a resource error, 400 `context_length_exceeded` to a context error, other 4xx
+to an invalid request, 503 and 504 to unavailable and timeout, and the rest to
+an execution error. An in-stream `error` frame, a refusal and a malformed SSE
+frame each raise. A generation is never retried.
+
+Decision.
+
+- The service retries no generation. A retry can repeat cost and side effects,
+  and the caller can decide. Discovery and health probes may be repeated
+  because they have no side effect; no retry exists today.
+- A provider error keeps its class and bounded message. The adapter does not
+  downgrade it to an empty success.
+- Closing the consumer must close the provider stream. The service releases
+  the admission slot in `finally`, and a test covers that release. No test yet
+  proves that a hosted HTTP stream closes, so treat that half as a rule, not as
+  verified behaviour.
+- A stream that ends without a finish reason ends with `finish_reason: null` in
+  the `done` event. The caller must treat that as incomplete, not as `stop`.
+- A refusal is a real answer and is surfaced as an error, because the shared
+  contract has no refusal field.
+
+### 12.4 Response validation against `returns`
+
+Case. `returns` appears only in the media example (§8), and no media adapter
+is built. The inference adapters validate the fields they read (`choices`,
+`message`, tool calls, usage) and fail on a shape they cannot map. This is a
+decision for the first media adapter, not a tested case.
+
+Decision. `returns` names the provider fields an adapter maps into the
+contract. It is a mapping declaration, not a JSON Schema, and it does not make
+the adapter validate every field the provider sends. The adapter validates the
+fields it reads and fails on a shape it cannot map. An unreadable required
+field is an error; an extra field is not.
+
+Reopen when. A media adapter exists and two providers return the same asset in
+different envelopes, so `returns` needs a shape, not only a name.
+
+### 12.5 One provider, more than one protocol or API version
+
+Case. OpenAI serves both `chat/completions` and a newer responses API. We carry
+only the chat contract, in one definition with `protocol: sse`. No provider yet
+forces two protocols in one entry, so this is a decision, not a tested case.
+
+Decision. One definition is one adapter, one protocol and one integration
+version. A second API from the same vendor is a second definition with its own
+`id` (for example `openai-responses`), its own capabilities and its own
+version. The user override directory can replace one without the other. The
+catalog does not gain a `protocols` list or a `protocol` union.
+
+Reopen when. The app must show one provider row that spans two APIs, or an
+operator must configure credentials once for both.
