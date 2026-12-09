@@ -154,7 +154,10 @@ class ColibriProvider(InferenceProvider):
         self,
         settings: ColibriSettings,
         client: ColibriHTTPClient | None = None,
+        *,
+        provider_id: str = "colibri",
     ) -> None:
+        self.provider_id = provider_id
         self._settings = settings
         self._locality = settings.locality
         self.display_name = settings.display_name

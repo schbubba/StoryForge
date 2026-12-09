@@ -166,9 +166,13 @@ class OpenAICompatibleProvider(InferenceProvider):
         self,
         settings: OpenAISettings,
         client: OpenAIHTTPClient | None = None,
+        *,
+        provider_id: str | None = None,
     ) -> None:
         self._settings = settings
         self.display_name = settings.display_name
+        if provider_id:
+            self.provider_id = provider_id
         self._client = client or OpenAIHTTPClient(
             base_url=settings.base_url,
             api_key=settings.api_key,
@@ -351,7 +355,7 @@ class OpenAICompatibleProvider(InferenceProvider):
             ),
             format="provider-managed",
             metadata={
-                "engine": "openai",
+                "engine": self.provider_id,
                 "owned_by": entry.get("owned_by"),
                 "created": entry.get("created"),
                 "raw": {key: value for key, value in entry.items() if key not in known},
@@ -656,7 +660,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         finish = _map_finish(choice.get("finish_reason")) or FinishReason.UNKNOWN
         usage = _parse_usage(body.get("usage")) or Usage()
         metadata: dict[str, Any] = {
-            "engine": "openai",
+            "engine": self.provider_id,
             "finish_reason_raw": choice.get("finish_reason"),
             "usage_reported_by_provider": body.get("usage") is not None,
         }

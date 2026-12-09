@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from ..configuration.settings import ServiceSettings
 from ..contracts.models import ModelInfo, ProviderInfo
 from ..contracts.requests import LoadModelOptions
+from ..integrations.loader import IntegrationCatalog
 from ..media import (
     MediaEngine,
     MediaEngineCatalog,
@@ -81,6 +82,7 @@ async def build_container(
     settings: ServiceSettings,
     providers: Sequence[InferenceProvider] | None = None,
     *,
+    catalog: IntegrationCatalog | None = None,
     media_engines: Sequence[MediaEngine] | None = None,
     config_store: RuntimeConfigStore | None = None,
     api_keys: ApiKeyStore | None = None,
@@ -90,7 +92,7 @@ async def build_container(
     registry = ProviderRegistry()
     discovery = ProviderDiscoveryService(settings)
 
-    resolved = list(providers) if providers is not None else discovery.build()
+    resolved = list(providers) if providers is not None else discovery.build(catalog)
     for provider in resolved:
         registry.register(provider)
     await registry.startup_all()

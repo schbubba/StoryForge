@@ -590,3 +590,30 @@ def test_a_loopback_url_does_not_make_the_provider_local():
     provider = _provider(_router, api_key=None, base_url="http://127.0.0.1:1234/v1")
 
     assert provider.locality is Locality.CLOUD
+
+
+@pytest.mark.asyncio
+async def test_a_definition_id_becomes_the_provider_id():
+    settings = OpenAISettings(
+        _env_file=None,
+        enabled=True,
+        base_url="http://127.0.0.1:1234/v1",
+        locality=Locality.LOCAL,
+    )
+    client = OpenAIHTTPClient(
+        base_url=settings.base_url,
+        api_key=None,
+        transport=httpx.MockTransport(_router),
+    )
+    provider = OpenAICompatibleProvider(
+        settings, client=client, provider_id="lmstudio"
+    )
+
+    assert provider.provider_id == "lmstudio"
+    assert provider.locality is Locality.LOCAL
+    model = await _model(provider)
+    response = await provider.infer(_request(), model)
+
+    assert model.metadata["engine"] == "lmstudio"
+    assert response.provider_id == "lmstudio"
+    assert response.metadata["engine"] == "lmstudio"
