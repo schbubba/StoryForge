@@ -12,11 +12,22 @@ differs between machines is read from the environment (or a ``.env`` file):
 from __future__ import annotations
 
 import ipaddress
+import os
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
 
 
@@ -129,6 +140,87 @@ class ColibriSettings(BaseSettings):
         if not value.startswith(("http://", "https://")):
             raise ValueError("base_url must start with http:// or https://")
         return value
+
+
+class IntegrationOverride(BaseModel):
+    """Runtime values for one catalog definition.
+
+    Read from ``INFERENCE_INTEGRATIONS_<ID>__*``. Every field is optional: an
+    unset value falls back to the legacy settings group (when the definition id
+    has one) or to the definition itself. The block covers the common provider
+    values; adapter tuning stays in the legacy group.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool | None = None
+    base_url: str | None = None
+    api_key: SecretStr | None = None
+    display_name: str | None = None
+    locality: Locality | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        value = value.strip().rstrip("/")
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("base_url must be an absolute http:// or https:// URL")
+        if "@" in parsed.netloc:
+            raise ValueError("base_url must not contain credentials")
+        if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
+            raise ValueError("base_url must use https unless the host is loopback")
+        return value
+
+    @field_validator("api_key", "display_name", "locality", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+
+INTEGRATION_ENV_PREFIX = "INFERENCE_INTEGRATIONS_"
+
+
+def integration_env_prefix(definition_id: str) -> str:
+    """The environment prefix for one definition.
+
+    Two underscores separate the id from the field, e.g.
+    ``..._LMSTUDIO__``. One underscore would make the ids ``a`` and ``a-b``
+    share a prefix (``..._A_`` matches ``..._A_B__...``).
+    """
+    return f"{INTEGRATION_ENV_PREFIX}{definition_id.replace('-', '_').upper()}__"
+
+
+def read_integration_override(
+    definition_id: str, *, environ: Mapping[str, str] | None = None
+) -> IntegrationOverride:
+    """Read and validate one definition's runtime values.
+
+    Only names under the definition's prefix are read. An unknown name is an
+    error, so a typo cannot be ignored. The error never repeats a value, because
+    one of the fields is a secret.
+    """
+    source = os.environ if environ is None else environ
+    prefix = integration_env_prefix(definition_id)
+    values = {
+        name[len(prefix) :].lower(): value
+        for name, value in source.items()
+        if name.startswith(prefix)
+    }
+    try:
+        return IntegrationOverride(**values)
+    except ValidationError as exc:
+        raise ConfigurationError(
+            f"Invalid settings for integration '{definition_id}'",
+            details={
+                "environment_prefix": prefix,
+                "variables": sorted(prefix + field.upper() for field in values),
+            },
+        ) from exc
 
 
 def _is_loopback_host(host: str | None) -> bool:

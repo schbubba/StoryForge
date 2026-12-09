@@ -212,6 +212,7 @@ def create_app(
         container: ServiceContainer = await build_container(
             effective,
             providers,
+            catalog=catalog,
             media_engines=media_engines,
             config_store=resolved_config_store,
             api_keys=resolved_api_keys,

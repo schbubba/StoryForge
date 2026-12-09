@@ -1,0 +1,348 @@
+"""Catalog-driven provider registration.
+
+One inference definition registers one provider. A new id needs no Python
+change as long as it names a known adapter; the generic
+``INFERENCE_INTEGRATIONS_<ID>__*`` block supplies its values. Existing ids keep
+their legacy settings group.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from inference.configuration.settings import ServiceSettings
+from inference.contracts import HealthReport, HealthStatus, InferenceRequest
+from inference.contracts.capabilities import ProviderCapabilities
+from inference.contracts.exceptions import ConfigurationError
+from inference.contracts.models import Locality, ModelInfo
+from inference.integrations import KNOWN_ADAPTERS, load_catalog, shipped_catalog
+from inference.providers.base import InferenceProvider
+from inference.providers.registration import resolve_provider_configs
+from inference.services.provider_discovery import ProviderDiscoveryService
+
+
+def _definition(
+    definition_id: str = "lmstudio",
+    *,
+    adapter: str = "openai-compatible",
+    endpoint: str = "http://127.0.0.1:1234/v1",
+    local: bool = True,
+) -> dict:
+    return {
+        "schemaVersion": 1,
+        "kind": "inference",
+        "id": definition_id,
+        "name": "LM Studio",
+        "description": "Local OpenAI-compatible server.",
+        "version": "1.0",
+        "adapter": adapter,
+        "protocol": "sse",
+        "endpoint": {"default": endpoint, "configurable": True, "local": local},
+        "auth": {"schemes": ["none"]},
+        "capabilities": [
+            {"id": "chat", "streaming": True},
+            {"id": "list_models", "method": "GET", "path": "v1/models"},
+        ],
+    }
+
+
+def _in_process_definition(definition_id: str = "local-engine") -> dict:
+    return {
+        "schemaVersion": 1,
+        "kind": "inference",
+        "id": definition_id,
+        "name": "Local engine",
+        "description": "Runs inside the service.",
+        "version": "1.0",
+        "adapter": "airllm",
+        "protocol": "none",
+        "auth": {"schemes": ["none"]},
+        "capabilities": [{"id": "chat", "streaming": True}],
+    }
+
+
+def _catalog(tmp_path: Path, *documents: dict):
+    for document in documents:
+        folder = tmp_path / "inference" / document["id"]
+        folder.mkdir(parents=True)
+        (folder / "integration.yaml").write_text(
+            yaml.safe_dump(document), encoding="utf-8"
+        )
+    return load_catalog(tmp_path, adapters=KNOWN_ADAPTERS)
+
+
+class _StubProvider(InferenceProvider):
+    def __init__(self, provider_id: str) -> None:
+        self.provider_id = provider_id
+        super().__init__()
+
+    def capabilities(self) -> ProviderCapabilities:
+        return ProviderCapabilities()
+
+    async def health(self) -> HealthReport:
+        return HealthReport(status=HealthStatus.UNKNOWN)
+
+    async def discover_models(self) -> list[ModelInfo]:
+        return []
+
+    async def infer(self, request: InferenceRequest, model: ModelInfo):
+        raise NotImplementedError
+
+
+def test_a_new_definition_is_disabled_and_uses_the_definition_defaults(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    (config,) = resolve_provider_configs(
+        ServiceSettings(_env_file=None), catalog, environ={}
+    )
+
+    assert config.definition_id == "lmstudio"
+    assert config.adapter == "openai-compatible"
+    assert config.enabled is False
+    assert config.base_url == "http://127.0.0.1:1234/v1"
+    assert config.display_name == "LM Studio"
+    assert config.locality is Locality.LOCAL
+    assert config.api_key is None
+
+
+def test_the_generic_block_sets_every_common_value(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+    environ = {
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true",
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "http://127.0.0.1:1234/v1/",
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "hunter2",
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__DISPLAY_NAME": "Local models",
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__LOCALITY": "local",
+    }
+
+    (config,) = resolve_provider_configs(
+        ServiceSettings(_env_file=None), catalog, environ=environ
+    )
+
+    assert config.enabled is True
+    assert config.base_url == "http://127.0.0.1:1234/v1"
+    assert config.api_key is not None
+    assert config.api_key.get_secret_value() == "hunter2"
+    assert config.display_name == "Local models"
+    assert config.locality is Locality.LOCAL
+    # The resolved config is safe to log.
+    assert "hunter2" not in repr(config)
+
+
+def test_a_hyphenated_id_has_its_own_prefix(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition("a"), _definition("a-b"))
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={
+                "INFERENCE_INTEGRATIONS_A_B__ENABLED": "true",
+                "INFERENCE_INTEGRATIONS_A__DISPLAY_NAME": "Only A",
+            },
+        )
+    }
+
+    assert configs["a-b"].enabled is True
+    assert configs["a"].enabled is False
+    assert configs["a"].display_name == "Only A"
+
+
+def test_an_invalid_override_names_the_definition_and_hides_the_value(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={
+                "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "hunter2",
+            },
+        )
+
+    assert caught.value.details["environment_prefix"] == (
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__"
+    )
+    assert "hunter2" not in str(caught.value)
+    assert "hunter2" not in repr(caught.value.details)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("INFERENCE_INTEGRATIONS_LOCAL_ENGINE__BASE_URL", "https://example.test/v1"),
+        ("INFERENCE_INTEGRATIONS_LOCAL_ENGINE__API_KEY", "secret"),
+        ("INFERENCE_INTEGRATIONS_LOCAL_ENGINE__LOCALITY", "cloud"),
+    ],
+)
+def test_an_in_process_definition_rejects_endpoint_key_and_locality(
+    tmp_path: Path, name: str, value: str
+):
+    catalog = _catalog(tmp_path, _in_process_definition())
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None), catalog, environ={name: value}
+        )
+
+    assert caught.value.details["definition"] == "local-engine"
+    assert caught.value.details["unsupported"] == [name.rsplit("__", 1)[1].lower()]
+
+
+def test_a_misspelled_definition_id_is_rejected(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_LM_STUDIO__ENABLED": "true"},
+        )
+
+    assert "LM_STUDIO" in str(caught.value)
+
+
+def test_a_remote_http_override_is_rejected(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    with pytest.raises(ConfigurationError):
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={
+                "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "http://10.0.0.5/v1",
+            },
+        )
+
+
+def test_an_unknown_field_is_rejected(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    with pytest.raises(ConfigurationError):
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__TIMEOUT_SECONDS": "1"},
+        )
+
+
+def test_existing_definitions_keep_their_settings_group():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    assert configs["airllm"].enabled is True
+    assert configs["airllm"].locality is Locality.LOCAL
+    assert configs["colibri"].enabled is True
+    assert configs["colibri"].base_url is None
+    assert configs["colibri"].locality is Locality.LOCAL
+    assert configs["openai"].enabled is False
+    assert configs["openai"].base_url == "https://api.openai.com/v1"
+    assert configs["openai"].display_name == "OpenAI"
+    assert configs["openai"].locality is Locality.CLOUD
+
+
+def test_the_catalog_builds_the_same_legacy_providers():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    legacy = ProviderDiscoveryService(settings).build()
+    from_catalog = ProviderDiscoveryService(settings).build(catalog, environ={})
+
+    assert [provider.provider_id for provider in legacy] == ["airllm", "colibri"]
+    assert [provider.provider_id for provider in from_catalog] == [
+        provider.provider_id for provider in legacy
+    ]
+
+
+def test_a_definition_id_becomes_the_provider_id(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    providers = ProviderDiscoveryService(ServiceSettings(_env_file=None)).build(
+        catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
+    )
+
+    assert [provider.provider_id for provider in providers] == ["lmstudio"]
+    assert providers[0].display_name == "LM Studio"
+    assert providers[0].locality is Locality.LOCAL
+
+
+def test_a_disabled_definition_is_not_built(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+    calls: list[str] = []
+
+    def factory(config, settings):
+        calls.append(config.definition_id)
+        return _StubProvider(config.definition_id)
+
+    discovery = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None),
+        adapter_factories={"openai-compatible": factory},
+    )
+
+    assert discovery.build(catalog, environ={}) == []
+    assert calls == []
+
+
+def test_a_stub_factory_registers_the_provider(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    discovery = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None),
+        adapter_factories={
+            "openai-compatible": lambda config, settings: _StubProvider(
+                config.definition_id
+            )
+        },
+    )
+
+    providers = discovery.build(
+        catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
+    )
+
+    assert [provider.provider_id for provider in providers] == ["lmstudio"]
+
+
+def test_an_adapter_without_a_factory_is_skipped_with_a_warning(
+    tmp_path: Path, caplog
+):
+    catalog = _catalog(tmp_path, _definition())
+
+    discovery = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None), adapter_factories={}
+    )
+
+    providers = discovery.build(
+        catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
+    )
+
+    assert providers == []
+    assert "No provider factory for adapter" in caplog.text
+
+
+def test_a_failing_factory_is_isolated(tmp_path: Path, caplog):
+    catalog = _catalog(tmp_path, _definition())
+
+    def factory(config, settings):
+        raise RuntimeError("bad provider")
+
+    discovery = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None),
+        adapter_factories={"openai-compatible": factory},
+    )
+
+    assert (
+        discovery.build(
+            catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
+        )
+        == []
+    )
+    assert "Provider could not be constructed" in caplog.text

@@ -1,10 +1,11 @@
 # Declarative integration catalog
 
-Status: the catalog, its check, one hosted adapter and startup loading are
-implemented (steps 1-3 of §11, plus the first adapter of step 4). The service
-loads the shipped catalog at startup and publishes its hash; it does not publish
-the full catalog list yet. A second hosted adapter is not decided. §12 records two
-cases from shipped code and three decisions.
+Status: the catalog, its check, one hosted adapter, startup loading and
+definition-driven provider registration are implemented (steps 1-3 of §11, plus
+the first adapter of step 4). The service loads the shipped catalog at startup,
+registers one provider per enabled inference definition, and publishes its hash;
+it does not publish the full catalog list yet. A second hosted adapter is not
+decided. §12 records two cases from shipped code and three decisions.
 
 Source of the pattern: the StrangeWave Conductor application
 (`schbubba/strangewave-conductor`). That application already runs device
@@ -288,6 +289,37 @@ Who loads what. One owner avoids two validators that drift:
 
 The hash is an addition to an existing health response, not a new endpoint.
 The generated C# client parses it; no screen displays it yet.
+
+### Provider registration
+
+Each enabled `kind: inference` definition registers one provider at startup:
+
+- the definition's `id` is the provider id;
+- its `adapter` selects the factory. A new definition that names a registered
+  adapter needs no Python change;
+- its `endpoint.default`, `name` and `endpoint.local` supply the default
+  address, display name and locality. An in-process definition with no endpoint
+  defaults to `local`;
+- runtime values come from `INFERENCE_INTEGRATIONS_<ID>__ENABLED`,
+  `__BASE_URL`, `__API_KEY`, `__DISPLAY_NAME` and `__LOCALITY`, where the id is
+  upper-cased and its hyphens become underscores. Two underscores separate the
+  id from the field, so the ids `a` and `a-b` cannot share a prefix. These are
+  read from the process environment, not from the `.env` file, and are not stored
+  in the runtime configuration store. An unset value falls back to the definition.
+
+A definition id that already has a legacy settings group (`airllm`, `colibri`,
+`openai`) keeps that group, so existing deployments and adapter tuning behave as
+before; the generic block overrides the values above that the adapter uses. An
+in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
+it has no address and no key. A new definition is disabled until its `__ENABLED`
+is true.
+
+An unknown adapter fails the loader. A known adapter with no factory is a
+startup warning and is skipped. A factory that raises is logged and skipped, so
+one bad provider cannot stop the service. Media definitions do not register
+inference providers in this step. Registration does not enforce
+`auth.fields[].required`: a definition describes the need, and a provider without
+its key reports unhealthy and sends no request.
 
 Versioning:
 

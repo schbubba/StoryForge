@@ -160,7 +160,17 @@ class AirLLMProvider(InferenceProvider):
     transport = "in-process"
     locality = Locality.LOCAL
 
-    def __init__(self, settings: AirLLMSettings, runtime: AirLLMRuntime | None = None) -> None:
+    def __init__(
+        self,
+        settings: AirLLMSettings,
+        runtime: AirLLMRuntime | None = None,
+        *,
+        provider_id: str = "airllm",
+        display_name: str | None = None,
+    ) -> None:
+        self.provider_id = provider_id
+        if display_name is not None:
+            self.display_name = display_name
         self._settings = settings
         self._client: AirLLMRuntime = runtime or AirLLMClient(
             device=settings.device,

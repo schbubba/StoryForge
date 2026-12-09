@@ -289,9 +289,41 @@ unhealthy and never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
 
+### Catalog-driven providers
+
+Every enabled `inference` definition in the catalog registers one provider, whose
+id is the definition id. For a new definition, its endpoint, name and
+`endpoint.local` flag supply the default address, display name and locality; the
+legacy ids keep their existing groups. Runtime values use this block:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `INFERENCE_INTEGRATIONS_<ID>__ENABLED` | `false` for a new definition | Register the provider |
+| `INFERENCE_INTEGRATIONS_<ID>__BASE_URL` | the definition endpoint | Endpoint override |
+| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` | unset | Bearer token; optional for a loopback endpoint |
+| `INFERENCE_INTEGRATIONS_<ID>__DISPLAY_NAME` | the definition `name` | Display name in descriptors |
+| `INFERENCE_INTEGRATIONS_<ID>__LOCALITY` | `local` if `endpoint.local`, else `cloud` | Deployment posture, never inferred |
+
+`<ID>` is the definition id in upper case with `-` replaced by `_`, for example
+`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED`. Two underscores separate the id from
+the field, so the ids `a` and `a-b` cannot collide. The block is read from the
+process environment, not from the `.env` file. An unknown field under the prefix
+is a startup error, so a typo cannot be ignored.
+
+The ids `airllm`, `colibri` and `openai` keep their existing settings groups and
+tuning; the generic block overrides the values above that the adapter uses. An
+in-process definition has no endpoint, so it rejects `__BASE_URL`, `__API_KEY`
+and `__LOCALITY`. A new definition is disabled until its `__ENABLED` is true. A
+definition whose adapter has no factory is skipped with a warning. A factory
+that fails is logged and skipped. The block is not stored in the runtime
+configuration store and is not part of the configuration API. Registration does
+not enforce `auth.fields[].required`; a provider without its key reports
+unhealthy and sends no request.
+
 At startup the service loads the shipped integration catalog through
-`shipped_catalog()` and validates every definition. `/v1/health` reports its content
-hash as `catalog_hash`. A bad definition stops startup with the file and field named.
+`shipped_catalog()`, validates every definition, and registers the enabled
+inference providers. `/v1/health` reports its content hash as `catalog_hash`. A
+bad definition stops startup with the file and field named.
 
 Provider health reports are cached briefly; concurrent callers still share a single
 in-flight probe when caching is disabled with `0`. Colibri health and model discovery
@@ -869,17 +901,41 @@ other account must use a pull request.
 
 ## Adding a provider
 
+### A definition for an existing adapter
+
+If the provider speaks an adapter this build already has (`airllm`, `colibri` or
+`openai-compatible`), add a definition only:
+
+1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
+   auth and capabilities.
+2. Add the README in the shape `scripts/check_integration_docs.py` expects.
+3. Set its values with the `INFERENCE_INTEGRATIONS_<ID>__*` block and enable it
+   with `__ENABLED=true`.
+
+No Python change is required. At startup the definition registers one provider
+whose id is the definition id. `openai-compatible` is the adapter for an
+OpenAI-compatible server such as LM Studio.
+
+### A new adapter
+
 1. Create `providers/<id>/` with `client.py` (the only engine-specific code) and
    `adapter.py` implementing `InferenceProvider`.
 2. Advertise capabilities truthfully per model; leave unsupported flags `False`.
-3. Add settings with an `INFERENCE_<ID>_` prefix.
-4. Add a factory and register it in `ProviderDiscoveryService.DEFAULT_FACTORIES`.
+3. Add a settings group with an `INFERENCE_<ID>_` prefix for adapter tuning.
+4. Add a factory to `src/inference/providers/registration.py` and register it in
+   `ADAPTER_FACTORIES`, keyed by the definition's `adapter` id.
 5. Add adapter tests with a fake runtime/transport.
 
 No contract, service or API change is required.
 
 ## Known limitations
 
+- **A definition-added provider shares its adapter's tuning.** The generic block
+  covers enabled, endpoint, key, display name and locality only. Timeouts, model
+  patterns, TLS and concurrency come from the adapter group (`INFERENCE_OPENAI_*`
+  for `openai-compatible`, `INFERENCE_AIRLLM_*`, `INFERENCE_COLIBRI_*`; defaults
+  unless the operator changed them), and a second provider on the same adapter
+  shares them.
 - **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
   A loopback `http` endpoint without a key and with `locality=local`, model
   discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the
