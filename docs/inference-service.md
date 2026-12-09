@@ -615,8 +615,8 @@ anonymous access.
 
 Speech is served through the same media contract. `fake-speech` is always available
 for tests and stores a deterministic WAV tone. The real local engine, `kokoro`
-(Kokoro-82M, Apache 2.0), joins the catalog only when its optional packages are
-installed:
+(Kokoro-82M, Apache 2.0), joins the catalog when its optional packages are
+installed and its `KPipeline` class imports:
 
 ```bash
 .venv/Scripts/python -m pip install kokoro soundfile
@@ -642,6 +642,14 @@ name the engine to use it.
 The optional `ace-step` music engine joins the catalog only when `diffusers`
 provides `AceStepPipeline`. A `diffusers` install without that pipeline class does
 not advertise the engine, so it is never offered as a choice that can only fail.
+
+Both optional engines ask the same availability check. When one cannot run, the
+service logs the reason once, as the catalog is built: the package is not
+installed (`INFO`), or an installed package is missing its pipeline class or a
+dependency (`WARNING`). A missing engine is then visible in the log instead of
+only as a `404` when the first request names it. The check imports an installed
+package while the catalog is built, so that import moves from the first request
+to startup.
 
 Inference request:
 

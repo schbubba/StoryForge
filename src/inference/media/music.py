@@ -23,6 +23,7 @@ from ..contracts.media import (
     MediaModality,
     MediaRequest,
 )
+from .availability import optional_engine_available
 from .base import MediaEngine
 from .speech import rms_dbfs
 
@@ -37,16 +38,8 @@ SAMPLE_RATE = 22_050
 
 
 def acestep_available() -> bool:
-    """Whether the optional ACE-Step pipeline itself is importable.
-
-    ``diffusers`` alone is not enough: an install without ``AceStepPipeline``
-    would advertise an engine that can only fail at request time.
-    """
-    try:
-        from diffusers import AceStepPipeline  # noqa: PLC0415,F401 - optional
-    except Exception:  # noqa: BLE001 - a broken optional install is unavailable
-        return False
-    return True
+    """Whether the optional ACE-Step package provides its pipeline class."""
+    return optional_engine_available("ace-step", "diffusers", "AceStepPipeline")
 
 
 def parse_music_parameters(request: MediaRequest) -> tuple[str, float, float]:
