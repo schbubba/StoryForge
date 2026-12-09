@@ -17,6 +17,7 @@ from .loader import (
     load_file,
     load_text,
 )
+from .paths import ShippedCatalogMissing, shipped_catalog
 from .validation import IntegrationLoadError
 
 __all__ = [
@@ -32,4 +33,6 @@ __all__ = [
     "load_directory",
     "load_file",
     "load_text",
+    "ShippedCatalogMissing",
+    "shipped_catalog",
 ]

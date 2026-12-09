@@ -37,6 +37,9 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/inference"]
+# The definitions are authored at the repository root and installed inside the
+# package, so a wheel can load its own catalog without the checkout.
+force-include = { "integrations" = "inference/integrations/catalog" }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

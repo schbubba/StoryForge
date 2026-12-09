@@ -19,10 +19,13 @@ from inference.integrations import (
     KNOWN_ADAPTERS,
     AdapterSpec,
     IntegrationLoadError,
+    ShippedCatalogMissing,
     load_catalog,
     load_directory,
     load_text,
+    shipped_catalog,
 )
+from inference.integrations import paths as integration_paths
 from scripts.export_integration_schema import render
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -642,8 +645,24 @@ def test_loading_never_writes_to_the_directories(tmp_path: Path) -> None:
 # -- the published schema --------------------------------------------------
 
 
+def test_shipped_catalog_is_the_authoring_directory_in_a_checkout() -> None:
+    assert shipped_catalog() == ROOT / "integrations"
+
+
+def test_shipped_catalog_fails_when_the_package_ships_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(integration_paths, "_PACKAGE_CATALOG", tmp_path / "package")
+    monkeypatch.setattr(integration_paths, "_SOURCE_CATALOG", tmp_path / "source")
+
+    with pytest.raises(ShippedCatalogMissing) as caught:
+        shipped_catalog()
+
+    assert "built without its definitions" in str(caught.value)
+
+
 def test_the_shipped_definitions_load() -> None:
-    catalog = load_catalog(ROOT / "integrations", adapters=KNOWN_ADAPTERS)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     assert sorted(catalog.entries) == [
         ("inference", "airllm"),

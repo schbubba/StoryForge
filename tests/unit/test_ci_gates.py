@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
@@ -26,6 +28,15 @@ def _job(name: str) -> str:
             break
         body.append(line)
     return "\n".join(body)
+
+
+def test_the_workflow_parses_as_yaml() -> None:
+    # A malformed scalar makes GitHub fail the whole run at startup, before any
+    # job exists, so no named check reports and the cause is easy to miss.
+    document = yaml.safe_load(CI.read_text(encoding="utf-8"))
+
+    assert isinstance(document, dict)
+    assert document["jobs"]
 
 
 def test_ci_lints_the_same_trees_the_repository_lints() -> None:
@@ -63,6 +74,10 @@ def test_ci_builds_and_smoke_installs_the_package() -> None:
     # Installing without the repository on ``sys.path`` is what proves the wheel
     # carries the package rather than tests importing the checked-out ``src``.
     assert "import inference" in job
+    # The catalog is force-included in the wheel, so the installed package must
+    # load it through the runtime path instead of falling back to the checkout.
+    # The script fails on a missing, stale or empty catalog.
+    assert 'scripts/check_shipped_catalog.py' in job
 
 
 def test_the_required_checks_keep_their_names() -> None:

@@ -234,3 +234,10 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m pip install --no-deps dist/*.whl
           "$RUNNER_TEMP/venv/bin/python" -m pip check
           "$RUNNER_TEMP/venv/bin/python" -c "import inference; from inference.main import create_app; create_app(); print(inference.__version__, inference.__file__)"
+
+      # The definitions are authored at ``integrations/`` and force-included in
+      # the wheel. Loading them from the installed package proves the runtime
+      # path points at packaged data rather than the checkout.
+      - name: Load the shipped catalog from the installed wheel
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/check_shipped_catalog.py
