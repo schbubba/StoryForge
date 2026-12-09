@@ -8,6 +8,7 @@ when a definition is wrong, so every test checks the named file and field.
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -663,6 +664,70 @@ def test_the_shipped_definitions_load() -> None:
     assert {entry.definition.adapter for entry in catalog.entries.values()} <= set(
         KNOWN_ADAPTERS
     )
+
+
+def test_the_published_schema_expresses_the_endpoint_rule() -> None:
+    schema = json.loads(render())
+    rules = [entry for entry in schema.get("allOf", []) if "if" in entry]
+
+    assert len(rules) == 1
+    rule = rules[0]
+    assert rule["if"] == {
+        "properties": {"protocol": {"const": "none"}},
+        "required": ["protocol"],
+    }
+    assert rule["then"] == {"properties": {"endpoint": {"type": "null"}}}
+    assert rule["else"] == {
+        "required": ["endpoint"],
+        "properties": {"endpoint": {"type": "object"}},
+    }
+
+
+MISSING = object()
+
+
+@pytest.mark.parametrize("protocol", ["none", "sse", "rest"])
+@pytest.mark.parametrize("endpoint", [MISSING, None, "object"])
+def test_the_published_endpoint_rule_agrees_with_the_loader(
+    protocol: str, endpoint: object
+) -> None:
+    """The published rule and the loader must accept and reject the same files."""
+    document = copy.deepcopy(
+        {"none": IN_PROCESS, "sse": INFERENCE, "rest": MEDIA}[protocol]
+    )
+    assert document["protocol"] == protocol
+    if endpoint is MISSING:
+        document.pop("endpoint", None)
+    elif endpoint is None:
+        document["endpoint"] = None
+    else:
+        document["endpoint"] = {"default": "https://api.example.com"}
+
+    try:
+        _load(document)
+    except IntegrationLoadError:
+        loader_accepts = False
+    else:
+        loader_accepts = True
+
+    rule = next(
+        entry for entry in json.loads(render())["allOf"] if "if" in entry
+    )
+    branch = (
+        rule["then"] if document["protocol"] == "none" else rule["else"]
+    )
+    schema_accepts = all(name in document for name in branch.get("required", []))
+    for name, condition in branch.get("properties", {}).items():
+        if name not in document:
+            continue
+        if condition.get("type") == "null" and document[name] is not None:
+            schema_accepts = False
+        if condition.get("type") == "object" and not isinstance(
+            document[name], dict
+        ):
+            schema_accepts = False
+
+    assert schema_accepts is loader_accepts
 
 
 def test_the_committed_json_schema_matches_the_models() -> None:
