@@ -13,17 +13,24 @@ public sealed record QaCalibrationSample(
     string? PromptVersion = null,
     IReadOnlyDictionary<string, double>? DimensionScores = null);
 
-/// <summary>Agreement and bias for one rubric dimension.</summary>
+/// <summary>
+/// One rubric dimension's judge score compared with the artifact's overall human
+/// rating. Only one overall human score is recorded, so every dimension row
+/// shares that baseline: <see cref="MeanDifferenceFromOverallHuman"/> and
+/// <see cref="MeanAbsoluteDifferenceFromOverallHuman"/> are not per-dimension
+/// human measurements, and the CLI prints them as overall-score comparisons.
+/// </summary>
 public sealed record QaCalibrationDimension(
     string Name,
     int SampleCount,
     double MeanJudge,
-    double MeanHuman,
-    double MeanDifference,
-    double MeanAbsoluteDifference,
+    double MeanOverallHuman,
+    double MeanDifferenceFromOverallHuman,
+    double MeanAbsoluteDifferenceFromOverallHuman,
     double? Correlation)
 {
-    public bool IsOptimistic => MeanDifference > 0;
+    /// <summary>True when the judge scores this dimension above the overall human rating.</summary>
+    public bool IsOptimistic => MeanDifferenceFromOverallHuman > 0;
 }
 
 /// <summary>
@@ -191,7 +198,7 @@ public sealed record QaCalibrationReport
                 .Where(sample => sample.DimensionScores?.TryGetValue(name, out _) == true)
                 .Select(sample => (
                     Judge: sample.DimensionScores![name],
-                    Human: (double)sample.HumanScore))
+                    OverallHuman: (double)sample.HumanScore))
                 .ToArray();
             if (values.Length == 0)
             {
@@ -199,16 +206,18 @@ public sealed record QaCalibrationReport
             }
 
             var judge = values.Select(value => value.Judge).ToArray();
-            var human = values.Select(value => value.Human).ToArray();
-            var differences = judge.Zip(human, (left, right) => left - right).ToArray();
+            var overallHuman = values.Select(value => value.OverallHuman).ToArray();
+            var differences = judge
+                .Zip(overallHuman, (left, right) => left - right)
+                .ToArray();
             dimensions.Add(new QaCalibrationDimension(
                 name,
                 values.Length,
                 judge.Average(),
-                human.Average(),
+                overallHuman.Average(),
                 differences.Average(),
                 differences.Average(Math.Abs),
-                Pearson(judge, human)));
+                Pearson(judge, overallHuman)));
         }
 
         return dimensions;

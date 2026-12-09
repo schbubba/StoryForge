@@ -214,9 +214,10 @@ public sealed class QaCalibrationCommand
             await output.WriteLineAsync(string.Create(
                     CultureInfo.InvariantCulture,
                     $"dimension={dimension.Name} samples={dimension.SampleCount} "
-                    + $"judge={dimension.MeanJudge:0.00} human={dimension.MeanHuman:0.00} "
-                    + $"bias={Signed(dimension.MeanDifference)} "
-                    + $"mae={dimension.MeanAbsoluteDifference:0.00} "
+                    + $"judge={dimension.MeanJudge:0.00} "
+                    + $"human-overall={dimension.MeanOverallHuman:0.00} "
+                    + $"bias-vs-overall-human={Signed(dimension.MeanDifferenceFromOverallHuman)} "
+                    + $"mae-vs-overall-human={dimension.MeanAbsoluteDifferenceFromOverallHuman:0.00} "
                     + $"correlation={Correlation(dimension.Correlation)}"))
                 .ConfigureAwait(false);
         }

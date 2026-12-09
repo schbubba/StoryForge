@@ -701,8 +701,11 @@ writes its rating into `record.json` for old drafts.
 Calibration compares the latest judge report with the human rating for the same
 content hash. `qa calibrate` prints the sample count, mean judge and human
 scores, signed bias, mean absolute difference, a 95% interval for the bias, and
-Pearson correlation. It also prints each rubric dimension against the human
-overall score. `--min-samples` defaults to 10; `meets-minimum=false` means the
+Pearson correlation. It also prints each rubric dimension against the overall
+human score, labelled `human-overall` and `bias-vs-overall-human`: only one
+overall human rating is recorded, so a dimension row is a judge-dimension
+versus overall-human comparison, not a measurement against a per-dimension
+human score. `--min-samples` defaults to 10; `meets-minimum=false` means the
 sample is not strong enough to justify routing or approval on the judge alone.
 A report whose text no longer matches its hash is skipped, and multiple
 judgments of one artifact hash count once per judge configuration. Output is
