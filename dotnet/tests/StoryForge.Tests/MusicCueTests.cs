@@ -190,7 +190,11 @@ public sealed class ProjectMusicRunnerTests
                 Assert.Equal("storyforge-fake-music-v1", cue.ModelId);
                 Assert.Equal("CC0-1.0", cue.Licence);
                 Assert.NotNull(cue.Path);
-                Assert.True(File.Exists(cue.Path), cue.Path);
+                Assert.StartsWith("media/", cue.Path);
+                Assert.True(
+                    File.Exists(MediaArtifactStore.ResolvePath(
+                        workspace.Project.Directory, cue.Path)),
+                    cue.Path);
             });
 
             var graph = await graphStore.LoadAsync();
@@ -499,6 +503,61 @@ public sealed class ProjectMusicRunnerTests
         }
 
         return inputs;
+    }
+
+    [Fact]
+    public async Task Stored_music_paths_resolve_inside_a_copied_project()
+    {
+        var root = NewRoot();
+        var moved = NewRoot();
+        try
+        {
+            var workspace = await CreateProjectAsync(root);
+            var graphStore = GraphStore(workspace);
+            await RecordScenesAsync(graphStore, ScenePlan());
+            var sheet = CueSheetBuilder.Create(ScenePlan());
+            var client = new FakeInferenceClient
+            {
+                MediaHandler = (request, _) => Task.FromResult(Success(request)),
+            };
+
+            await Runner(workspace, client)
+                .RunAsync(sheet, SceneInputs(), "episode-1", null, true, "fake-music");
+
+            Copy(workspace.Project.Directory, moved);
+            var stored = await new MusicCueStore(moved, "record-1").LoadResultsAsync();
+            Assert.NotEmpty(stored.Cues);
+            Assert.All(stored.Cues, cue =>
+            {
+                Assert.NotNull(cue.Path);
+                // No absolute root is recorded, so a copy needs no path edits.
+                Assert.False(Path.IsPathRooted(cue.Path), cue.Path);
+                Assert.DoesNotContain("..", cue.Path, StringComparison.Ordinal);
+                Assert.True(
+                    File.Exists(MediaArtifactStore.ResolvePath(moved, cue.Path)),
+                    cue.Path);
+                // The exact string assembly hands to the renderer, from the copy.
+                Assert.Equal(
+                    cue.Path, MediaArtifactStore.StoredRelativePath(moved, cue.Path));
+            });
+        }
+        finally
+        {
+            DeleteRoot(root);
+            DeleteRoot(moved);
+        }
+    }
+
+    private static void Copy(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, file);
+            var target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 
     private static async Task RecordScenesAsync(

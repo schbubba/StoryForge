@@ -124,7 +124,7 @@ public sealed class AssemblyCommand
                     cue.Id,
                     cue.SceneId,
                     record.MediaId ?? cue.Id,
-                    Relative(projectDirectory, record.Path),
+                    MediaArtifactStore.StoredRelativePath(projectDirectory, record.Path),
                     cue.StartSeconds,
                     record.DurationSeconds ?? cue.DurationSeconds,
                     cue.DuckingDb));
@@ -161,7 +161,7 @@ public sealed class AssemblyCommand
                     placement.SceneId,
                     placement.EffectId,
                     record.MediaId ?? placement.Id,
-                    Relative(projectDirectory, record.Path),
+                    MediaArtifactStore.StoredRelativePath(projectDirectory, record.Path),
                     placement.TimeSeconds,
                     duration,
                     placement.GainDb,

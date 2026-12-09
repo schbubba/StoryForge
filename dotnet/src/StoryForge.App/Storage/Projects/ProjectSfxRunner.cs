@@ -334,7 +334,8 @@ public sealed class ProjectSfxRunner
                 Engine = "library",
                 DurationSeconds = asset.DurationSeconds,
                 MediaId = storedAsset.Asset.MediaId,
-                Path = storedAsset.Path,
+                Path = MediaArtifactStore.RelativePathFor(
+                    storedAsset.Asset.MediaId, storedAsset.Asset.FileName),
                 ContentHash = hash,
             };
             return new SfxOutcome(
@@ -442,11 +443,7 @@ public sealed class ProjectSfxRunner
             Attribution = run.Result.Provenance.Attribution,
             DurationSeconds = generated.DurationSeconds,
             MediaId = generated.MediaId,
-            Path = MediaArtifactStore.PathFor(
-                _projectDirectory,
-                generated.MediaId,
-                MediaArtifactStore.AssetBaseName
-                + MediaArtifactStore.ExtensionFor(generated.MediaType)),
+            Path = MediaArtifactStore.RelativePathFor(generated.MediaId, generated.FileName),
             ContentHash = generated.ContentHash,
         };
         return new SfxOutcome(

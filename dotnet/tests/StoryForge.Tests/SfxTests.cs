@@ -297,7 +297,9 @@ public sealed class SfxRunnerTests
 
             Assert.All(result.Outcomes, outcome => Assert.Equal("placed", outcome.Status));
             var placed = result.Outcomes.Single(item => item.EffectId == "door").Record!;
-            Assert.True(File.Exists(placed.Path));
+            Assert.StartsWith("media/", placed.Path);
+            Assert.True(File.Exists(MediaArtifactStore.ResolvePath(
+                workspace.Project.Directory, placed.Path!)));
             Assert.Equal("CC-BY-4.0", placed.Licence);
             Assert.Equal("library", placed.Engine);
 
