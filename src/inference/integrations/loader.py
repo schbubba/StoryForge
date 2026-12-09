@@ -6,49 +6,33 @@ its content hash. The catalog then applies one duplicate rule: an override with
 the same kind, id and version replaces the shipped definition, and any other
 collision is an error. The loader never writes to either directory.
 
+Error text and the unknown-field walk live in ``validation.py``; this module
+holds the parsing, the rules and the catalog.
+
 The design is ``docs/design/declarative-integrations.md`` §3, §6 and §7.
 """
 
 from __future__ import annotations
 
-import difflib
 import hashlib
 import re
-import types
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Union, get_args, get_origin, get_type_hints
+from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from .definition import SCHEMA_VERSION, IntegrationDefinition
+from .validation import IntegrationLoadError, find_unknown_field, validation_error
 
 #: §2: file names are stable, so the loader reads this name and rejects others.
 DEFINITION_FILE_NAME = "integration.yaml"
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-
-#: Pydantic tags the branch it failed on at the end of a union error location.
-_UNION_TAGS = frozenset({"str", "int", "float", "bool", "list", "dict", "none", "tuple"})
-
-
-class IntegrationLoadError(ValueError):
-    """A definition broke a named rule.
-
-    The message names the file, the field and the rule, because that is the only
-    thing an operator sees when a definition is wrong.
-    """
-
-    def __init__(self, source: str, field: str, message: str) -> None:
-        self.source = source
-        self.field = field
-        self.message = message
-        location = f"{source}: {field}" if field else source
-        super().__init__(f"{location}: {message}")
 
 
 @dataclass(frozen=True)
@@ -84,9 +68,7 @@ class IntegrationCatalog:
         return self.entries.get((kind, integration_id))
 
     def for_kind(self, kind: str) -> tuple[LoadedIntegration, ...]:
-        return tuple(
-            self.entries[key] for key in sorted(self.entries) if key[0] == kind
-        )
+        return tuple(self.entries[key] for key in sorted(self.entries) if key[0] == kind)
 
     def __len__(self) -> int:
         return len(self.entries)
@@ -99,7 +81,7 @@ def load_text(
     document = _parse(text, source)
     _check_schema_version(document, source)
 
-    problem = _unknown_field(document, IntegrationDefinition, "")
+    problem = find_unknown_field(document, IntegrationDefinition, "")
     if problem is not None:
         field, message = problem
         raise IntegrationLoadError(source, field, message)
@@ -107,7 +89,7 @@ def load_text(
     try:
         definition = IntegrationDefinition.model_validate(document)
     except ValidationError as exc:
-        raise _validation_error(exc, source) from exc
+        raise validation_error(exc, source) from exc
 
     _check_rules(definition, source=source, adapters=adapters)
     return LoadedIntegration(
@@ -286,112 +268,6 @@ def _check_schema_version(document: Mapping[str, Any], source: str) -> None:
     raise IntegrationLoadError(
         source, "schemaVersion", f"must be the integer {SCHEMA_VERSION}"
     )
-
-
-def _validation_error(exc: ValidationError, source: str) -> IntegrationLoadError:
-    error = exc.errors()[0]
-    return IntegrationLoadError(
-        source, _format_location(error["loc"]), _describe_error(error)
-    )
-
-
-def _format_location(location: Sequence[Any]) -> str:
-    parts = list(location)
-    if len(parts) > 1 and isinstance(parts[-1], str) and parts[-1] in _UNION_TAGS:
-        parts.pop()
-    rendered = ""
-    for part in parts:
-        if isinstance(part, int):
-            rendered += f"[{part}]"
-        else:
-            rendered += f".{part}" if rendered else str(part)
-    return rendered
-
-
-def _describe_error(error: Mapping[str, Any]) -> str:
-    kind = error["type"]
-    context = error.get("ctx") or {}
-    if kind == "missing":
-        return "required field is missing"
-    if kind == "extra_forbidden":
-        return "unknown field"
-    if kind in {"tuple_type", "list_type"}:
-        return "must be a list"
-    if kind in {"model_type", "dict_type"}:
-        return "must be a mapping"
-    if kind == "literal_error":
-        return f"must be one of {context.get('expected', '')}"
-    if kind == "string_pattern_mismatch":
-        return f"must match {context.get('pattern', '')}"
-    if kind == "greater_than":
-        return f"must be greater than {context.get('gt', '')}"
-    return str(error["msg"]).lower()
-
-
-# -- unknown fields --------------------------------------------------------
-
-_HINTS: dict[type[BaseModel], dict[str, Any]] = {}
-
-
-def _hints(model: type[BaseModel]) -> dict[str, Any]:
-    cached = _HINTS.get(model)
-    if cached is None:
-        cached = get_type_hints(model)
-        _HINTS[model] = cached
-    return cached
-
-
-def _model_of(annotation: Any) -> type[BaseModel] | None:
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return annotation
-    # Only a union hides a model behind its annotation; a tuple does not, or the
-    # walk would treat the list of capabilities as one capability.
-    if get_origin(annotation) in (types.UnionType, Union):
-        for argument in get_args(annotation):
-            if isinstance(argument, type) and issubclass(argument, BaseModel):
-                return argument
-    return None
-
-
-def _sequence_item(annotation: Any) -> Any | None:
-    if get_origin(annotation) in (tuple, list):
-        arguments = get_args(annotation)
-        return arguments[0] if arguments else None
-    return None
-
-
-def _unknown_field(value: Any, annotation: Any, path: str) -> tuple[str, str] | None:
-    """Find the first key the schema does not declare, with a close-match hint."""
-    model = _model_of(annotation)
-    if model is not None:
-        if not isinstance(value, dict):
-            return None  # the type error is pydantic's to report
-        for key, item in value.items():
-            if key not in model.model_fields:
-                return _join(path, key), _unknown_message(key, model)
-            problem = _unknown_field(item, _hints(model)[key], _join(path, key))
-            if problem is not None:
-                return problem
-        return None
-
-    item_annotation = _sequence_item(annotation)
-    if item_annotation is not None and isinstance(value, (list, tuple)):
-        for index, item in enumerate(value):
-            problem = _unknown_field(item, item_annotation, f"{path}[{index}]")
-            if problem is not None:
-                return problem
-    return None
-
-
-def _unknown_message(key: str, model: type[BaseModel]) -> str:
-    candidates = difflib.get_close_matches(key, list(model.model_fields), n=1)
-    if candidates:
-        return f"unknown field (did you mean '{candidates[0]}'?)"
-    return "unknown field"
-
-
-def _join(path: str, key: str) -> str:
-    return f"{path}.{key}" if path else key
 
 
 # -- cross-field rules -----------------------------------------------------

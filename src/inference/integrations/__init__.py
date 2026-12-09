@@ -10,13 +10,13 @@ from .loader import (
     DEFINITION_FILE_NAME,
     AdapterSpec,
     IntegrationCatalog,
-    IntegrationLoadError,
     LoadedIntegration,
     load_catalog,
     load_directory,
     load_file,
     load_text,
 )
+from .validation import IntegrationLoadError
 
 __all__ = [
     "DEFINITION_FILE_NAME",
