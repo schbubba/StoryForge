@@ -105,7 +105,8 @@ class IntegrationDefinition(_Strict):
     adapter: str = Field(min_length=1)
     quirks: tuple[str, ...] = ()
     protocol: Literal["rest", "sse", "none"]
-    endpoint: Endpoint
+    #: Required unless the protocol is ``none``: an in-process engine has none.
+    endpoint: Endpoint | None = None
     auth: Auth
     capabilities: tuple[Capability, ...] = Field(min_length=1)
     config: tuple[ConfigField, ...] = ()

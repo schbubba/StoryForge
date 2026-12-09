@@ -5,6 +5,7 @@ the only validator, so the service, the tools and the tests agree on what a
 valid definition is. See ``docs/design/declarative-integrations.md``.
 """
 
+from .adapters import KNOWN_ADAPTERS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
 from .loader import (
     DEFINITION_FILE_NAME,
@@ -20,6 +21,7 @@ from .validation import IntegrationLoadError
 
 __all__ = [
     "DEFINITION_FILE_NAME",
+    "KNOWN_ADAPTERS",
     "SCHEMA_VERSION",
     "AdapterSpec",
     "IntegrationCatalog",
