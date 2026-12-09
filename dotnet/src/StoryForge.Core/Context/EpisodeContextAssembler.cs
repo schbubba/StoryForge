@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using StoryForge.Core.Episodes;
 using StoryForge.Core.Projects;
 using StoryForge.Core.Story;
@@ -661,8 +662,8 @@ public sealed class EpisodeContextAssembler
         StoryBible? bible = null)
     {
         var text = new StringBuilder()
-            .Append("Episode: ").Append(episode.Id)
-            .Append(" (").Append(episode.Title).Append(")\n");
+            .Append("Episode: ").Append(Inline(episode.Id))
+            .Append(" (").Append(Inline(episode.Title)).Append(")\n");
 
         var characters = requiredCharacters.Concat(supportingCharacters).ToArray();
         if (characters.Length > 0)
@@ -689,10 +690,10 @@ public sealed class EpisodeContextAssembler
             text.Append("\nCanon:\n");
             foreach (var item in canon)
             {
-                text.Append("- ").Append(item.Fact.Id).Append(": ")
-                    .Append(item.Fact.Statement).Append('\n')
-                    .Append("  subject: ").Append(item.Fact.Subject).Append('\n')
-                    .Append("  source: ").Append(item.Fact.Source).Append('\n');
+                text.Append("- ").Append(Inline(item.Fact.Id)).Append(": ")
+                    .Append(Inline(item.Fact.Statement)).Append('\n')
+                    .Append("  subject: ").Append(Inline(item.Fact.Subject)).Append('\n')
+                    .Append("  source: ").Append(Inline(item.Fact.Source)).Append('\n');
             }
         }
 
@@ -701,11 +702,11 @@ public sealed class EpisodeContextAssembler
             text.Append("\nPrior events:\n");
             foreach (var item in events)
             {
-                text.Append("- ").Append(item.LocationName)
-                    .Append(" (").Append(item.LocationId).Append("): ")
+                text.Append("- ").Append(Inline(item.LocationName))
+                    .Append(" (").Append(Inline(item.LocationId)).Append("): ")
                     .Append(item.Change.ChangedAt.ToString(
                         "O", System.Globalization.CultureInfo.InvariantCulture))
-                    .Append(": ").Append(item.Change.Summary).Append('\n');
+                    .Append(": ").Append(Inline(item.Change.Summary)).Append('\n');
             }
         }
 
@@ -714,7 +715,7 @@ public sealed class EpisodeContextAssembler
             text.Append("\nConstraints:\n");
             foreach (var item in constraints)
             {
-                text.Append("- ").Append(item.Text).Append('\n');
+                text.Append("- ").Append(Inline(item.Text)).Append('\n');
             }
         }
 
@@ -727,8 +728,8 @@ public sealed class EpisodeContextAssembler
         StoryBible? bible)
     {
         var character = item.Character;
-        text.Append("- ").Append(character.Name)
-            .Append(" (").Append(character.Id).Append(")\n");
+        text.Append("- ").Append(Inline(character.Name))
+            .Append(" (").Append(Inline(character.Id)).Append(")\n");
         AppendField(text, "appearance", character.Appearance);
         AppendField(text, "voice", character.Voice);
         AppendField(text, "personality", character.Personality);
@@ -739,11 +740,11 @@ public sealed class EpisodeContextAssembler
         {
             var target = bible?.FindCharacter(relationship.TargetCharacterId);
             text.Append("  relationship: ")
-                .Append(target?.Name ?? relationship.TargetCharacterId)
-                .Append(" (").Append(relationship.Kind).Append(')');
+                .Append(Inline(target?.Name ?? relationship.TargetCharacterId))
+                .Append(" (").Append(Inline(relationship.Kind)).Append(')');
             if (relationship.Description is not null)
             {
-                text.Append(": ").Append(relationship.Description);
+                text.Append(": ").Append(Inline(relationship.Description));
             }
 
             text.Append('\n');
@@ -772,15 +773,15 @@ public sealed class EpisodeContextAssembler
         Location location,
         StoryBible? bible)
     {
-        text.Append("- ").Append(location.Name)
-            .Append(" (").Append(location.Id).Append(")\n");
+        text.Append("- ").Append(Inline(location.Name))
+            .Append(" (").Append(Inline(location.Id)).Append(")\n");
         AppendField(text, "description", location.Description);
         AppendField(text, "layout", location.Layout);
         AppendField(text, "atmosphere", location.Atmosphere);
         AppendList(text, "props", location.Props);
         AppendList(text, "conditions", location.Conditions);
         var characters = location.CharacterIds
-            .Select(id => bible?.FindCharacter(id)?.Name ?? id)
+            .Select(id => Inline(bible?.FindCharacter(id)?.Name ?? id))
             .ToArray();
         if (characters.Length > 0)
         {
@@ -796,7 +797,7 @@ public sealed class EpisodeContextAssembler
     {
         if (!string.IsNullOrWhiteSpace(value))
         {
-            text.Append(indent).Append(label).Append(": ").Append(value).Append('\n');
+            text.Append(indent).Append(label).Append(": ").Append(Inline(value)).Append('\n');
         }
     }
 
@@ -810,7 +811,7 @@ public sealed class EpisodeContextAssembler
         if (values.Count > 0)
         {
             text.Append(indent).Append(label).Append(": ")
-                .AppendJoin(separator, values).Append('\n');
+                .AppendJoin(separator, values.Select(Inline)).Append('\n');
         }
     }
 
@@ -822,9 +823,22 @@ public sealed class EpisodeContextAssembler
         if (values.Count > 0)
         {
             text.Append("  ").Append(label).Append(": ")
-                .AppendJoin("; ", values).Append('\n');
+                .AppendJoin("; ", values.Select(Inline)).Append('\n');
         }
     }
+
+    private static readonly Regex InlinePattern = new(
+        @"(?:[\u0000-\u001F\u007F-\u009F]|[^\S ])+",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// Renders one stored value on a single line. The context is a line-oriented
+    /// prompt, so a line break or control character in a stored field would forge
+    /// a section the assembler never produced. Stored text keeps its form; only
+    /// the rendered prompt is flattened.
+    /// </summary>
+    private static string Inline(string value) =>
+        InlinePattern.Replace(value, " ").Trim();
 
     private sealed record CharacterCandidate(
         ContextCharacterItem Item,
