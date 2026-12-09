@@ -311,7 +311,12 @@ class MockProvider(InferenceProvider):
         yield StreamChunk(
             index=len(words),
             finish_reason=FinishReason.STOP,
-            usage=Usage(completion_tokens=len(words)),
+            usage=Usage(
+                prompt_tokens=_word_count(
+                    " ".join(message.content or "" for message in request.messages)
+                ),
+                completion_tokens=len(words),
+            ),
         )
 
     def resources(self) -> ResourceInfo | None:

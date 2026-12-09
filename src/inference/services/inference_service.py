@@ -210,17 +210,7 @@ class InferenceService:
 
         elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
         self._record(provider.provider_id, "infer", "success", started)
-        self._metrics.increment(
-            _TOKENS,
-            {"provider": provider.provider_id, "kind": "prompt"},
-            response.usage.prompt_tokens,
-            help_text="Tokens processed by the service, as reported or measured per provider.",
-        )
-        self._metrics.increment(
-            _TOKENS,
-            {"provider": provider.provider_id, "kind": "completion"},
-            response.usage.completion_tokens,
-        )
+        self._record_tokens(provider.provider_id, response.usage)
         update: dict[str, Any] = {
             "latency_ms": elapsed_ms,
             "request_id": request.request_id,
@@ -367,11 +357,9 @@ class InferenceService:
 
         self._record(provider.provider_id, "stream", "success", started)
         if usage is not None:
-            self._metrics.increment(
-                _TOKENS,
-                {"provider": provider.provider_id, "kind": "completion"},
-                usage.completion_tokens,
-            )
+            # Usage is reported once, in the terminal chunk, exactly as on the
+            # buffered path; a provider that omits it records nothing.
+            self._record_tokens(provider.provider_id, usage)
             usage = self._price_usage(provider, model, usage)
         yield StreamEvent(
             type=StreamEventType.DONE,
@@ -475,6 +463,20 @@ class InferenceService:
         )
 
     # -- metrics -----------------------------------------------------------
+    def _record_tokens(self, provider_id: str, usage: Usage) -> None:
+        """Count prompt and completion tokens, so both paths report the same cost."""
+        self._metrics.increment(
+            _TOKENS,
+            {"provider": provider_id, "kind": "prompt"},
+            usage.prompt_tokens,
+            help_text="Tokens processed by the service, as reported or measured per provider.",
+        )
+        self._metrics.increment(
+            _TOKENS,
+            {"provider": provider_id, "kind": "completion"},
+            usage.completion_tokens,
+        )
+
     def _record(
         self, provider_id: str, operation: str, outcome: str, started: float
     ) -> None:

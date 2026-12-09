@@ -260,3 +260,21 @@ async def test_metrics_record_requests_and_tokens():
     assert container.metrics.counter(
         "inference_tokens_total", {"provider": "mock", "kind": "completion"}
     ) > 0
+
+
+@pytest.mark.asyncio
+async def test_streaming_records_the_same_tokens_as_buffered_inference():
+    def tokens(container: ServiceContainer, kind: str) -> float:
+        return container.metrics.counter(
+            "inference_tokens_total", {"provider": "mock", "kind": kind}
+        )
+
+    streamed = await _container(MockProvider())
+    _ = [event async for event in streamed.inference.stream(_request())]
+    buffered = await _container(MockProvider())
+    await buffered.inference.infer(_request())
+
+    # A streamed request costs the same prompt tokens as a buffered one, so the
+    # metric must not depend on which endpoint the client used.
+    assert tokens(streamed, "prompt") == tokens(buffered, "prompt") == 2
+    assert tokens(streamed, "completion") == tokens(buffered, "completion") > 0
