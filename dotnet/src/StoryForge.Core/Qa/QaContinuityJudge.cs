@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Common;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.Core.Qa;
@@ -120,6 +121,14 @@ public static class QaContinuityPromptBuilder
 
     public const int MaxTokens = 1800;
 
+    /// <summary>
+    /// Builds the continuity conversation for one artifact. Every stored value
+    /// that shares a line with a label is flattened through
+    /// <see cref="PromptText.Inline"/>, so an imported brief or bible entry cannot
+    /// forge a line the template never produced. Ids stay raw: they are validated
+    /// slugs and cannot contain a line break. The artifact body is prose and is
+    /// appended unchanged.
+    /// </summary>
     public static IReadOnlyList<ChatMessage> Build(
         QaContinuityContext context,
         string text)
@@ -146,12 +155,14 @@ public static class QaContinuityPromptBuilder
             + "Do not add keys. Use an empty findings array when nothing conflicts.";
 
         var user = new StringBuilder()
-            .Append("BRIEF\nTitle: ").Append(context.Brief.Title).Append('\n')
-            .Append("Premise: ").Append(context.Brief.Premise).Append('\n');
+            .Append("BRIEF\nTitle: ").Append(PromptText.Inline(context.Brief.Title))
+            .Append('\n')
+            .Append("Premise: ").Append(PromptText.Inline(context.Brief.Premise))
+            .Append('\n');
         if (context.Brief.Constraints.Count > 0)
         {
             user.Append("Constraints: ")
-                .AppendJoin("; ", context.Brief.Constraints)
+                .AppendJoin("; ", context.Brief.Constraints.Select(PromptText.Inline))
                 .Append('\n');
         }
 
@@ -169,8 +180,8 @@ public static class QaContinuityPromptBuilder
             foreach (var fact in approved)
             {
                 user.Append("- [").Append(fact.Id).Append("] ")
-                    .Append(fact.Subject).Append(": ")
-                    .Append(fact.Statement).Append('\n');
+                    .Append(PromptText.Inline(fact.Subject)).Append(": ")
+                    .Append(PromptText.Inline(fact.Statement)).Append('\n');
             }
         }
 
@@ -184,11 +195,11 @@ public static class QaContinuityPromptBuilder
             foreach (var character in context.Bible.Characters)
             {
                 user.Append("- ").Append(character.Id).Append(": ")
-                    .Append(character.Name);
+                    .Append(PromptText.Inline(character.Name));
                 if (character.Knowledge.Count > 0)
                 {
                     user.Append("; knows: ")
-                        .AppendJoin(", ", character.Knowledge);
+                        .AppendJoin(", ", character.Knowledge.Select(PromptText.Inline));
                 }
 
                 if (context.EpisodeId is string episodeId)
@@ -197,7 +208,9 @@ public static class QaContinuityPromptBuilder
                     if (state is not null && state.State.TemporaryKnowledge.Count > 0)
                     {
                         user.Append("; temporary knowledge: ")
-                            .AppendJoin(", ", state.State.TemporaryKnowledge);
+                            .AppendJoin(
+                                ", ",
+                                state.State.TemporaryKnowledge.Select(PromptText.Inline));
                     }
                 }
 
@@ -215,10 +228,11 @@ public static class QaContinuityPromptBuilder
             foreach (var location in context.Bible.Locations)
             {
                 user.Append("- ").Append(location.Id).Append(": ")
-                    .Append(location.Name);
+                    .Append(PromptText.Inline(location.Name));
                 if (location.Props.Count > 0)
                 {
-                    user.Append("; props: ").AppendJoin(", ", location.Props);
+                    user.Append("; props: ")
+                        .AppendJoin(", ", location.Props.Select(PromptText.Inline));
                 }
 
                 user.Append('\n');
@@ -239,7 +253,8 @@ public static class QaContinuityPromptBuilder
 
         if (context.SceneProps is { Count: > 0 } props)
         {
-            user.Append("props: ").AppendJoin(", ", props).Append('\n');
+            user.Append("props: ")
+                .AppendJoin(", ", props.Select(PromptText.Inline)).Append('\n');
         }
 
         user.Append("\nARTIFACT\n").Append(text);
