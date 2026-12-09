@@ -169,7 +169,22 @@ The README is the human record. It must cover:
 
 The README and the YAML must agree. CI reads both and compares capability ids,
 setting names, secret flags and unsupported features. A README that names a
-capability the YAML does not declare fails.
+capability the YAML does not declare fails. `scripts/check_integration_docs.py`
+is the check. It runs in the `Python tests` job.
+
+The check reads a fixed shape. A README that skips it fails with a named reason.
+
+- A settings table whose header starts with `Setting` and has a `Secret`
+  column.
+- A capability table whose header starts with `Capability`, and a
+  `Capabilities:` line with the same ids.
+- A section headed "What it does not support" that names every declared
+  feature.
+
+Each table row names one id in backticks. A declared capability must appear in
+both the table and the line. Every declared unsupported feature must appear in
+that section. The section may name other things, such as the response mode the
+integration does not use. Only declared features are compared.
 
 ## 4. Definitions, adapters and provider code
 
