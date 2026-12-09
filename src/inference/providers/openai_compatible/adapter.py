@@ -636,7 +636,10 @@ class OpenAICompatibleProvider(InferenceProvider):
             for item in (raw_tool_calls or [])
             if isinstance(item, dict)
         ]
-        if not text and not tool_calls:
+        finish = _map_finish(choice.get("finish_reason")) or FinishReason.UNKNOWN
+        # A token cap can stop the model before it writes any text. That is a
+        # normal completion with finish_reason 'length', not a broken reply.
+        if not text and not tool_calls and finish is not FinishReason.LENGTH:
             raise ProviderProtocolError(
                 "OpenAI returned a reply with neither text nor tool calls",
                 provider_id=self.provider_id,
@@ -657,7 +660,6 @@ class OpenAICompatibleProvider(InferenceProvider):
         if wants_json:
             structured = self._structured_output(text, model, choice)
 
-        finish = _map_finish(choice.get("finish_reason")) or FinishReason.UNKNOWN
         usage = _parse_usage(body.get("usage")) or Usage()
         metadata: dict[str, Any] = {
             "engine": self.provider_id,

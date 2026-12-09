@@ -496,6 +496,25 @@ async def test_a_malformed_completion_is_rejected(body):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["", None])
+async def test_a_length_capped_reply_is_a_completion(content):
+    body = {
+        "choices": [{"message": {"content": content}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 16, "total_tokens": 20},
+    }
+    provider = _provider(_serving(lambda request: httpx.Response(200, json=body)))
+    model = await _model(provider)
+
+    response = await provider.infer(_request(max_tokens=16), model)
+
+    assert response.finish_reason is FinishReason.LENGTH
+    assert response.output.text == ""
+    assert response.output.tool_calls == []
+    assert response.metadata["finish_reason_raw"] == "length"
+    assert response.usage.completion_tokens == 16
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "expected"),
     [
