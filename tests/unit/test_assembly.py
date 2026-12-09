@@ -462,6 +462,35 @@ def test_silent_timeline_renders_silent_audio(tmp_path: Path) -> None:
 
 
 @requires_ffmpeg
+def test_silent_music_retries_without_loudness_normalization(tmp_path: Path) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    make_still(assets / "still-1.png", "red")
+    make_silent_wav(assets / "silent.wav", 2.0)
+    payload = single_shot_payload(duration=2.0)
+    payload["music"] = [
+        {
+            "cueId": "cue-1",
+            "sceneId": "scene-01",
+            "assetId": "media-music",
+            "path": "assets/silent.wav",
+            "startSeconds": 0.0,
+            "durationSeconds": 2.0,
+            "duckingDb": -12.0,
+        }
+    ]
+    timeline = tmp_path / "timeline.json"
+    timeline.write_text(json.dumps(payload), encoding="utf-8")
+    output = tmp_path / "silent-music.mp4"
+
+    result = assembly.render(timeline, tmp_path, output)
+
+    assert output.is_file()
+    assert result.audio_streams == 1
+    assert output.with_suffix(".srt").is_file()
+
+
+@requires_ffmpeg
 def test_music_ducks_by_measured_amount_under_dialogue(tmp_path: Path) -> None:
     timeline = prepare_single_shot(tmp_path, duration=3.0)
     payload = json.loads(timeline.read_text(encoding="utf-8"))
@@ -556,6 +585,35 @@ def test_cli_renders_timeline_end_to_end(tmp_path: Path) -> None:
     assert output.is_file()
 
 
+def test_cli_passes_its_timeout_to_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    output = tmp_path / "episode.mp4"
+    seen: dict[str, object] = {}
+
+    def fake_render(timeline_path: Path, project_root: Path, out: Path, *, timeout):
+        seen["timeout"] = timeout
+        return assembly.RenderResult(str(out), 1.0, 10, 1, 1, 0)
+
+    monkeypatch.setattr(assembly, "render", fake_render)
+    code = assembly.main(
+        [
+            "--timeline",
+            str(timeline),
+            "--project",
+            str(tmp_path),
+            "--out",
+            str(output),
+            "--timeout-seconds",
+            "9",
+        ]
+    )
+
+    assert code == 0
+    assert seen["timeout"] == 9
+
+
 def test_svg_still_is_rejected_with_its_asset_id(tmp_path: Path) -> None:
     payload = single_shot_payload(duration=1.0)
     payload["video"][0]["assetId"] = "media-svg"
@@ -578,3 +636,273 @@ def test_svg_still_is_rejected_with_its_asset_id(tmp_path: Path) -> None:
     assert "media-svg" in message
     assert "SVG" in message
     assert "PNG" in message
+
+
+def minimal_render_timeline(root: Path, *, with_subtitles: bool = True) -> Path:
+    stills = root / "stills"
+    stills.mkdir()
+    (stills / "still.png").write_bytes(b"the fake ffmpeg run never decodes this")
+    (root / "music.wav").write_bytes(b"the fake ffmpeg run never decodes this")
+    payload = single_shot_payload(duration=1.0)
+    payload["video"][0]["path"] = "stills/still.png"
+    payload["music"] = [
+        {
+            "cueId": "cue-1",
+            "sceneId": "scene-01",
+            "assetId": "media-music",
+            "path": "music.wav",
+            "startSeconds": 0.0,
+            "durationSeconds": 1.0,
+            "duckingDb": -12.0,
+        }
+    ]
+    payload["subtitles"] = (
+        [{"startSeconds": 0.0, "endSeconds": 1.0, "text": "We should go."}]
+        if with_subtitles
+        else []
+    )
+    timeline = root / "timeline.json"
+    timeline.write_text(json.dumps(payload), encoding="utf-8")
+    return timeline
+
+
+PROBE_OK = json.dumps(
+    {
+        "format": {"duration": "1.0"},
+        "streams": [
+            {"codec_type": "video", "nb_read_frames": "10"},
+            {"codec_type": "audio"},
+        ],
+    }
+)
+
+
+def completed(
+    command: list[str], returncode: int = 0, stdout: str = "", stderr: str = ""
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+
+def test_render_passes_the_timeout_to_ffmpeg_and_ffprobe(tmp_path: Path) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    output = tmp_path / "episode.mp4"
+    calls: list[tuple[str, dict]] = []
+
+    def run(command: list[str], **options: object):
+        calls.append((command[0], options))
+        if command[0] == "ffprobe":
+            return completed(command, stdout=PROBE_OK)
+        output.write_bytes(b"mp4")
+        return completed(command)
+
+    assembly.render(timeline, tmp_path, output, run=run, timeout=12)
+
+    assert [name for name, _ in calls] == ["ffmpeg", "ffprobe"]
+    assert [options["timeout"] for _, options in calls] == [12, 12]
+
+
+def test_render_reads_the_timeout_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(assembly.TIMEOUT_ENV, "7.5")
+    timeline = minimal_render_timeline(tmp_path)
+    output = tmp_path / "episode.mp4"
+    timeouts = []
+
+    def run(command: list[str], **options: object):
+        timeouts.append(options["timeout"])
+        if command[0] == "ffprobe":
+            return completed(command, stdout=PROBE_OK)
+        output.write_bytes(b"mp4")
+        return completed(command)
+
+    assembly.render(timeline, tmp_path, output, run=run)
+
+    assert timeouts == [7.5, 7.5]
+
+
+def test_a_malformed_timeout_setting_is_an_assembly_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(assembly.TIMEOUT_ENV, "soon")
+    timeline = minimal_render_timeline(tmp_path)
+
+    with pytest.raises(assembly.AssemblyError, match=assembly.TIMEOUT_ENV):
+        assembly.render(
+            timeline, tmp_path, tmp_path / "episode.mp4", run=lambda *a, **k: None
+        )
+    with pytest.raises(assembly.AssemblyError, match="positive"):
+        assembly.render(
+            timeline, tmp_path, tmp_path / "episode.mp4", run=lambda *a, **k: None, timeout=0
+        )
+
+
+def test_ffmpeg_timeout_is_an_assembly_error(tmp_path: Path) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+
+    def run(command: list[str], **options: object):
+        raise subprocess.TimeoutExpired(command, options.get("timeout", 0))
+
+    with pytest.raises(assembly.AssemblyError, match="did not finish within 5 seconds"):
+        assembly.render(timeline, tmp_path, tmp_path / "episode.mp4", run=run, timeout=5)
+
+
+def test_ffprobe_timeout_is_an_assembly_error(tmp_path: Path) -> None:
+    def run(command: list[str], **options: object):
+        raise subprocess.TimeoutExpired(command, options.get("timeout", 0))
+
+    with pytest.raises(assembly.AssemblyError, match="ffprobe did not finish"):
+        assembly.probe(tmp_path / "out.mp4", run=run, timeout=5)
+
+
+def test_probe_rejects_a_non_positive_timeout(tmp_path: Path) -> None:
+    with pytest.raises(assembly.AssemblyError, match="positive"):
+        assembly.probe(tmp_path / "out.mp4", timeout=0)
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        "not json",
+        json.dumps([]),
+        json.dumps({"format": {}, "streams": []}),
+        json.dumps({"format": {"duration": "soon"}, "streams": []}),
+        json.dumps({"format": {"duration": "NaN"}, "streams": []}),
+        json.dumps({"format": {"duration": True}, "streams": []}),
+        json.dumps(
+            {
+                "format": {"duration": "1.0"},
+                "streams": [{"codec_type": "video", "nb_read_frames": "N/A"}],
+            }
+        ),
+    ],
+)
+def test_probe_wraps_malformed_output_in_assembly_error(
+    tmp_path: Path, stdout: str
+) -> None:
+    def run(command: list[str], **options: object):
+        return completed(command, stdout=stdout)
+
+    with pytest.raises(assembly.AssemblyError):
+        assembly.probe(tmp_path / "out.mp4", run=run, timeout=5)
+
+
+def test_probe_parses_a_valid_report(tmp_path: Path) -> None:
+    def run(command: list[str], **options: object):
+        return completed(command, stdout=PROBE_OK)
+
+    assert assembly.probe(tmp_path / "out.mp4", run=run, timeout=5) == (
+        1.0,
+        10,
+        1,
+        1,
+        0,
+    )
+
+
+def test_failed_render_keeps_the_previous_srt(tmp_path: Path) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    output = tmp_path / "episode.mp4"
+    srt = output.with_suffix(".srt")
+    srt.write_text("previous subtitles\n", encoding="utf-8")
+
+    def run(command: list[str], **options: object):
+        return completed(command, returncode=1, stderr="boom")
+
+    with pytest.raises(assembly.AssemblyError, match="boom"):
+        assembly.render(timeline, tmp_path, output, run=run)
+
+    assert srt.read_text(encoding="utf-8") == "previous subtitles\n"
+    assert sorted(path.name for path in tmp_path.iterdir() if path.suffix == ".srt") == [
+        "episode.srt"
+    ]
+
+
+def test_failed_render_writes_no_new_srt(tmp_path: Path) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    output = tmp_path / "episode.mp4"
+
+    def run(command: list[str], **options: object):
+        return completed(command, returncode=1, stderr="boom")
+
+    with pytest.raises(assembly.AssemblyError):
+        assembly.render(timeline, tmp_path, output, run=run)
+
+    assert not output.with_suffix(".srt").exists()
+    assert not [path for path in tmp_path.iterdir() if path.suffix == ".srt"]
+
+
+def test_an_unrelated_ffmpeg_failure_is_not_retried(tmp_path: Path) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **options: object):
+        calls.append(command)
+        return completed(
+            command,
+            returncode=1,
+            stderr="[aac] Invalid argument while reading NaN samples",
+        )
+
+    with pytest.raises(assembly.AssemblyError):
+        assembly.render(timeline, tmp_path, tmp_path / "episode.mp4", run=run)
+
+    assert len(calls) == 1
+
+
+def test_digital_silence_retries_without_normalization(tmp_path: Path) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    output = tmp_path / "episode.mp4"
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **options: object):
+        calls.append(command)
+        if command[0] == "ffprobe":
+            return completed(command, stdout=PROBE_OK)
+        if len(calls) == 1:
+            return completed(
+                command,
+                returncode=1,
+                stderr="[aac @ 0x0] Input contains (near) NaN/+-Inf\nConversion failed!",
+            )
+        output.write_bytes(b"mp4")
+        return completed(command)
+
+    assembly.render(timeline, tmp_path, output, run=run)
+
+    ffmpeg_calls = [command for command in calls if command[0] == "ffmpeg"]
+    assert len(ffmpeg_calls) == 2
+    assert "loudnorm=" in " ".join(ffmpeg_calls[0])
+    assert "loudnorm=" not in " ".join(ffmpeg_calls[1])
+
+
+@pytest.mark.parametrize("second_attempt_times_out", [False, True])
+def test_a_failed_retry_keeps_the_original_stderr(
+    tmp_path: Path, second_attempt_times_out: bool
+) -> None:
+    timeline = minimal_render_timeline(tmp_path)
+    attempts: list[list[str]] = []
+
+    def run(command: list[str], **options: object):
+        attempts.append(command)
+        if len(attempts) == 1:
+            return completed(
+                command,
+                returncode=1,
+                stderr="first failure: Input contains (near) NaN/+-Inf",
+            )
+        if second_attempt_times_out:
+            raise subprocess.TimeoutExpired(command, options.get("timeout", 0))
+        return completed(command, returncode=1, stderr="second failure: disk full")
+
+    with pytest.raises(assembly.AssemblyError) as caught:
+        assembly.render(
+            timeline, tmp_path, tmp_path / "episode.mp4", run=run, timeout=5
+        )
+
+    message = str(caught.value)
+    assert "first failure" in message
+    if second_attempt_times_out:
+        assert "did not finish within 5 seconds" in message
+    else:
+        assert "second failure" in message
