@@ -9,6 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import sys
+import threading
+import time
+import types
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -270,6 +275,59 @@ def test_kokoro_declares_identity_and_validates_parameters():
         asyncio.run(engine.generate(request(voice_id="not-a-voice")))
     with pytest.raises(InvalidRequestError, match="speed"):
         asyncio.run(engine.generate(request(voice_id="af_heart", parameters={"speed": "3"})))
+
+
+def _fake_kokoro(monkeypatch) -> list:
+    """A Kokoro module whose pipeline records every construction."""
+    import numpy
+
+    created = []
+    module = types.ModuleType("kokoro")
+
+    class FakePipeline:
+        def __init__(self, lang_code: str) -> None:
+            # A real load is slow; the delay gives a missing lock time to race.
+            time.sleep(0.05)
+            self.lang_code = lang_code
+            created.append(self)
+
+        def __call__(self, text: str, *, voice: str, speed: float):
+            return [(None, None, numpy.zeros(2_400, dtype="float32"))]
+
+    module.KPipeline = FakePipeline
+    monkeypatch.setitem(sys.modules, "kokoro", module)
+    return created
+
+
+def test_kokoro_reuses_one_pipeline_per_language(monkeypatch):
+    created = _fake_kokoro(monkeypatch)
+    engine = KokoroSpeechEngine()
+
+    # Two lines in one language pay for one model load, not two.
+    first = asyncio.run(engine.generate(request(voice_id="af_heart")))
+    second = asyncio.run(engine.generate(request(voice_id="af_heart")))
+    # A second language needs its own pipeline, built on its first line.
+    other = asyncio.run(engine.generate(request(voice_id="bm_george")))
+
+    assert [pipeline.lang_code for pipeline in created] == ["a", "b"]
+    assert first == second
+    assert other[0].duration_seconds == pytest.approx(first[0].duration_seconds)
+
+
+def test_kokoro_builds_one_pipeline_for_concurrent_first_lines(monkeypatch):
+    created = _fake_kokoro(monkeypatch)
+    engine = KokoroSpeechEngine()
+    start = threading.Barrier(4)
+
+    def line() -> None:
+        start.wait()
+        asyncio.run(engine.generate(request(voice_id="af_heart")))
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for future in [pool.submit(line) for _ in range(4)]:
+            future.result(timeout=10)
+
+    assert [pipeline.lang_code for pipeline in created] == ["a"]
 
 
 def test_hosted_engine_is_opt_in_and_never_selected_implicitly(monkeypatch):

@@ -15,6 +15,7 @@ import importlib.util
 import io
 import math
 import struct
+import threading
 import wave
 from collections.abc import Sequence
 
@@ -214,6 +215,25 @@ class KokoroSpeechEngine(MediaEngine):
     modality = MediaModality.SPEECH
     sample_rate = 24_000
 
+    def __init__(self) -> None:
+        super().__init__()
+        # Loading the weights dominates a line, so one pipeline is kept per
+        # language code and reused. The lock also keeps a first call from
+        # building the same pipeline twice.
+        self._pipelines: dict[str, object] = {}
+        self._pipeline_lock = threading.Lock()
+
+    def _pipeline_for(self, lang_code: str):
+        """The loaded pipeline for ``lang_code``, built on first use."""
+        with self._pipeline_lock:
+            pipeline = self._pipelines.get(lang_code)
+            if pipeline is None:
+                from kokoro import KPipeline  # noqa: PLC0415 - optional dependency
+
+                pipeline = KPipeline(lang_code=lang_code)
+                self._pipelines[lang_code] = pipeline
+            return pipeline
+
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         voice, speed, pitch, loudness = parse_speech_parameters(request)
         text = (request.text or request.prompt).strip()
@@ -239,9 +259,8 @@ class KokoroSpeechEngine(MediaEngine):
     def _synthesize(self, text: str, voice: str, speed: float) -> list[int]:
         # Imported lazily: the package is optional and the model is large.
         import numpy  # noqa: PLC0415 - optional dependency
-        from kokoro import KPipeline  # noqa: PLC0415 - optional dependency
 
-        pipeline = KPipeline(lang_code=voice[0])
+        pipeline = self._pipeline_for(voice[0])
         chunks = [
             audio
             for _, _, audio in pipeline(text, voice=voice, speed=speed)
