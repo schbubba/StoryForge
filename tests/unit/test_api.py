@@ -5,6 +5,12 @@ import pytest
 
 from inference.contracts import CONTRACT_VERSION
 from inference.contracts.exceptions import ProviderExecutionError
+from inference.integrations import (
+    KNOWN_ADAPTERS,
+    IntegrationLoadError,
+    load_catalog,
+    shipped_catalog,
+)
 from tests.mocks.providers import MockProvider, make_model
 from tests.support import make_client
 
@@ -36,11 +42,36 @@ def test_health_reports_healthy_service(client):
     assert body["providers"][0]["health"]["status"] == "healthy"
 
 
+def test_health_reports_the_shipped_catalog_hash(client):
+    expected = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    body = client.get("/v1/health").json()
+
+    assert body["catalog_hash"] == expected.digest
+    assert len(body["catalog_hash"]) == 64
+
+
+def test_startup_fails_when_the_shipped_catalog_is_invalid(monkeypatch):
+    def broken(*args, **kwargs):
+        raise IntegrationLoadError(
+            "integrations/inference/broken/integration.yaml", "id", "bad definition"
+        )
+
+    monkeypatch.setattr("inference.main.load_catalog", broken)
+
+    # A bad shipped definition must stop the service, not surface per request.
+    with pytest.raises(IntegrationLoadError):
+        with make_client([MockProvider()]):
+            pass
+
+
 def test_health_returns_503_when_no_provider_is_available():
     with make_client([MockProvider(healthy=False)]) as client:
         response = client.get("/v1/health")
         assert response.status_code == 503
         assert response.json()["status"] == "unhealthy"
+        # The hash is part of the health payload on the failure path too.
+        assert len(response.json()["catalog_hash"]) == 64
 
 
 def test_startup_survives_unexpected_model_discovery_error():

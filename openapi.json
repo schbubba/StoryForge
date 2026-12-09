@@ -2331,6 +2331,10 @@
       "ServiceHealthResponse": {
         "additionalProperties": false,
         "properties": {
+          "catalog_hash": {
+            "title": "Catalog Hash",
+            "type": "string"
+          },
           "contract_version": {
             "default": "1.0.0",
             "title": "Contract Version",
@@ -2368,7 +2372,8 @@
         "required": [
           "status",
           "service",
-          "version"
+          "version",
+          "catalog_hash"
         ],
         "title": "ServiceHealthResponse",
         "type": "object"

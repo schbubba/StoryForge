@@ -283,6 +283,10 @@ metered. With a key it lists the account's models; without one it is reported as
 unhealthy and never sends a request. It does not load or unload models. Its
 definition lives in `integrations/inference/openai/`.
 
+At startup the service loads the shipped integration catalog through
+`shipped_catalog()` and validates every definition. `/v1/health` reports its content
+hash as `catalog_hash`. A bad definition stops startup with the file and field named.
+
 Provider health reports are cached briefly; concurrent callers still share a single
 in-flight probe when caching is disabled with `0`. Colibri health and model discovery
 use their own short timeouts, so a hung server cannot make `/v1/health`, provider
@@ -614,7 +618,7 @@ and ReDoc at `/v1/redoc`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available |
+| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available; includes the shipped `catalog_hash` |
 | GET | `/v1/providers` | Descriptors with capabilities, health, resources |
 | GET | `/v1/providers/{provider_id}` | 404 `provider_not_found` |
 | GET | `/v1/providers/{provider_id}/models` | `?refresh=true` bypasses the cache; concurrent refreshes coalesce unless invalidation supersedes the discovery |

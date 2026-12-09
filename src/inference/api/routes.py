@@ -32,13 +32,14 @@ from ..contracts.responses import (
     StreamEventType,
 )
 from ..contracts.version import CONTRACT_VERSION
+from ..integrations import IntegrationCatalog
 from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
 from ..security import Principal
 from ..services.container import ServiceContainer
 from ..services.inference_service import StreamPreparation
 from ..storage.config import redact_runtime_document, restore_redacted_secrets
 from ..storage.keys import ApiScope
-from .dependencies import get_container, require_scope
+from .dependencies import get_catalog, get_container, require_scope
 from .openapi import STREAM_EVENT_REF
 from .schemas import (
     ApiKeyCreateRequest,
@@ -146,6 +147,7 @@ def _correlate_request_id(
 )
 async def health(
     container: ServiceContainer = Depends(get_container),
+    catalog: IntegrationCatalog = Depends(get_catalog),
 ) -> ServiceHealthResponse | JSONResponse:
     infos = await container.describe_providers()
     entries = [
@@ -164,6 +166,7 @@ async def health(
         service=container.settings.service_name,
         version=__version__,
         contract_version=CONTRACT_VERSION,
+        catalog_hash=catalog.digest,
         providers=entries,
         details={"provider_count": len(entries)},
     )

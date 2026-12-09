@@ -28,6 +28,7 @@ from .contracts.exceptions import ConfigurationError, InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
 from .contracts.version import CONTRACT_VERSION
+from .integrations import KNOWN_ADAPTERS, load_catalog, shipped_catalog
 from .media import MediaEngine
 from .monitoring.logging import (
     bind_log_context,
@@ -175,7 +176,16 @@ def create_app(
 
         configure_logging(effective.log_level, effective.log_json)
         network_bind = not _is_loopback_bind(effective.host)
+        # Configuration checks run first: a bind error must not be hidden by a
+        # catalog error. Then validate the catalog once, before any provider is
+        # built, so a bad definition stops startup instead of a request later.
         _require_authenticated_bind(effective)
+        catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+        app.state.catalog = catalog
+        logger.info(
+            "Loaded the integration catalog",
+            extra={"catalog_hash": catalog.digest, "definitions": len(catalog)},
+        )
         auth: AuthService | None = None
         if effective.auth_enabled:
             if resolved_api_keys is None:

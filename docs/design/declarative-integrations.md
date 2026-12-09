@@ -1,10 +1,10 @@
 # Declarative integration catalog
 
-Status: the catalog, its check and one hosted adapter are implemented (steps 1-3
-of §11, plus the first adapter of step 4). The service does not load the catalog
-yet; §6 describes that step as the design, not as behaviour. A second hosted
-adapter is not decided. §12 records two cases from shipped code and three
-decisions.
+Status: the catalog, its check, one hosted adapter and startup loading are
+implemented (steps 1-3 of §11, plus the first adapter of step 4). The service
+loads the shipped catalog at startup and publishes its hash; it does not publish
+the full catalog list yet. A second hosted adapter is not decided. §12 records two
+cases from shipped code and three decisions.
 
 Source of the pattern: the StrangeWave Conductor application
 (`schbubba/strangewave-conductor`). That application already runs device
@@ -277,16 +277,17 @@ Load time: at start of the owning process, not per request.
 
 Who loads what. One owner avoids two validators that drift:
 
-- The Python inference service is the single validator. It reads the directory,
-  applies the schema and cross-field rules, publishes the resulting catalog and
-  the catalog hash in its health payload, and selects providers. Selection stays
-  there, per `IInferenceServiceClient`.
-- The C# app does not re-validate. It reads the published catalog list and the
-  hash for display. If the service is not reachable, it shows that the catalog
-  is unavailable instead of reading the files itself.
+- The Python inference service is the single validator. It loads the directory
+  at startup, applies the schema and cross-field rules, publishes the catalog hash
+  in its health payload, and selects providers. Selection stays there, per
+  `IInferenceServiceClient`. The full catalog list is not published yet.
+- The C# app does not re-validate. The generated client parses the published
+  hash; no screen displays it yet. A catalog list endpoint is not built yet. If
+  the service is not reachable, it shows that the catalog is unavailable instead
+  of reading the files itself.
 
-The hash report is an addition to an existing health response, not a new
-endpoint. The C# client ignores it until it wants it.
+The hash is an addition to an existing health response, not a new endpoint.
+The generated C# client parses it; no screen displays it yet.
 
 Versioning:
 
