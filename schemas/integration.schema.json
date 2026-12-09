@@ -281,6 +281,37 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "endpoint": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "endpoint"
+        ]
+      },
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "none"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "properties": {
+          "endpoint": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ],
   "description": "One ``integration.yaml``.",
   "properties": {
     "adapter": {

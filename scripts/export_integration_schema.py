@@ -19,12 +19,30 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from inference.integrations.definition import IntegrationDefinition  # noqa: E402
 
+#: The cross-field endpoint rule the loader applies, in published form.
+#:
+#: An in-process definition (``protocol: none``) must not carry an endpoint, and
+#: every other protocol must carry one. The models cannot express this: the rule
+#: compares two fields. ``then`` allows an explicit null, which pydantic also
+#: reads as no endpoint.
+ENDPOINT_RULE = {
+    "if": {"properties": {"protocol": {"const": "none"}}, "required": ["protocol"]},
+    "then": {"properties": {"endpoint": {"type": "null"}}},
+    # A present key is not enough: the property still admits null, and the
+    # loader rejects a null endpoint for a network protocol.
+    "else": {
+        "required": ["endpoint"],
+        "properties": {"endpoint": {"type": "object"}},
+    },
+}
+
 
 def render() -> str:
     document = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         **IntegrationDefinition.model_json_schema(),
     }
+    document.setdefault("allOf", []).append(ENDPOINT_RULE)
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
 
