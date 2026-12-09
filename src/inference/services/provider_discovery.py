@@ -23,6 +23,7 @@ from ..monitoring.logging import get_logger
 from ..providers.airllm import create_airllm_provider
 from ..providers.base import InferenceProvider
 from ..providers.colibri import create_colibri_provider
+from ..providers.openai_compatible import create_openai_provider
 
 logger = get_logger(__name__)
 
@@ -31,6 +32,7 @@ ProviderFactory = Callable[[ServiceSettings], InferenceProvider | None]
 DEFAULT_FACTORIES: Mapping[str, ProviderFactory] = {
     "airllm": create_airllm_provider,
     "colibri": create_colibri_provider,
+    "openai": create_openai_provider,
 }
 
 

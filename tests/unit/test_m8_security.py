@@ -571,6 +571,22 @@ def test_config_read_redacts_secrets(tmp_path):
     assert "hf-secret" not in response.text
 
 
+def test_openai_api_key_is_redacted_in_config_reads(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["openai"]["api_key"] = "sk-provider-secret"
+    config.save(document)
+
+    with client:
+        response = client.get("/v1/admin/config", headers=_auth(token))
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["config"]["openai"]["api_key"] == REDACTED_SECRET
+    assert "openai.api_key" in body["redacted_fields"]
+    assert "sk-provider-secret" not in response.text
+
+
 def test_config_update_survives_restart_and_preserves_redacted_secrets(tmp_path):
     config = RuntimeConfigStore(_database(tmp_path))
     database = Database(tmp_path / "inference.db")
