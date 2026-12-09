@@ -11,8 +11,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,10 @@ from typing import Any
 AUDIO_RATE = 48_000
 VIDEO_CODEC_ARGS = ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"]
 AUDIO_CODEC_ARGS = ["-c:a", "aac", "-b:a", "192k", "-ar", str(AUDIO_RATE), "-ac", "2"]
+DEFAULT_TIMEOUT_SECONDS = 1_800.0
+TIMEOUT_ENV = "STORYFORGE_ASSEMBLY_TIMEOUT_SECONDS"
+# The AAC encoder rejects the NaN samples loudnorm leaves in a silent mix.
+DIGITAL_SILENCE_MARKER = "Input contains (near) NaN/+-Inf"
 
 
 class AssemblyError(ValueError):
@@ -444,8 +450,82 @@ def build_command(
     return args
 
 
-def probe(path: Path) -> tuple[float, int, int, int, int]:
+def resolve_timeout(value: float | None) -> float:
+    """Return the per-call deadline: the argument, the environment, or the default."""
+    if value is None:
+        raw = os.environ.get(TIMEOUT_ENV)
+        if raw is None or not raw.strip():
+            return DEFAULT_TIMEOUT_SECONDS
+        try:
+            value = float(raw)
+        except ValueError as error:
+            raise AssemblyError(
+                f"{TIMEOUT_ENV} must be a number of seconds; it is {raw!r}."
+            ) from error
+    timeout = _number(value, "timeout")
+    if timeout <= 0:
+        raise AssemblyError(f"timeout must be positive; it is {timeout}.")
+    return timeout
+
+
+def _run(
+    command: list[str],
+    *,
+    run: Any,
+    timeout: float,
+    what: str,
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return run(command, capture_output=True, text=True, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise AssemblyError(
+            f"{what} did not finish within {timeout:g} seconds."
+        ) from error
+
+
+def _parse_probe(stdout: str) -> tuple[float, int, int, int, int]:
+    try:
+        payload = json.loads(stdout)
+        if not isinstance(payload, dict):
+            raise TypeError("the report is not an object")
+        format_info = payload.get("format")
+        if not isinstance(format_info, dict):
+            raise TypeError("the report has no format object")
+        streams = payload.get("streams")
+        if not isinstance(streams, list):
+            raise TypeError("the report has no streams list")
+        for stream in streams:
+            if not isinstance(stream, dict):
+                raise TypeError("a stream is not an object")
+        raw_duration = format_info.get("duration")
+        if isinstance(raw_duration, bool):
+            raise TypeError("the duration is a boolean")
+        duration = float(raw_duration)
+        frames = sum(
+            int(stream.get("nb_read_frames") or 0)
+            for stream in streams
+            if stream.get("codec_type") == "video"
+        )
+        video = sum(1 for stream in streams if stream.get("codec_type") == "video")
+        audio = sum(1 for stream in streams if stream.get("codec_type") == "audio")
+        subtitles = sum(1 for stream in streams if stream.get("codec_type") == "subtitle")
+    except (json.JSONDecodeError, TypeError, ValueError) as error:
+        raise AssemblyError(
+            f"ffprobe wrote output this renderer cannot read: {error}."
+        ) from error
+    if not math.isfinite(duration) or duration < 0:
+        raise AssemblyError(f"ffprobe reported an invalid duration {duration!r}.")
+    return duration, frames, video, audio, subtitles
+
+
+def probe(
+    path: Path,
+    *,
+    run: Any = subprocess.run,
+    timeout: float | None = None,
+) -> tuple[float, int, int, int, int]:
     """Return duration and stream counts using ffprobe."""
+    timeout_seconds = resolve_timeout(timeout)
     command = [
         "ffprobe",
         "-v",
@@ -457,21 +537,17 @@ def probe(path: Path) -> tuple[float, int, int, int, int]:
         "-show_format",
         str(path),
     ]
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    completed = _run(command, run=run, timeout=timeout_seconds, what="ffprobe")
     if completed.returncode != 0:
         raise AssemblyError(f"ffprobe failed: {completed.stderr.strip()}")
-    payload = json.loads(completed.stdout)
-    duration = float(payload.get("format", {}).get("duration", 0.0))
-    streams = payload.get("streams", [])
-    video = sum(1 for stream in streams if stream.get("codec_type") == "video")
-    audio = sum(1 for stream in streams if stream.get("codec_type") == "audio")
-    subtitles = sum(1 for stream in streams if stream.get("codec_type") == "subtitle")
-    frames = sum(
-        int(stream.get("nb_read_frames") or 0)
-        for stream in streams
-        if stream.get("codec_type") == "video"
+    return _parse_probe(completed.stdout)
+
+
+def _retry_failure(first_stderr: str, second: str) -> AssemblyError:
+    return AssemblyError(
+        "ffmpeg failed with and without loudness normalization: "
+        f"{first_stderr.strip()} / {second.strip()}"
     )
-    return duration, frames, video, audio, subtitles
 
 
 def render(
@@ -480,7 +556,9 @@ def render(
     output: Path,
     *,
     run: Any = subprocess.run,
+    timeout: float | None = None,
 ) -> RenderResult:
+    timeout_seconds = resolve_timeout(timeout)
     if not timeline_path.is_file():
         raise AssemblyError(f"Timeline '{timeline_path}' is missing.")
     try:
@@ -491,28 +569,48 @@ def render(
     timeline = Timeline.parse(payload)
     output.parent.mkdir(parents=True, exist_ok=True)
     srt_path = output.with_suffix(".srt")
-    srt_path.write_text(render_srt(timeline.subtitles), encoding="utf-8", newline="\n")
+    staged_handle, staged_name = tempfile.mkstemp(
+        prefix=f".{output.stem}-", suffix=".srt", dir=output.parent
+    )
+    os.close(staged_handle)
+    staged_srt = Path(staged_name)
+    try:
+        staged_srt.write_text(
+            render_srt(timeline.subtitles), encoding="utf-8", newline="\n"
+        )
+        command = ["ffmpeg", *build_command(timeline, project_root, output, staged_srt)]
+        completed = _run(command, run=run, timeout=timeout_seconds, what="ffmpeg")
+        first_stderr = completed.stderr
+        retried = False
+        if completed.returncode != 0 and DIGITAL_SILENCE_MARKER in completed.stderr:
+            # A digital-silence mix cannot be measured by loudnorm; render the same
+            # graph without normalization rather than failing the episode.
+            retried = True
+            command = [
+                "ffmpeg",
+                *build_command(
+                    timeline, project_root, output, staged_srt, normalize=False
+                ),
+            ]
+            try:
+                completed = _run(
+                    command, run=run, timeout=timeout_seconds, what="ffmpeg"
+                )
+            except AssemblyError as error:
+                raise _retry_failure(first_stderr, str(error)) from error
+        if completed.returncode != 0:
+            if retried:
+                raise _retry_failure(first_stderr, completed.stderr)
+            raise AssemblyError(f"ffmpeg failed: {completed.stderr.strip()}")
+        if not output.is_file():
+            raise AssemblyError(f"ffmpeg did not write '{output}'.")
 
-    command = ["ffmpeg", *build_command(timeline, project_root, output, srt_path)]
-    completed = run(command, capture_output=True, text=True, check=False)
-    if completed.returncode != 0 and any(
-        marker in completed.stderr for marker in ("NaN", "Inf", "Invalid")
-    ):
-        # A digital-silence mix cannot be measured by loudnorm; render the same
-        # graph without normalization rather than failing the episode.
-        command = [
-            "ffmpeg",
-            *build_command(
-                timeline, project_root, output, srt_path, normalize=False
-            ),
-        ]
-        completed = run(command, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        raise AssemblyError(f"ffmpeg failed: {completed.stderr.strip()}")
-    if not output.is_file():
-        raise AssemblyError(f"ffmpeg did not write '{output}'.")
-
-    duration, frames, video, audio, subtitles = probe(output)
+        duration, frames, video, audio, subtitles = probe(
+            output, run=run, timeout=timeout_seconds
+        )
+        staged_srt.replace(srt_path)
+    finally:
+        staged_srt.unlink(missing_ok=True)
     return RenderResult(
         output=str(output),
         duration_seconds=duration,
@@ -529,12 +627,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--json-out")
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        help=(
+            "Longest a single ffmpeg or ffprobe call may run. Defaults to "
+            f"{TIMEOUT_ENV} or {DEFAULT_TIMEOUT_SECONDS:g}."
+        ),
+    )
     arguments = parser.parse_args(argv)
     try:
         result = render(
             Path(arguments.timeline).resolve(),
             Path(arguments.project).resolve(),
             Path(arguments.out).resolve(),
+            timeout=arguments.timeout_seconds,
         )
     except AssemblyError as error:
         print(str(error), file=sys.stderr)
