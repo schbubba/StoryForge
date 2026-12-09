@@ -582,8 +582,10 @@ schema in `openapi.json`. Admission rejections are `429` with that envelope, a
 
 ## API
 
-All routes are served under `/v1`. `/v1/openapi.json` is the generated document;
-the committed `openapi.json` is the same schema.
+All routes are served under `/v1`, including the generated document and the
+interactive docs. `/v1/openapi.json` is the generated document;
+the committed `openapi.json` is the same schema. Swagger UI is at `/v1/docs`
+and ReDoc at `/v1/redoc`.
 
 | Method | Path | Notes |
 |---|---|---|

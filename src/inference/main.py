@@ -224,6 +224,12 @@ def create_app(
 
     app = FastAPI(
         title="Python Inference Service",
+        # Every route lives under `/v1`, including the generated schema and the
+        # interactive docs, so an operator or tool that follows the service
+        # documentation never lands on a FastAPI default path.
+        openapi_url="/v1/openapi.json",
+        docs_url="/v1/docs",
+        redoc_url="/v1/redoc",
         # The generated client is versioned by the wire contract, not the
         # service build version. OpenAPI 3.1 is pinned deliberately: FastAPI /
         # Pydantic v2 emit JSON Schema 2020-12, and Kiota consumes 3.1.

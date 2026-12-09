@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 from inference.contracts.models import (
     MAX_IDENTIFIER_CHARS,
     MAX_MESSAGE_CHARS,
@@ -17,6 +19,7 @@ from inference.contracts.models import (
 )
 from inference.contracts.version import CONTRACT_VERSION
 from inference.main import create_app
+from tests.support import make_app
 
 ARTIFACT = Path(__file__).resolve().parents[2] / "openapi.json"
 ERROR_REF = "#/components/schemas/ErrorResponse"
@@ -43,6 +46,21 @@ def test_committed_openapi_document_matches_the_application():
     assert _rendered() == ARTIFACT.read_text(encoding="utf-8"), (
         "openapi.json is stale; run `python scripts/export_openapi.py` and commit it"
     )
+
+
+def test_documented_schema_url_serves_the_normalised_document():
+    app = make_app([])
+    with TestClient(app) as client:
+        response = client.get("/v1/openapi.json")
+        default_paths = [client.get(path).status_code for path in ("/docs", "/redoc")]
+        default_schema = client.get("/openapi.json").status_code
+
+    assert response.status_code == 200, response.text
+    assert response.json() == app.openapi()
+    # The namespace is the whole documented surface: the FastAPI default paths
+    # must not stay live beside it.
+    assert default_schema == 404
+    assert default_paths == [404, 404]
 
 
 def test_wire_contract_is_namespaced_versioned_and_open():
