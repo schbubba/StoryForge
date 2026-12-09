@@ -173,6 +173,47 @@ public sealed class ProjectMediaRunnerTests
         }
     }
 
+    [Fact]
+    public async Task A_failed_second_asset_removes_the_first_one()
+    {
+        var root = NewRoot();
+        try
+        {
+            var (_, workspace) = await CreateProjectAsync(root);
+            var input = await CreateSceneAsync(workspace);
+            var request = Request(input);
+            var client = new FakeInferenceClient
+            {
+                MediaResult = Result(
+                    request,
+                    MediaModality.Image,
+                    Image(),
+                    new GeneratedMediaAsset
+                    {
+                        ArtifactType = ArtifactTypes.Audio,
+                        MediaType = "audio/unsupported",
+                        FileName = "broken.bin",
+                        Content = new byte[] { 0x00 },
+                    }),
+            };
+
+            var outcome = await Runner(client, workspace).RunAsync(request, "episode-1");
+
+            Assert.Equal(MediaResultStatus.Failed, outcome.Status);
+            Assert.Equal("media_storage_failed", outcome.Result.Error!.Code);
+            var media = Path.Combine(
+                workspace.Project.Directory, MediaArtifactStore.DirectoryName);
+            Assert.Empty(Directory
+                .GetDirectories(media)
+                .Where(directory => Path.GetFileName(directory)
+                    != MediaArtifactStore.ResultsDirectoryName));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private static ProjectMediaRunner Runner(
         FakeInferenceClient client,
         ProjectWorkspace workspace) =>

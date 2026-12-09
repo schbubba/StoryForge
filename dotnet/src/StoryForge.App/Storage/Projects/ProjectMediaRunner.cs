@@ -132,6 +132,8 @@ public sealed class ProjectMediaRunner
         }
         catch (Exception exception)
         {
+            // Nothing refers to these files yet, so a failed attempt leaves none.
+            CleanupStored(stored);
             return await FailureAsync(
                     request, "media_storage_failed", exception.Message, cancellationToken)
                 .ConfigureAwait(false);
@@ -152,6 +154,8 @@ public sealed class ProjectMediaRunner
         }
         catch (Exception exception)
         {
+            // Without the result record the stored files are unreferenced.
+            CleanupStored(stored);
             return new MediaRunOutcome(
                 MediaResultStatus.Succeeded,
                 summary,
@@ -183,6 +187,14 @@ public sealed class ProjectMediaRunner
                 record,
                 saved.Path,
                 Error: $"Media was stored but graph recording failed: {exception.Message}");
+        }
+    }
+
+    private void CleanupStored(IEnumerable<MediaAssetRecord> assets)
+    {
+        foreach (var asset in assets)
+        {
+            MediaArtifactStore.DeleteAsset(_projectDirectory, asset.MediaId);
         }
     }
 

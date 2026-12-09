@@ -165,11 +165,7 @@ public sealed class ProjectMusicRunner
                 Seed = RequestSeed(cue),
                 DurationSeconds = cue.DurationSeconds,
                 MediaId = asset.MediaId,
-                Path = MediaArtifactStore.PathFor(
-                    _projectDirectory,
-                    asset.MediaId,
-                    MediaArtifactStore.AssetBaseName
-                    + MediaArtifactStore.ExtensionFor(asset.MediaType)),
+                Path = MediaArtifactStore.RelativePathFor(asset.MediaId, asset.FileName),
             };
             existing[cue.Id] = succeeded;
             outcomes.Add(new MusicCueOutcome(cue.Id, "rendered", succeeded));

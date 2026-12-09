@@ -246,6 +246,53 @@ public sealed class MediaArtifactStore
             RequireSegment(mediaId, nameof(mediaId)),
             RequireFileName(fileName));
 
+    /// <summary>
+    /// The project-relative path a result record stores: <c>media/&lt;id&gt;/&lt;file&gt;</c>.
+    /// A moved or copied project resolves it against its new root.
+    /// </summary>
+    public static string RelativePathFor(string mediaId, string fileName) =>
+        $"{DirectoryName}/{RequireSegment(mediaId, nameof(mediaId))}/"
+        + RequireFileName(fileName);
+
+    /// <summary>Resolves a stored media path, relative to the project or absolute.</summary>
+    public static string ResolvePath(string projectDirectory, string storedPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(storedPath);
+        return Path.IsPathRooted(storedPath)
+            ? storedPath
+            : Path.Combine(
+                projectDirectory, storedPath.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    /// <summary>
+    /// The project-relative path a timeline clip carries for a stored media path.
+    /// Relative records stay as they are; a legacy absolute record is still made
+    /// relative to the current project root.
+    /// </summary>
+    public static string StoredRelativePath(string projectDirectory, string storedPath) =>
+        Path.GetRelativePath(projectDirectory, ResolvePath(projectDirectory, storedPath))
+            .Replace('\\', '/');
+
+    /// <summary>Removes one asset directory after a failed attempt; best effort.</summary>
+    public static void DeleteAsset(string projectDirectory, string mediaId)
+    {
+        try
+        {
+            var directory = Path.Combine(
+                projectDirectory, DirectoryName, RequireSegment(mediaId, nameof(mediaId)));
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Cleanup must never replace the error that caused the failure.
+        }
+    }
+
     public static string Sha256(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
