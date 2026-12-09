@@ -1,0 +1,100 @@
+# LM Studio
+
+Local OpenAI-compatible server, usually at `http://127.0.0.1:1234/v1`.
+
+LM Studio is a desktop app that serves the models you load. It needs no account
+and no API key. This definition uses the `openai-compatible` adapter, so it runs
+with no provider-specific Python code.
+
+The endpoint defaults to `http://127.0.0.1:1234/v1` and is configurable. The
+definition is local, so plain `http` is allowed.
+
+## What it supports
+
+- Chat completions over `POST /chat/completions`.
+- Streaming responses as server-sent events.
+- Model listing over `GET /models`.
+- Tool calls, in non-streaming requests.
+- Structured output: `json_object` and `json_schema`.
+- Stop sequences, seed, token penalties and token log probabilities, when the
+  loaded model honours them.
+
+Capabilities: `chat` (streaming, tools, structured output), `list_models`.
+
+## What it does not support
+
+- `developer_role`. The shared contract has no developer role; use the system
+  role.
+- `streaming_tool_calls`. The service refuses a stream that carries tools; tool
+  calls work in a non-streaming request.
+- `reasoning`. LM Studio can return reasoning text, but this adapter does not
+  map it. A request that asks for reasoning is rejected.
+- `top_k`. It is not an OpenAI chat parameter; the request is rejected locally.
+- `message_names`. Message names are not verified for this contract; the
+  request is rejected.
+- `model_loading`. LM Studio owns its models; load one in the app. This service
+  cannot load or unload it.
+
+A model can reject a feature the adapter advertises. The provider's error is
+surfaced with its status and message; it is never silently dropped.
+
+## Settings
+
+| Setting | Required | Secret | Meaning |
+| --- | --- | --- | --- |
+
+The definition declares no settings. Enable the provider with one environment
+value:
+
+```bash
+INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true
+```
+
+The endpoint and locality come from the definition, so no other value is
+needed. Set `INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL` only if the server
+listens elsewhere. A reverse proxy that adds a bearer token can use
+`INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`; the server itself needs none.
+Adapter tuning, such as timeouts and model pattern filters, comes from
+`INFERENCE_OPENAI_*`.
+
+## Capabilities and limits
+
+| Capability | Streaming | Meaning |
+| --- | --- | --- |
+| `chat` | yes | One chat completion. Tools and structured output are not streamed. |
+| `list_models` | no | The models the LM Studio server currently serves. |
+
+A request stops after 300 s (`timeoutSeconds`). Model listing and the health
+probe use shorter timeouts. Concurrent requests to this server are bounded by
+configuration, not by one engine slot.
+
+## Behaviour and errors
+
+- LM Studio must be running. Health probes the model list. A server that
+  answers is healthy even when no model is loaded, but this service advertises
+  no chat capability until one appears, so load a model in the app first.
+- The model list is whatever LM Studio reports. Set
+  `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS` to hide entries that are not chat
+  models.
+- The provider id is `lmstudio`. The adapter's health and error text says
+  "OpenAI" because it speaks the OpenAI chat contract; this is adapter-level
+  text, not a different provider.
+- This service does not load or unload models. A model is available only after
+  it is loaded in LM Studio.
+- Unadvertised capabilities are rejected, never ignored. An error inside a
+  stream ends the stream with an error.
+
+## Example
+
+```bash
+# Inspect the provider descriptor and its health.
+curl -s http://127.0.0.1:8080/v1/providers/lmstudio
+
+# List the models the server currently serves.
+curl -s http://127.0.0.1:8080/v1/providers/lmstudio/models
+
+# Run one chat completion. The model id comes from the list above.
+curl -s http://127.0.0.1:8080/v1/inference \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"lmstudio:<model_id>","messages":[{"role":"user","content":"Hello"}]}'
+```

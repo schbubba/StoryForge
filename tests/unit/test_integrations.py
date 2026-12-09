@@ -667,13 +667,25 @@ def test_the_shipped_definitions_load() -> None:
     assert sorted(catalog.entries) == [
         ("inference", "airllm"),
         ("inference", "colibri"),
+        ("inference", "lmstudio"),
         ("inference", "openai"),
     ]
     airllm = catalog.get("inference", "airllm")
     colibri = catalog.get("inference", "colibri")
+    lmstudio = catalog.get("inference", "lmstudio")
     openai = catalog.get("inference", "openai")
-    assert airllm is not None and colibri is not None and openai is not None
+    assert (
+        airllm is not None
+        and colibri is not None
+        and lmstudio is not None
+        and openai is not None
+    )
     assert openai.definition.adapter == "openai-compatible"
+    assert lmstudio.definition.adapter == "openai-compatible"
+    assert lmstudio.definition.endpoint is not None
+    assert lmstudio.definition.endpoint.default == "http://127.0.0.1:1234/v1"
+    assert lmstudio.definition.endpoint.local is True
+    assert lmstudio.definition.auth.schemes == ("none",)
     # In-process: no endpoint. External: one, and it is configurable.
     assert airllm.definition.endpoint is None
     assert colibri.definition.endpoint is not None

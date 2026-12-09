@@ -1,11 +1,12 @@
 # Declarative integration catalog
 
-Status: the catalog, its check, one hosted adapter, startup loading and
-definition-driven provider registration are implemented (steps 1-3 of §11, plus
-the first adapter of step 4). The service loads the shipped catalog at startup,
-registers one provider per enabled inference definition, and publishes its hash;
-it does not publish the full catalog list yet. A second hosted adapter is not
-decided. §12 records two cases from shipped code and three decisions.
+Status: the catalog, its check, one hosted adapter with two definitions
+(`openai`, `lmstudio`), startup loading and definition-driven provider
+registration are implemented (steps 1-3 of §11, plus the first adapter of step
+4). The service loads the shipped catalog at startup, registers one provider per
+enabled inference definition, and publishes its hash; it does not publish the
+full catalog list yet. A second hosted adapter is not decided. §12 records two
+cases from shipped code and three decisions.
 
 Source of the pattern: the StrangeWave Conductor application
 (`schbubba/strangewave-conductor`). That application already runs device
@@ -238,8 +239,8 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - reasoning metadata.
 
 The Python service has two local engine adapters (`airllm`, `colibri`) and one
-hosted adapter (`openai-compatible`, shipped as `openai`). Step 4 of §11 added
-the hosted one; a second hosted adapter is not decided.
+hosted adapter (`openai-compatible`, shipped as `openai` and `lmstudio`). Step 4
+of §11 added the hosted one; a second hosted adapter is not decided.
 
 ### Media
 

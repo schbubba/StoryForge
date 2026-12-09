@@ -320,6 +320,12 @@ configuration store and is not part of the configuration API. Registration does
 not enforce `auth.fields[].required`; a provider without its key reports
 unhealthy and sends no request.
 
+The shipped `lmstudio` definition is ready to enable: set
+`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true`. Its endpoint defaults to
+`http://127.0.0.1:1234/v1`, its locality is `local`, and it needs no key. The
+definition and its README live in `integrations/inference/lmstudio/`. Adapter
+tuning for it comes from `INFERENCE_OPENAI_*`.
+
 At startup the service loads the shipped integration catalog through
 `shipped_catalog()`, validates every definition, and registers the enabled
 inference providers. `/v1/health` reports its content hash as `catalog_hash`. A

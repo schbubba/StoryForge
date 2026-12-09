@@ -8,7 +8,7 @@ compares capability ids, setting names, secret flags and unsupported features.
 ``tests/unit/test_integration_docs.py`` runs it over the shipped tree, so the
 ``Python tests`` gate fails when the two disagree.
 
-The README format is the one both shipped definitions use:
+The README format is the one the shipped definitions use:
 
 - a settings table whose header starts with ``Setting`` and has a ``Secret``
   column;
