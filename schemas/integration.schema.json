@@ -1,0 +1,398 @@
+{
+  "$defs": {
+    "Auth": {
+      "additionalProperties": false,
+      "description": "The closed list of schemes, plus the fields they need.",
+      "properties": {
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AuthField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "schemes": {
+          "items": {
+            "enum": [
+              "none",
+              "bearer",
+              "api-key-header",
+              "oauth2"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Schemes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemes"
+      ],
+      "title": "Auth",
+      "type": "object"
+    },
+    "AuthField": {
+      "additionalProperties": false,
+      "description": "One value the user supplies, and whether it is a secret.",
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "secret": {
+          "title": "Secret",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "secret"
+      ],
+      "title": "AuthField",
+      "type": "object"
+    },
+    "Capability": {
+      "additionalProperties": false,
+      "description": "One operation callers can ask for.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Method"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "returns": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Returns",
+          "type": "array"
+        },
+        "streaming": {
+          "default": false,
+          "title": "Streaming",
+          "type": "boolean"
+        },
+        "structured_output": {
+          "default": false,
+          "title": "Structured Output",
+          "type": "boolean"
+        },
+        "tools": {
+          "default": false,
+          "title": "Tools",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Capability",
+      "type": "object"
+    },
+    "ConfigField": {
+      "additionalProperties": false,
+      "description": "A non-secret value the user sets at run time.",
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ConfigField",
+      "type": "object"
+    },
+    "Endpoint": {
+      "additionalProperties": false,
+      "description": "The base address, and whether the user may replace it.",
+      "properties": {
+        "configurable": {
+          "default": false,
+          "title": "Configurable",
+          "type": "boolean"
+        },
+        "default": {
+          "minLength": 1,
+          "title": "Default",
+          "type": "string"
+        },
+        "local": {
+          "default": false,
+          "title": "Local",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "default"
+      ],
+      "title": "Endpoint",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "description": "Bounds the adapter enforces.",
+      "properties": {
+        "maxPayloadBytes": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maxpayloadbytes"
+        },
+        "requestsPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requestsperminute"
+        },
+        "timeoutSeconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeoutseconds"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "UnsupportedFeature": {
+      "additionalProperties": false,
+      "description": "A real provider feature this integration does not carry.",
+      "properties": {
+        "feature": {
+          "minLength": 1,
+          "title": "Feature",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feature",
+        "reason"
+      ],
+      "title": "UnsupportedFeature",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One ``integration.yaml``.",
+  "properties": {
+    "adapter": {
+      "minLength": 1,
+      "title": "Adapter",
+      "type": "string"
+    },
+    "auth": {
+      "$ref": "#/$defs/Auth"
+    },
+    "capabilities": {
+      "items": {
+        "$ref": "#/$defs/Capability"
+      },
+      "minItems": 1,
+      "title": "Capabilities",
+      "type": "array"
+    },
+    "config": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ConfigField"
+      },
+      "title": "Config",
+      "type": "array"
+    },
+    "description": {
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+    },
+    "endpoint": {
+      "$ref": "#/$defs/Endpoint"
+    },
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "inference",
+        "media"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "limits": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Limits"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "protocol": {
+      "enum": [
+        "rest",
+        "sse",
+        "none"
+      ],
+      "title": "Protocol",
+      "type": "string"
+    },
+    "quirks": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Quirks",
+      "type": "array"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "unsupported": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/UnsupportedFeature"
+      },
+      "title": "Unsupported",
+      "type": "array"
+    },
+    "version": {
+      "minLength": 1,
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "id",
+    "name",
+    "description",
+    "version",
+    "adapter",
+    "protocol",
+    "endpoint",
+    "auth",
+    "capabilities"
+  ],
+  "title": "IntegrationDefinition",
+  "type": "object"
+}
