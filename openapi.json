@@ -361,6 +361,13 @@
             "title": "Capabilities",
             "type": "array"
           },
+          "media_engines": {
+            "items": {
+              "$ref": "#/components/schemas/MediaEngineAvailability"
+            },
+            "title": "Media Engines",
+            "type": "array"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelCapabilityEntry"
@@ -1046,6 +1053,33 @@
         ],
         "title": "MediaArtifactType",
         "type": "string"
+      },
+      "MediaEngineAvailability": {
+        "additionalProperties": false,
+        "description": "One media engine this build ships, and why an optional one is absent.\n\n``reason`` is the availability probe's own text, so a missing engine is\nexplained without the caller reading the log.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "engine_id": {
+            "title": "Engine Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "engine_id",
+          "available"
+        ],
+        "title": "MediaEngineAvailability",
+        "type": "object"
       },
       "MediaExecution": {
         "description": "Where an engine runs. Never inferred from a URL.",

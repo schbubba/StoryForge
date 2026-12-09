@@ -37,10 +37,16 @@ from .speech import (
 )
 
 DEEPGRAM_SPEAK_URL = "https://api.deepgram.com/v1/speak"
+DEEPGRAM_API_KEY_ENV = "DEEPGRAM_API_KEY"
 
 
 def deepgram_available() -> bool:
-    return bool(os.environ.get("DEEPGRAM_API_KEY", "").strip())
+    return bool(os.environ.get(DEEPGRAM_API_KEY_ENV, "").strip())
+
+
+def deepgram_unavailable_reason() -> str:
+    """Why the hosted engine is absent, from the same rule that keeps it out."""
+    return f"{DEEPGRAM_API_KEY_ENV} is not set"
 
 
 class DeepgramSpeechEngine(MediaEngine):
@@ -65,9 +71,9 @@ class DeepgramSpeechEngine(MediaEngine):
 
     def __init__(self, api_key: str | None = None) -> None:
         super().__init__()
-        self._api_key = (api_key or os.environ.get("DEEPGRAM_API_KEY", "")).strip()
+        self._api_key = (api_key or os.environ.get(DEEPGRAM_API_KEY_ENV, "")).strip()
         if not self._api_key:
-            raise InvalidRequestError("DEEPGRAM_API_KEY is not set")
+            raise InvalidRequestError(deepgram_unavailable_reason())
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         voice = request.voice_id or request.parameters.get("voice")
@@ -163,4 +169,10 @@ class DeepgramSpeechEngine(MediaEngine):
         ]
 
 
-__all__ = ["DEEPGRAM_SPEAK_URL", "DeepgramSpeechEngine", "deepgram_available"]
+__all__ = [
+    "DEEPGRAM_API_KEY_ENV",
+    "DEEPGRAM_SPEAK_URL",
+    "DeepgramSpeechEngine",
+    "deepgram_available",
+    "deepgram_unavailable_reason",
+]

@@ -130,6 +130,18 @@ class ModelCapabilityEntry(InferenceBaseModel):
     capabilities: ModelCapabilities
 
 
+class MediaEngineAvailability(InferenceBaseModel):
+    """One media engine this build ships, and why an optional one is absent.
+
+    ``reason`` is the availability probe's own text, so a missing engine is
+    explained without the caller reading the log.
+    """
+
+    engine_id: str
+    available: bool
+    reason: str | None = None
+
+
 class CapabilityReport(InferenceBaseModel):
     """Capability identifiers actually available across all registered providers.
 
@@ -140,6 +152,7 @@ class CapabilityReport(InferenceBaseModel):
     capabilities: list[str] = Field(default_factory=list)
     providers: list[ProviderCapabilityEntry] = Field(default_factory=list)
     models: list[ModelCapabilityEntry] = Field(default_factory=list)
+    media_engines: list[MediaEngineAvailability] = Field(default_factory=list)
 
 
 StreamEvent.model_rebuild()

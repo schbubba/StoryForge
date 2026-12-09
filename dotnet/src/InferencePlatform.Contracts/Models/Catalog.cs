@@ -147,6 +147,18 @@ public sealed record CapabilityReport
         Array.Empty<ProviderCapabilitySummary>();
     public IReadOnlyList<ModelCapabilitySummary> Models { get; init; } =
         Array.Empty<ModelCapabilitySummary>();
+    /// <summary>Media engines this build ships, including optional ones it cannot run.</summary>
+    public IReadOnlyList<MediaEngineAvailability> MediaEngines { get; init; } =
+        Array.Empty<MediaEngineAvailability>();
+}
+
+/// <summary>One media engine this build ships, and why an optional one is absent.</summary>
+public sealed record MediaEngineAvailability
+{
+    public required string EngineId { get; init; }
+    public bool Available { get; init; }
+    /// <summary>The availability probe's own text when the engine cannot run.</summary>
+    public string? Reason { get; init; }
 }
 
 /// <summary>Per-provider entry of a capability report.</summary>

@@ -13,6 +13,7 @@ from .fakes import (
     FakeSpeechEngine,
     FakeVideoEngine,
     default_media_engines,
+    media_engines_and_availability,
 )
 from .hosted import DeepgramSpeechEngine, deepgram_available
 from .music import (
@@ -48,6 +49,7 @@ __all__ = [
     "deepgram_available",
     "default_media_engines",
     "kokoro_available",
+    "media_engines_and_availability",
     "normalize_rms",
     "parse_music_parameters",
     "pcm16_samples",
