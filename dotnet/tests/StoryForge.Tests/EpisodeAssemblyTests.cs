@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
@@ -121,6 +123,32 @@ public sealed class EpisodeAssemblyTests
         Assert.Equal(24, parsed.Fps);
         Assert.Equal(-18, parsed.LoudnessLufs);
         Assert.Null(parsed.Error);
+    }
+
+    [Fact]
+    public void Parser_reads_fps_with_the_invariant_culture()
+    {
+        var original = CultureInfo.CurrentCulture;
+        // A culture whose positive sign is not '+': a current-culture parse of
+        // "+24" fails here, while the invariant parse must still accept it.
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.NumberFormat.PositiveSign = "++";
+        try
+        {
+            CultureInfo.CurrentCulture = culture;
+            var parsed = EpisodeCommandArguments.Parse(new[]
+            {
+                "episode", "assemble", "--id", "record-1", "--project", "demo",
+                "--episode", "ep-1", "--out", "episode.mp4", "--fps", "+24",
+            });
+
+            Assert.Equal(24, parsed.Fps);
+            Assert.Null(parsed.Error);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
     }
 
     [Fact]
