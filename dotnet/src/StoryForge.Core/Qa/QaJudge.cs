@@ -1,6 +1,7 @@
 using System.Text.Json;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
+using StoryForge.Core.Common;
 using StoryForge.Core.Episodes;
 
 namespace StoryForge.Core.Qa;
@@ -151,12 +152,12 @@ public static class QaJudgePromptBuilder
     {
         var lines = new List<string>
         {
-            $"Title: {brief.Title}",
-            $"Premise: {brief.Premise}",
+            $"Title: {PromptText.Inline(brief.Title)}",
+            $"Premise: {PromptText.Inline(brief.Premise)}",
         };
         if (!string.IsNullOrWhiteSpace(brief.Tone))
         {
-            lines.Add($"Tone: {brief.Tone}");
+            lines.Add($"Tone: {PromptText.Inline(brief.Tone)}");
         }
 
         if (brief.Length is not null)
@@ -184,23 +185,26 @@ public static class QaJudgePromptBuilder
                 "; ",
                 brief.Cast.Select(member =>
                     string.IsNullOrWhiteSpace(member.Role)
-                        ? member.Name
-                        : $"{member.Name} ({member.Role})")));
+                        ? PromptText.Inline(member.Name)
+                        : $"{PromptText.Inline(member.Name)} ({PromptText.Inline(member.Role)})")));
         }
 
         if (brief.Constraints.Count > 0)
         {
-            lines.Add("Constraints: " + string.Join("; ", brief.Constraints));
+            lines.Add("Constraints: " + string.Join(
+                "; ", brief.Constraints.Select(PromptText.Inline)));
         }
 
         if (brief.BannedTerms.Count > 0)
         {
-            lines.Add("Banned terms: " + string.Join(", ", brief.BannedTerms));
+            lines.Add("Banned terms: " + string.Join(
+                ", ", brief.BannedTerms.Select(PromptText.Inline)));
         }
 
         if (brief.RequiredMentions.Count > 0)
         {
-            lines.Add("Required mentions: " + string.Join(", ", brief.RequiredMentions));
+            lines.Add("Required mentions: " + string.Join(
+                ", ", brief.RequiredMentions.Select(PromptText.Inline)));
         }
 
         return string.Join('\n', lines) + "\n";
