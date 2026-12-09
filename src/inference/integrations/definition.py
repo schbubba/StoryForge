@@ -1,0 +1,113 @@
+"""The integration definition schema, as pydantic models.
+
+A definition names an adapter, an endpoint, auth needs and capabilities. It
+holds no code. These models are the schema: unknown keys are rejected here, and
+``schemas/integration.schema.json`` is generated from them so editors and CI
+read the same contract. ``tests/unit/test_integrations.py`` fails when the
+committed JSON Schema drifts from the models.
+
+Cross-field rules live in the loader, not here. They need the list of registered
+adapters, and they report the exact field that broke the rule.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+#: The only file format version this build reads.
+SCHEMA_VERSION = 1
+
+#: Path-safe: lower-case, digits and single hyphens. It becomes a folder name.
+INTEGRATION_ID = r"^[a-z0-9][a-z0-9-]*$"
+
+#: A name that can appear inside a ``{placeholder}``.
+FIELD_NAME = r"^[A-Za-z_][A-Za-z0-9_]*$"
+
+
+class _Strict(BaseModel):
+    """Reject unknown keys and keep every definition immutable."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class AuthField(_Strict):
+    """One value the user supplies, and whether it is a secret."""
+
+    name: Annotated[str, Field(pattern=FIELD_NAME)]
+    secret: bool
+    required: bool = False
+    default: str | None = None
+
+
+class Auth(_Strict):
+    """The closed list of schemes, plus the fields they need."""
+
+    schemes: tuple[Literal["none", "bearer", "api-key-header", "oauth2"], ...] = Field(
+        min_length=1
+    )
+    fields: tuple[AuthField, ...] = ()
+
+
+class ConfigField(_Strict):
+    """A non-secret value the user sets at run time."""
+
+    name: Annotated[str, Field(pattern=FIELD_NAME)]
+    required: bool = False
+    default: str | int | float | bool | None = None
+
+
+class Endpoint(_Strict):
+    """The base address, and whether the user may replace it."""
+
+    default: str = Field(min_length=1)
+    configurable: bool = False
+    local: bool = False
+
+
+class Capability(_Strict):
+    """One operation callers can ask for."""
+
+    id: str = Field(min_length=1)
+    streaming: bool = False
+    tools: bool = False
+    structured_output: bool = False
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None = None
+    path: str | None = None
+    returns: tuple[str, ...] = ()
+
+
+class Limits(_Strict):
+    """Bounds the adapter enforces."""
+
+    timeoutSeconds: int | None = Field(default=None, gt=0)
+    maxPayloadBytes: int | None = Field(default=None, gt=0)
+    requestsPerMinute: int | None = Field(default=None, gt=0)
+
+
+class UnsupportedFeature(_Strict):
+    """A real provider feature this integration does not carry."""
+
+    feature: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
+class IntegrationDefinition(_Strict):
+    """One ``integration.yaml``."""
+
+    schemaVersion: Literal[1]
+    kind: Literal["inference", "media"]
+    id: Annotated[str, Field(pattern=INTEGRATION_ID)]
+    name: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    adapter: str = Field(min_length=1)
+    quirks: tuple[str, ...] = ()
+    protocol: Literal["rest", "sse", "none"]
+    endpoint: Endpoint
+    auth: Auth
+    capabilities: tuple[Capability, ...] = Field(min_length=1)
+    config: tuple[ConfigField, ...] = ()
+    limits: Limits | None = None
+    unsupported: tuple[UnsupportedFeature, ...] = ()

@@ -1,0 +1,616 @@
+"""The definition loader: parse, validate, and one duplicate rule.
+
+Each test pins one rule from ``docs/design/declarative-integrations.md``. The
+message matters as much as the rejection: it is the only thing an operator sees
+when a definition is wrong, so every test checks the named file and field.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import pytest
+import yaml
+
+from inference.integrations import (
+    DEFINITION_FILE_NAME,
+    AdapterSpec,
+    IntegrationLoadError,
+    load_catalog,
+    load_directory,
+    load_text,
+)
+from scripts.export_integration_schema import render
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = "integrations/inference/openai-compatible/integration.yaml"
+
+ADAPTERS = {
+    "openai-compatible": AdapterSpec(
+        kind="inference",
+        protocols=frozenset({"sse"}),
+        quirks=frozenset({"anthropic-tool-blocks"}),
+    ),
+    "media-rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
+}
+
+INFERENCE = {
+    "schemaVersion": 1,
+    "kind": "inference",
+    "id": "openai-compatible",
+    "name": "OpenAI-compatible API",
+    "description": "One chat contract for providers that implement the OpenAI API.",
+    "version": "1.0",
+    "adapter": "openai-compatible",
+    "protocol": "sse",
+    "endpoint": {"default": "https://api.openai.com/v1", "configurable": True},
+    "auth": {
+        "schemes": ["bearer"],
+        "fields": [
+            {"name": "api_key", "secret": True, "required": True},
+            {
+                "name": "base_url",
+                "secret": False,
+                "required": False,
+                "default": "https://api.openai.com/v1",
+            },
+        ],
+    },
+    "capabilities": [
+        {"id": "chat", "streaming": True, "tools": True, "structured_output": True},
+        {"id": "list_models"},
+    ],
+    "limits": {"timeoutSeconds": 120},
+    "unsupported": [
+        {
+            "feature": "video_generation",
+            "reason": "The chat contract has no video request.",
+        }
+    ],
+}
+
+MEDIA = {
+    "schemaVersion": 1,
+    "kind": "media",
+    "id": "openai-images",
+    "name": "OpenAI image generation",
+    "description": "Image generation over the images API.",
+    "version": "1.0",
+    "adapter": "media-rest",
+    "protocol": "rest",
+    "endpoint": {"default": "https://api.openai.com/v1", "configurable": True},
+    "auth": {
+        "schemes": ["bearer"],
+        "fields": [{"name": "api_key", "secret": True, "required": True}],
+    },
+    "config": [{"name": "model", "required": False, "default": "gpt-image-1"}],
+    "capabilities": [
+        {
+            "id": "generate_image",
+            "method": "POST",
+            "path": "images/generations",
+            "returns": ["data"],
+        }
+    ],
+    "limits": {"timeoutSeconds": 300},
+}
+
+
+def _load(document: dict | None = None, *, source: str = SOURCE, adapters=ADAPTERS):
+    return load_text(
+        yaml.safe_dump(document if document is not None else INFERENCE),
+        source=source,
+        adapters=adapters,
+    )
+
+
+def _rejects(document: dict, *fragments: str, adapters=ADAPTERS) -> str:
+    with pytest.raises(IntegrationLoadError) as caught:
+        _load(document, adapters=adapters)
+    message = str(caught.value)
+    for fragment in fragments:
+        assert fragment in message, message
+    return message
+
+
+def _write(root: Path, kind: str, integration_id: str, document: dict) -> Path:
+    directory = root / kind / integration_id
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / DEFINITION_FILE_NAME
+    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    return path
+
+
+# -- the two design examples ----------------------------------------------
+
+
+def test_a_valid_inference_definition_loads() -> None:
+    loaded = _load()
+
+    assert loaded.definition.id == "openai-compatible"
+    assert loaded.definition.protocol == "sse"
+    assert [capability.id for capability in loaded.definition.capabilities] == [
+        "chat",
+        "list_models",
+    ]
+    assert loaded.source == SOURCE
+    assert len(loaded.digest) == 64
+    assert set(loaded.digest) <= set("0123456789abcdef")
+
+
+def test_the_non_inference_example_loads() -> None:
+    loaded = _load(
+        MEDIA,
+        source="integrations/media/openai-images/integration.yaml",
+    )
+
+    assert loaded.definition.kind == "media"
+    assert loaded.definition.capabilities[0].returns == ("data",)
+    assert loaded.definition.config[0].default == "gpt-image-1"
+
+
+# -- parsing ---------------------------------------------------------------
+
+
+def test_malformed_yaml_names_the_file() -> None:
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_text("kind: [", source=SOURCE, adapters=ADAPTERS)
+
+    assert SOURCE in str(caught.value)
+    assert "invalid YAML" in str(caught.value)
+
+
+def test_a_missing_file_directory_is_not_an_error(tmp_path: Path) -> None:
+    assert load_directory(tmp_path / "absent", adapters=ADAPTERS) == ()
+
+
+def test_a_file_with_another_name_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "inference" / "openai-compatible" / "provider.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(yaml.safe_dump(INFERENCE), encoding="utf-8")
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_directory(tmp_path, adapters=ADAPTERS)
+
+    assert str(path) in str(caught.value)
+    assert f"must be named '{DEFINITION_FILE_NAME}'" in str(caught.value)
+
+
+def test_a_yml_suffix_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "inference" / "openai-compatible" / "integration.yml"
+    path.parent.mkdir(parents=True)
+    path.write_text(yaml.safe_dump(INFERENCE), encoding="utf-8")
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_directory(tmp_path, adapters=ADAPTERS)
+
+    assert str(path) in str(caught.value)
+    assert "must be named 'integration.yaml', not 'integration.yml'" in str(caught.value)
+
+
+def test_a_merge_key_is_named() -> None:
+    text = (
+        "defaults: &defaults\n  schemes: [bearer]\n"
+        + yaml.safe_dump(INFERENCE).replace(
+            "auth:\n", "auth:\n  <<: *defaults\n", 1
+        )
+    )
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_text(text, source=SOURCE, adapters=ADAPTERS)
+
+    assert "merge keys ('<<') are not supported" in str(caught.value)
+
+
+def test_a_duplicate_yaml_key_is_rejected() -> None:
+    text = yaml.safe_dump(INFERENCE) + "\ncapabilities: []\n"
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_text(text, source=SOURCE, adapters=ADAPTERS)
+
+    assert "duplicate key 'capabilities'" in str(caught.value)
+
+
+def test_a_file_that_is_not_utf8_names_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "inference" / "broken" / DEFINITION_FILE_NAME
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe\x00")
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_directory(tmp_path, adapters=ADAPTERS)
+
+    assert "not valid UTF-8" in str(caught.value)
+
+
+def test_an_unsupported_schema_version_needs_a_newer_build() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["schemaVersion"] = 2
+
+    _rejects(document, SOURCE, "schemaVersion", "needs a newer build")
+
+
+@pytest.mark.parametrize("declared", [True, 1.0, "1", 0])
+def test_a_schema_version_that_is_not_the_integer_one_is_rejected(
+    declared: object,
+) -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["schemaVersion"] = declared
+
+    _rejects(document, "schemaVersion", "must be the integer 1")
+
+
+def test_a_missing_required_field_is_named() -> None:
+    document = copy.deepcopy(INFERENCE)
+    del document["protocol"]
+
+    _rejects(document, "protocol: required field is missing")
+
+
+# -- unknown fields --------------------------------------------------------
+
+
+def test_an_unknown_top_level_field_suggests_the_real_one() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["adapterId"] = "openai-compatible"
+
+    _rejects(
+        document,
+        "adapterId: unknown field",
+        "did you mean 'adapter'",
+    )
+
+
+def test_a_union_error_reports_the_field_without_the_branch_tag() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [{"name": "settings", "default": {"a": 1}}]
+
+    message = _rejects(document, "config[0].default:")
+
+    assert ".dict" not in message
+
+
+def test_a_list_field_given_a_mapping_says_list() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["capabilities"] = {"id": "chat"}
+
+    _rejects(document, "capabilities: must be a list")
+
+
+def test_an_unknown_capability_field_names_the_nested_field() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["capabilities"][1]["tool_calls"] = True
+
+    _rejects(
+        document,
+        "capabilities[1].tool_calls: unknown field",
+        "did you mean 'tools'",
+    )
+
+
+# -- adapters, kinds, protocols and quirks --------------------------------
+
+
+def test_an_unknown_adapter_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["adapter"] = "anthropic"
+
+    _rejects(
+        document,
+        "adapter: unknown adapter 'anthropic'",
+        "registered: media-rest, openai-compatible",
+    )
+
+
+def test_a_kind_that_disagrees_with_the_adapter_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["adapter"] = "media-rest"
+
+    _rejects(document, "kind", "handles kind 'media', not 'inference'")
+
+
+def test_a_protocol_the_adapter_does_not_support_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["protocol"] = "rest"
+
+    _rejects(document, "protocol", "does not support protocol 'rest'", "sse")
+
+
+def test_an_unknown_quirk_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["quirks"] = ["made-up"]
+
+    _rejects(document, "quirks[0]", "unknown quirk 'made-up'")
+
+
+def test_a_registered_quirk_is_accepted() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["quirks"] = ["anthropic-tool-blocks"]
+
+    assert _load(document).definition.quirks == ("anthropic-tool-blocks",)
+
+
+# -- fields and substitutions ---------------------------------------------
+
+
+def test_a_secret_field_must_not_carry_a_default() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["auth"]["fields"][0]["default"] = "sk-live"
+
+    _rejects(
+        document,
+        "auth.fields[0].default",
+        "must not carry a default",
+        "secret store",
+    )
+
+
+def test_a_duplicate_auth_field_name_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["auth"]["fields"].append({"name": "api_key", "secret": False})
+
+    _rejects(document, "auth.fields[2].name", "already declared in auth.fields[0]")
+
+
+def test_a_field_declared_twice_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [{"name": "api_key"}]
+
+    _rejects(document, "config[0].name", "already declared in auth.fields[0]")
+
+
+def test_an_undeclared_placeholder_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["capabilities"][0].update({"method": "POST", "path": "chat/{deployment}"})
+
+    _rejects(document, "capabilities[0].path", "undeclared field 'deployment'")
+
+
+def test_a_declared_placeholder_is_accepted() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [{"name": "deployment", "required": True}]
+    document["capabilities"][0].update({"method": "POST", "path": "chat/{deployment}"})
+
+    loaded = _load(document)
+
+    assert loaded.definition.capabilities[0].path == "chat/{deployment}"
+
+
+@pytest.mark.parametrize("path", ["chat/{deployment", "chat/{}", "chat/deployment}"])
+def test_a_malformed_placeholder_is_rejected(path: str) -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["capabilities"][0].update({"method": "POST", "path": path})
+
+    _rejects(document, "capabilities[0].path", "'{name}' placeholder")
+
+
+def test_method_and_path_must_appear_together() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["capabilities"][0]["method"] = "POST"
+
+    _rejects(document, "capabilities[0].method", "must appear together")
+
+
+def test_duplicate_capability_ids_are_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["capabilities"][1]["id"] = "chat"
+
+    _rejects(document, "capabilities[1].id", "duplicate capability 'chat'")
+
+
+# -- endpoints -------------------------------------------------------------
+
+
+def test_an_endpoint_must_not_carry_credentials() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "https://user:secret@api.openai.com/v1"}
+
+    _rejects(document, "endpoint.default", "must not carry credentials")
+
+
+def test_a_placeholder_in_the_endpoint_must_be_declared() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "https://{region}.api.openai.com/v1"}
+
+    _rejects(document, "endpoint.default", "undeclared field 'region'")
+
+
+def test_a_declared_placeholder_in_the_endpoint_is_accepted() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [{"name": "region", "required": True}]
+    document["endpoint"] = {"default": "https://{region}.api.openai.com/v1"}
+
+    loaded = _load(document)
+
+    assert loaded.definition.endpoint.default == "https://{region}.api.openai.com/v1"
+
+
+def test_an_uppercase_https_scheme_is_accepted() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "HTTPS://api.openai.com/v1"}
+
+    loaded = _load(document)
+
+    assert loaded.definition.endpoint.default == "HTTPS://api.openai.com/v1"
+
+
+def test_an_endpoint_without_a_host_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "https://"}
+
+    _rejects(document, "endpoint.default", "absolute URL with a host")
+
+
+def test_an_endpoint_with_whitespace_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "https://api.openai.com/v1 "}
+
+    _rejects(document, "endpoint.default", "must not start or end with whitespace")
+
+
+def test_a_plain_http_endpoint_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "http://127.0.0.1:8080"}
+
+    _rejects(document, "endpoint.default", "must use https", "endpoint.local")
+
+
+def test_a_local_endpoint_may_use_http() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "http://127.0.0.1:8080", "local": True}
+
+    assert _load(document).definition.endpoint.local is True
+
+
+# -- catalog ---------------------------------------------------------------
+
+
+def test_a_second_override_entry_is_rejected(tmp_path: Path) -> None:
+    shipped = tmp_path / "shipped"
+    overrides = tmp_path / "overrides"
+    _write(shipped, "inference", "openai-compatible", INFERENCE)
+    _write(overrides, "inference", "first", INFERENCE)
+    _write(overrides, "inference", "second", INFERENCE)
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_catalog(shipped, overrides, adapters=ADAPTERS)
+
+    assert "a second definition for inference 'openai-compatible'" in str(caught.value)
+    assert "remove one" in str(caught.value)
+
+
+def test_an_override_replaces_the_shipped_definition(tmp_path: Path) -> None:
+    shipped = tmp_path / "shipped"
+    overrides = tmp_path / "overrides"
+    _write(shipped, "inference", "openai-compatible", INFERENCE)
+    changed = copy.deepcopy(INFERENCE)
+    changed["description"] = "Local override."
+    _write(overrides, "inference", "openai-compatible", changed)
+
+    shipped_only = load_catalog(shipped, adapters=ADAPTERS)
+    merged = load_catalog(shipped, overrides, adapters=ADAPTERS)
+
+    entry = merged.get("inference", "openai-compatible")
+    assert entry is not None
+    assert entry.definition.description == "Local override."
+    assert merged.digest != shipped_only.digest
+    assert len(merged) == 1
+
+
+def test_a_user_definition_with_another_version_is_a_conflict(tmp_path: Path) -> None:
+    shipped = tmp_path / "shipped"
+    overrides = tmp_path / "overrides"
+    _write(shipped, "inference", "openai-compatible", INFERENCE)
+    changed = copy.deepcopy(INFERENCE)
+    changed["version"] = "2.0"
+    _write(overrides, "inference", "openai-compatible", changed)
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_catalog(shipped, overrides, adapters=ADAPTERS)
+
+    message = str(caught.value)
+    assert "version: version '2.0' conflicts with '1.0'" in message
+    assert "remove one" in message
+
+
+def test_an_id_that_is_not_path_safe_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["id"] = "OpenAI Compatible"
+
+    _rejects(document, "id", "must match")
+
+
+def test_limits_must_be_positive() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["limits"] = {"timeoutSeconds": 0}
+
+    _rejects(document, "limits.timeoutSeconds", "must be greater than 0")
+
+
+def test_an_auth_scheme_outside_the_closed_list_is_rejected() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["auth"]["schemes"] = ["cookie"]
+
+    _rejects(document, "auth.schemes[0]", "must be one of")
+
+
+def test_two_shipped_definitions_with_the_same_id_are_an_error(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "inference", "first", INFERENCE)
+    _write(tmp_path, "inference", "second", INFERENCE)
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_catalog(tmp_path, adapters=ADAPTERS)
+
+    assert "already exists" in str(caught.value)
+    assert "shipped definitions must be unique" in str(caught.value)
+
+
+def test_the_catalog_lists_one_kind(tmp_path: Path) -> None:
+    shipped = tmp_path / "shipped"
+    _write(shipped, "inference", "openai-compatible", INFERENCE)
+    _write(shipped, "media", "openai-images", MEDIA)
+
+    catalog = load_catalog(shipped, adapters=ADAPTERS)
+
+    assert [entry.definition.id for entry in catalog.for_kind("media")] == [
+        "openai-images"
+    ]
+    assert len(catalog.for_kind("inference")) == 1
+
+
+def test_the_catalog_hash_is_stable_and_covers_content(tmp_path: Path) -> None:
+    first = tmp_path / "one"
+    second = tmp_path / "two"
+    _write(first, "inference", "openai-compatible", INFERENCE)
+    _write(second, "inference", "openai-compatible", INFERENCE)
+
+    assert load_catalog(first, adapters=ADAPTERS).digest == load_catalog(
+        second, adapters=ADAPTERS
+    ).digest
+
+    changed = copy.deepcopy(INFERENCE)
+    changed["description"] = "Changed."
+    _write(second, "inference", "openai-compatible", changed)
+
+    assert load_catalog(first, adapters=ADAPTERS).digest != load_catalog(
+        second, adapters=ADAPTERS
+    ).digest
+
+
+def test_loading_never_writes_to_the_directories(tmp_path: Path) -> None:
+    shipped = tmp_path / "shipped"
+    overrides = tmp_path / "overrides"
+    _write(shipped, "inference", "openai-compatible", INFERENCE)
+    _write(overrides, "inference", "openai-compatible", INFERENCE)
+    before = sorted(
+        (path.relative_to(tmp_path), path.read_bytes(), path.stat().st_mtime_ns)
+        for path in tmp_path.rglob("*")
+        if path.is_file()
+    )
+
+    load_catalog(shipped, overrides, adapters=ADAPTERS)
+
+    after = sorted(
+        (path.relative_to(tmp_path), path.read_bytes(), path.stat().st_mtime_ns)
+        for path in tmp_path.rglob("*")
+        if path.is_file()
+    )
+    assert after == before
+
+
+# -- the published schema --------------------------------------------------
+
+
+def test_the_committed_json_schema_matches_the_models() -> None:
+    path = ROOT / "schemas" / "integration.schema.json"
+
+    assert path.is_file(), (
+        "schemas/integration.schema.json is missing; run "
+        "`python scripts/export_integration_schema.py`"
+    )
+    assert path.read_text(encoding="utf-8") == render(), (
+        "schemas/integration.schema.json is stale against the models; run "
+        "`python scripts/export_integration_schema.py` and commit the result"
+    )
