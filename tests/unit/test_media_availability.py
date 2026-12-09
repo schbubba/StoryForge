@@ -9,8 +9,14 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
+from inference.contracts.responses import MediaEngineAvailability
 from inference.main import create_app
-from inference.media import acestep_available, default_media_engines, kokoro_available
+from inference.media import (
+    acestep_available,
+    default_media_engines,
+    kokoro_available,
+    media_catalog_and_availability,
+)
 from inference.media.availability import optional_engine_available, optional_engine_reason
 from tests.support import make_settings
 
@@ -206,6 +212,46 @@ def test_the_report_names_what_would_enable_the_hosted_engine(monkeypatch):
         "available": False,
         "reason": "DEEPGRAM_API_KEY is not set",
     }
+
+
+def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "diffusers", fake_module("diffusers"))
+
+    engines, availability = media_catalog_and_availability()
+
+    rows = {row.engine_id: row for row in availability}
+    assert all(isinstance(row, MediaEngineAvailability) for row in availability)
+    assert [row.engine_id for row in availability] == sorted(rows)
+    # A row exists for every engine in the catalog and every optional one.
+    assert set(rows) - {engine.engine_id for engine in engines} == {
+        "ace-step",
+        "deepgram-aura-2",
+        "kokoro",
+    }
+    assert rows["ace-step"].reason == "'diffusers' does not provide 'AceStepPipeline'"
+    assert rows["fake-image"] == MediaEngineAvailability(
+        engine_id="fake-image", available=True
+    )
+
+
+def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+
+    engines, availability = media_catalog_and_availability(
+        include_kokoro=False, include_deepgram=False, include_ace_step=False
+    )
+
+    catalog_ids = {engine.engine_id for engine in engines}
+    assert catalog_ids == {
+        "fake-image",
+        "fake-music",
+        "fake-sound-effect",
+        "fake-speech",
+        "fake-video",
+    }
+    # An excluded engine is not reported at all: neither present nor unavailable.
+    assert {row.engine_id for row in availability} == catalog_ids
 
 
 def test_the_capability_report_explains_a_missing_engine(monkeypatch, caplog):

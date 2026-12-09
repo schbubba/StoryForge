@@ -5,6 +5,8 @@ The service owns validation and provenance. Engines only produce bytes.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from pydantic import ValidationError
 
 from ..contracts.exceptions import InferenceError, MediaGenerationFailedError
@@ -16,28 +18,37 @@ from ..contracts.media import (
     MediaStatus,
 )
 from ..contracts.models import utc_now
+from ..contracts.responses import MediaEngineAvailability
 from .base import MediaEngine
 from .catalog import MediaEngineCatalog
 
 
 class MediaService:
     def __init__(
-        self, engines: MediaEngineCatalog, unavailable: dict[str, str] | None = None
+        self,
+        engines: MediaEngineCatalog,
+        availability: Sequence[MediaEngineAvailability] | None = None,
     ) -> None:
         self.engines = engines
-        #: Optional engines this build cannot run, with the reason the probe gave.
-        self.unavailable = dict(unavailable or {})
+        #: Every engine this build ships, including optional ones it cannot run.
+        rows = (
+            availability
+            if availability is not None
+            else [
+                MediaEngineAvailability(engine_id=engine_id, available=True)
+                for engine_id in self.engines.ids()
+            ]
+        )
+        self._availability = sorted(
+            (row.model_copy() for row in rows), key=lambda row: row.engine_id
+        )
 
     def descriptors(self) -> list[MediaEngineDescriptor]:
         return self.engines.descriptors()
 
-    def availability(self) -> list[tuple[str, bool, str | None]]:
-        """Every engine this build ships: ``(engine_id, available, reason)``."""
-        rows = [(engine_id, True, None) for engine_id in self.engines.ids()]
-        rows.extend(
-            (engine_id, False, reason) for engine_id, reason in self.unavailable.items()
-        )
-        return sorted(rows)
+    def availability(self) -> list[MediaEngineAvailability]:
+        """Every engine this build ships, with the reason a missing one is absent."""
+        return [row.model_copy() for row in self._availability]
 
     async def generate(self, request: MediaRequest) -> MediaResponse:
         engine = self.engines.resolve(request)
