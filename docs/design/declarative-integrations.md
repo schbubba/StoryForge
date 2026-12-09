@@ -88,8 +88,10 @@ Rules:
 
 Install layout:
 
-- Shipped definitions live in the repository `integrations/` directory and ship
-  with the package.
+- Shipped definitions are authored in the repository `integrations/` directory
+  and ship inside the wheel as `inference/integrations/catalog`. The code reads
+  them through `inference.integrations.shipped_catalog()`; in a source checkout
+  that function resolves to the repository directory.
 - A user override directory (`%APPDATA%\StoryForge\integrations` on Windows,
   `~/.config/storyforge/integrations` elsewhere) is read after the shipped
   directory. An override replaces a definition with the same `kind`, `id` and

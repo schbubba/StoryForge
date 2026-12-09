@@ -63,6 +63,10 @@ def test_ci_builds_and_smoke_installs_the_package() -> None:
     # Installing without the repository on ``sys.path`` is what proves the wheel
     # carries the package rather than tests importing the checked-out ``src``.
     assert "import inference" in job
+    # The catalog is force-included in the wheel, so the installed package must
+    # load it through the runtime path instead of falling back to the checkout.
+    # The script fails on a missing, stale or empty catalog.
+    assert 'scripts/check_shipped_catalog.py' in job
 
 
 def test_the_required_checks_keep_their_names() -> None:
