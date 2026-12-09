@@ -1,0 +1,31 @@
+schemaVersion: 1
+kind: inference
+id: lmstudio
+name: LM Studio
+description: Local OpenAI-compatible server with no account and no key.
+version: "1.0"
+adapter: openai-compatible
+protocol: sse
+endpoint:
+  default: http://127.0.0.1:1234/v1
+  configurable: true
+  local: true
+auth:
+  schemes: [none]
+capabilities:
+  - id: chat
+    streaming: true
+    tools: true
+    structured_output: true
+    method: POST
+    path: chat/completions
+  - {id: list_models, method: GET, path: models}
+limits:
+  timeoutSeconds: 300
+unsupported:
+  - {feature: developer_role, reason: The shared contract has no developer role; use the system role.}
+  - {feature: streaming_tool_calls, reason: The service refuses stream and tools together; tool calls work in a non-streaming request.}
+  - {feature: reasoning, reason: LM Studio can return reasoning text. This adapter does not map it. A request that asks for it is rejected.}
+  - {feature: top_k, reason: top_k is not an OpenAI chat parameter; the request is rejected locally.}
+  - {feature: message_names, reason: Message names are not verified for this contract; the request is rejected.}
+  - {feature: model_loading, reason: LM Studio owns its models; this service cannot load or unload one.}
