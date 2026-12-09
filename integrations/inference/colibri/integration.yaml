@@ -1,0 +1,40 @@
+schemaVersion: 1
+kind: inference
+id: colibri
+name: Colibri
+description: HTTP adapter for the external Colibri (coli serve) inference engine.
+version: "1.0"
+adapter: colibri
+protocol: sse
+endpoint:
+  default: http://127.0.0.1:8000
+  configurable: true
+  local: true
+auth:
+  schemes: [none, bearer]
+  fields:
+    - {name: api_key, secret: true, required: false}
+config:
+  - {name: verify_tls, required: false, default: true}
+  - {name: tool_capable_models, required: false}
+  - {name: structured_output_capable_models, required: false}
+  - {name: stop_sequence_capable_models, required: false}
+  - {name: message_name_capable_models, required: false}
+  - {name: reasoning_capable_models, required: false}
+  - {name: logprob_capable_models, required: false}
+capabilities:
+  - id: chat
+    streaming: true
+    tools: true
+    structured_output: true
+    method: POST
+    path: v1/chat/completions
+  - {id: list_models, method: GET, path: v1/models}
+limits:
+  timeoutSeconds: 300
+unsupported:
+  - {feature: model_loading, reason: Colibri owns its model process; the service cannot load or unload a model.}
+  - {feature: json_schema, reason: Only json_object responses are verified; json_schema is rejected.}
+  - {feature: seed, reason: Colibri does not honour a seed; the request is rejected locally.}
+  - {feature: top_k, reason: Colibri does not honour top_k; the request is rejected locally.}
+  - {feature: penalties, reason: Colibri refuses token penalties; the request is rejected locally.}

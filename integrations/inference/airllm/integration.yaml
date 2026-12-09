@@ -1,0 +1,32 @@
+schemaVersion: 1
+kind: inference
+id: airllm
+name: AirLLM
+description: In-process Hugging Face inference that streams layer weights from disk.
+version: "1.0"
+adapter: airllm
+protocol: none
+auth:
+  schemes: [none]
+  fields:
+    - {name: hf_token, secret: true, required: false}
+config:
+  - {name: models, required: true}
+  - {name: device, required: false}
+  - {name: compression, required: false}
+  - {name: layer_shards_path, required: false}
+capabilities:
+  - {id: chat, streaming: true}
+  - {id: list_models}
+  - {id: load_model}
+  - {id: unload_model}
+limits:
+  timeoutSeconds: 900
+unsupported:
+  - {feature: tool_calling, reason: AirLLM exposes no native tool calling; the request is rejected.}
+  - {feature: structured_output, reason: There is no JSON mode; the request is rejected.}
+  - {feature: reasoning, reason: The engine returns no reasoning metadata.}
+  - {feature: logprobs, reason: The engine returns no token log probabilities.}
+  - {feature: stop_sequences, reason: Stop sequences are not applied; the request is rejected.}
+  - {feature: penalties, reason: Token penalties are not applied; the request is rejected.}
+  - {feature: message_names, reason: Named messages cannot be represented; the request is rejected.}

@@ -117,7 +117,7 @@ Top level:
 | `adapter` | yes | Registered adapter id. The loader fails on an unknown id. |
 | `quirks` | no | List of registered quirk ids layered on the adapter. |
 | `protocol` | yes | `rest`, `sse` or `none`. |
-| `endpoint` | yes | `default` (string), `configurable` (bool), optional `local` (bool). |
+| `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. |
 | `auth` | yes | `schemes` (closed list) and `fields`. |
 | `capabilities` | yes | List of capability objects. |
 | `config` | no | Extra configuration fields. |
@@ -237,7 +237,8 @@ A definition goes through four checks, in order:
 1. **Parse.** YAML parses and maps to the schema.
 2. **Validate.** Schema check, unknown fields rejected, cross-field rules
    checked: adapter known, protocol allowed for the adapter, kind matches the
-   adapter, every `{field}` has a declared field. The reverse is not required:
+   adapter, the endpoint is present exactly when `protocol` is not `none`, every
+   `{field}` has a declared field. The reverse is not required:
    an adapter may consume a field directly without a template.
 3. **Resolve.** The loader joins the definition with runtime configuration
    (endpoint overrides, secret references). It does not read secret values.

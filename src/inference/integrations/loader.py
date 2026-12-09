@@ -384,6 +384,23 @@ def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:
 
 
 def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:
+    if definition.protocol == "none":
+        if definition.endpoint is not None:
+            raise IntegrationLoadError(
+                source,
+                "endpoint",
+                (
+                    "an in-process integration (protocol 'none') must not declare "
+                    "an endpoint"
+                ),
+            )
+        return
+    if definition.endpoint is None:
+        raise IntegrationLoadError(
+            source,
+            "endpoint",
+            f"endpoint is required when protocol is '{definition.protocol}'",
+        )
     endpoint = definition.endpoint.default
     if endpoint != endpoint.strip():
         raise IntegrationLoadError(

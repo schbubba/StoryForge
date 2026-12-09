@@ -15,6 +15,7 @@ import yaml
 
 from inference.integrations import (
     DEFINITION_FILE_NAME,
+    KNOWN_ADAPTERS,
     AdapterSpec,
     IntegrationLoadError,
     load_catalog,
@@ -33,6 +34,22 @@ ADAPTERS = {
         quirks=frozenset({"anthropic-tool-blocks"}),
     ),
     "media-rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
+    "airllm": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
+    "colibri": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
+}
+
+#: An in-process engine: no endpoint, and no network protocol.
+IN_PROCESS = {
+    "schemaVersion": 1,
+    "kind": "inference",
+    "id": "in-process",
+    "name": "In-process engine",
+    "description": "Runs inside the service.",
+    "version": "1.0",
+    "adapter": "airllm",
+    "protocol": "none",
+    "auth": {"schemes": ["none"]},
+    "capabilities": [{"id": "chat", "streaming": True}],
 }
 
 INFERENCE = {
@@ -298,7 +315,7 @@ def test_an_unknown_adapter_is_rejected() -> None:
     _rejects(
         document,
         "adapter: unknown adapter 'anthropic'",
-        "registered: media-rest, openai-compatible",
+        "registered: airllm, colibri, media-rest, openai-compatible",
     )
 
 
@@ -423,6 +440,27 @@ def test_a_declared_placeholder_in_the_endpoint_is_accepted() -> None:
     loaded = _load(document)
 
     assert loaded.definition.endpoint.default == "https://{region}.api.openai.com/v1"
+
+
+def test_an_in_process_definition_needs_no_endpoint() -> None:
+    loaded = _load(IN_PROCESS, source="integrations/inference/in-process/integration.yaml")
+
+    assert loaded.definition.endpoint is None
+    assert loaded.definition.protocol == "none"
+
+
+def test_an_in_process_definition_must_not_declare_an_endpoint() -> None:
+    document = copy.deepcopy(IN_PROCESS)
+    document["endpoint"] = {"default": "http://127.0.0.1:9000", "local": True}
+
+    _rejects(document, "endpoint", "must not declare an endpoint")
+
+
+def test_a_network_definition_needs_an_endpoint() -> None:
+    document = copy.deepcopy(INFERENCE)
+    del document["endpoint"]
+
+    _rejects(document, "endpoint is required when protocol is 'sse'")
 
 
 def test_an_uppercase_https_scheme_is_accepted() -> None:
@@ -601,6 +639,25 @@ def test_loading_never_writes_to_the_directories(tmp_path: Path) -> None:
 
 
 # -- the published schema --------------------------------------------------
+
+
+def test_the_shipped_definitions_load() -> None:
+    catalog = load_catalog(ROOT / "integrations", adapters=KNOWN_ADAPTERS)
+
+    assert sorted(catalog.entries) == [
+        ("inference", "airllm"),
+        ("inference", "colibri"),
+    ]
+    airllm = catalog.get("inference", "airllm")
+    colibri = catalog.get("inference", "colibri")
+    assert airllm is not None and colibri is not None
+    # In-process: no endpoint. External: one, and it is configurable.
+    assert airllm.definition.endpoint is None
+    assert colibri.definition.endpoint is not None
+    assert colibri.definition.endpoint.configurable is True
+    assert {entry.definition.adapter for entry in catalog.entries.values()} <= set(
+        KNOWN_ADAPTERS
+    )
 
 
 def test_the_committed_json_schema_matches_the_models() -> None:

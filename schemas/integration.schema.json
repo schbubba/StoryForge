@@ -313,7 +313,15 @@
       "type": "string"
     },
     "endpoint": {
-      "$ref": "#/$defs/Endpoint"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Endpoint"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "id": {
       "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -389,7 +397,6 @@
     "version",
     "adapter",
     "protocol",
-    "endpoint",
     "auth",
     "capabilities"
   ],
