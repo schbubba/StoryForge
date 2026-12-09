@@ -15,9 +15,9 @@ public sealed class QaCalibrationTests
     {
         var samples = new[]
         {
-            Sample(4, 3, 4, 3),
-            Sample(3, 3, 3, 3),
-            Sample(5, 4, 5, 4),
+            Sample(4, 3, ("coherence", 4)),
+            Sample(3, 3, ("coherence", 3)),
+            Sample(5, 4, ("coherence", 5)),
         };
 
         var report = QaCalibrationReport.From(samples, minimumSamples: 5);
@@ -38,6 +38,33 @@ public sealed class QaCalibrationTests
         Assert.Equal("judge-model", report.Model);
         Assert.False(report.CanInfluenceRouting);
         Assert.False(report.CanInfluenceApproval);
+    }
+
+    [Fact]
+    public void Dimension_bias_compares_with_the_overall_human_score()
+    {
+        var samples = new[]
+        {
+            Sample(4, 3, ("coherence", 5), ("dialogue", 2)),
+            Sample(4, 3, ("coherence", 4), ("dialogue", 3)),
+        };
+
+        var report = QaCalibrationReport.From(samples);
+
+        var coherence = Assert.Single(
+            report.Dimensions.Where(item => item.Name == "coherence"));
+        var dialogue = Assert.Single(
+            report.Dimensions.Where(item => item.Name == "dialogue"));
+
+        Assert.Equal(3, coherence.MeanOverallHuman, precision: 6);
+        Assert.Equal(3, dialogue.MeanOverallHuman, precision: 6);
+        Assert.Equal(1.5, coherence.MeanDifferenceFromOverallHuman, precision: 6);
+        Assert.Equal(-0.5, dialogue.MeanDifferenceFromOverallHuman, precision: 6);
+        Assert.Equal(1.5, coherence.MeanAbsoluteDifferenceFromOverallHuman, precision: 6);
+        Assert.Equal(0.5, dialogue.MeanAbsoluteDifferenceFromOverallHuman, precision: 6);
+        Assert.Null(coherence.Correlation);
+        Assert.True(coherence.IsOptimistic);
+        Assert.False(dialogue.IsOptimistic);
     }
 
     [Fact]
@@ -109,6 +136,10 @@ public sealed class QaCalibrationTests
             Assert.Contains("judge=4.00 human=4.00 bias=0.00", text, StringComparison.Ordinal);
             Assert.Contains("correlation=", text, StringComparison.Ordinal);
             Assert.Contains("dimension=coherence", text, StringComparison.Ordinal);
+            Assert.Contains(
+                "human-overall=4.00 bias-vs-overall-human=0.00",
+                text,
+                StringComparison.Ordinal);
             Assert.Contains("provider=mock model=judge-model", text, StringComparison.Ordinal);
         }
         finally
@@ -461,8 +492,7 @@ public sealed class QaCalibrationTests
     private static QaCalibrationSample Sample(
         int judge,
         int human,
-        int dimensionJudge,
-        int dimensionHuman) =>
+        params (string Name, int Score)[] dimensions) =>
         new(
             "record",
             new string('a', 64),
@@ -473,10 +503,10 @@ public sealed class QaCalibrationTests
             "judge-provider",
             "judge-model",
             QaJudgePromptBuilder.Version,
-            new Dictionary<string, double>
-            {
-                ["coherence"] = dimensionJudge,
-            });
+            dimensions.ToDictionary(
+                item => item.Name,
+                item => (double)item.Score,
+                StringComparer.Ordinal));
 
     private static QaJudgment Judgment(
         int score,
