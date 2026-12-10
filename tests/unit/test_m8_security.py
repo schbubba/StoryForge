@@ -9,6 +9,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from inference.configuration.runtime import (
+    CONFIG_DOCUMENT_VERSION,
     load_runtime_settings,
     runtime_document,
     runtime_settings_from_document,
@@ -82,9 +83,9 @@ def test_environment_seeds_the_store_and_stored_values_win(tmp_path):
     seeded, document = load_runtime_settings(base, store)
     assert seeded.service_name == "from-environment"
     assert document["service_name"] == "from-environment"
-    assert document["config_version"] == 3
+    assert document["config_version"] == CONFIG_DOCUMENT_VERSION
     assert store.load()["service_name"] == "from-environment"
-    assert store.load()["config_version"] == 3
+    assert store.load()["config_version"] == CONFIG_DOCUMENT_VERSION
 
     store.save(store.load() | {"service_name": "from-database"})
     effective, _ = load_runtime_settings(base, store)
@@ -127,7 +128,7 @@ def test_legacy_document_cannot_keep_on_demand_model_loading(tmp_path):
     assert effective.auto_load_models is False
     # The upgrade is written back once, so the old value cannot return.
     stored = store.load()
-    assert stored["config_version"] == 3
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
     assert "auto_load_models" not in stored
 
 
@@ -147,18 +148,65 @@ def test_a_stored_airllm_section_is_dropped_on_read(tmp_path, version):
     # The provider is gone, so its stored section must not fail validation.
     stored = store.load()
     assert "airllm" not in stored
-    assert stored["config_version"] == 3
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
 
 
 def test_a_current_document_still_rejects_an_airllm_section(tmp_path):
     store = RuntimeConfigStore(_database(tmp_path))
-    store.save({"config_version": 3, "airllm": {"enabled": False}})
+    store.save(
+        {"config_version": CONFIG_DOCUMENT_VERSION, "airllm": {"enabled": False}}
+    )
 
     with pytest.raises(ConfigurationError) as excinfo:
         load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
 
-    # The version 3 read dropped it once; a later write must not look saved.
+    # The migration ran once; a later write must not look saved.
     assert excinfo.value.details["setting"] == "airllm"
+
+
+def test_version_4_returns_seeded_identity_values_to_the_definition(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save(
+        {
+            "config_version": 3,
+            "openai": {
+                "base_url": "https://api.openai.com/v1",
+                "display_name": "OpenAI",
+                "locality": "cloud",
+                "api_key": "sk-kept",
+            },
+            "colibri": {
+                "base_url": None,
+                "display_name": "Colibri",
+                "locality": "local",
+            },
+        }
+    )
+
+    load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    stored = store.load()
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
+    for name in ("base_url", "display_name", "locality"):
+        assert name not in stored["openai"]
+    # Every Colibri key was a seeded identity value, so the section is gone.
+    assert "colibri" not in stored
+    # Only identity was seeded; a real secret is not touched.
+    assert stored["openai"]["api_key"] == "sk-kept"
+
+
+def test_version_4_keeps_a_custom_identity_value(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save(
+        {
+            "config_version": 3,
+            "openai": {"display_name": "Custom gateway"},
+        }
+    )
+
+    load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    assert store.load()["openai"]["display_name"] == "Custom gateway"
 
 
 def test_environment_can_still_opt_in_for_a_legacy_document(tmp_path):
@@ -222,7 +270,7 @@ def test_admin_opt_in_survives_a_restart_and_a_settled_config_is_quiet(tmp_path)
 
     assert updated.status_code == 200
     stored = config.load()
-    assert stored["config_version"] == 3
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
     assert stored["auto_load_models"] is True
 
     with TestClient(

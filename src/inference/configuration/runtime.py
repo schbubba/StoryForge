@@ -46,8 +46,10 @@ RUNTIME_FIELDS: tuple[str, ...] = tuple(
 #: written while that setting defaulted to ``True``, so their stored value says
 #: nothing about intent and must not be trusted after the default changed.
 #: Version 3 drops the stored ``airllm`` section, whose provider no longer
-#: exists; an old document would otherwise fail validation at startup.
-CONFIG_DOCUMENT_VERSION = 3
+#: exists; an old document would otherwise fail validation at startup. Version 4
+#: stops storing seeded provider identity values, so the integration definition
+#: supplies them unless the operator chose a value.
+CONFIG_DOCUMENT_VERSION = 4
 CONFIG_VERSION_FIELD = "config_version"
 
 
@@ -59,6 +61,25 @@ def runtime_document(settings: ServiceSettings) -> dict[str, Any]:
 def with_config_version(document: dict[str, Any]) -> dict[str, Any]:
     """The stored form: the values plus the version they were chosen under."""
     return {**document, CONFIG_VERSION_FIELD: CONFIG_DOCUMENT_VERSION}
+
+
+#: Identity values that version 4 and earlier wrote from settings defaults.
+#: Removing one that still holds the old default is safe: the definition now
+#: supplies the same value, or the operator's environment supplies theirs. A
+#: value another operator chose deliberately is different, so it stays. Remove
+#: this table together with the legacy settings groups it describes.
+_LEGACY_IDENTITY_DEFAULTS: dict[str, dict[str, object]] = {
+    "colibri": {
+        "base_url": None,
+        "display_name": "Colibri",
+        "locality": "local",
+    },
+    "openai": {
+        "base_url": "https://api.openai.com/v1",
+        "display_name": "OpenAI",
+        "locality": "cloud",
+    },
+}
 
 
 def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
@@ -88,6 +109,28 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
             "Removed the stored AirLLM section; the AirLLM integration is gone",
             extra={"setting": "airllm", "document_version": version},
         )
+    # Version 4 gives identity defaults back to the integration definition. Drop
+    # a stored value only when it is the seeded default; a custom one stays.
+    if version < 4:
+        for section, legacy in _LEGACY_IDENTITY_DEFAULTS.items():
+            values = migrated.get(section)
+            if not isinstance(values, dict):
+                continue
+            kept = dict(values)
+            for name, seeded in legacy.items():
+                if name in kept and kept[name] == seeded:
+                    kept.pop(name)
+            if len(kept) != len(values):
+                if kept:
+                    migrated[section] = kept
+                else:
+                    # Every stored key was a seeded identity value, so the
+                    # section has nothing left to say.
+                    migrated.pop(section)
+                logger.info(
+                    "Returned a seeded provider identity value to its definition",
+                    extra={"setting": section, "document_version": version},
+                )
     migrated[CONFIG_VERSION_FIELD] = CONFIG_DOCUMENT_VERSION
     return migrated
 

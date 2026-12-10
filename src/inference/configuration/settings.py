@@ -137,9 +137,10 @@ class OpenAISettings(BaseSettings):
     """A hosted or local OpenAI-compatible endpoint. Off by default."""
 
     # The provider is remote, metered and sends its key to a third party, so an
-    # operator opts in. The default endpoint is OpenAI itself; a compatible
-    # server only needs its own base_url. A loopback endpoint may use http and
-    # needs no key, which is how a local server such as LM Studio is reached.
+    # operator opts in. The integration definition supplies the endpoint, display
+    # name and locality; a value here is an explicit operator choice. A loopback
+    # endpoint may use http and needs no key, which is how a local server such as
+    # LM Studio is reached.
 
     model_config = SettingsConfigDict(
         env_prefix="INFERENCE_OPENAI_",
@@ -149,14 +150,14 @@ class OpenAISettings(BaseSettings):
     )
 
     enabled: bool = False
-    #: Where the provider runs. Explicit deployment posture, never inferred from
-    #: the URL: a tunnel can point at localhost and a LAN address can still be
-    #: local. Set it to ``local`` for a server on this machine.
-    locality: Locality = Locality.CLOUD
-    #: Includes the API version segment, e.g. https://api.openai.com/v1.
-    base_url: str = "https://api.openai.com/v1"
+    #: Where the provider runs, when the operator states it. The definition's
+    #: ``endpoint.local`` decides otherwise; locality is never inferred from a URL.
+    locality: Locality | None = None
+    #: Includes the API version segment. Unset means the definition endpoint.
+    base_url: str | None = None
     api_key: str | None = None
-    display_name: str = "OpenAI"
+    #: Unset means the definition ``name``.
+    display_name: str | None = None
     request_timeout_seconds: float = Field(default=300.0, gt=0)
     #: Model listing also serves as the health probe, so it gets its own bound.
     discovery_timeout_seconds: float = Field(default=10.0, gt=0)
@@ -218,7 +219,9 @@ class OpenAISettings(BaseSettings):
 
     @field_validator("base_url")
     @classmethod
-    def _validate_url(cls, value: str) -> str:
+    def _validate_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
         value = value.strip().rstrip("/")
         parsed = urlsplit(value)
         if parsed.scheme not in ("http", "https"):
@@ -279,14 +282,10 @@ class ColibriSettings(OpenAISettings):
         extra="ignore",
     )
 
+    #: The definition supplies the endpoint, display name and locality, as it
+    #: does for every other provider. Only the opt-in flag stays a group default:
+    #: Colibri was registered by default before the catalog existed.
     enabled: bool = True
-    #: Root URL of ``coli serve``, e.g. http://127.0.0.1:8000. The definition's
-    #: routes carry ``v1`` themselves, so the root is the address to use.
-    base_url: str | None = None
-    display_name: str = "Colibri"
-    #: Explicit deployment posture, never inferred from base_url. A tunnel can
-    #: point at localhost and a LAN address can still be local.
-    locality: Locality = Locality.LOCAL
     #: Health probes must not inherit the long inference timeout.
     health_timeout_seconds: float = Field(default=2.0, gt=0)
     #: Model-list/metadata requests (including startup discovery) are bounded too.

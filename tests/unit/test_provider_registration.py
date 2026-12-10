@@ -261,12 +261,31 @@ def test_existing_definitions_keep_their_settings_group():
     }
 
     assert configs["colibri"].enabled is True
-    assert configs["colibri"].base_url is None
+    # The definition supplies identity; the group has no value to impose.
+    assert configs["colibri"].base_url == "http://127.0.0.1:8000"
+    assert configs["colibri"].display_name == "Colibri"
     assert configs["colibri"].locality is Locality.LOCAL
     assert configs["openai"].enabled is False
     assert configs["openai"].base_url == "https://api.openai.com/v1"
     assert configs["openai"].display_name == "OpenAI"
     assert configs["openai"].locality is Locality.CLOUD
+
+
+def test_one_explicit_group_value_does_not_erase_the_other_definition_defaults():
+    settings = ServiceSettings(
+        _env_file=None,
+        colibri=ColibriSettings(_env_file=None, display_name="Renamed"),
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+    config = configs["colibri"]
+
+    assert config.display_name == "Renamed"
+    assert config.base_url == "http://127.0.0.1:8000"
+    assert config.locality is Locality.LOCAL
 
 
 def test_the_shipped_definitions_name_their_settings_group():
@@ -619,33 +638,30 @@ def test_a_required_auth_field_set_through_the_override_block_is_supplied(
     assert config.api_key is not None
 
 
-def test_a_required_base_url_stops_an_id_whose_group_has_no_address(
-    tmp_path: Path,
-) -> None:
-    # `colibri` takes its address from the settings group, and that group has no
-    # default, so a required `base_url` is enforced here rather than vacuous.
+def test_a_required_base_url_is_supplied_by_the_definition(tmp_path: Path) -> None:
+    # The definition endpoint is a value, so `required` cannot fail here. This
+    # used to depend on the settings group having no address.
     document = _definition("colibri", endpoint="http://127.0.0.1:8000")
     document["legacySettings"] = "colibri"
     document["config"] = [{"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
 
-    with pytest.raises(ConfigurationError) as caught:
-        resolve_provider_configs(
-            ServiceSettings(_env_file=None),
-            catalog,
-            environ={"INFERENCE_INTEGRATIONS_COLIBRI__ENABLED": "true"},
-        )
+    (config,) = resolve_provider_configs(
+        ServiceSettings(_env_file=None),
+        catalog,
+        environ={"INFERENCE_INTEGRATIONS_COLIBRI__ENABLED": "true"},
+    )
 
-    assert "INFERENCE_INTEGRATIONS_COLIBRI__BASE_URL" in str(caught.value)
-    assert caught.value.details["field"] == "base_url"
+    assert config.base_url == "http://127.0.0.1:8000"
 
 
-def test_a_required_base_url_is_supplied_by_a_group_default(
+def test_a_required_base_url_is_supplied_by_a_definition_with_a_group(
     tmp_path: Path,
 ) -> None:
-    # The other half of the same rule: an id whose group has a default address is
-    # supplied without help, so a required `base_url` must not be refused here.
+    # The other half of the same rule: an unset group field leaves the
+    # definition endpoint in place, so a required `base_url` is not refused.
     document = _definition("openai", endpoint="https://example.test/v1", local=False)
+    document["name"] = "Definition OpenAI"
     document["legacySettings"] = "openai"
     document["config"] = [{"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
@@ -656,7 +672,28 @@ def test_a_required_base_url_is_supplied_by_a_group_default(
         environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true"},
     )
 
-    assert config.base_url is not None
+    # The definition owns all three identity values; nothing falls back to the
+    # old Python constants.
+    assert config.base_url == "https://example.test/v1"
+    assert config.display_name == "Definition OpenAI"
+    assert config.locality is Locality.CLOUD
+
+
+def test_a_definition_endpoint_wins_for_a_legacy_group(tmp_path: Path) -> None:
+    document = _definition("colibri", endpoint="http://127.0.0.1:9999")
+    document["name"] = "Colibri definition"
+    document["legacySettings"] = "colibri"
+    catalog = _catalog(tmp_path, document)
+
+    (config,) = resolve_provider_configs(
+        ServiceSettings(_env_file=None),
+        catalog,
+        environ={},
+    )
+
+    assert config.base_url == "http://127.0.0.1:9999"
+    assert config.display_name == "Colibri definition"
+    assert config.locality is Locality.LOCAL
 
 
 def test_the_advice_points_at_the_variable_the_operator_can_set(
@@ -764,6 +801,22 @@ def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path)
     assert "config[0].required" in str(caught.value)
     assert "'verify_tls'" in str(caught.value)
     assert "openai-compatible" in str(caught.value)
+
+
+def test_the_shipped_colibri_definition_reaches_its_definition_endpoint():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    providers = ProviderDiscoveryService(settings).build(catalog, environ={})
+
+    colibri = next(
+        provider for provider in providers if provider.provider_id == "colibri"
+    )
+    assert colibri.display_name == "Colibri"
+    assert colibri.locality is Locality.LOCAL
+    # The definition endpoint reaches the wire, not only the resolved config.
+    assert colibri._client is not None
+    assert colibri._client.base_url == "http://127.0.0.1:8000"
 
 
 def test_the_generic_block_enables_the_openai_definition():

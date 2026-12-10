@@ -330,9 +330,11 @@
             "type": "number"
           },
           "display_name": {
-            "default": "Colibri",
             "title": "Display Name",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "default": true,
@@ -358,8 +360,14 @@
             "type": "boolean"
           },
           "locality": {
-            "$ref": "#/components/schemas/Locality",
-            "default": "local"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locality"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "logprob_capable_models": {
             "items": {
@@ -1741,9 +1749,11 @@
             ]
           },
           "base_url": {
-            "default": "https://api.openai.com/v1",
             "title": "Base Url",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "connect_timeout_seconds": {
             "default": 5.0,
@@ -1763,9 +1773,11 @@
             "type": "number"
           },
           "display_name": {
-            "default": "OpenAI",
             "title": "Display Name",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "default": false,
@@ -1791,8 +1803,14 @@
             "type": "boolean"
           },
           "locality": {
-            "$ref": "#/components/schemas/Locality",
-            "default": "cloud"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locality"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "logprob_capable_models": {
             "items": {

@@ -9,11 +9,17 @@ from inference.configuration.settings import (
 from inference.contracts import Locality
 
 
-def test_defaults_do_not_hardcode_endpoints_or_models():
+def test_integration_identity_defaults_are_unset():
+    # The definition supplies the endpoint, display name and locality. A settings
+    # group value is an explicit operator choice, so its default is None.
     settings = ServiceSettings(_env_file=None)
     assert settings.colibri.base_url is None
+    assert settings.colibri.display_name is None
+    assert settings.colibri.locality is None
     assert settings.openai.enabled is False
-    assert settings.openai.base_url == "https://api.openai.com/v1"
+    assert settings.openai.base_url is None
+    assert settings.openai.display_name is None
+    assert settings.openai.locality is None
     assert settings.openai.api_key is None
     assert settings.host == "127.0.0.1"
     assert settings.max_request_bytes == 1_048_576
@@ -52,13 +58,21 @@ def test_environment_variables_are_read(monkeypatch):
 
 
 
+def test_an_unset_endpoint_is_not_configured():
+    assert OpenAISettings(_env_file=None).configured is False
+
+
 def test_colibri_base_url_must_be_http():
     with pytest.raises(ValidationError):
         ColibriSettings(_env_file=None, base_url="colibri:8000")
 
 
 def test_openai_reads_its_environment_and_key(monkeypatch):
-    settings = OpenAISettings(_env_file=None, api_key="  sk-test  ")
+    settings = OpenAISettings(
+        _env_file=None,
+        base_url="https://api.openai.com/v1",
+        api_key="  sk-test  ",
+    )
     assert settings.api_key == "sk-test"
     assert settings.configured is True
 
@@ -97,12 +111,13 @@ def test_openai_loopback_endpoints_accept_http_without_a_key():
         assert settings.loopback is True
         assert settings.configured is True
         # Locality is explicit configuration, not inferred from the address.
-        assert settings.locality is Locality.CLOUD
+        # Unset means the definition's endpoint.local decides.
+        assert settings.locality is None
 
     remote = OpenAISettings(_env_file=None, base_url="https://api.openai.com/v1")
     assert remote.loopback is False
     assert remote.configured is False
-    assert remote.locality is Locality.CLOUD
+    assert remote.locality is None
 
     local = OpenAISettings(
         _env_file=None, base_url="http://127.0.0.1:1234/v1", locality="local"

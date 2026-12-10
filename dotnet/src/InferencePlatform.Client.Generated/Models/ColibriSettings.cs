@@ -59,7 +59,7 @@ namespace InferencePlatform.Generated.Models
         public double? HealthTimeoutSeconds { get; set; }
         /// <summary>The json_schema_supported property</summary>
         public bool? JsonSchemaSupported { get; set; }
-        /// <summary>Where a provider runs. Never inferred from a URL.</summary>
+        /// <summary>The locality property</summary>
         public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
         /// <summary>The logprob_capable_models property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
@@ -128,11 +128,9 @@ namespace InferencePlatform.Generated.Models
             ConnectTimeoutSeconds = 5.0;
             DegradedOn503 = true;
             DiscoveryTimeoutSeconds = 5.0;
-            DisplayName = "Colibri";
             Enabled = true;
             HealthTimeoutSeconds = 2.0;
             JsonSchemaSupported = false;
-            Locality = global::InferencePlatform.Generated.Models.Locality.Local;
             MaxConcurrency = 1;
             MaxTokensField = global::InferencePlatform.Generated.Models.ColibriSettings_max_tokens_field.Max_tokens;
             PerModelCapabilities = true;
