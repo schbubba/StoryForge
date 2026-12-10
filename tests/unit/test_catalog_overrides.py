@@ -105,7 +105,7 @@ def test_an_override_replaces_a_shipped_definition(tmp_path: Path) -> None:
 
     catalog = load_catalog(shipped_catalog(), overrides, adapters=KNOWN_ADAPTERS)
 
-    assert len(catalog) == 11
+    assert len(catalog) == 12
     replaced = catalog.get("inference", "lmstudio")
     assert replaced is not None
     assert replaced.definition.name == "Local studio"
@@ -137,7 +137,7 @@ def test_a_definition_outside_the_repo_registers_its_provider(
         for entry in caplog.records
         if entry.getMessage().startswith("Loaded the integration catalog")
     )
-    assert "11 shipped, 1 from the override directory" in record.getMessage()
+    assert "12 shipped, 1 from the override directory" in record.getMessage()
     assert record.getMessage().endswith("(inference/fake)")
     assert record.overrides == ["inference/fake"]
     assert record.override_path == str(overrides.resolve())
@@ -164,7 +164,7 @@ def test_an_unconfigured_start_is_quiet(
 
     with caplog.at_level(logging.WARNING, logger="inference.main"):
         with _client(integrations_path=None) as client:
-            assert len(client.app.state.catalog) == 11
+            assert len(client.app.state.catalog) == 12
 
     assert [
         record for record in caplog.records if record.levelno >= logging.WARNING
@@ -178,14 +178,14 @@ def test_pointing_the_setting_at_the_shipped_catalog_reads_no_overrides(
     # definition as an override, which is never the intent.
     with caplog.at_level(logging.INFO, logger="inference.main"):
         with _client(integrations_path=str(shipped_catalog())) as client:
-            assert len(client.app.state.catalog) == 11
+            assert len(client.app.state.catalog) == 12
 
     record = next(
         entry
         for entry in caplog.records
         if entry.getMessage().startswith("Loaded the integration catalog")
     )
-    assert "11 shipped, 0 from the override directory" in record.getMessage()
+    assert "12 shipped, 0 from the override directory" in record.getMessage()
     assert any(
         entry.getMessage().startswith(
             "The integration override directory contains the shipped catalog"
@@ -203,7 +203,7 @@ def test_a_parent_of_the_shipped_catalog_is_refused_too(
 
     with caplog.at_level(logging.INFO, logger="inference.main"):
         with _client(integrations_path=str(parent)) as client:
-            assert len(client.app.state.catalog) == 11
+            assert len(client.app.state.catalog) == 12
 
     assert any(
         entry.getMessage().startswith(
@@ -246,7 +246,7 @@ def test_a_missing_override_directory_is_not_an_error(
 
     with caplog.at_level(logging.WARNING, logger="inference.main"):
         with _client(integrations_path=str(absent)) as client:
-            assert len(client.app.state.catalog) == 11
+            assert len(client.app.state.catalog) == 12
 
     warnings = [
         record
@@ -273,7 +273,7 @@ def test_a_default_directory_that_is_a_file_is_skipped(
 
     with caplog.at_level(logging.WARNING, logger="inference.main"):
         with _client(integrations_path=None) as client:
-            assert len(client.app.state.catalog) == 11
+            assert len(client.app.state.catalog) == 12
 
     assert any(
         record.getMessage().startswith("Integration override path is not a directory")
@@ -292,7 +292,7 @@ def test_an_empty_path_reads_no_overrides(tmp_path: Path) -> None:
             pass
 
     with _client(integrations_path="") as client:
-        assert len(client.app.state.catalog) == 11
+        assert len(client.app.state.catalog) == 12
         assert all(
             not Path(entry.source).resolve().is_relative_to(overrides)
             for entry in client.app.state.catalog.entries.values()

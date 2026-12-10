@@ -107,7 +107,7 @@ async def test_the_openai_client_sends_the_declared_paths() -> None:
     assert seen == ["/v1/api/status", "/v1/api/models", "/v1/api/chat"]
 
 
-@pytest.mark.parametrize("name", ["colibri", "openai", "lmstudio"])
+@pytest.mark.parametrize("name", ["colibri", "llamacpp", "openai", "lmstudio"])
 def test_each_http_definition_declares_the_three_routes(name: str) -> None:
     path = ROOT / "integrations" / "inference" / name / "integration.yaml"
     text = path.read_text(encoding="utf-8")

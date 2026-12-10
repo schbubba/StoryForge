@@ -1,7 +1,7 @@
 # Declarative integration catalog
 
-Status: the catalog, its check, one hosted adapter with two definitions
-(`openai`, `lmstudio`), startup loading and definition-driven provider
+Status: the catalog, its check, one hosted adapter with three definitions
+(`openai`, `lmstudio`, `llamacpp`), startup loading and definition-driven provider
 registration are implemented (steps 1-3 of §11, plus the first adapter of step
 4). The service loads the shipped catalog at startup, registers one provider per
 enabled inference definition, and publishes its hash; it does not publish the
@@ -261,7 +261,7 @@ which would duplicate it. There is no "best effort" fallback, because a silent
 fallback hides lost data.
 
 One adapter can serve several providers when the difference is data. Colibri,
-OpenAI and LM Studio all speak the chat contract, so they share
+OpenAI, LM Studio and llama.cpp all speak the chat contract, so they share
 `openai-compatible`; the definition names the adapter and the paths, and the
 settings hold the wire facts that differ - the output-token field, whether a
 JSON schema is verified, the meaning of a 503 on the health route, and the
@@ -292,7 +292,7 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - reasoning metadata.
 
 The Python service ships one HTTP adapter (`openai-compatible`), used by
-`colibri`, `openai` and `lmstudio`. Step 4 of §11 added it. Colibri kept no
+`colibri`, `openai`, `lmstudio` and `llamacpp`. Step 4 of §11 added it. Colibri kept no
 adapter of its own: its engine facts are settings, as §4 describes. The catalog
 loader still accepts in-process (endpoint-less) definitions; no shipped
 definition uses one.
@@ -424,7 +424,8 @@ Versioning:
   `degraded_on_503`, `per_model_capabilities` and `excluded_model_patterns`.
   The adapter reads them as values. An existing definition without them fails
   at startup with the definition and the missing names; add the fields under
-  `config`. The shipped `openai`, `colibri` and `lmstudio` files are examples.
+  `config`. The shipped `openai`, `colibri`, `lmstudio` and `llamacpp` files are
+  examples.
 - `version` covers the integration.
 - The content hash covers the file bytes. Results that depend on a provider
   record the hash, as music and sfx results record their sheet and plan hashes.

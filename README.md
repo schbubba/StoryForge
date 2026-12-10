@@ -79,7 +79,7 @@ StoryForge.App (CLI / console host)
     ├── StoryForge.Core          briefs, prompts, drafting, lint, QA, revisions
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
-    │                              └── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio)
+    │                              └── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio, llama.cpp)
     └── SQLite project.db        hierarchy, story bible, canon, artifact graph
 ```
 
@@ -109,7 +109,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Media production | `episode shots`, `voice`, `music`, `sfx` and `episode assemble` into an MP4 |
 | Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
 | Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
-| Inference | Mock provider, plus Colibri, OpenAI and LM Studio over one OpenAI-compatible adapter, with capability discovery |
+| Inference | Mock provider, plus Colibri, OpenAI, LM Studio and llama.cpp over one OpenAI-compatible adapter, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 The CLI reports artifact identity, prompt versions and request provenance for every
