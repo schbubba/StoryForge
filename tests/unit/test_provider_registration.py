@@ -34,7 +34,11 @@ from inference.integrations import (
     shipped_catalog,
 )
 from inference.providers.base import InferenceProvider
-from inference.providers.registration import resolve_provider_configs
+from inference.providers.registration import (
+    AdapterRegistration,
+    resolve_provider_configs,
+    verify_adapter_registry,
+)
 from inference.services.provider_discovery import ProviderDiscoveryService
 
 
@@ -934,21 +938,71 @@ def test_a_stub_factory_registers_the_provider(tmp_path: Path):
     assert [provider.provider_id for provider in providers] == ["lmstudio"]
 
 
-def test_an_adapter_without_a_factory_is_skipped_with_a_warning(
-    tmp_path: Path, caplog
-):
+def test_an_adapter_without_a_factory_is_a_configuration_error(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
     discovery = ProviderDiscoveryService(
         ServiceSettings(_env_file=None), adapter_factories={}
     )
 
-    providers = discovery.build(
-        catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
-    )
+    with pytest.raises(ConfigurationError) as caught:
+        discovery.build(
+            catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
+        )
 
-    assert providers == []
-    assert "No provider factory for adapter" in caplog.text
+    assert "'lmstudio'" in str(caught.value)
+    assert "'openai-compatible'" in str(caught.value)
+    assert caught.value.details == {
+        "definition": "lmstudio",
+        "adapter": "openai-compatible",
+    }
+
+
+def test_the_registry_refuses_metadata_without_a_factory() -> None:
+    with pytest.raises(RuntimeError, match="no factory"):
+        verify_adapter_registry(
+            {**KNOWN_ADAPTERS, "future-adapter": AdapterSpec(
+                kind="inference",
+                protocols=frozenset({"sse"}),
+                routes=KNOWN_ADAPTERS["openai-compatible"].routes,
+                settings_group=OpenAISettings,
+            )},
+            {},
+        )
+
+
+def test_the_registry_refuses_a_factory_without_metadata() -> None:
+    with pytest.raises(RuntimeError, match="no spec"):
+        verify_adapter_registry(
+            {},
+            {
+                "openai-compatible": AdapterRegistration(
+                    spec=KNOWN_ADAPTERS["openai-compatible"],
+                    factory=lambda config, settings: None,
+                )
+            },
+        )
+
+
+def test_the_registry_refuses_a_second_spec_for_a_known_adapter() -> None:
+    known = KNOWN_ADAPTERS["openai-compatible"]
+    shadow = AdapterSpec(
+        kind="inference",
+        protocols=frozenset({"sse"}),
+        routes=known.routes,
+        settings_group=OpenAISettings,
+    )
+    assert shadow == known and shadow is not known
+
+    with pytest.raises(RuntimeError, match="does not reuse"):
+        verify_adapter_registry(
+            {"openai-compatible": known},
+            {
+                "openai-compatible": AdapterRegistration(
+                    spec=shadow, factory=lambda config, settings: None
+                )
+            },
+        )
 
 
 def test_a_failing_factory_is_isolated(tmp_path: Path, caplog):

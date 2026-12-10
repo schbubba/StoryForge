@@ -7,9 +7,9 @@ the defaults. Runtime values come from the generic
 legacy settings group (``legacySettings: colibri``) keeps that group and its
 tuning, so existing deployments behave as before.
 
-An enabled definition whose required field has no value stops startup here; a
-missing factory is tolerated and skipped, with a warning. An unknown adapter is a
-loader error and never reaches this module.
+An enabled definition whose required field has no value stops startup here. An
+unknown adapter, or a known adapter with no factory, is refused; the adapter
+registry binds each adapter's loader metadata to its factory at import.
 """
 
 from __future__ import annotations
@@ -36,9 +36,13 @@ from ..configuration.settings import (
 )
 from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
-from ..integrations.adapters import ADAPTER_SETTINGS
+from ..integrations.adapters import ADAPTER_SETTINGS, KNOWN_ADAPTERS
 from ..integrations.definition import IntegrationDefinition
-from ..integrations.loader import ENFORCEABLE_REQUIRED_FIELDS, IntegrationCatalog
+from ..integrations.loader import (
+    ENFORCEABLE_REQUIRED_FIELDS,
+    AdapterSpec,
+    IntegrationCatalog,
+)
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from ..integrations.settings_groups import SETTINGS_GROUPS
@@ -642,10 +646,54 @@ def build_openai_compatible(
     )
 
 
-#: Adapter id -> the code that builds its provider. A new definition that names
-#: one of these adapters needs no Python change.
-ADAPTER_FACTORIES: Mapping[str, AdapterFactory] = MappingProxyType(
+@dataclass(frozen=True)
+class AdapterRegistration:
+    """One adapter: the metadata the loader checks and the code that builds it.
+
+    Both live in one table, so a spec cannot exist without a factory or the
+    other way round. ``_verify_adapter_registry`` refuses such a build at import.
+    """
+
+    spec: AdapterSpec
+    factory: AdapterFactory
+
+
+#: Adapter id -> its registration. A new definition that names one of these
+#: adapters needs no Python change.
+ADAPTER_REGISTRY: Mapping[str, AdapterRegistration] = MappingProxyType(
     {
-        "openai-compatible": build_openai_compatible,
+        "openai-compatible": AdapterRegistration(
+            spec=KNOWN_ADAPTERS["openai-compatible"],
+            factory=build_openai_compatible,
+        ),
     }
 )
+
+
+def verify_adapter_registry(
+    specs: Mapping[str, AdapterSpec] = KNOWN_ADAPTERS,
+    registry: Mapping[str, AdapterRegistration] = ADAPTER_REGISTRY,
+) -> None:
+    """Refuse metadata and construction tables that do not name the same adapters.
+
+    A same-id entry must also carry the known spec itself, so a second spec
+    object cannot shadow the one the loader checks definitions against.
+    """
+    without_factory = sorted(set(specs) - set(registry))
+    without_spec = sorted(set(registry) - set(specs))
+    if without_factory or without_spec:
+        raise RuntimeError(
+            "Adapter registry does not match the known adapters: "
+            f"no factory for {without_factory}, no spec for {without_spec}"
+        )
+    shadowed = sorted(
+        name for name, entry in registry.items() if entry.spec is not specs[name]
+    )
+    if shadowed:
+        raise RuntimeError(
+            "Adapter registry does not reuse the known adapter spec: "
+            f"{shadowed}"
+        )
+
+
+verify_adapter_registry()

@@ -323,8 +323,8 @@ The `colibri` and `openai` definitions name their settings group with
 `legacySettings`, so they keep their tuning; the generic block overrides the
 values above that the adapter uses. An in-process definition has no endpoint, so
 it rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`. A definition whose adapter
-has no factory is skipped with a warning. A factory that fails is logged and
-skipped. The block is not stored in the runtime configuration store and is not
+has no registered factory stops startup with an error that names the definition
+and the adapter. A factory that fails is logged and skipped. The block is not stored in the runtime configuration store and is not
 part of the configuration API.
 
 Each definition supplies its default endpoint, display name and locality. For
@@ -1042,8 +1042,9 @@ scalar. The full rules are in
 2. Advertise capabilities truthfully per model; leave unsupported flags `False`.
 3. Add a settings group with an `INFERENCE_<ID>_` prefix for adapter tuning, and
    name it from the shipped definition with `legacySettings`.
-4. Add a factory to `src/inference/providers/registration.py` and register it in
-   `ADAPTER_FACTORIES`, keyed by the definition's `adapter` id.
+4. Add a factory to `src/inference/providers/registration.py` and bind it to the
+   adapter's spec in `ADAPTER_REGISTRY`, keyed by the definition's `adapter`
+   id. The import check refuses metadata and factories that do not match.
 5. Add adapter tests with a fake runtime/transport.
 
 No contract, service or API change is required.
