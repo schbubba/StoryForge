@@ -10,14 +10,11 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
+from ..configuration.settings import SECRET_PATHS, derive_secret_paths
 from ..contracts.exceptions import ConfigurationError
 from .database import Database
 
 REDACTED_SECRET = "********"
-SECRET_PATHS: tuple[tuple[str, str], ...] = (
-    ("colibri", "api_key"),
-    ("openai", "api_key"),
-)
 
 
 class RuntimeConfigStore:
@@ -111,6 +108,7 @@ def restore_redacted_secrets(incoming: dict, current: dict) -> dict:
 __all__ = [
     "REDACTED_SECRET",
     "SECRET_PATHS",
+    "derive_secret_paths",
     "RuntimeConfigStore",
     "redact_runtime_document",
     "restore_redacted_secrets",

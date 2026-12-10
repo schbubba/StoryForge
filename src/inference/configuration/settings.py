@@ -13,7 +13,8 @@ from __future__ import annotations
 import ipaddress
 import os
 from collections.abc import Mapping
-from typing import Literal
+from types import UnionType
+from typing import Annotated, Literal, Union, get_args, get_origin
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -169,7 +170,10 @@ class OpenAISettings(BaseSettings):
     locality: Locality | None = None
     #: Includes the API version segment. Unset means the definition endpoint.
     base_url: str | None = None
-    api_key: str | None = None
+    #: Marked secret because the runtime store redacts it. The adapter sends a
+    #: plain string, so it is not ``SecretStr`` here. The marker is ordinary
+    #: annotation metadata, so the public schema does not change.
+    api_key: Annotated[str | None, "secret"] = None
     #: Unset means the definition ``name``.
     display_name: str | None = None
     request_timeout_seconds: float = Field(default=300.0, gt=0)
@@ -433,4 +437,108 @@ class ServiceSettings(BaseSettings):
         if normalised not in LOG_LEVELS:
             raise ValueError(f"log_level must be one of {sorted(LOG_LEVELS)}")
         return normalised
+
+
+def _is_secret_type(annotation: object) -> bool:
+    """True for ``SecretStr`` itself."""
+    return annotation is SecretStr
+
+
+def _is_marked_secret(field: object) -> bool:
+    """True when the field carries the ``secret`` annotation marker.
+
+    A plain string needs this marker when it holds a credential but must stay a
+    string for storage and the adapter. The comparison ignores case so a
+    mistyped marker still fails safe; the marker is not part of the schema.
+    """
+    metadata = getattr(field, "metadata", ())
+    return any(isinstance(item, str) and item.casefold() == "secret" for item in metadata)
+
+
+def _unwrap(annotation: object) -> object:
+    """Drop an ``Annotated`` wrapper."""
+    if get_origin(annotation) is Annotated:
+        return get_args(annotation)[0]
+    return annotation
+
+
+def _is_secret_scalar(annotation: object) -> bool:
+    """True for ``SecretStr`` with an optional ``None`` beside it."""
+    annotation = _unwrap(annotation)
+    if _is_secret_type(annotation):
+        return True
+    if get_origin(annotation) in (Union, UnionType):
+        arguments = [arg for arg in get_args(annotation) if arg is not type(None)]
+        return bool(arguments) and all(_is_secret_scalar(arg) for arg in arguments)
+    return False
+
+
+def _section_models(annotation: object) -> tuple[type[BaseModel], ...]:
+    """The settings-model types an annotation can hold, through a union."""
+    annotation = _unwrap(annotation)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return (annotation,)
+    if get_origin(annotation) in (Union, UnionType):
+        models: list[type[BaseModel]] = []
+        for argument in get_args(annotation):
+            models.extend(_section_models(argument))
+        return tuple(models)
+    return ()
+
+
+def _holds_secret(
+    annotation: object, seen: frozenset[type[BaseModel]] = frozenset()
+) -> bool:
+    """True for a secret scalar, a container of one, or a model that holds one."""
+    annotation = _unwrap(annotation)
+    if _is_secret_scalar(annotation):
+        return True
+    origin = get_origin(annotation)
+    if origin in (Union, UnionType, list, set, frozenset, tuple, dict):
+        return any(_holds_secret(argument, seen) for argument in get_args(annotation))
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return _contains_secret(annotation, seen)
+    return False
+
+
+def _contains_secret(
+    model: type[BaseModel], seen: frozenset[type[BaseModel]] = frozenset()
+) -> bool:
+    """True when this model, or any model it holds, declares a secret."""
+    if model in seen:
+        return False
+    seen = seen | {model}
+    for field in model.model_fields.values():
+        if _is_secret_scalar(field.annotation) or _is_marked_secret(field):
+            return True
+        if _holds_secret(field.annotation, seen):
+            return True
+    return False
+
+
+def derive_secret_paths(
+    model: type[BaseModel] = ServiceSettings,
+) -> tuple[tuple[str, str], ...]:
+    """Every ``section.field`` the settings model declares as secret.
+
+    The runtime document is one level deep. A secret scalar in a section field
+    has a path to redact. A secret inside a union, a container or another model
+    has none, so it stops the build instead of being missed.
+    """
+    paths: list[tuple[str, str]] = []
+    for section, outer in model.model_fields.items():
+        for section_model in _section_models(outer.annotation):
+            for field_name, field in section_model.model_fields.items():
+                if _is_secret_scalar(field.annotation) or _is_marked_secret(field):
+                    paths.append((section, field_name))
+                elif _holds_secret(field.annotation):
+                    raise RuntimeError(
+                        f"Secret settings below '{section}.{field_name}' have no "
+                        "runtime-document path to redact"
+                    )
+    return tuple(sorted(paths))
+
+
+#: Derived, so a new secret-typed settings field is redacted without a list edit.
+SECRET_PATHS: tuple[tuple[str, str], ...] = derive_secret_paths()
 
