@@ -1,4 +1,3 @@
-using System.Globalization;
 using StoryForge.Core.Sfx;
 
 namespace StoryForge.App;
@@ -144,11 +143,7 @@ public sealed record SfxCommandArguments(
                         ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
                     break;
                 case "--duration":
-                    if (!double.TryParse(
-                        value,
-                        NumberStyles.AllowDecimalPoint,
-                        CultureInfo.InvariantCulture,
-                        out var parsed)
+                    if (!NumericArguments.TryParseDecimal(value, out var parsed)
                         || parsed <= 0)
                     {
                         return Help($"Option '--duration' needs a positive number; got '{value}'.");

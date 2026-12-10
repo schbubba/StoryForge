@@ -78,8 +78,7 @@ public sealed record ToolCommandArguments(
                     artifact = value;
                     break;
                 case "--version":
-                    if (!int.TryParse(
-                        value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+                    if (!NumericArguments.TryParseInteger(value, out var parsed)
                         || parsed < 1)
                     {
                         return Invalid("--version must be a positive integer.");

@@ -1,4 +1,3 @@
-using System.Globalization;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Drafts;
 
@@ -294,22 +293,22 @@ public sealed record CommandArguments(
                 case "--artifact":
                     artifactId = value;
                     break;
-                case "--from" when int.TryParse(
-                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedFrom)
+                case "--from" when NumericArguments.TryParseInteger(
+                    value, out var parsedFrom)
                     && parsedFrom >= 1:
                     fromArtifactVersion = parsedFrom;
                     break;
                 case "--from":
                     return Help("Option '--from' must be a positive integer.");
-                case "--to" when int.TryParse(
-                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedTo)
+                case "--to" when NumericArguments.TryParseInteger(
+                    value, out var parsedTo)
                     && parsedTo >= 1:
                     toArtifactVersion = parsedTo;
                     break;
                 case "--to":
                     return Help("Option '--to' must be a positive integer.");
-                case "--version" when int.TryParse(
-                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedVersion)
+                case "--version" when NumericArguments.TryParseInteger(
+                    value, out var parsedVersion)
                     && parsedVersion >= 1:
                     artifactVersion = parsedVersion;
                     break;
@@ -318,8 +317,8 @@ public sealed record CommandArguments(
                 case "--notes":
                     notes = value;
                     break;
-                case "--score" when int.TryParse(
-                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                case "--score" when NumericArguments.TryParseInteger(
+                    value, out var parsed)
                     && parsed is >= DraftRating.MinScore and <= DraftRating.MaxScore:
                     score = parsed;
                     break;
@@ -678,11 +677,8 @@ public sealed record CommandArguments(
                 case "--episode":
                     episodeId = value;
                     break;
-                case "--scene" when int.TryParse(
-                    value,
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var parsedScene)
+                case "--scene" when NumericArguments.TryParseInteger(
+                    value, out var parsedScene)
                     && parsedScene >= 1:
                     sceneNumber = parsedScene;
                     break;
@@ -821,11 +817,8 @@ public sealed record CommandArguments(
                 case "--episode":
                     episodeId = value;
                     break;
-                case "--scene" when int.TryParse(
-                    value,
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var parsedScene)
+                case "--scene" when NumericArguments.TryParseInteger(
+                    value, out var parsedScene)
                     && parsedScene >= 1:
                     sceneNumber = parsedScene;
                     break;
@@ -1176,11 +1169,8 @@ public sealed record CommandArguments(
                 case "--projects":
                     projectsPath = value;
                     break;
-                case "--max-characters" when int.TryParse(
-                    value,
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var parsedMax)
+                case "--max-characters" when NumericArguments.TryParseInteger(
+                    value, out var parsedMax)
                     && parsedMax >= 1:
                     maxCharacters = parsedMax;
                     break;

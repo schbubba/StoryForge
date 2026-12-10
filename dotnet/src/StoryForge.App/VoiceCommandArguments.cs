@@ -128,11 +128,7 @@ public sealed record VoiceCommandArguments(
                     voiceId = value;
                     break;
                 case "--rate":
-                    if (!double.TryParse(
-                        value,
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out var parsedRate))
+                    if (!NumericArguments.TryParseDecimal(value, out var parsedRate))
                     {
                         return Help("Option '--rate' needs a number.");
                     }
@@ -140,11 +136,7 @@ public sealed record VoiceCommandArguments(
                     rate = parsedRate;
                     break;
                 case "--pitch":
-                    if (!double.TryParse(
-                        value,
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out var parsedPitch))
+                    if (!NumericArguments.TryParseDecimal(value, out var parsedPitch))
                     {
                         return Help("Option '--pitch' needs a number.");
                     }
@@ -152,11 +144,7 @@ public sealed record VoiceCommandArguments(
                     pitch = parsedPitch;
                     break;
                 case "--loudness":
-                    if (!double.TryParse(
-                        value,
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out var parsedLoudness))
+                    if (!NumericArguments.TryParseDecimal(value, out var parsedLoudness))
                     {
                         return Help("Option '--loudness' needs a number.");
                     }

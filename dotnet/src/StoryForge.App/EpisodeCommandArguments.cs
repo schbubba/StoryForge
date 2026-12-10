@@ -259,11 +259,7 @@ public sealed record EpisodeCommandArguments(
                     outPath = value;
                     break;
                 case "--fps":
-                    if (!int.TryParse(
-                            value,
-                            System.Globalization.NumberStyles.Integer,
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            out var parsedFps)
+                    if (!NumericArguments.TryParseInteger(value, out var parsedFps)
                         || parsedFps is < 1 or > 120)
                     {
                         return Help("Option '--fps' needs a whole number from 1 to 120.");
@@ -272,11 +268,7 @@ public sealed record EpisodeCommandArguments(
                     fps = parsedFps;
                     break;
                 case "--loudness":
-                    if (!double.TryParse(
-                        value,
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out var parsedLoudness)
+                    if (!NumericArguments.TryParseDecimal(value, out var parsedLoudness)
                         || parsedLoudness is < -40 or > -5)
                     {
                         return Help("Option '--loudness' needs a value from -40 to -5 LUFS.");

@@ -132,7 +132,7 @@ public sealed record BatchCommandArguments(
                     batchId = value;
                     break;
                 case "--concurrency":
-                    if (!int.TryParse(value, out concurrency) || concurrency < 1)
+                    if (!NumericArguments.TryParseInteger(value, out concurrency) || concurrency < 1)
                     {
                         return Help("Option '--concurrency' needs a positive integer.");
                     }
@@ -148,7 +148,7 @@ public sealed record BatchCommandArguments(
                     qaSample = value;
                     break;
                 case "--sample-seed":
-                    if (!int.TryParse(value, out qaSampleSeed))
+                    if (!NumericArguments.TryParseInteger(value, out qaSampleSeed))
                     {
                         return Help("Option '--sample-seed' needs an integer.");
                     }
