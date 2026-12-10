@@ -267,7 +267,7 @@ def test_an_unknown_field_is_rejected(tmp_path: Path):
 
 
 def test_existing_definitions_keep_their_settings_group():
-    settings = ServiceSettings(_env_file=None)
+    settings = ServiceSettings(_env_file=None, providers={"colibri": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     configs = {
@@ -450,6 +450,72 @@ def test_a_managed_entry_enables_a_definition_with_no_settings_group():
     assert configs["lmstudio"].display_name == "LM Studio"
 
 
+def test_every_shipped_inference_definition_starts_disabled(monkeypatch):
+    monkeypatch.delenv("INFERENCE_COLIBRI_ENABLED", raising=False)
+    monkeypatch.delenv("INFERENCE_OPENAI_ENABLED", raising=False)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = resolve_provider_configs(
+        ServiceSettings(_env_file=None), catalog, environ={}
+    )
+
+    assert {config.definition_id for config in configs} == {
+        "colibri",
+        "lmstudio",
+        "openai",
+    }
+    assert all(config.enabled is False for config in configs)
+
+
+def test_disabled_shipped_definitions_never_call_a_factory():
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    calls: list[str] = []
+
+    def factory(config, settings):
+        calls.append(config.definition_id)
+        return None
+
+    providers = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None),
+        adapter_factories={"openai-compatible": factory},
+    ).build(catalog, environ={})
+
+    assert providers == []
+    assert calls == []
+
+
+def test_disable_and_reenable_keep_the_operator_values():
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    environ = {
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "http://127.0.0.1:4321/v1",
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "keep-me",
+    }
+
+    enabled = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            ServiceSettings(_env_file=None, providers={"lmstudio": True}),
+            catalog,
+            environ=environ,
+        )
+    }["lmstudio"]
+    disabled = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            ServiceSettings(_env_file=None, providers={"lmstudio": False}),
+            catalog,
+            environ=environ,
+        )
+    }["lmstudio"]
+
+    assert enabled.enabled is True
+    assert disabled.enabled is False
+    assert disabled.base_url == enabled.base_url == "http://127.0.0.1:4321/v1"
+    assert disabled.display_name == enabled.display_name == "LM Studio"
+    assert disabled.api_key is not None
+    assert disabled.api_key.get_secret_value() == "keep-me"
+
+
 def test_enablement_naming_an_unknown_definition_stops_startup():
     settings = ServiceSettings(_env_file=None, providers={"nope": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
@@ -601,7 +667,7 @@ def test_the_shipped_colibri_definition_uses_the_shared_http_adapter():
 
 
 def test_the_shipped_catalog_registers_colibri():
-    settings = ServiceSettings(_env_file=None)
+    settings = ServiceSettings(_env_file=None, providers={"colibri": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
@@ -860,7 +926,7 @@ def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path)
 
 
 def test_the_shipped_colibri_definition_reaches_its_definition_endpoint():
-    settings = ServiceSettings(_env_file=None)
+    settings = ServiceSettings(_env_file=None, providers={"colibri": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
@@ -887,7 +953,7 @@ def test_the_generic_block_enables_the_openai_definition():
         },
     )
 
-    assert [provider.provider_id for provider in providers] == ["colibri", "openai"]
+    assert [provider.provider_id for provider in providers] == ["openai"]
 
 
 def test_a_definition_id_becomes_the_provider_id(tmp_path: Path):

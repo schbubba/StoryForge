@@ -282,9 +282,10 @@ class ColibriSettings(OpenAISettings):
     )
 
     #: The definition supplies the endpoint, display name and locality, as it
-    #: does for every other provider. Only the opt-in flag stays a group default:
-    #: Colibri was registered by default before the catalog existed.
-    enabled: bool = True
+    #: does for every other provider. Every shipped provider starts disabled, so
+    #: a fresh installation does not contact an engine that may not be running.
+    #: An existing deployment keeps its stored or environment enablement.
+    enabled: bool = False
     #: Health probes must not inherit the long inference timeout.
     health_timeout_seconds: float = Field(default=2.0, gt=0)
     #: Model-list/metadata requests (including startup discovery) are bounded too.
