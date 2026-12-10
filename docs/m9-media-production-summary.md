@@ -104,7 +104,7 @@ render` reports `credits=warning error=...` without changing their status.
   and duration before reporting success, so a truncated or silent render fails
   instead of shipping.
 - Every ffmpeg and ffprobe call has a deadline: 30 minutes by default, changed with
-  `STORYFORGE_ASSEMBLY_TIMEOUT_SECONDS` or the renderer's `--timeout-seconds`.
+  the renderer's `--timeout-seconds`.
   A timeout and unreadable probe output both report an `AssemblyError`.
 - The `.srt` sidecar is replaced only after a successful render, so a failed render
   keeps the previous file. Only the loudnorm digital-silence error retries without

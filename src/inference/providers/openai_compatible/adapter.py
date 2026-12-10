@@ -308,7 +308,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         if problem is None:
             return None
         text, variable = problem
-        return f"{self.display_name} {text}", {"environment_variable": variable}
+        return f"{self.display_name} {text}", {"setting": variable}
 
     # -- health ------------------------------------------------------------
     async def health(self) -> HealthReport:

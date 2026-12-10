@@ -59,7 +59,7 @@ def test_unprefetched_model_refusal_is_actionable_over_http():
     assert response.status_code == 502
     assert error["code"] == "model_load_failed"
     # The caller must be able to act without reading the service log.
-    assert error["details"]["environment_variable"] == "INFERENCE_AUTO_LOAD_MODELS"
+    assert error["details"]["setting"] == "auto_load_models"
     assert "--download-models" in error["details"]["install"]
     assert provider.load_calls == 0
 

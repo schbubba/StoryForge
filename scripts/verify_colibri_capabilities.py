@@ -5,8 +5,8 @@ Examples:
     python scripts/verify_colibri_capabilities.py --model glm-4.6 --output evidence.json
 
 The output is evidence only. It does not edit configuration or advertise
-anything; copy passing model patterns into the matching
-``INFERENCE_COLIBRI_*_CAPABLE_MODELS`` settings.
+anything; copy passing model patterns into the matching colibri settings in
+``/v1/admin/config``.
 """
 
 from __future__ import annotations
@@ -19,7 +19,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from inference.configuration.settings import ServiceSettings  # noqa: E402
+from inference.configuration.settings import (  # noqa: E402
+    ServiceSettings,
+    check_environment,
+)
 from inference.contracts.exceptions import InferenceError  # noqa: E402
 from inference.integrations import (  # noqa: E402
     KNOWN_ADAPTERS,
@@ -44,6 +47,7 @@ def _write_report(path: str, text: str) -> None:
 
 
 async def run(args: argparse.Namespace) -> int:
+    check_environment()
     settings = ServiceSettings()
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
     definition = catalog.get("inference", "colibri").definition

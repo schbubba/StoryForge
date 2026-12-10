@@ -127,17 +127,10 @@ def test_colibri_environment_forces_vulkan() -> None:
     assert env["COLI_VK_SHADERS"].endswith("/shaders")
 
 
-def test_models_root_layout_and_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("INFERENCE_MODELS_ROOT", raising=False)
-    monkeypatch.delenv("MODELS_ROOT", raising=False)
-    monkeypatch.delenv("INFERENCE_COLIBRI_MODELS_DIR", raising=False)
-    monkeypatch.delenv("COLIBRI_MODELS_DIR", raising=False)
-
+def test_models_root_layout_comes_from_the_flags(tmp_path: Path) -> None:
     root = tmp_path / "models"
     assert engines.default_colibri_models(root) == root / "colibri"
-
-    monkeypatch.setenv("MODELS_ROOT", str(tmp_path / "configured"))
-    assert engines.default_models_root() == tmp_path / "configured"
+    assert engines.default_models_root() == engines.PROJECT_ROOT / "models"
 
 
 def test_start_all_starts_colibri(

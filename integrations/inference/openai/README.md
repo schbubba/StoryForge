@@ -60,7 +60,8 @@ written in this definition.
 | `health` | no | The health probe: the same route as the model list. |
 
 The token limit is sent as `max_completion_tokens`, the current OpenAI chat
-field. A request stops after 300 s (`INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`).
+field. A request stops after 300 s (`openai.request_timeout_seconds` in
+`/v1/admin/config`).
 Model listing and the health probe use a shorter timeout, so neither inherits
 the inference timeout.
 Non-chat entries in the account's model list are hidden by default, so the

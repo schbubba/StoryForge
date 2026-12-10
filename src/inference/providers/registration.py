@@ -2,10 +2,11 @@
 
 One definition registers one provider. The definition's ``id`` is the provider
 id, its ``adapter`` selects the factory, and its endpoint, name and locality are
-the defaults. Runtime values come from the generic
-``INFERENCE_INTEGRATIONS_<ID>__*`` block. A shipped definition that names a
-legacy settings group (``legacySettings: colibri``) keeps that group and its
-tuning, so existing deployments behave as before.
+the defaults. A shipped definition that names a legacy settings group
+(``legacySettings: colibri``) keeps that group and its tuning, so existing
+deployments behave as before. The environment supplies only an API key or
+token; every other value comes from the definition or the runtime
+configuration.
 
 An enabled definition whose required field has no value stops startup here. An
 unknown adapter, or a known adapter with no factory, is refused; the adapter
@@ -30,6 +31,7 @@ from ..configuration.settings import (
     IntegrationOverride,
     OpenAISettings,
     ServiceSettings,
+    check_environment,
     integration_env_prefix,
     is_loopback_host,
     read_integration_override,
@@ -38,11 +40,7 @@ from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
 from ..integrations.adapters import ADAPTER_SETTINGS, KNOWN_ADAPTERS
 from ..integrations.definition import IntegrationDefinition
-from ..integrations.loader import (
-    ENFORCEABLE_REQUIRED_FIELDS,
-    AdapterSpec,
-    IntegrationCatalog,
-)
+from ..integrations.loader import AdapterSpec, IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from ..integrations.settings_groups import SETTINGS_GROUPS
@@ -134,24 +132,26 @@ def _definition_defaults(
 def _check_environment_names(
     catalog: IntegrationCatalog, environ: Mapping[str, str]
 ) -> None:
-    """Reject a block that names no definition, e.g. a misspelled id."""
-    known = tuple(
-        integration_env_prefix(loaded.definition.id)
+    """Reject a block that names no definition, e.g. a misspelled id.
+
+    :func:`check_environment` owns the rule that only a credential may come
+    from the environment. This check adds the catalog's id list, which that
+    function cannot know.
+    """
+    known = {
+        integration_env_prefix(loaded.definition.id): loaded.definition.id
         for loaded in catalog.entries.values()
-    )
-    for name in environ:
+    }
+    for name in sorted(environ):
         if name == INTEGRATION_PATH_ENV:
             # Startup reads this one as the override directory.
             continue
-        if name.startswith(INTEGRATION_ENV_PREFIX) and not name.startswith(known):
+        if not name.startswith(INTEGRATION_ENV_PREFIX):
+            continue
+        if not any(name.startswith(prefix) for prefix in known):
             raise ConfigurationError(
                 f"Unknown integration setting '{name}'",
-                details={
-                    "known_ids": sorted(
-                        loaded.definition.id
-                        for loaded in catalog.entries.values()
-                    )
-                },
+                details={"known_ids": sorted(known.values())},
             )
 
 
@@ -159,25 +159,12 @@ def _reject_in_process_overrides(
     definition: IntegrationDefinition, override: IntegrationOverride
 ) -> None:
     """An in-process definition has no address and no key."""
-    if definition.endpoint is not None:
+    if definition.endpoint is not None or override.api_key is None:
         return
-    unsupported = [
-        name
-        for name, value in (
-            ("base_url", override.base_url),
-            ("api_key", override.api_key),
-            ("locality", override.locality),
-        )
-        if value is not None
-    ]
-    if unsupported:
-        raise ConfigurationError(
-            (
-                f"Integration '{definition.id}' is in-process and does not "
-                f"accept: {', '.join(unsupported)}"
-            ),
-            details={"definition": definition.id, "unsupported": unsupported},
-        )
+    raise ConfigurationError(
+        f"Integration '{definition.id}' is in-process and does not accept: api_key",
+        details={"definition": definition.id, "unsupported": ["api_key"]},
+    )
 
 
 def _check_provider_enablement(
@@ -199,32 +186,17 @@ def _check_provider_enablement(
 
 
 def _enabled(
-    definition_id: str,
-    settings: ServiceSettings,
-    override: IntegrationOverride,
-    default: bool,
+    definition_id: str, settings: ServiceSettings, default: bool
 ) -> bool:
-    """Resolve one definition's enabled flag, highest precedence first.
+    """Resolve one definition's enabled flag.
 
-    The managed ``providers`` map is the supported source and wins over
-    everything. ``INFERENCE_INTEGRATIONS_<ID>__ENABLED`` is deprecated for one
-    release, so an existing deployment keeps working, and logs a warning. The
-    legacy settings group (and therefore its environment seed) is next, and the
-    definition is last.
+    The managed ``providers`` map is the only enablement source. An id without
+    an entry falls back to the named settings group, then to the definition
+    default (off).
     """
     managed = settings.providers.get(definition_id)
     if managed is not None:
         return managed
-    if override.enabled is not None:
-        logger.warning(
-            "Deprecated provider enablement setting; set it in the managed "
-            "configuration instead",
-            extra={
-                "provider_id": definition_id,
-                "setting": f"providers.{definition_id}",
-            },
-        )
-        return override.enabled
     return default
 
 
@@ -235,7 +207,13 @@ def resolve_provider_configs(
     environ: Mapping[str, str] | None = None,
 ) -> list[ProviderConfig]:
     """Resolve every inference definition, in catalog order."""
-    source = os.environ if environ is None else environ
+    if environ is None:
+        # The gate also reads `.env`, so a direct caller cannot skip it.
+        check_environment()
+        source = os.environ
+    else:
+        check_environment(environ)
+        source = environ
     _check_environment_names(catalog, source)
     _check_provider_enablement(settings.providers, catalog)
     configs: list[ProviderConfig] = []
@@ -255,17 +233,15 @@ def resolve_provider_configs(
             # the legacy group, then the definition. An unset group field is
             # None and cannot erase the definition default.
             display_name=(
-                _first(override.display_name, group.display_name if group else None)
-                or defaults.display_name
-            ),
+                group.display_name if group is not None else None
+            )
+            or defaults.display_name,
             enabled=_enabled(
                 definition.id,
                 settings,
-                override,
                 group.enabled if group is not None else defaults.enabled,
             ),
             base_url=_first(
-                override.base_url,
                 group.base_url if group else None,
                 defaults.base_url,
             ),
@@ -273,9 +249,9 @@ def resolve_provider_configs(
                 override.api_key, group.api_key if group else None
             ),
             locality=(
-                _first(override.locality, group.locality if group else None)
-                or defaults.locality
-            ),
+                group.locality if group is not None else None
+            )
+            or defaults.locality,
             resolved=resolved,
         )
         _reject_versioned_endpoint(definition, config)
@@ -362,26 +338,27 @@ def _supplied(name: str, config: ProviderConfig) -> bool:
     return False
 
 
-#: Fields the ``INFERENCE_INTEGRATIONS_<ID>__*`` block can actually set, limited
-#: to the ones a definition can still be missing. It is the loader's own set, so
-#: the two rules cannot drift.
-_SETTABLE_FIELDS = ENFORCEABLE_REQUIRED_FIELDS
-
-
 def _advice(
     definition: IntegrationDefinition, names: list[str]
 ) -> tuple[str, dict[str, str]]:
     """How to supply a missing field, and the details that go with it.
 
-    Only a field the override block carries gets an environment variable in the
-    message; naming a variable the service rejects would be worse than none. When
-    several fields are missing, the remedy points at one the operator can act on.
+    Only the API key can come from the environment now. A missing endpoint is
+    supplied by the definition or the runtime configuration, so the message
+    never names a variable the service would refuse.
     """
-    settable = next((name for name in names if name in _SETTABLE_FIELDS), None)
-    if settable is not None:
-        variable = f"{integration_env_prefix(definition.id)}{settable.upper()}"
+    if "base_url" in names:
+        if definition.legacySettings is None:
+            return "give the definition an endpoint", {"field": "base_url"}
+        return (
+            "give the definition an endpoint, or set the group base_url in "
+            "/v1/admin/config",
+            {"field": "base_url"},
+        )
+    if "api_key" in names:
+        variable = f"{integration_env_prefix(definition.id)}API_KEY"
         return f"set {variable}", {
-            "field": settable,
+            "field": "api_key",
             "environment_variable": variable,
         }
     return f"adapter '{definition.adapter}' has no setting for it", {"field": names[0]}
@@ -472,9 +449,9 @@ def _tuning_values(
     name = definition.legacySettings
     group = getattr(settings, name) if name else None
     if group is None:
-        # A group-less definition reads the adapter's environment prefix, as it
-        # did before the tuning moved. The admin document is scoped to a named
-        # group, so it must not tune a definition that names none.
+        # A group-less definition takes its tuning from the definition. The
+        # admin document is scoped to a named group, so it must not tune a
+        # definition that names none.
         group = model(_env_file=None)
     values: dict[str, object] = group.model_dump()
     explicit = group.model_fields_set
@@ -619,9 +596,8 @@ def build_openai_compatible(
     """Build the shared HTTP provider for any definition that names it.
 
     The definition's ``config`` supplies the tuning (the wire profile, excluded
-    patterns); an operator value in the named settings group, or in the adapter
-    environment for a group-less definition, wins. Timeouts and concurrency stay
-    group defaults. A definition with no endpoint is left to the provider, which
+    patterns); an operator value in the named settings group wins. Timeouts and
+    concurrency stay group defaults. A definition with no endpoint is left to the provider, which
     reports it as unconfigured instead of vanishing from the catalogue.
     """
     definition = config.resolved.definition if config.resolved is not None else None

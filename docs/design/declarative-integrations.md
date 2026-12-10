@@ -359,41 +359,39 @@ Each enabled `kind: inference` definition registers one provider at startup:
 - its `endpoint.default`, `name` and `endpoint.local` supply the default
   address, display name and locality. An in-process definition with no endpoint
   defaults to `local`;
-- runtime values come from `INFERENCE_INTEGRATIONS_<ID>__BASE_URL`,
-  `__API_KEY`, `__DISPLAY_NAME` and `__LOCALITY`, where the id is
-  upper-cased and its hyphens become underscores. Two underscores separate the
-  id from the field, so the ids `a` and `a-b` cannot share a prefix. These are
-  read from the process environment, not from the `.env` file, and are not stored
-  in the runtime configuration store. An unset value falls back to the definition.
+- the environment supplies one credential, `INFERENCE_INTEGRATIONS_<ID>__API_KEY`,
+  where the id is upper-cased and its hyphens become underscores. Two
+  underscores separate the id from the field, so the ids `a` and `a-b` cannot
+  share a prefix. Endpoint, display name, locality, enablement and tuning come
+  from the definition or the runtime configuration. An unknown id, or any other
+  field under the prefix, is a startup error.
 
 A shipped definition that names a legacy settings group (`legacySettings:
 colibri`) keeps that group, so existing deployments and adapter tuning behave as
-before. The group supplies its enablement flag and tuning; its address, display
-name and locality apply only when the operator set them, because the definition
-is the default owner of those three facts. The generic block overrides them. An
+before. The group supplies its enablement flag and tuning in the runtime
+document; its address, display name and locality apply only when the operator
+set them, because the definition is the default owner of those three facts. An
 override definition may not name one, and an unknown name is a startup error
 naming the definition and the field.
-An in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
-it has no address and no key. Enablement is managed: the runtime document's
-`providers` map (definition id to bool) is edited through `/v1/admin/config` and
-wins over everything. The deprecated `__ENABLED` variable is next for one
-release, then the legacy settings group, then the definition default (off).
+An in-process definition rejects `__API_KEY`, because it has no key. Enablement
+is managed: the runtime document's `providers` map (definition id to bool) is
+edited through `/v1/admin/config` and wins over everything. The environment has
+no enablement variable; the named settings group is the fallback, then the
+definition default (off).
 
 The catalog is the only registration path: a provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name their
-settings group as a compatibility source for enablement and adapter tuning. Its
-address, display name and locality apply only when the operator set them;
-otherwise the definition supplies them, so an existing
-`INFERENCE_COLIBRI_ENABLED=true` deployment keeps its enablement. The
-`INFERENCE_INTEGRATIONS_<ID>__*` block overrides all of them. Which values a
-group supplies is a small table keyed by group name, not by definition id, so no
-Python module switches on an id. Removing the table is a deployment migration,
-not a cleanup.
+settings group as a compatibility source for enablement and adapter tuning in
+`/v1/admin/config`. Its address, display name and locality apply only when the
+operator set them; otherwise the definition supplies them. Which values a group
+supplies is a small table keyed by group name, not by definition id, so no Python
+module switches on an id. Removing the table is a deployment migration, not a
+cleanup.
 
 An override that replaces a shipped definition replaces its `legacySettings`
-too, so it no longer reads that settings group. Set values with
-`INFERENCE_INTEGRATIONS_<ID>__*` instead; the loader refuses a group name in an
-override.
+too, so it no longer reads that settings group. Set a credential with
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY` instead; the loader refuses a group name
+in an override.
 
 An unknown adapter fails the loader. The adapter registry binds each adapter's
 loader metadata to its factory, so a known adapter with no factory cannot
@@ -415,8 +413,8 @@ Versioning:
 - `schemaVersion` stays `1` after `limits` was removed. The field was accepted
   but never applied, so no working definition relied on it. A definition that
   still carries `limits` now fails at load with the file and field named; delete
-  the section. Timeouts are adapter tuning in the settings group, such as
-  `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`.
+  the section. Timeouts are adapter tuning in the runtime configuration, such as
+  `openai.request_timeout_seconds`.
 - `schemaVersion` also stays `1` after the capability flags `streaming`, `tools`
   and `structured_output`, and the `quirks` list, were removed. No runtime code
   read them, so no working definition relied on them. An override that still
@@ -590,7 +588,7 @@ Declarative definitions stop at these points. Each one needs code:
 - **Discovery.** SSDP, mDNS, device matching and fuzzy app-name lookup are code.
 - **Cost, rate and timeout rules.** Keep them in code until a second provider
   shows the same shape twice. Adapter tuning such as
-  `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` stays in the settings group, not in
+  `openai.request_timeout_seconds` stays in the runtime configuration, not in
   the definition.
 
 The rule: if a field would need an expression, a loop or a branch, it is code,
@@ -740,14 +738,14 @@ Two forms exist and no third:
 
 | Reference | Reads |
 |---|---|
-| `${NAME}` | the environment variable `NAME` |
+| `${NAME}` | the environment variable `NAME`, when it is a credential |
 | `${settings.dotted.path}` | one scalar runtime setting |
 
 A reference may be the whole value or part of it:
 
 ```yaml
 endpoint:
-  default: https://${REGION}.example.test/v1
+  default: "${settings.colibri.base_url}"
 config:
   - {name: request_timeout_seconds, default: "${settings.colibri.request_timeout_seconds}"}
 ```
@@ -757,11 +755,11 @@ escaping, no arithmetic and no nesting; `$${NAME}` is not a reference to a
 literal. That is deliberate: a definition is data, and the first expression
 language turns it into a program.
 
-An embedded reference may supply the host, the port or a path segment. The
-scheme stays literal, or the whole address is one reference:
-`${SCHEME}://${HOST}/v1` is refused at load, because a referenced scheme cannot
-be checked before it has a value and an address must not quietly become plain
-`http`.
+A `${NAME}` reference must name an API key or token; any other environment
+reference is refused at load. The scheme stays literal, or the whole address is
+one reference: `${SCHEME}://${HOST}/v1` is refused at load, because a referenced
+scheme cannot be checked before it has a value and an address must not quietly
+become plain `http`.
 
 ### 13.2 Where a reference may appear
 
@@ -783,22 +781,22 @@ block or the definition's named settings group.
 
 For one declared value on a registered inference definition, the sources are:
 
-1. an explicit operator value in the named settings group, or in the adapter's
-   environment prefix when the definition names no group;
+1. an explicit operator value in the named settings group in `/v1/admin/config`;
 2. the field's declared `default`, with every reference in it resolved;
 3. the settings model's own default.
 
-For `endpoint.default`, `INFERENCE_INTEGRATIONS_<ID>__BASE_URL` overrides the
+For `endpoint.default`, the named settings group's `base_url` overrides the
 definition as §6 says. A stored null counts as unset, so the definition applies.
 
 A literal default and a reference are not mixed: a field has one default, and
 that default either names its source or is the value. Both a literal and a
 referenced value are applied over the adapter's settings group, unless the
-operator set that field explicitly; a stored null counts as unset. An operator's setting therefore always wins over a definition's own opinion. A
-group-less definition reads the adapter's environment prefix as that operator
-channel. The legacy groups (`INFERENCE_COLIBRI_*`, `INFERENCE_OPENAI_*`) stay
-the source for adapter tuning, and a reference fills a name only where the
-definition already declares it.
+operator set that field explicitly; a stored null counts as unset. An operator's
+setting therefore always wins over a definition's own opinion. A group-less
+definition takes its tuning from the definition; the `openai` section does not
+tune it. A group that a definition names (`colibri`, `openai`) is the source for
+adapter tuning, and a reference fills a name only where the definition already
+declares it.
 
 ### 13.4 Failure
 
@@ -806,20 +804,18 @@ A declared reference that has no value stops startup. The error names the
 definition, the field and the reference, and never repeats a value:
 
 ```
-Integration 'engine' cannot resolve '${REGION}' in endpoint.default:
-environment variable 'REGION' is not set
+Integration 'engine' cannot resolve '${settings.colibri.base_url}' in endpoint.default:
+setting 'colibri.base_url' is not set
 ```
 
-An empty environment value counts as unset, because an empty endpoint or device
-is never what an operator meant. The same applies to a setting path that does
-not exist, a setting that is unset or is not a single value, and a resolved
-endpoint that is not a usable absolute `https` address (or `http` with
-`endpoint.local: true`).
+The same applies to a setting path that does not exist, a setting that is unset
+or is not a single value, and a resolved endpoint that is not a usable absolute
+`https` address (or `http` with `endpoint.local: true`).
 
 A value that resolves but that the adapter rejects is also a startup error, not
-a skipped provider: `{name: verify_tls, default: "${TLS}"}` with `TLS=maybe`
-stops startup and names `verify_tls`, instead of failing inside the provider
-factory where the failure would only be logged.
+a skipped provider: `{name: verify_tls, default: "${TLS_API_KEY}"}` with
+`TLS_API_KEY=maybe` stops startup and names `verify_tls`, instead of failing
+inside the provider factory where the failure would only be logged.
 
 ### 13.5 Boundaries of this first slice
 

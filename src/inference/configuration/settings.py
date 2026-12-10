@@ -1,22 +1,26 @@
-"""Environment-driven configuration.
+"""Configuration models.
 
-No machine paths, GPU indices or API addresses are hardcoded. Everything that
-differs between machines is read from the environment (or a ``.env`` file):
+The environment carries two kinds of value only:
 
-    INFERENCE_HOST / INFERENCE_PORT / INFERENCE_LOG_LEVEL
-    INFERENCE_COLIBRI_ENABLED / INFERENCE_COLIBRI_BASE_URL / INFERENCE_COLIBRI_API_KEY
-    INFERENCE_OPENAI_ENABLED / INFERENCE_OPENAI_API_KEY
+* bootstrap values the service needs before it can open the database, such as
+  the bind address, the database path and the log level;
+* credentials, such as an API key or a token.
+
+Every other setting is runtime configuration. It lives in SQLite and is managed
+through ``/v1/admin/config``. A variable outside that set is refused at startup
+instead of being ignored.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 from urllib.parse import urlsplit
 
+from dotenv import dotenv_values
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -25,47 +29,94 @@ from pydantic import (
     ValidationError,
     field_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
+
+#: Values the service needs before it can open the database. They are the only
+#: non-credential settings the environment supplies.
+INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
+    {
+        "host",
+        "port",
+        "log_level",
+        "log_json",
+        "database_path",
+        "auth_enabled",
+        "auth_bootstrap_token",
+        # The catalog is loaded once, before providers register, so this is
+        # startup topology like the bind address.
+        "integrations_path",
+    }
+)
+
+#: The credential field an adapter settings group reads from the environment.
+INTEGRATION_CREDENTIAL_FIELDS: frozenset[str] = frozenset({"api_key"})
+INTEGRATION_CREDENTIAL_SUFFIXES: tuple[str, ...] = ("_API_KEY", "_TOKEN")
+
+
+def is_credential_field(field: str) -> bool:
+    """True when a settings field is the group's API key."""
+    return field.strip().lower() in INTEGRATION_CREDENTIAL_FIELDS
+
+
+def is_credential_variable(name: str) -> bool:
+    """True when an environment variable name holds a credential."""
+    return name.strip().upper().endswith(INTEGRATION_CREDENTIAL_SUFFIXES)
+
+
+class _FilteredSource:
+    """Keep only the names a policy predicate accepts from a source.
+
+    Runtime configuration lives in SQLite. The environment must not become a
+    second, silent source for it, so the source drops every other name.
+    :func:`check_environment` then refuses the dropped variable at startup.
+    """
+
+    def __init__(
+        self, source: PydanticBaseSettingsSource, predicate: Callable[[str], bool]
+    ) -> None:
+        self._source = source
+        self._predicate = predicate
+
+    def __call__(self) -> dict[str, object]:
+        return {
+            name: value
+            for name, value in self._source().items()
+            if self._predicate(name)
+        }
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._source, name)
+
+
+def _bootstrap_field(name: str) -> bool:
+    return name in INFRASTRUCTURE_FIELDS
+
+
+def _credential_field(name: str) -> bool:
+    return is_credential_field(name)
 
 
 class IntegrationOverride(BaseModel):
     """Runtime values for one catalog definition.
 
-    Read from ``INFERENCE_INTEGRATIONS_<ID>__*``. Every field is optional: an
-    unset value falls back to the legacy settings group (when the definition id
-    has one) or to the definition itself. The block covers the common provider
-    values; adapter tuning stays in the legacy group.
+    Read from ``INFERENCE_INTEGRATIONS_<ID>__*``. Only an API key or token may
+    come from the environment; a name that holds any other value is refused at
+    startup. Enablement, the endpoint, the display name and the locality come
+    from the definition or the runtime configuration.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    #: Deprecated: enablement moved to the managed ``providers`` map. Kept for
-    #: one release so an existing deployment keeps working; a warning is logged.
-    enabled: bool | None = None
-    base_url: str | None = None
     api_key: SecretStr | None = None
-    display_name: str | None = None
-    locality: Locality | None = None
 
-    @field_validator("base_url")
-    @classmethod
-    def _validate_url(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        value = value.strip().rstrip("/")
-        parsed = urlsplit(value)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("base_url must be an absolute http:// or https:// URL")
-        if "@" in parsed.netloc:
-            raise ValueError("base_url must not contain credentials")
-        if parsed.scheme == "http" and not is_loopback_host(parsed.hostname):
-            raise ValueError("base_url must use https unless the host is loopback")
-        return value
-
-    @field_validator("api_key", "display_name", "locality", mode="before")
+    @field_validator("api_key", mode="before")
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -106,6 +157,14 @@ def read_integration_override(
         for name, value in source.items()
         if name.startswith(prefix)
     }
+    token = values.pop("token", None)
+    if token is not None:
+        if "api_key" in values:
+            raise ConfigurationError(
+                f"Integration '{definition_id}' sets both API_KEY and TOKEN",
+                details={"environment_prefix": prefix},
+            )
+        values["api_key"] = token
     try:
         return IntegrationOverride(**values)
     except ValidationError as exc:
@@ -239,6 +298,28 @@ class OpenAISettings(BaseSettings):
         value = value.strip()
         return value or None
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Keep only a credential from the environment.
+
+        The group still holds every adapter setting, because the runtime
+        configuration writes them and the adapter reads them. Only a key or a
+        token may arrive from outside that store.
+        """
+        return (
+            init_settings,
+            _FilteredSource(env_settings, _credential_field),
+            _FilteredSource(dotenv_settings, _credential_field),
+            file_secret_settings,
+        )
+
     @property
     def loopback(self) -> bool:
         """True when the endpoint is a loopback address.
@@ -249,16 +330,22 @@ class OpenAISettings(BaseSettings):
         return is_loopback_host(hostname)
 
     def configuration_problem(self) -> tuple[str, str] | None:
-        """What stops this adapter from working, and the variable that fixes it.
+        """What stops this adapter from working, and the setting that fixes it.
 
         One owner for the rule: an endpoint is always needed, and a key is
         needed unless the server runs on this machine.
         """
         if not self.base_url:
-            return ("endpoint is not configured", "INFERENCE_OPENAI_BASE_URL")
+            return ("endpoint is not configured", self._setting_path("base_url"))
         if not self.api_key and not self.loopback:
-            return ("API key is not configured", "INFERENCE_OPENAI_API_KEY")
+            return ("API key is not configured", self._setting_path("api_key"))
         return None
+
+    def _setting_path(self, field: str) -> str:
+        """The runtime-configuration path for one field of this group."""
+        prefix = str(self.model_config.get("env_prefix", ""))
+        section = prefix.removeprefix("INFERENCE_").removesuffix("_").lower()
+        return f"{section}.{field}"
 
     @property
     def configured(self) -> bool:
@@ -284,7 +371,7 @@ class ColibriSettings(OpenAISettings):
     #: The definition supplies the endpoint, display name and locality, as it
     #: does for every other provider. Every shipped provider starts disabled, so
     #: a fresh installation does not contact an engine that may not be running.
-    #: An existing deployment keeps its stored or environment enablement.
+    #: An existing deployment keeps its stored enablement.
     enabled: bool = False
     #: Health probes must not inherit the long inference timeout.
     health_timeout_seconds: float = Field(default=2.0, gt=0)
@@ -306,7 +393,7 @@ class ColibriSettings(OpenAISettings):
     def configuration_problem(self) -> tuple[str, str] | None:
         """The engine is local: a base URL is the only thing it needs."""
         if not self.base_url:
-            return ("endpoint is not configured", "INFERENCE_COLIBRI_BASE_URL")
+            return ("endpoint is not configured", self._setting_path("base_url"))
         return None
 
 
@@ -334,6 +421,18 @@ class PricingSettings(BaseSettings):
 
     models: dict[str, ModelPricing] = Field(default_factory=dict)
     currency: str = "USD"
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """The price book is runtime configuration, so it reads no environment."""
+        return (init_settings, file_secret_settings)
 
     def resolve(self, provider_id: str, model_id: str) -> tuple[str, ModelPricing] | None:
         for key in (
@@ -438,6 +537,80 @@ class ServiceSettings(BaseSettings):
         if normalised not in LOG_LEVELS:
             raise ValueError(f"log_level must be one of {sorted(LOG_LEVELS)}")
         return normalised
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Read only bootstrap values from the environment.
+
+        Runtime settings come from SQLite. A value supplied here instead would
+        be a silent second source, so the source drops it and
+        :func:`check_environment` refuses it at startup.
+        """
+        return (
+            init_settings,
+            _FilteredSource(env_settings, _bootstrap_field),
+            _FilteredSource(dotenv_settings, _bootstrap_field),
+            file_secret_settings,
+        )
+
+
+def _integration_group_prefixes() -> tuple[str, ...]:
+    """The environment prefixes the integration settings groups declare."""
+    prefixes: list[str] = []
+    for field in ServiceSettings.model_fields.values():
+        annotation = _unwrap(field.annotation)
+        if isinstance(annotation, type) and issubclass(annotation, OpenAISettings):
+            prefix = str(annotation.model_config.get("env_prefix", ""))
+            if prefix and prefix not in prefixes:
+                prefixes.append(prefix)
+    return tuple(prefixes)
+
+
+def check_environment(environ: Mapping[str, str] | None = None) -> None:
+    """Refuse an environment variable outside the bootstrap and credential sets.
+
+    The environment carries values needed before the database opens, an API key
+    for each adapter settings group, and an API key or token for a definition.
+    Every other setting lives in the runtime configuration, so a stray variable
+    is an error rather than a silent no-op. A group ``*_TOKEN`` is refused with
+    the ``*_API_KEY`` form named, because the group model has one key field.
+    """
+    source: dict[str, str] = dict(os.environ if environ is None else environ)
+    if environ is None:
+        # ``.env`` is the deployment's environment file too. A runtime setting
+        # there would be ignored by the models, so it must be reported as well.
+        for name, value in dotenv_values(".env").items():
+            if value is not None and value != "":
+                source.setdefault(name, value)
+    group_prefixes = _integration_group_prefixes()
+    allowed = {f"INFERENCE_{name.upper()}" for name in INFRASTRUCTURE_FIELDS}
+    allowed.update(f"{prefix}API_KEY" for prefix in group_prefixes)
+    for name in sorted(source):
+        if not name.startswith("INFERENCE_") or name in allowed:
+            continue
+        if name.startswith(INTEGRATION_ENV_PREFIX) and name.endswith(
+            ("__API_KEY", "__TOKEN")
+        ):
+            continue
+        for prefix in group_prefixes:
+            if name == f"{prefix}TOKEN":
+                raise ConfigurationError(
+                    f"Environment variable '{name}' is not a group setting; "
+                    f"use {prefix}API_KEY for the group credential.",
+                    details={"setting": name},
+                )
+        raise ConfigurationError(
+            f"Environment variable '{name}' is not a bootstrap value or a "
+            "credential. Set it in /v1/admin/config instead.",
+            details={"setting": name},
+        )
 
 
 def _is_secret_type(annotation: object) -> bool:

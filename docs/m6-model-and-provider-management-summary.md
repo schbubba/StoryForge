@@ -10,9 +10,9 @@ M6 made the inference layer operable as a small model platform rather than a
 single-model sidecar:
 
 - **Engine management and one model root (#55, #56).** `scripts/engines.py` starts
-  Colibri with `start colibri`; `start all` remains accepted. `--models-root`,
-  `MODELS_ROOT` and `INFERENCE_MODELS_ROOT` give the engine one storage root, and the
-  `colibri/` subdirectory holds its models. Per-provider overrides remain available.
+  Colibri with `start colibri`; `start all` remains accepted. `--models-root` gives
+  the engine one storage root, and the `colibri/` subdirectory holds its models.
+  Per-provider overrides remain available.
 - **Explicit model lifecycle over REST (#57).** `POST
   /v1/providers/{provider}/models/{model}/load` returns refreshed model metadata and
   `POST .../unload` releases a model. Providers that own their process return a clear
@@ -30,7 +30,7 @@ single-model sidecar:
   prose, log probabilities are bounded to 64 tokens and 8 alternatives, and the
   existing response is unchanged when neither option is requested.
 - **Token usage and estimated cost (#60).** The service accepts an operator price
-  book (`INFERENCE_PRICING_MODELS`) and adds `estimated_cost_usd` and
+  book (`pricing.models` in `/v1/admin/config`) and adds `estimated_cost_usd` and
   `pricing_model` to usage. A model without a price stays `null`, never zero.
   StoryForge stores cost beside drafts, aggregates retry attempts, and a completed
   job reports tokens, cost and pricing source across its stages.

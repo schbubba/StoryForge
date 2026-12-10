@@ -269,7 +269,7 @@ def test_version_4_keeps_a_custom_identity_value(tmp_path):
     assert store.load()["openai"]["display_name"] == "Custom gateway"
 
 
-def test_environment_can_still_opt_in_for_a_legacy_document(tmp_path):
+def test_an_explicit_setting_can_still_opt_in_for_a_legacy_document(tmp_path):
     store = RuntimeConfigStore(_database(tmp_path))
     store.save({"auto_load_models": True})
 
@@ -1028,11 +1028,11 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
     keys = ApiKeyStore(database)
     config = RuntimeConfigStore(database)
     _, token = keys.create(name="test", scopes=(ApiScope.ADMIN,))
-    settings = _secure_settings(tmp_path)
+    settings = _secure_settings(
+        tmp_path, providers={"openai": True, "colibri": True}
+    )
     config.save(with_config_version(runtime_document(settings)))
-    monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__ENABLED", "true")
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__API_KEY", "sk-definition-secret")
-    monkeypatch.setenv("INFERENCE_INTEGRATIONS_COLIBRI__ENABLED", "true")
     # No providers are injected, so the app registers them from the catalog.
     app = create_app(settings, config_store=config, api_keys=keys)
 

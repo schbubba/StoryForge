@@ -8,7 +8,7 @@ without either one being written back.
 Sources, in the order a value is looked up for one declared field:
 
 1. the field's declared ``default``, which may itself be a reference;
-2. an environment variable, for ``${NAME}``;
+2. an environment variable, for ``${NAME}``, when ``NAME`` holds a credential;
 3. the runtime settings the service started with, for ``${settings.path}``.
 
 There is no fallback chain inside a field: a declared reference must resolve,
@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, SecretStr
 
-from ..configuration.settings import ServiceSettings
+from ..configuration.settings import ServiceSettings, is_credential_variable
 from ..contracts.exceptions import ConfigurationError
 from ..storage.config import SECRET_PATHS
 from .definition import IntegrationDefinition
@@ -199,6 +199,19 @@ class _Context:
 
     def _one(self, reference: Reference, *, field: str) -> Scalar:
         if reference.kind == "environment":
+            if not is_credential_variable(reference.name):
+                raise ConfigurationError(
+                    (
+                        f"Integration '{self.definition.id}' reads environment "
+                        f"variable '{reference.name}' in {field}; only an API key "
+                        "or token can come from the environment"
+                    ),
+                    details={
+                        "definition": self.definition.id,
+                        "field": field,
+                        "reference": reference.text,
+                    },
+                )
             value = self.environ.get(reference.name)
             if value is None or value == "":
                 raise self._missing(

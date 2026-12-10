@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from ..configuration.settings import is_credential_variable
 from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
 from .references import ReferenceSyntaxError, contains, find, strip
@@ -735,9 +736,22 @@ def _check_references(definition: IntegrationDefinition, source: str) -> None:
             candidates.append((f"auth.fields[{index}].default", field.default))
     for field, value in candidates:
         try:
-            find(value)
+            references = find(value)
         except ReferenceSyntaxError as exc:
             raise IntegrationLoadError(source, field, str(exc)) from exc
+        for reference in references:
+            if reference.kind != "environment" or is_credential_variable(
+                reference.name
+            ):
+                continue
+            raise IntegrationLoadError(
+                source,
+                field,
+                (
+                    f"'{reference.text}' names an environment variable; only an "
+                    "API key or token can come from the environment"
+                ),
+            )
 
 
 def _declared_names(definition: IntegrationDefinition) -> set[str]:

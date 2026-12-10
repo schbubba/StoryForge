@@ -263,11 +263,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--base-url",
-        default=os.environ.get("INFERENCE_COLIBRI_BASE_URL", DEFAULT_BASE_URL),
-        help=(
-            "Colibri root URL "
-            f"(default: INFERENCE_COLIBRI_BASE_URL or {DEFAULT_BASE_URL})"
-        ),
+        default=DEFAULT_BASE_URL,
+        help=f"Colibri root URL (default: {DEFAULT_BASE_URL})",
     )
     parser.add_argument(
         "--model",

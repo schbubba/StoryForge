@@ -25,16 +25,15 @@ Examples::
     .venv/Scripts/python scripts/engines.py status
     .venv/Scripts/python scripts/engines.py stop colibri
 
-Model storage is rooted at ``MODELS_ROOT`` (or ``INFERENCE_MODELS_ROOT``),
+Model storage is rooted at ``--models-root`` (default ``<project>/models``),
 defaulting to ``<project>/models``::
 
     models/
         colibri/   # Colibri model directories
 
 ``--models-root`` moves the whole layout. ``--colibri-models`` overrides one
-subdirectory, and the corresponding environment variable still wins. Nothing is
-moved or deleted automatically: point an override at an existing cache to keep
-using it, then migrate deliberately.
+subdirectory. Nothing is moved or deleted automatically: point an override at an
+existing cache to keep using it, then migrate deliberately.
 
 ``start all`` is accepted for compatibility and starts Colibri, the only engine
 this script manages.
@@ -133,35 +132,17 @@ class ProcessState:
 
 
 def default_colibri_home() -> Path:
-    configured = os.environ.get("COLIBRI_HOME")
-    if configured:
-        return Path(configured)
     if os.name == "nt":
         return Path("C:/tools/colibri")
     return Path.home() / ".local" / "share" / "colibri"
 
 
 def default_models_root() -> Path:
-    """One root for downloaded model artifacts.
-
-    ``MODELS_ROOT`` is accepted alongside the service-prefixed name so an
-    operator can set one variable for the whole toolchain. Nothing is moved or
-    deleted: an existing cache location remains usable through the override
-    below.
-    """
-
-    configured = os.environ.get("INFERENCE_MODELS_ROOT") or os.environ.get("MODELS_ROOT")
-    if configured:
-        return Path(configured)
+    """The project's own root for downloaded model artifacts."""
     return PROJECT_ROOT / "models"
 
 
 def default_colibri_models(models_root: Path | None = None) -> Path:
-    configured = os.environ.get("INFERENCE_COLIBRI_MODELS_DIR") or os.environ.get(
-        "COLIBRI_MODELS_DIR"
-    )
-    if configured:
-        return Path(configured)
     return (models_root or default_models_root()) / "colibri"
 
 
@@ -426,7 +407,7 @@ def install_colibri(options: Options) -> None:
         if os.name != "nt":
             raise EngineError(
                 "this script installs the validated Windows x86_64 Colibri release; "
-                "unpack the platform release manually and set COLIBRI_HOME"
+                "unpack the platform release manually and pass --colibri-home"
             )
         archive = options.state_dir / "downloads" / "colibri-v2.3.0-windows-x86_64.zip"
         if archive.is_file() and not options.dry_run:
@@ -758,10 +739,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--models-root",
         type=Path,
         default=None,
-        help=(
-            "single root for model artifacts; defaults to MODELS_ROOT, "
-            "INFERENCE_MODELS_ROOT, or <project>/models"
-        ),
+        help="single root for model artifacts; defaults to <project>/models",
     )
     parser.add_argument(
         "--colibri-models",
