@@ -168,11 +168,21 @@ marks it optional and reports the gap at work instead.
 
 Two exemptions keep a supported deployment legal. A loopback endpoint supplies a
 required `api_key`, because the adapter sends no key to a server on this machine.
-The four common values `base_url`, `api_key`, `display_name` and `locality` are
-supplied by the definition, the legacy group or the override block, so a `config`
-entry with one of those names takes its value the same way; an author who needs a
-value no channel can supply names it something else, and registration refuses the
-definition at startup when nothing holds it.
+A field the adapter's settings group holds counts as supplied even when its value
+is empty.
+
+`required` is refused where nothing could enforce it. The loader rejects
+`required: true` on `display_name` and `locality`: the definition always supplies
+one (the definition's `name` or the group's `display_name` fills the first, and
+the endpoint or the id's settings group fills the second), so the flag could never
+fail. `base_url` and `api_key` keep the flag, because both can be missing: an id
+whose settings group holds no address is refused at startup with the variable to
+set, and a remote endpoint with no key stops its definition. The loader also
+rejects `required: true` on a `kind: media` definition, because no media
+definition is registered yet, so nothing would check it; a media adapter that
+enforces the flag can lift that rule. A media file that already carries the flag
+must set it to false, because the loader stops on the first bad definition and
+with it the whole start.
 
 An HTTP adapter sends three routes: `chat` (`POST`), `list_models` (`GET`) and
 `health` (`GET`). The loader refuses a definition that names such an adapter and
@@ -461,7 +471,9 @@ endpoint:
 auth:
   schemes: [bearer]
   fields:
-    - {name: api_key, secret: true, required: true}
+    # A media definition is not registered, so `required` is not enforced and
+    # the loader refuses it. Set it to false until a media adapter checks it.
+    - {name: api_key, secret: true, required: false}
 config:
   - {name: model, required: false, default: gpt-image-1}
 capabilities:

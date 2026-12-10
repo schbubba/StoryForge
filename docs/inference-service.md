@@ -338,7 +338,11 @@ field and the environment variable to set when the
 `INFERENCE_INTEGRATIONS_<ID>__*` block carries that field. Section 3 of
 `docs/design/declarative-integrations.md` states the rule and its two exemptions:
 a loopback endpoint supplies a required `api_key`, and a field the adapter's
-settings group holds counts as supplied even when its value is empty.
+settings group holds counts as supplied even when its value is empty. The loader
+refuses `required: true` where nothing could enforce it: on `display_name` and
+`locality`, which always hold a value, and on a `kind: media` definition, which is
+not registered yet. `base_url` and `api_key` keep the flag because either can be
+missing.
 
 The shipped AirLLM definition marks `models` optional, so a start with no models
 is legal and reports degraded instead of failing. An enabled `openai` definition

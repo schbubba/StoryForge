@@ -292,6 +292,7 @@ def _check_rules(
     _check_adapter(definition, source=source, adapters=adapters)
     _check_auth(definition, source)
     _check_fields(definition, source)
+    _check_required(definition, source)
     _check_secret_names(definition, source)
     _check_references(definition, source)
     _check_capabilities(definition, source)
@@ -369,6 +370,56 @@ def _check_fields(definition: IntegrationDefinition, source: str) -> None:
                     f"field '{name}' is already declared in {seen[name]}",
                 )
             seen[name] = f"{section}[{index}]"
+
+
+#: Names a definition always supplies. `name` fills `display_name`, and the
+#: endpoint or the id's settings group fills `locality`, so a `required` flag
+#: on either could never fail.
+_ALWAYS_SUPPLIED = frozenset({"display_name", "locality"})
+
+
+def _check_required(definition: IntegrationDefinition, source: str) -> None:
+    """Refuse `required` where nothing could enforce it.
+
+    `required` means "needed to start", and registration checks it against the
+    values a definition and its channels hold. The two names above always hold
+    a value, so a flag on either would be a lie. `base_url` and `api_key` keep
+    the flag because both can be missing: an id whose settings group holds no
+    address is refused at startup with the variable to set, and a remote
+    endpoint with no key stops the definition.
+
+    A media definition is not registered, so none of its required fields is
+    checked. The flag is refused there until a media adapter enforces it.
+    """
+    for section, fields in (
+        ("auth.fields", definition.auth.fields),
+        ("config", definition.config),
+    ):
+        for index, field in enumerate(fields):
+            if not field.required:
+                continue
+            # A media field named `base_url` gets this reason, not the one below:
+            # nothing at all checks it, so that is the fact to report.
+            if definition.kind == "media":
+                raise IntegrationLoadError(
+                    source,
+                    f"{section}[{index}].required",
+                    (
+                        "a media definition is not registered, so 'required' is "
+                        "not enforced; set it to false until a media adapter "
+                        "checks it"
+                    ),
+                )
+            if field.name in _ALWAYS_SUPPLIED:
+                raise IntegrationLoadError(
+                    source,
+                    f"{section}[{index}].required",
+                    (
+                        f"'{field.name}' always has a value from the definition "
+                        "or its settings group, so 'required: true' cannot fail; "
+                        "remove it"
+                    ),
+                )
 
 
 def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:

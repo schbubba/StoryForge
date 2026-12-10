@@ -41,7 +41,10 @@ class AuthField(_Strict):
         default=False,
         description=(
             "Needed to start. An enabled definition whose required field has no "
-            "value stops startup, with the definition and the field named."
+            "value stops startup, with the definition and the field named. "
+            "Refused on 'display_name' and 'locality', which always hold a "
+            "value, and on a 'kind: media' definition, which nothing registers "
+            "yet."
         ),
     )
     default: str | None = None
@@ -64,7 +67,10 @@ class ConfigField(_Strict):
         default=False,
         description=(
             "Needed to start, as for an auth field. Mark it false when the "
-            "definition can start without the value and report the gap at work."
+            "definition can start without the value and report the gap at work. "
+            "Refused on 'display_name' and 'locality', which always hold a "
+            "value, and on a 'kind: media' definition, which nothing registers "
+            "yet."
         ),
     )
     default: str | int | float | bool | None = None
