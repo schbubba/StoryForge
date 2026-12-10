@@ -1,7 +1,7 @@
 """Serve the inference API with the deterministic in-process mock provider.
 
 The .NET live boundary test needs a real HTTP and SSE service, but it must not
-require a GPU, a downloaded model, AirLLM or Colibri. This script starts the
+require a GPU, a downloaded model or Colibri. This script starts the
 real FastAPI application with the mock provider the Python test suite already
 uses, so the C# client is exercised against the real routes, serialisers and SSE
 encoder:
@@ -36,11 +36,7 @@ for entry in (ROOT / "src", ROOT):
 
 def build_app() -> FastAPI:
     """Build the harness app with authentication stated, never inherited."""
-    from inference.configuration.settings import (
-        AirLLMSettings,
-        ColibriSettings,
-        ServiceSettings,
-    )
+    from inference.configuration.settings import ColibriSettings, ServiceSettings
     from inference.main import create_app
     from tests.mocks.providers import MockProvider
 
@@ -49,7 +45,6 @@ def build_app() -> FastAPI:
     # ``.env`` file too, which a hand-rolled environment check would miss.
     inherited = ServiceSettings(
         log_level="WARNING",
-        airllm=AirLLMSettings(enabled=False),
         colibri=ColibriSettings(enabled=False),
     )
     if inherited.auth_enabled:

@@ -11,8 +11,8 @@ production state, story/character data, episode management or workflow orchestra
 
 **Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
 provider and model discovery, capability advertisement, basic model selection, and an
-automated test suite that needs no GPU and no inference engine. AirLLM runs in
-process. Colibri, OpenAI and LM Studio share one OpenAI-compatible HTTP adapter;
+automated test suite that needs no GPU and no inference engine. Colibri, OpenAI
+and LM Studio share one OpenAI-compatible HTTP adapter;
 Colibri's engine facts live in its settings group, not in a second adapter. Colibri
 and the shared adapter have been exercised against live servers (LM Studio for the
 hosted shape), and the automated suite uses stub transports with no key or network.
@@ -36,7 +36,6 @@ python-inference/
         providers/
             base.py              # InferenceProvider ABC + parameter/capability checks
             registry.py           # provider lookup and lifecycle
-            airllm/  adapter.py, client.py
             openai_compatible/ adapter.py, client.py, verification.py
         services/
             inference_service.py  # resolve → validate → load → execute → normalize
@@ -101,8 +100,8 @@ Run the tests:
 .venv/Scripts/python -m pytest
 ```
 
-No provider is required: with no configuration, both providers register as unavailable
-and `/v1/providers` explains why. Mock providers are used by the tests.
+No provider is required: with no configuration, the shipped providers register as
+unavailable and `/v1/providers` explains why. Mock providers are used by the tests.
 
 ### Colibri live smoke test
 
@@ -121,10 +120,10 @@ reported but not required, matching the Colibri provider's behaviour. Use `--bas
 uses the first discovered model. The base URL defaults to
 `INFERENCE_COLIBRI_BASE_URL`, then `http://127.0.0.1:8000`.
 
-### Local engine setup (Colibri and AirLLM)
+### Local engine setup (Colibri)
 
 `scripts/engines.py` is an operator script, kept outside `src/`, for installing,
-starting, stopping and checking the two locally validated engines. It pins the
+starting, stopping and checking the locally validated engine. It pins the
 versions that were tested on this machine; `install` never downloads model
 weights unless `--download-models` is passed, and that flag still requires an
 interactive `download` confirmation (or `--yes`).
@@ -132,57 +131,45 @@ interactive `download` confirmation (or `--yes`).
 | Engine | Pin | Model |
 |---|---|---|
 | Colibri | `v2.3.0` Windows x86_64, SHA-256 `541ea0a8f268ef6eabfb73a579123a9180ffdabe3b8a47c8c449c4d1883fec7b` | `inkling2-mini-iq2` (9.1 GB), API id `inkling-2-mini-colibri` |
-| AirLLM | `4.0.1`, torch `2.5.1+cu121`, transformers `4.49.0`, accelerate `1.2.1` | `qwen25-15b-instruct` -> `Qwen/Qwen2.5-1.5B-Instruct` |
 
 Install the engine runtime only:
 
 ```bash
 .venv/Scripts/python scripts/engines.py install colibri
-.venv/Scripts/python scripts/engines.py install airllm
 ```
 
 Fetch weights explicitly after reviewing the source and size:
 
 ```bash
 .venv/Scripts/python scripts/engines.py install colibri --download-models
-.venv/Scripts/python scripts/engines.py install airllm --download-models
 # Non-interactive: --download-models --yes
 ```
 
 The Colibri install puts the pinned release in `--colibri-home`
 (default `C:/tools/colibri`) and verifies its SHA-256. `--download-models` runs
 `coli setup --model inkling2-mini-iq2 --backend vulkan --no-start` into
-`--colibri-models` (default `C:/colibri-models`). The AirLLM install creates
-`.venv` if needed, installs the pinned dependency set in the order that repairs
-AirLLM's unpinned requirements, and verifies `torch.cuda.is_available()`.
+`--colibri-models` (default `<models-root>/colibri`, where the root comes from
+`MODELS_ROOT`, `INFERENCE_MODELS_ROOT` or `<project>/models`).
 
 Prefetching is the only download path the default configuration permits, and it
-still requires `--download-models`. `start` never loads weights, and a request
-naming an AirLLM model that was not prefetched is refused with an error naming
-this remedy rather than fetching gigabytes from Hugging Face. The two explicit opt-ins are a prefetch
-(`install airllm --download-models`) and an on-demand load: either
-`INFERENCE_AUTO_LOAD_MODELS=true` for every request, or
-`POST /v1/providers/airllm/models/<model_id>/load` for one model.
+still requires `--download-models`. `start` never loads weights, and the service
+never downloads weights for a request. On-demand loading stays off unless the
+operator sets `INFERENCE_AUTO_LOAD_MODELS=true`, or issues
+`POST /v1/providers/<provider>/models/<model_id>/load` where the engine owns the
+model.
 
 ```bash
 # Start and check the Colibri engine on 127.0.0.1:8000.
 .venv/Scripts/python scripts/engines.py start colibri
 .venv/Scripts/python scripts/engines.py status colibri
 
-# AirLLM is in-process: this starts the Python service on 127.0.0.1:8098.
-# Starting it does not load weights, and unprefetched models are refused
-# unless INFERENCE_AUTO_LOAD_MODELS=true is set.
-.venv/Scripts/python scripts/engines.py start airllm
-.venv/Scripts/python scripts/engines.py status airllm
-
-# Check both, then stop only the processes this script started.
+# Check the engine, then stop only the processes this script started.
 .venv/Scripts/python scripts/engines.py status
 .venv/Scripts/python scripts/engines.py stop all
 ```
 
-`start` waits for the engine's health endpoint, and `status` checks `/health` or
-`/v1/health` plus `/v1/models`. `status` exits 0 only when every selected engine
-is healthy; `--json` prints the same information for tooling. PIDs and logs live
+`start` waits for the engine's health endpoint, and `status` checks `/health`
+plus `/v1/models`. `status` exits 0 only when the engine is healthy; `--json` prints the same information for tooling. PIDs and logs live
 in `.engine-state/`, which is gitignored. `stop` uses the recorded PID and its
 process tree, so it does not kill an engine started outside the script.
 
@@ -196,13 +183,6 @@ Known traps encoded by the script:
 - Colibri `/health` can report `gpus: 0` and `vram_total_gb: 0.0` while Vulkan is
   active. `status` treats that as a warning and looks for the Vulkan line in the
   log rather than declaring the engine unhealthy.
-- AirLLM's own requirements pull a CPU torch wheel and transformers 5.x, which
-  fails on import. The install order ends by repinning torch
-  `2.5.1+cu121`, transformers `4.49.0` and accelerate `1.2.1`; `status` reports
-  any drift.
-- Only Qwen2.5-1.5B is validated here. 0.5B fails with
-  `tensor a (32) must match tensor b (28)`, and 3B decodes at about 0.07
-  tokens/s. AirLLM is integration-only on this machine.
 
 ## Configuration
 
@@ -219,6 +199,10 @@ default rather than a decision: it is dropped once on the first read after the
 upgrade, the environment (or the new `false` default) decides the setting, and the
 upgraded document is written back. A value chosen through `/v1/admin/config` is
 kept from then on. The service logs the one-time re-derivation.
+
+A document written before version 3 can hold an `airllm` section from the removed
+AirLLM provider. A version 3 read drops that section with a log line, and the
+section is then rejected as unknown if it is sent again.
 
 Infrastructure values stay in the environment and are never stored:
 
@@ -239,21 +223,13 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_SERVICE_NAME` | `python-inference` | Name reported by `/v1/health` |
 | `INFERENCE_MODEL_CACHE_TTL_SECONDS` | `30` | Model-list cache |
 | `INFERENCE_PROVIDER_HEALTH_CACHE_SECONDS` | `2` | Provider health-report cache; concurrent probes share one request |
-| `INFERENCE_AUTO_LOAD_MODELS` | `false` | Opt in to loading a NOT_LOADED model before inference; an AirLLM load can download multi-gigabyte weights |
+| `INFERENCE_AUTO_LOAD_MODELS` | `false` | Opt in to loading a NOT_LOADED model before inference, where the engine owns the model |
 | `INFERENCE_EXPOSE_METRICS` | `true` | Enable `GET /v1/metrics` |
 | `INFERENCE_CORS_ALLOWED_ORIGINS` | `[]` | JSON array of allowed origins; empty leaves CORS disabled |
 | `INFERENCE_ADMISSION_QUEUE_DEPTH` | `2` | Waiters allowed behind a busy engine before `429` |
 | `INFERENCE_ADMISSION_WAIT_SECONDS` | `5` | Longest a waiter stays queued before `429` |
 | `INFERENCE_ADMISSION_RETRY_AFTER_SECONDS` | `5` | `Retry-After` value (seconds) sent with a `429` |
 | `INFERENCE_MAX_REQUEST_BYTES` | `1048576` | Largest accepted request body, checked before parsing |
-| `INFERENCE_AIRLLM_ENABLED` | `true` | Register the AirLLM provider |
-| `INFERENCE_AIRLLM_MODELS` | `[]` | JSON array of model entries (see below) |
-| `INFERENCE_AIRLLM_DEVICE` | unset | e.g. `cuda:0`; unset lets AirLLM choose |
-| `INFERENCE_AIRLLM_COMPRESSION` | unset | `4bit` or `8bit` |
-| `INFERENCE_AIRLLM_LAYER_SHARDS_PATH` | unset | AirLLM shard cache directory |
-| `INFERENCE_AIRLLM_HF_TOKEN` | unset | Hugging Face token for gated models |
-| `INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS` | `600` | Generation timeout, including time spent queued behind another request |
-| `INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS` | `900` | Model load and unload timeout, including queue wait |
 | `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
 | `INFERENCE_COLIBRI_ENABLED` | `true` | Register the Colibri provider |
 | `INFERENCE_COLIBRI_BASE_URL` | unset | `coli serve` root, e.g. `http://127.0.0.1:8000` |
@@ -324,7 +300,7 @@ the field, so the ids `a` and `a-b` cannot collide. The block is read from the
 process environment, not from the `.env` file. An unknown field under the prefix
 is a startup error, so a typo cannot be ignored.
 
-The ids `airllm`, `colibri` and `openai` keep their existing settings groups and
+The ids `colibri` and `openai` keep their existing settings groups and
 tuning; the generic block overrides the values above that the adapter uses. An
 in-process definition has no endpoint, so it rejects `__BASE_URL`, `__API_KEY`
 and `__LOCALITY`. A new definition is disabled until its `__ENABLED` is true. A
@@ -345,9 +321,7 @@ always hold a value, and on a `kind: media` definition, which is not registered
 yet. `base_url` and `api_key` keep the flag because an id whose settings group
 supplies neither can still lack one.
 
-The shipped AirLLM definition marks `models` optional, so a start with no models
-is legal and reports degraded instead of failing. An enabled `openai` definition
-with no key exits 3 at startup.
+An enabled `openai` definition with no key exits 3 at startup.
 
 The shipped `lmstudio` definition is ready to enable: set
 `INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true`. Its endpoint defaults to
@@ -380,7 +354,7 @@ read from the override, because nothing else in the service says where a
 definition was read from. The
 directory is environment-only: it is never stored in SQLite and never shown by
 `/v1/admin/config`. A definition there must name an adapter this build knows, so
-adding a provider reuses `airllm`, `colibri` or `openai-compatible`; a new
+adding a provider reuses `colibri` or `openai-compatible`; a new
 adapter is code, not configuration.
 
 Provider health reports are cached briefly; concurrent callers still share a single
@@ -446,8 +420,8 @@ The client accepts a plaintext `http` base address only for a loopback host
 remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 `http` to any other host at startup.
 
-`GET /v1/admin/config` redacts `airllm.hf_token`, `colibri.api_key` and
-`openai.api_key` as `********`.
+`GET /v1/admin/config` redacts `colibri.api_key` and `openai.api_key` as
+`********`.
 
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
@@ -463,10 +437,10 @@ definition settings were resolved; an empty list is therefore never a stand-in f
 "not known here".
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
 every level, so sending one provider setting leaves its siblings and its stored secret
-alone. `null` clears an optional setting. An unknown key inside a provider section, a
-catalogue entry or a price entry is rejected instead of silently dropped. A list or the
-free-form `pricing.models` map is replaced whole, so removing an entry means sending
-the map without it. The validated result is stored complete, so `GET` immediately
+alone. `null` clears an optional setting. An unknown key inside a provider section or a
+price entry is rejected instead of silently dropped. A list or the free-form
+`pricing.models` map is replaced whole, so removing an entry means sending the map
+without it. The validated result is stored complete, so `GET` immediately
 returns exactly what took effect and the environment cannot put a cleared setting
 back; sending the placeholder back preserves the stored secret, while `null` clears
 it. Both operations require the `admin` scope; an update reports `restart_required`
@@ -474,26 +448,6 @@ only when the persisted values differ from the running ones. Precedence stays: a
 stored value wins, an absent key comes from the environment (or the field default) at
 startup. Concurrent updates are last-write-wins: there is no revision check, so read,
 change and write from one place.
-
-AirLLM model catalogue example:
-
-```json
-[
-  {
-    "model_id": "qwen3-32b",
-    "reference": "Qwen/Qwen3-32B",
-    "display_name": "Qwen3 32B (AirLLM)",
-    "context_window": 4096,
-    "max_output_tokens": 256,
-    "parameter_count": 32000000000,
-    "memory_requirement_bytes": 8000000000
-  }
-]
-```
-
-AirLLM has **no model registry and no HTTP API**; `reference` is a Hugging Face repo id or
-a local checkpoint path. The catalogue is therefore configuration, not discovery. This
-service does not pretend otherwise.
 
 ## Contracts and capabilities
 
@@ -539,26 +493,24 @@ A value the selected model cannot honour is rejected, never silently dropped:
 The same strict check (`require_request_supported`) runs in the service and at every
 adapter boundary, so a direct provider call cannot bypass it. Tool conversation history
 and message names are rejected unless the model advertises `tool_calling` /
-`message_names`; streaming rejects tools and structured output; and AirLLM rejects
-`top_p`/`top_k` unless `temperature` is positive, because it would otherwise decode
-greedily and drop them. Colibri raises a protocol error when a `json_object` request
+`message_names`; streaming rejects tools and structured output. Colibri raises a protocol error when a `json_object` request
 comes back as non-JSON instead of returning text labelled as structured output. The
 hosted adapter wraps a bare `json_schema` in the named envelope OpenAI requires, and
 rejects `reasoning`, `top_k` and message names locally.
 
-| Capability | AirLLM | Colibri | OpenAI-compatible |
-|---|---|---|---|
-| `text_generation`, `chat` | yes (tokenizer chat template, plain transcript fallback) | yes | yes |
-| `streaming` | yes (`transformers.TextIteratorStreamer`) | yes (SSE) | yes (SSE) |
-| `stop_sequences` | no | per model, opt-in via configuration | yes (a model may reject) |
-| `seed`, `top_k` | yes | no (rejected, not dropped) | seed yes; `top_k` rejected |
-| `structured_output` | no | per model, opt-in; JSON object only (`json_schema` rejected) | yes; `json_object` and `json_schema` |
-| `tool_calling` | no | per model, opt-in via configuration (also gates tool history) | yes, non-streaming only |
-| `message_names` | no | per model, opt-in via configuration | no (rejected) |
-| `penalties` | no | no (Colibri refuses token penalties) | yes (a model may reject) |
-| `model_loading` | yes | no (the Colibri process owns its model) | no (the provider owns its models) |
-| `reasoning` | no | per model, opt-in via configuration and surfaced only on request | no (rejected) |
-| `logprobs` | no | per model, opt-in via configuration; bounded to 64 tokens × 8 alternatives | yes; bounded the same way |
+| Capability | Colibri | OpenAI-compatible |
+|---|---|---|
+| `text_generation`, `chat` | yes | yes |
+| `streaming` | yes (SSE) | yes (SSE) |
+| `stop_sequences` | per model, opt-in via configuration | yes (a model may reject) |
+| `seed`, `top_k` | no (rejected, not dropped) | seed yes; `top_k` rejected |
+| `structured_output` | per model, opt-in; JSON object only (`json_schema` rejected) | yes; `json_object` and `json_schema` |
+| `tool_calling` | per model, opt-in via configuration (also gates tool history) | yes, non-streaming only |
+| `message_names` | per model, opt-in via configuration | no (rejected) |
+| `penalties` | no (Colibri refuses token penalties) | yes (a model may reject) |
+| `model_loading` | no (the Colibri process owns its model) | no (the provider owns its models) |
+| `reasoning` | per model, opt-in via configuration and surfaced only on request | no (rejected) |
+| `logprobs` | per model, opt-in via configuration; bounded to 64 tokens × 8 alternatives | yes; bounded the same way |
 
 ### Wire contract for the .NET client
 
@@ -636,10 +588,10 @@ regenerates it from this document and fails on any drift.
 
 ## Provider integration
 
-The two engines are integrated without knowing about each other. `InferenceProvider` is
-the only shared surface; each adapter has a private `client.py` that contains every
-engine-specific detail (imports, wire format, error vocabulary). Neither adapter imports
-the other, and the service layer imports neither engine.
+Adapters are integrated without knowing about each other. `InferenceProvider` is the
+only shared surface; each adapter has a private `client.py` that contains every
+engine-specific detail (imports, wire format, error vocabulary). The service layer does
+not import an engine.
 
 ### Empty provider replies
 
@@ -649,29 +601,6 @@ it writes anything, and the caller receives that reason instead of an error. A
 structured-output request still fails in that case, because it has no JSON object to
 parse. An empty reply whose reason is `stop` or absent is a protocol error, because it
 hides a provider fault.
-
-### AirLLM (in-process Python library)
-
-Investigated behaviour (`airllm >= 3.0`):
-
-- `pip install airllm`; `from airllm import AutoModel`;
-  `AutoModel.from_pretrained(repo_id_or_path, max_seq_len=..., device=..., compression=...)`.
-- `model.generate(...)` delegates directly to `transformers`, so ordinary `generate`
-  keyword arguments and `TextIteratorStreamer` apply. Streaming is therefore real
-  token streaming, not simulated.
-- `model.tokenizer` is a normal Hugging Face tokenizer; chat prompts use its chat
-  template when the checkpoint ships one.
-- One model is resident at a time and generation is serialised behind a lock. A
-  request's timeout covers waiting for that lock as well as the engine call, so a
-  queued request past its budget fails with a timeout error instead of waiting for a
-  free engine; unload is bounded by the load timeout. A generation already running when
-  the service shuts down still finishes (the engine cannot be interrupted) - shutdown
-  stops the wait, not the engine; requests that arrive once shutdown has begun are
-  rejected as unavailable.
-
-`providers/airllm/client.py` is the only module that imports `airllm`/`torch`
-(lazily). The adapter depends on the `AirLLMRuntime` protocol, so the full adapter is
-tested with a fake runtime.
 
 ### Colibri (external HTTP engine)
 
@@ -875,7 +804,7 @@ that exist on more than one provider are reported as ambiguous rather than guess
 
 ## Admission control
 
-Both engines serve one generation at a time, which is what they advertise through
+A local engine serves one generation at a time, which is what it advertises through
 `max_concurrency`. `InferenceService` enforces that advertisement with one gate per
 provider, so the service cannot pile requests onto an engine whose own queue it does
 not control. `MediaService` enforces the same bound in front of every media engine,
@@ -925,10 +854,9 @@ published for that version, and CI installs the file with `--require-hashes`, so
 substituted upload cannot install either. The .NET solution commits a
 `packages.lock.json` beside each project and restores in locked mode in CI, and each
 workflow action is pinned to a commit SHA rather than a movable tag. Running the
-service installs `requirements-runtime.txt`; `scripts/engines.py` installs the service
-dependencies from that lock and rebuilds its venv with exact torch/transformers/
-accelerate pins, but the AirLLM package's own transitive dependencies are still
-resolved by pip. To reproduce CI's environment, install `requirements-ci.txt`
+service installs `requirements-runtime.txt`. `scripts/engines.py` installs Colibri
+from its pinned release and does not install Python engine dependencies. To
+reproduce CI's environment, install `requirements-ci.txt`
 instead of the `dev` extra. The OpenAI-compatible adapter is tested against an
 `httpx.MockTransport` stub that follows the documented chat API; the suite makes no
 live call. The live LM Studio run is recorded under Known limitations. Regenerate and
@@ -952,7 +880,6 @@ Covered without a GPU or any inference engine:
 - normal inference and streaming (metadata/delta/done, usage, finish reasons)
 - unsupported capabilities, invalid requests, provider unavailable, provider errors
 - model selection filtering/ranking and hardware-fit exclusion
-- AirLLM adapter against a fake runtime, including the "not installed" path
 - the shared HTTP client and Colibri's settings profile against `httpx.MockTransport`
   (models, chat, SSE, error mapping, health states)
 - concurrency exclusivity: a generation timeout cannot overlap a second generation, and
@@ -990,8 +917,8 @@ other account must use a pull request.
 
 ### A definition for an existing adapter
 
-If the provider speaks an adapter this build already has (`airllm`, or
-`openai-compatible`, which Colibri, OpenAI and LM Studio use), add a definition only:
+If the provider speaks an adapter this build already has (`openai-compatible`,
+which Colibri, OpenAI and LM Studio use), add a definition only:
 
 1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
    auth and capabilities.
@@ -1007,11 +934,11 @@ out-of-repo definition that still says `adapter: colibri` stops the load with
 routes; the shipped Colibri definition shows the shape.
 
 The catalog is the only registration path. A provider that no definition names
-is never built. The shipped ids `airllm`, `colibri` and `openai` keep their own
+is never built. The shipped ids `colibri` and `openai` keep their own
 settings group as a compatibility source for enabled, address, display name and
-locality, so an existing `INFERENCE_AIRLLM_ENABLED=true` deployment behaves as
+locality, so an existing `INFERENCE_COLIBRI_ENABLED=true` deployment behaves as
 before; the `INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of those
-values. That group is a four-row data table in `providers/registration.py`, not
+values. That group is a data table in `providers/registration.py`, not
 a second registration path, and a definition that names a new id does not use
 it.
 
@@ -1061,7 +988,7 @@ No contract, service or API change is required.
 - **A definition-added provider shares its adapter's tuning.** The generic block
   covers enabled, endpoint, key, display name and locality only. Timeouts, model
   patterns, TLS and concurrency come from the adapter group (`INFERENCE_OPENAI_*`
-  for `openai-compatible`, `INFERENCE_AIRLLM_*`, `INFERENCE_COLIBRI_*`; defaults
+  for `openai-compatible`, `INFERENCE_COLIBRI_*`; defaults
   unless the operator changed them), and a second provider on the same adapter
   shares them. A definition can supply a single scalar of that tuning with a
   `${...}` reference; it cannot supply a list.
@@ -1071,20 +998,6 @@ No contract, service or API change is required.
   `json_schema` envelope - is checked against the stub transport and the published
   contract only. Non-chat catalogue families are hidden by
   `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS`; an operator can override the list.
-- **AirLLM live coverage is one small model on one machine.** The adapter was validated
-  with `Qwen/Qwen2.5-1.5B-Instruct` via AirLLM 4.0.1, but it streams layers from disk at
-  about 0.15 tokens/s here, so it is integration-only. The 0.5B model fails with a
-  tensor-shape error, 3B decodes at about 0.07 tokens/s, and 7B was not downloaded.
-  Token counts for AirLLM come from its tokenizer and are labelled
-  `usage_source: tokenizer`.
-- **AirLLM cancellation is cooperative.** A timed-out generation runs in a daemon worker
-  thread that cannot be force-killed. The provider runs the engine on that single-owner
-  worker, so a timed-out `generate` keeps the model busy and the next request queues behind
-  it (and may itself time out) instead of overlapping it. Streaming does not hold the
-  asyncio engine lock while a client consumes, and cancellation/shutdown stop the producer;
-  shutdown waits at most one second for an unload rather than blocking on a stuck
-  generation. A stuck native call remains on a daemon thread, so it cannot by itself keep
-  the process alive; the underlying `generate` still finishes on its own.
 - **Colibri live coverage is one model on one backend.** The
   [live validation](#live-engine-validation) covers `inkling-2-mini-colibri` on Vulkan
   only; image input, tool calling, stop sequences, structured output, message names,
@@ -1095,12 +1008,6 @@ No contract, service or API change is required.
   contradict the actual backend (see [Live engine validation](#live-engine-validation)).
 - Colibri tool calling is opt-in per model (`INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`);
   streaming tool calls are rejected rather than half-parsed.
-- AirLLM weights are not pinned to a Hugging Face commit. AirLLM 4.0.1 exposes no
-  revision hook, so both the prefetch and a load from a repository id resolve the
-  branch head at that moment. Prefetched snapshots are reused from `HF_HOME`, and
-  Hugging Face verifies the per-file checksums it downloaded, but pinning to a
-  commit would require loading from a local snapshot path instead of a repository
-  id.
 - Authentication is opt-in and there is no request-rate limiter. A non-loopback bind
   is refused without authentication and remote clients are refused while it is off, but
   any local process still shares the machine's quota. A limiter is deliberately not

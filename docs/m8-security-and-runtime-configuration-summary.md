@@ -49,7 +49,7 @@ merge.
   constructed during startup.
 - The SQLite file contains provider secrets and key hashes, so it is a credential
   store even though only hashes are kept for API keys.
-- No live AirLLM or Colibri engine was used for M8. This work changes configuration,
+- No live inference engine was used for M8. This work changes configuration,
   persistence and request admission, not provider execution.
 - The reusable .NET client sends `StoryForge:Inference:BearerToken` when configured.
   The generated Kiota client does not add the header itself.

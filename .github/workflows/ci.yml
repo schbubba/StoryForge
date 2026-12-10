@@ -134,7 +134,7 @@ jobs:
 
       # The episode assembly tests drive the real media renderer, so this job
       # needs the same pinned Python set as the tests job, plus ffmpeg and
-      # ffprobe on PATH. Model engines (AirLLM, Kokoro) are still not required.
+      # ffprobe on PATH. Model engines (Colibri, Kokoro) are still not required.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"

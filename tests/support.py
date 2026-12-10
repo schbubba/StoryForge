@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
-from inference.configuration.settings import AirLLMSettings, ColibriSettings, ServiceSettings
+from inference.configuration.settings import ColibriSettings, ServiceSettings
 from inference.integrations import KNOWN_ADAPTERS, load_file, shipped_catalog
 from inference.integrations.routes import Routes
 from inference.main import create_app
@@ -30,7 +30,6 @@ OPENAI_ROUTES = _shipped_routes("openai")
 
 def make_settings(**overrides) -> ServiceSettings:
     values: dict = {
-        "airllm": AirLLMSettings(_env_file=None, enabled=False),
         "colibri": ColibriSettings(_env_file=None, enabled=False),
         # A test run must not read the developer's own override directory.
         "integrations_path": "",

@@ -6,13 +6,11 @@ Adding a provider means adding a package here that implements
 the only registration path: a provider that no definition names is never built.
 """
 
-from .airllm import AirLLMProvider
 from .base import InferenceProvider, require_parameters_supported
 from .openai_compatible import OpenAICompatibleProvider
 from .registry import ProviderRegistry
 
 __all__ = [
-    "AirLLMProvider",
     "InferenceProvider",
     "OpenAICompatibleProvider",
     "ProviderRegistry",

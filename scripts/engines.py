@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install, start, stop and inspect the validated local inference engines.
+"""Install, start, stop and inspect the validated local inference engine.
 
 This is an operator script, not application code. It never imports the service
 and it is safe to run with the project's virtual-environment Python.
@@ -9,8 +9,6 @@ pins, not defaults to drift with upstream releases:
 
 * Colibri v2.3.0 (Windows x86_64 release, Vulkan backend)
 * Colibri model ``inkling2-mini-iq2`` / API id ``inkling-2-mini-colibri``
-* AirLLM 4.0.1 with torch 2.5.1+cu121, transformers 4.49.0, accelerate 1.2.1
-* AirLLM model ``qwen25-15b-instruct`` -> ``Qwen/Qwen2.5-1.5B-Instruct``
 
 Large model weights are never downloaded by ``install`` unless
 ``--download-models`` is passed. Even then the script asks for interactive
@@ -24,29 +22,22 @@ Examples::
     .venv/Scripts/python scripts/engines.py install colibri
     .venv/Scripts/python scripts/engines.py install colibri --download-models
     .venv/Scripts/python scripts/engines.py start colibri
-    .venv/Scripts/python scripts/engines.py start all
     .venv/Scripts/python scripts/engines.py status
     .venv/Scripts/python scripts/engines.py stop colibri
-
-The AirLLM engine is in-process: ``start airllm`` starts the Python service on
-127.0.0.1:8098 with the pinned catalogue entry. Starting it does not load or
-download weights, and the service refuses to load a model that was not
-prefetched unless ``INFERENCE_AUTO_LOAD_MODELS=true`` is set in the environment.
 
 Model storage is rooted at ``MODELS_ROOT`` (or ``INFERENCE_MODELS_ROOT``),
 defaulting to ``<project>/models``::
 
     models/
-        hf/        # Hugging Face cache, exported to AirLLM as HF_HOME
-        airllm/    # AirLLM layer shards
         colibri/   # Colibri model directories
 
-``--models-root`` moves the whole layout. ``--hf-home``, ``--colibri-models`` and
-``--airllm-shards`` override one subdirectory, and the corresponding environment
-variables still win. Nothing is moved or deleted automatically: point an override
-at an existing cache to keep using it, then migrate deliberately. ``start all``
-starts Colibri and then the AirLLM service with both providers enabled; each has
-its own state file, so either can be stopped independently.
+``--models-root`` moves the whole layout. ``--colibri-models`` overrides one
+subdirectory, and the corresponding environment variable still wins. Nothing is
+moved or deleted automatically: point an override at an existing cache to keep
+using it, then migrate deliberately.
+
+``start all`` is accepted for compatibility and starts Colibri, the only engine
+this script manages.
 """
 
 from __future__ import annotations
@@ -81,80 +72,7 @@ COLIBRI_CATALOG_MODEL = "inkling2-mini-iq2"
 COLIBRI_MODEL_ID = "inkling-2-mini-colibri"
 COLIBRI_MODEL_SIZE = "9.1 GB"
 
-PIP_VERSION = "26.3"
-AIRLLM_VERSION = "4.0.1"
-TORCH_VERSION = "2.5.1+cu121"
-TRANSFORMERS_VERSION = "4.49.0"
-ACCELERATE_VERSION = "1.2.1"
-AIRLLM_MODEL_ID = "qwen25-15b-instruct"
-AIRLLM_MODEL_REFERENCE = "Qwen/Qwen2.5-1.5B-Instruct"
-AIRLLM_MODEL_SIZE = "about 5.8 GB (2.9 GB weights + 2.9 GB shards/cache)"
-
-TORCH_INDEX_URL = "https://download.pytorch.org/whl/cu121"
 UNHEALTHY_STATES = {"degraded", "down", "error", "failed", "restarting", "unhealthy"}
-
-AIRLLM_CATALOG = [
-    {
-        "model_id": AIRLLM_MODEL_ID,
-        "reference": AIRLLM_MODEL_REFERENCE,
-        "display_name": "Qwen2.5 1.5B Instruct (AirLLM)",
-        "context_window": 8192,
-        "max_output_tokens": 4096,
-        "parameter_count": 1_540_000_000,
-        "quantization": "none",
-    }
-]
-
-AIRLLM_VERIFY = """
-import airllm
-import torch
-import transformers
-import accelerate
-from importlib.metadata import version
-
-airllm_version = version("airllm")
-problems = []
-if torch.__version__ != "2.5.1+cu121":
-    problems.append(f"torch is {torch.__version__}, expected 2.5.1+cu121")
-if transformers.__version__ != "4.49.0":
-    problems.append(f"transformers is {transformers.__version__}, expected 4.49.0")
-if accelerate.__version__ != "1.2.1":
-    problems.append(f"accelerate is {accelerate.__version__}, expected 1.2.1")
-if airllm_version != "4.0.1":
-    problems.append(f"airllm is {airllm_version}, expected 4.0.1")
-if not torch.cuda.is_available():
-    problems.append("torch.cuda.is_available() is false; reinstall the cu121 wheel")
-if problems:
-    raise SystemExit("; ".join(problems))
-print(
-    f"airllm {airllm_version}, torch {torch.__version__} (CUDA available), "
-    f"transformers {transformers.__version__}, accelerate {accelerate.__version__}"
-)
-"""
-
-AIRLLM_RUNTIME_PROBE = """
-import json
-import airllm
-import torch
-import transformers
-import accelerate
-from importlib.metadata import version
-
-print("RUNTIME_JSON=" + json.dumps({
-    "torch": torch.__version__,
-    "cuda": bool(torch.cuda.is_available()),
-    "transformers": transformers.__version__,
-    "accelerate": accelerate.__version__,
-    "airllm": version("airllm"),
-}))
-"""
-
-AIRLLM_PREFETCH = """
-from huggingface_hub import snapshot_download
-
-path = snapshot_download("Qwen/Qwen2.5-1.5B-Instruct")
-print(f"cached model weights at {path}")
-"""
 
 
 class EngineError(RuntimeError):
@@ -163,31 +81,14 @@ class EngineError(RuntimeError):
 
 @dataclass
 class Options:
-    project_root: Path
     colibri_home: Path
     colibri_models: Path
-    airllm_shards: Path
     state_dir: Path
     colibri_port: int = 8000
-    service_port: int = 8098
     timeout: int = 180
     dry_run: bool = False
     assume_yes: bool = False
     download_models: bool = False
-    models_root: Path | None = None
-    hf_home: Path | None = None
-
-    @property
-    def resolved_models_root(self) -> Path:
-        return self.models_root or default_models_root()
-
-    @property
-    def resolved_hf_home(self) -> Path:
-        return self.hf_home or default_hf_home(self.resolved_models_root)
-
-    @property
-    def venv_python(self) -> Path:
-        return venv_python(self.project_root)
 
     def run(
         self,
@@ -245,21 +146,14 @@ def default_models_root() -> Path:
 
     ``MODELS_ROOT`` is accepted alongside the service-prefixed name so an
     operator can set one variable for the whole toolchain. Nothing is moved or
-    deleted: existing cache locations remain usable through the per-provider
-    overrides below.
+    deleted: an existing cache location remains usable through the override
+    below.
     """
 
     configured = os.environ.get("INFERENCE_MODELS_ROOT") or os.environ.get("MODELS_ROOT")
     if configured:
         return Path(configured)
     return PROJECT_ROOT / "models"
-
-
-def default_hf_home(models_root: Path | None = None) -> Path:
-    configured = os.environ.get("HF_HOME")
-    if configured:
-        return Path(configured)
-    return (models_root or default_models_root()) / "hf"
 
 
 def default_colibri_models(models_root: Path | None = None) -> Path:
@@ -269,19 +163,6 @@ def default_colibri_models(models_root: Path | None = None) -> Path:
     if configured:
         return Path(configured)
     return (models_root or default_models_root()) / "colibri"
-
-
-def default_airllm_shards(models_root: Path | None = None) -> Path:
-    configured = os.environ.get("INFERENCE_AIRLLM_LAYER_SHARDS_PATH")
-    if configured:
-        return Path(configured)
-    return (models_root or default_models_root()) / "airllm"
-
-
-def venv_python(project_root: Path) -> Path:
-    if os.name == "nt":
-        return project_root / ".venv" / "Scripts" / "python.exe"
-    return project_root / ".venv" / "bin" / "python"
 
 
 def colibri_command(home: Path) -> Path | None:
@@ -339,41 +220,6 @@ def colibri_environment(home: Path, base: dict[str, str] | None = None) -> dict[
     # 2080 SUPER is compute 7.5, so Vulkan is the supported backend here.
     env["COLI_VULKAN"] = "1"
     env["COLI_VK_SHADERS"] = _native_path(home / "shaders")
-    return env
-
-
-def airllm_environment(
-    shards: Path,
-    base: dict[str, str] | None = None,
-    *,
-    hf_home: Path | None = None,
-    models_root: Path | None = None,
-    colibri_enabled: bool = False,
-    colibri_base_url: str | None = None,
-) -> dict[str, str]:
-    env = dict(base if base is not None else os.environ)
-    env["HF_HOME"] = _native_path(hf_home or default_hf_home(models_root))
-    env["INFERENCE_MODELS_ROOT"] = _native_path(models_root or default_models_root())
-    env["INFERENCE_AIRLLM_ENABLED"] = "true"
-    env["INFERENCE_AIRLLM_MODELS"] = json.dumps(AIRLLM_CATALOG, separators=(",", ":"))
-    env["INFERENCE_AIRLLM_DEVICE"] = "cuda:0"
-    env["INFERENCE_AIRLLM_LAYER_SHARDS_PATH"] = _native_path(shards)
-    env["INFERENCE_AIRLLM_LOAD_TIMEOUT_SECONDS"] = "1800"
-    env["INFERENCE_AIRLLM_GENERATION_TIMEOUT_SECONDS"] = "3600"
-    env["INFERENCE_COLIBRI_ENABLED"] = "true" if colibri_enabled else "false"
-    if colibri_enabled:
-        env["INFERENCE_COLIBRI_BASE_URL"] = colibri_base_url or (
-            "http://127.0.0.1:8000"
-        )
-    env["INFERENCE_LOG_LEVEL"] = "INFO"
-    # This harness rewrites provider settings for each start, so it keeps the
-    # environment as the source of truth instead of reusing a persisted document.
-    env["INFERENCE_DATABASE_PATH"] = ""
-    # With no database there is no API-key store, so authentication cannot work
-    # in this harness: an inherited INFERENCE_AUTH_ENABLED=true would fail
-    # startup. State the setting rather than inheriting it.
-    env["INFERENCE_AUTH_ENABLED"] = "false"
-    env["PYTHONPATH"] = str(PROJECT_ROOT / "src")
     return env
 
 
@@ -471,11 +317,6 @@ def probe_json(url: str, timeout: float = 8.0) -> HttpProbe:
 def probe_colibri(options: Options, timeout: float = 8.0) -> tuple[HttpProbe, HttpProbe]:
     base = f"http://127.0.0.1:{options.colibri_port}"
     return probe_json(f"{base}/health", timeout), probe_json(f"{base}/v1/models", timeout)
-
-
-def probe_service(options: Options, timeout: float = 8.0) -> tuple[HttpProbe, HttpProbe]:
-    base = f"http://127.0.0.1:{options.service_port}"
-    return probe_json(f"{base}/v1/health", timeout), probe_json(f"{base}/v1/models", timeout)
 
 
 def health_is_healthy(probe: HttpProbe) -> bool:
@@ -644,128 +485,6 @@ def install_colibri(options: Options) -> None:
         )
 
 
-def _ensure_venv(options: Options) -> Path:
-    python = options.venv_python
-    if python.is_file():
-        return python
-    command = [sys.executable, "-m", "venv", str(options.project_root / ".venv")]
-    options.run(command, cwd=options.project_root)
-    if not options.dry_run and not python.is_file():
-        raise EngineError(f"venv creation finished but {python} does not exist")
-    return python
-
-
-def install_airllm(options: Options) -> None:
-    python = _ensure_venv(options)
-    print(
-        "AirLLM's own requirements are unpinned and replace CUDA torch with a CPU "
-        "wheel and transformers 5.x; the pins below repair that after installation.",
-        flush=True,
-    )
-    commands = [
-        [python, "-m", "pip", "install", "--upgrade", f"pip=={PIP_VERSION}"],
-        # The service's own dependencies come from the hashed lock; the editable
-        # install adds only the package so it cannot re-resolve them from ranges.
-        [
-            python,
-            "-m",
-            "pip",
-            "install",
-            "--require-hashes",
-            "-r",
-            str(options.project_root / "requirements-runtime.txt"),
-        ],
-        [python, "-m", "pip", "install", "-e", ".", "--no-deps"],
-        # airllm's own dependencies are still resolved by pip: its pin below is
-        # exact, but the versions it pulls in are not.
-        [python, "-m", "pip", "install", f"airllm=={AIRLLM_VERSION}"],
-        [
-            python,
-            "-m",
-            "pip",
-            "install",
-            f"torch=={TORCH_VERSION}",
-            "--index-url",
-            TORCH_INDEX_URL,
-        ],
-        [
-            python,
-            "-m",
-            "pip",
-            "install",
-            f"transformers=={TRANSFORMERS_VERSION}",
-            f"accelerate=={ACCELERATE_VERSION}",
-        ],
-    ]
-    for command in commands:
-        options.run(command, cwd=options.project_root)
-    options.run([python, "-c", AIRLLM_VERIFY], cwd=options.project_root)
-    print(f"airllm {AIRLLM_VERSION} pinned at {python}", flush=True)
-    print(
-        "  validated model: Qwen2.5-1.5B. 0.5B fails with a tensor-shape error; "
-        "3B decodes at about 0.07 tokens/s here.",
-        flush=True,
-    )
-
-    if options.download_models:
-        _confirm_download(
-            options,
-            f"AirLLM model {AIRLLM_MODEL_REFERENCE}",
-            AIRLLM_MODEL_SIZE,
-            f"https://huggingface.co/{AIRLLM_MODEL_REFERENCE}",
-        )
-        options.run([python, "-c", AIRLLM_PREFETCH], cwd=options.project_root)
-    else:
-        print(
-            "model weights were not downloaded; requests for "
-            f"{AIRLLM_MODEL_REFERENCE} ({AIRLLM_MODEL_SIZE}) are refused until they "
-            "are prefetched with --download-models (or INFERENCE_AUTO_LOAD_MODELS=true "
-            "allows an on-demand load)",
-            flush=True,
-        )
-
-
-def runtime_probe(options: Options) -> dict[str, Any]:
-    python = options.venv_python
-    if not python.is_file():
-        return {"installed": False, "error": f"{python} does not exist"}
-    try:
-        completed = subprocess.run(
-            [str(python), "-c", AIRLLM_RUNTIME_PROBE],
-            cwd=str(options.project_root),
-            capture_output=True,
-            text=True,
-            timeout=90,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"installed": True, "error": str(exc)}
-    for line in completed.stdout.splitlines():
-        if line.startswith("RUNTIME_JSON="):
-            try:
-                payload = json.loads(line.removeprefix("RUNTIME_JSON="))
-            except json.JSONDecodeError:
-                break
-            if isinstance(payload, dict):
-                payload["installed"] = True
-                return payload
-    detail = (completed.stderr or completed.stdout).strip().splitlines()
-    return {
-        "installed": True,
-        "error": detail[-1] if detail else f"runtime probe exited {completed.returncode}",
-    }
-
-
-def runtime_matches_pins(runtime: dict[str, Any]) -> bool:
-    return (
-        runtime.get("torch") == TORCH_VERSION
-        and runtime.get("transformers") == TRANSFORMERS_VERSION
-        and runtime.get("accelerate") == ACCELERATE_VERSION
-        and runtime.get("airllm") == AIRLLM_VERSION
-        and runtime.get("cuda") is True
-    )
-
-
 def _spawn(
     options: Options,
     engine: str,
@@ -911,86 +630,6 @@ def start_colibri(options: Options) -> None:
         )
 
 
-def start_airllm(options: Options, *, with_colibri: bool = False) -> None:
-    python = options.venv_python
-    if not python.is_file():
-        raise EngineError(f"{python} does not exist; run scripts/engines.py install airllm")
-    existing = read_state(state_path(options, "airllm"))
-    if existing and pid_alive(existing.pid):
-        health, _ = probe_service(options, timeout=3.0)
-        if health_is_healthy(health):
-            print(f"airllm service is already running (pid {existing.pid})", flush=True)
-            return
-        raise EngineError(
-            f"airllm service pid {existing.pid} is running but unhealthy; see "
-            f"{log_path(options, 'airllm')}"
-        )
-    health, _ = probe_service(options, timeout=3.0)
-    if health_is_healthy(health):
-        print(
-            "airllm service is already healthy but was not started by this script; "
-            "refusing to launch a second service (stop it manually)",
-            flush=True,
-        )
-        return
-
-    if not options.dry_run:
-        options.airllm_shards.mkdir(parents=True, exist_ok=True)
-        options.resolved_hf_home.mkdir(parents=True, exist_ok=True)
-    env = airllm_environment(
-        options.airllm_shards,
-        hf_home=options.resolved_hf_home,
-        models_root=options.resolved_models_root,
-        colibri_enabled=with_colibri,
-        colibri_base_url=f"http://127.0.0.1:{options.colibri_port}",
-    )
-    command = [
-        python,
-        "-m",
-        "uvicorn",
-        "inference.main:app",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        str(options.service_port),
-    ]
-    if options.dry_run:
-        print(f"  HF_HOME={env['HF_HOME']}", flush=True)
-        print(
-            f"  INFERENCE_AIRLLM_LAYER_SHARDS_PATH={env['INFERENCE_AIRLLM_LAYER_SHARDS_PATH']}",
-            flush=True,
-        )
-        print(
-            f"  INFERENCE_AIRLLM_MODELS={env['INFERENCE_AIRLLM_MODELS']}",
-            flush=True,
-        )
-        print(
-            f"  INFERENCE_COLIBRI_ENABLED={env['INFERENCE_COLIBRI_ENABLED']}",
-            flush=True,
-        )
-        print(f"+ {shlex.join([str(part) for part in command])}", flush=True)
-        return
-
-    print(
-        "starting the Python service with AirLLM; this does not load or download "
-        "weights. Unprefetched models are refused unless "
-        "INFERENCE_AUTO_LOAD_MODELS=true",
-        flush=True,
-    )
-    state = _spawn(
-        options,
-        "airllm",
-        command,
-        cwd=options.project_root,
-        env=env,
-    )
-    _wait_for_health(options, "airllm", probe_service, state.pid)
-    print(
-        f"airllm service is healthy at http://127.0.0.1:{options.service_port}/v1/health",
-        flush=True,
-    )
-
-
 def _terminate(pid: int) -> None:
     if os.name == "nt":
         completed = subprocess.run(
@@ -1075,56 +714,10 @@ def _status_colibri(options: Options) -> dict[str, Any]:
     }
 
 
-def _status_airllm(options: Options) -> dict[str, Any]:
-    python = options.venv_python
-    state = read_state(state_path(options, "airllm"))
-    running = bool(state and pid_alive(state.pid))
-    health, models = probe_service(options)
-    runtime = runtime_probe(options)
-    warnings: list[str] = []
-    if running and not health_is_healthy(health):
-        warnings.append(f"health check failed: {health.error or health.status_code}")
-    if python.is_file() and not runtime_matches_pins(runtime):
-        warnings.append(
-            "runtime does not match the validated pins: "
-            f"torch={runtime.get('torch')}, cuda={runtime.get('cuda')}, "
-            f"transformers={runtime.get('transformers')}, "
-            f"accelerate={runtime.get('accelerate')}, airllm={runtime.get('airllm')}"
-        )
-    if runtime.get("error"):
-        warnings.append(str(runtime["error"]))
-    if not python.is_file():
-        warnings.append(f"not installed at {python}")
-    return {
-        "engine": "airllm",
-        "pinned": AIRLLM_VERSION,
-        "installed": python.is_file(),
-        "install_path": str(python),
-        "model_id": AIRLLM_MODEL_ID,
-        "model_reference": AIRLLM_MODEL_REFERENCE,
-        "shards_path": str(options.airllm_shards),
-        "process": "running" if running else "stopped",
-        "pid": state.pid if running and state else None,
-        "healthy": health_is_healthy(health),
-        "health_url": health.url,
-        "health_status": health.status_code,
-        "models": model_ids(models),
-        "runtime": runtime,
-        "warnings": warnings,
-    }
-
-
 def _print_engine_status(item: dict[str, Any]) -> None:
     print(f"{item['engine']} {item['pinned']}", flush=True)
     print(f"  install: {item['install_path']}", flush=True)
-    if item["engine"] == "colibri":
-        print(f"  model:   {item['model_id']} ({item['model_path']})", flush=True)
-    else:
-        print(
-            f"  model:   {item['model_id']} -> {item['model_reference']} "
-            f"(shards {item['shards_path']})",
-            flush=True,
-        )
+    print(f"  model:   {item['model_id']} ({item['model_path']})", flush=True)
     print(
         f"  process: {item['process']}" + (f" (pid {item['pid']})" if item.get("pid") else ""),
         flush=True,
@@ -1135,49 +728,30 @@ def _print_engine_status(item: dict[str, Any]) -> None:
         f"  models:  {', '.join(item['models']) if item['models'] else '(none discovered)'}",
         flush=True,
     )
-    runtime = item.get("runtime")
-    if isinstance(runtime, dict) and runtime.get("installed"):
-        if runtime.get("error"):
-            print(f"  runtime: unavailable ({runtime['error']})", flush=True)
-        else:
-            print(
-                "  runtime: "
-                f"torch {runtime.get('torch')} cuda={runtime.get('cuda')}, "
-                f"transformers {runtime.get('transformers')}, "
-                f"accelerate {runtime.get('accelerate')}, "
-                f"airllm {runtime.get('airllm')}",
-                flush=True,
-            )
     for warning in item["warnings"]:
         print(f"  warning: {warning}", flush=True)
 
 
-def show_status(options: Options, engines: Sequence[str], as_json: bool) -> int:
-    items = [
-        _status_colibri(options) if engine == "colibri" else _status_airllm(options)
-        for engine in engines
-    ]
+def show_status(options: Options, as_json: bool) -> int:
+    item = _status_colibri(options)
     if as_json:
-        print(json.dumps(items, indent=2), flush=True)
+        print(json.dumps([item], indent=2), flush=True)
     else:
-        for index, item in enumerate(items):
-            if index:
-                print("", flush=True)
-            _print_engine_status(item)
-    return 0 if all(item["healthy"] for item in items) else 1
+        _print_engine_status(item)
+    return 0 if item["healthy"] else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Install, start, stop and inspect the validated local inference engines."
+        description="Install, start, stop and inspect the validated local inference engine."
     )
     parser.add_argument("action", choices=["install", "start", "stop", "status"])
     parser.add_argument(
         "engine",
         nargs="?",
-        choices=["colibri", "airllm", "all"],
+        choices=["colibri", "all"],
         default="all",
-        help="engine to act on (default: all)",
+        help="engine to act on (default: all; Colibri is the only engine)",
     )
     parser.add_argument("--colibri-home", type=Path, default=default_colibri_home())
     parser.add_argument(
@@ -1190,26 +764,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--hf-home",
-        type=Path,
-        default=None,
-        help="Hugging Face cache root for the AirLLM service (default: <models-root>/hf)",
-    )
-    parser.add_argument(
         "--colibri-models",
         type=Path,
         default=None,
         help="Colibri model directory (default: <models-root>/colibri)",
     )
-    parser.add_argument(
-        "--airllm-shards",
-        type=Path,
-        default=None,
-        help="AirLLM shard directory (default: <models-root>/airllm)",
-    )
     parser.add_argument("--state-dir", type=Path, default=PROJECT_ROOT / ".engine-state")
     parser.add_argument("--colibri-port", type=int, default=8000)
-    parser.add_argument("--service-port", type=int, default=8098)
     parser.add_argument(
         "--timeout",
         type=int,
@@ -1249,40 +810,26 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     models_root = args.models_root or default_models_root()
     options = Options(
-        project_root=PROJECT_ROOT,
         colibri_home=args.colibri_home,
         colibri_models=args.colibri_models or default_colibri_models(models_root),
-        airllm_shards=args.airllm_shards or default_airllm_shards(models_root),
-        models_root=models_root,
-        hf_home=args.hf_home or default_hf_home(models_root),
         state_dir=args.state_dir,
         colibri_port=args.colibri_port,
-        service_port=args.service_port,
         timeout=args.timeout,
         dry_run=args.dry_run,
         assume_yes=args.yes,
         download_models=args.download_models,
     )
-    engines = ["colibri", "airllm"] if args.engine == "all" else [args.engine]
-
     try:
         if args.action == "install":
-            if "colibri" in engines:
-                install_colibri(options)
-            if "airllm" in engines:
-                install_airllm(options)
+            install_colibri(options)
             return 0
         if args.action == "start":
-            if "colibri" in engines:
-                start_colibri(options)
-            if "airllm" in engines:
-                start_airllm(options, with_colibri="colibri" in engines)
+            start_colibri(options)
             return 0
         if args.action == "stop":
-            for engine in engines:
-                stop_engine(options, engine)
+            stop_engine(options, "colibri")
             return 0
-        return show_status(options, engines, args.json)
+        return show_status(options, args.json)
     except EngineError as exc:
         print(f"error: {exc}", file=sys.stderr, flush=True)
         return 2

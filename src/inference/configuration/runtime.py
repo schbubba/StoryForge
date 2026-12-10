@@ -45,7 +45,9 @@ RUNTIME_FIELDS: tuple[str, ...] = tuple(
 #: the operator's own ``auto_load_models`` choice: version 1 documents were
 #: written while that setting defaulted to ``True``, so their stored value says
 #: nothing about intent and must not be trusted after the default changed.
-CONFIG_DOCUMENT_VERSION = 2
+#: Version 3 drops the stored ``airllm`` section, whose provider no longer
+#: exists; an old document would otherwise fail validation at startup.
+CONFIG_DOCUMENT_VERSION = 3
 CONFIG_VERSION_FIELD = "config_version"
 
 
@@ -78,6 +80,13 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
             "Ignoring a pre-versioned auto_load_models value; on-demand model "
             "loading is opt-in",
             extra={"setting": "auto_load_models", "document_version": version},
+        )
+    # Version 3 removes the AirLLM provider; its stored section is not a setting
+    # any more, and leaving it would make the document invalid.
+    if version < 3 and migrated.pop("airllm", None) is not None:
+        logger.info(
+            "Removed the stored AirLLM section; the AirLLM integration is gone",
+            extra={"setting": "airllm", "document_version": version},
         )
     migrated[CONFIG_VERSION_FIELD] = CONFIG_DOCUMENT_VERSION
     return migrated
@@ -123,13 +132,6 @@ def _nested_model(annotation: Any) -> type[BaseModel] | None:
     return None
 
 
-def _element_model(annotation: Any) -> type[BaseModel] | None:
-    """The model a list field holds, if it holds one."""
-    if get_origin(annotation) is list and get_args(annotation):
-        return _nested_model(get_args(annotation)[0])
-    return None
-
-
 def _value_model(annotation: Any) -> type[BaseModel] | None:
     """The model a mapping holds for each of its free-form keys."""
     arguments = get_args(annotation)
@@ -144,8 +146,7 @@ def unknown_runtime_setting(
     """Name the first key the model does not define, descending into sections.
 
     The settings models ignore unknown environment variables, so a typo inside a
-    provider section - or inside a catalogue entry - would otherwise parse to an
-    empty value and read as saved.
+    provider section would otherwise parse to an empty value and read as saved.
     """
     fields = model.model_fields
     for key, value in document.items():
@@ -157,14 +158,6 @@ def unknown_runtime_setting(
             found = unknown_runtime_setting(value, nested)
             if found is not None:
                 return f"{key}.{found}"
-        entries = _element_model(annotation)
-        if entries is not None and isinstance(value, list):
-            for index, item in enumerate(value):
-                if not isinstance(item, dict):
-                    continue
-                found = unknown_runtime_setting(item, entries)
-                if found is not None:
-                    return f"{key}[{index}].{found}"
         mapped = _value_model(annotation)
         if mapped is not None and isinstance(value, dict):
             for name, item in value.items():

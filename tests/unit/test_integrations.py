@@ -38,7 +38,7 @@ ADAPTERS = {
         quirks=frozenset({"anthropic-tool-blocks"}),
     ),
     "media-rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
-    "airllm": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
+    "in-process": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
     "colibri": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
 }
 
@@ -50,7 +50,7 @@ IN_PROCESS = {
     "name": "In-process engine",
     "description": "Runs inside the service.",
     "version": "1.0",
-    "adapter": "airllm",
+    "adapter": "in-process",
     "protocol": "none",
     "auth": {"schemes": ["none"]},
     "capabilities": [{"id": "chat", "streaming": True}],
@@ -321,7 +321,7 @@ def test_an_unknown_adapter_is_rejected() -> None:
     _rejects(
         document,
         "adapter: unknown adapter 'anthropic'",
-        "registered: airllm, colibri, media-rest, openai-compatible",
+        "registered: colibri, in-process, media-rest, openai-compatible",
     )
 
 
@@ -795,29 +795,20 @@ def test_the_shipped_definitions_load() -> None:
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     assert sorted(catalog.entries) == [
-        ("inference", "airllm"),
         ("inference", "colibri"),
         ("inference", "lmstudio"),
         ("inference", "openai"),
     ]
-    airllm = catalog.get("inference", "airllm")
     colibri = catalog.get("inference", "colibri")
     lmstudio = catalog.get("inference", "lmstudio")
     openai = catalog.get("inference", "openai")
-    assert (
-        airllm is not None
-        and colibri is not None
-        and lmstudio is not None
-        and openai is not None
-    )
+    assert colibri is not None and lmstudio is not None and openai is not None
     assert openai.definition.adapter == "openai-compatible"
     assert lmstudio.definition.adapter == "openai-compatible"
     assert lmstudio.definition.endpoint is not None
     assert lmstudio.definition.endpoint.default == "http://127.0.0.1:1234/v1"
     assert lmstudio.definition.endpoint.local is True
     assert lmstudio.definition.auth.schemes == ("none",)
-    # In-process: no endpoint. External: one, and it is configurable.
-    assert airllm.definition.endpoint is None
     assert colibri.definition.endpoint is not None
     assert colibri.definition.endpoint.configurable is True
     assert openai.definition.endpoint is not None

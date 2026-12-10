@@ -346,7 +346,7 @@ def test_a_reference_name_need_not_be_a_declared_field() -> None:
 
 
 def test_a_secret_field_name_cannot_be_declared_as_config() -> None:
-    document = _document(config=[{"name": "hf_token", "default": "${HF}"}])
+    document = _document(config=[{"name": "api_key", "default": "${KEY}"}])
 
     with pytest.raises(IntegrationLoadError) as caught:
         _load(document)
@@ -360,13 +360,13 @@ def test_a_secret_auth_field_may_use_the_same_name() -> None:
         _document(
             auth={
                 "schemes": ["none"],
-                "fields": [{"name": "hf_token", "secret": True}],
+                "fields": [{"name": "api_key", "secret": True}],
             }
         )
     )
 
     resolved = resolve_integration(
-        loaded, settings=_settings(), environ={"hf_token": "sk-live-123"}
+        loaded, settings=_settings(), environ={"api_key": "sk-live-123"}
     )
 
     assert resolved.values == {}

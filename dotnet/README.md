@@ -166,7 +166,7 @@ dotnet test tests/InferencePlatform.Client.ContractTests
 dotnet test tests/StoryForge.Tests
 ```
 
-None of these suites needs a GPU, a model, AirLLM, Colibri or a running Python
+None of these suites needs a GPU, a model, Colibri or a running Python
 service.
 
 `StubServerTests` starts a real `HttpListener` on a loopback port and answers the
@@ -1315,7 +1315,7 @@ Without an engine, run the real service and verify catalog plus the standardised
 path:
 
 ```bash
-PYTHONPATH=src INFERENCE_AIRLLM_ENABLED=false INFERENCE_COLIBRI_ENABLED=false \
+PYTHONPATH=src INFERENCE_COLIBRI_ENABLED=false \
   .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8098
 INFERENCE_SERVICE_URL=http://127.0.0.1:8098 \
   dotnet test tests/InferencePlatform.Client.LiveTests --logger "console;verbosity=detailed"

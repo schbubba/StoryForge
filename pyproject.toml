@@ -18,8 +18,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Optional in-process engine. Never required to run or test the service.
-airllm = ["airllm>=4.0.1,<5.0"]
 # Optional local speech engine. The service stays importable and testable
 # without it; install with `pip install .[speech]` and let Kokoro download its
 # weights on first use.

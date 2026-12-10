@@ -15,7 +15,6 @@ from .database import Database
 
 REDACTED_SECRET = "********"
 SECRET_PATHS: tuple[tuple[str, str], ...] = (
-    ("airllm", "hf_token"),
     ("colibri", "api_key"),
     ("openai", "api_key"),
 )

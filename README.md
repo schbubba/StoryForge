@@ -6,7 +6,7 @@ result, and records the quality, lineage and revision history of every artifact.
 
 The application is a C#/.NET console host backed by SQLite project storage. Model
 inference runs through a separate Python service with provider-neutral contracts, so
-the same workflow can use a deterministic mock, Colibri, AirLLM or a hosted
+the same workflow can use a deterministic mock, Colibri or a hosted
 OpenAI-compatible API without changing the story pipeline.
 
 **Status:** M9 (media production) is complete for stills, dialogue, music, effects
@@ -63,7 +63,7 @@ weights and real GPU runs, so both contracts have only deterministic fake engine
 - **Packaging and review:** approved episodes and seasons export to Markdown or
   Fountain with project credits and destination profiles, and a loopback-only `web`
   UI browses versions, QA evidence and approvals without calling a model.
-- **Model management:** `start all`, `hf/`, `airllm/` and `colibri/` share one
+- **Model management:** `start all` and the `colibri/` model directory share one
   `MODELS_ROOT`; the REST API loads and unloads models where the engine owns them; and
   `/v1/providers` reports explicit local, cloud or unknown locality.
 - **Cost and policy:** pricing is operator-configurable, missing prices stay unknown
@@ -79,7 +79,6 @@ StoryForge.App (CLI / console host)
     ├── StoryForge.Core          briefs, prompts, drafting, lint, QA, revisions
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
-    │                              ├── AirLLM adapter (in-process library)
     │                              └── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio)
     └── SQLite project.db        hierarchy, story bible, canon, artifact graph
 ```
@@ -110,7 +109,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Media production | `episode shots`, `voice`, `music`, `sfx` and `episode assemble` into an MP4 |
 | Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
 | Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
-| Inference | Mock provider, AirLLM, and Colibri, OpenAI and LM Studio over one OpenAI-compatible adapter, with capability discovery |
+| Inference | Mock provider, plus Colibri, OpenAI and LM Studio over one OpenAI-compatible adapter, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 The CLI reports artifact identity, prompt versions and request provenance for every
@@ -217,12 +216,11 @@ defines the gates; the detailed branch workflow is in the
   (`StoryForge.App web`) remains a single-user local tool: it does not authenticate
   visitors and refuses to bind beyond loopback. Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
-- AirLLM and Colibri live coverage is limited to the models and hardware documented in
+- Colibri live coverage is limited to the model and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
-- Inference-time model loading is off by default (`INFERENCE_AUTO_LOAD_MODELS=false`):
-  a request naming an unprefetched AirLLM model is refused instead of downloading
-  multi-gigabyte weights. Prefetch with `scripts/engines.py install airllm
-  --download-models`, or opt in explicitly.
+- Inference-time model loading is off by default (`INFERENCE_AUTO_LOAD_MODELS=false`),
+  and the service never downloads weights for a request. Prefetch the Colibri model
+  with `scripts/engines.py install colibri --download-models`, or opt in explicitly.
 - Jobs and batches are file-backed and single-project. There is no multi-tenant queue,
   remote worker handoff or retry scheduler yet.
 - Batch concurrency is capped by the provider's advertised `max_concurrency` only when
