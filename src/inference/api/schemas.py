@@ -7,7 +7,7 @@ only the list/summary envelopes the REST surface needs.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import Field, field_validator, model_validator
 
@@ -22,6 +22,7 @@ from ..contracts.models import (
     HealthReport,
     HealthStatus,
     InferenceBaseModel,
+    Locality,
     ModelInfo,
     ProviderInfo,
     ProviderStatus,
@@ -29,6 +30,9 @@ from ..contracts.models import (
 )
 from ..contracts.responses import CapabilityReport  # noqa: F401 - re-exported for clarity
 from ..contracts.version import CONTRACT_VERSION
+
+if TYPE_CHECKING:
+    from ..providers.registration import ProviderConfig
 from ..storage.config import REDACTED_SECRET
 from ..storage.keys import ApiScope
 
@@ -99,10 +103,43 @@ class RuntimeConfig(InferenceBaseModel):
         )
 
 
+class IntegrationConfigView(InferenceBaseModel):
+    """One definition's resolved settings, as the environment supplied them.
+
+    Read-only: these values come from the environment and the definition, so a
+    PUT cannot change them. A key value is never included, only whether one is set.
+    """
+
+    definition_id: str
+    adapter: str
+    display_name: str
+    enabled: bool
+    base_url: str | None = None
+    api_key_set: bool = False
+    locality: Locality
+
+    @classmethod
+    def from_config(cls, definition: ProviderConfig) -> IntegrationConfigView:
+        """The wire view of one resolved definition. The key value never leaves."""
+        return cls(
+            definition_id=definition.definition_id,
+            adapter=definition.adapter,
+            display_name=definition.display_name,
+            enabled=definition.enabled,
+            base_url=definition.base_url,
+            api_key_set=definition.api_key is not None,
+            locality=definition.locality,
+        )
+
+
 class RuntimeConfigResponse(InferenceBaseModel):
     config: RuntimeConfig
     redacted_fields: list[str] = Field(default_factory=list)
     restart_required: bool = False
+    #: Read-only, environment-only settings of every inference definition, as
+    #: resolved at startup. None when no catalog was resolved, so an empty list
+    #: never stands in for "not known here".
+    integrations: list[IntegrationConfigView] | None = None
 
 
 class RuntimeConfigUpdateResponse(InferenceBaseModel):
@@ -157,6 +194,7 @@ __all__ = [
     "ApiKeyListResponse",
     "ApiKeyView",
     "CapabilityReport",
+    "IntegrationConfigView",
     "ModelListResponse",
     "PrincipalResponse",
     "ProviderHealthEntry",

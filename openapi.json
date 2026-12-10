@@ -928,6 +928,52 @@
         "title": "InferenceResponse",
         "type": "object"
       },
+      "IntegrationConfigView": {
+        "additionalProperties": false,
+        "description": "One definition's resolved settings, as the environment supplied them.\n\nRead-only: these values come from the environment and the definition, so a\nPUT cannot change them. A key value is never included, only whether one is set.",
+        "properties": {
+          "adapter": {
+            "title": "Adapter",
+            "type": "string"
+          },
+          "api_key_set": {
+            "default": false,
+            "title": "Api Key Set",
+            "type": "boolean"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "locality": {
+            "$ref": "#/components/schemas/Locality"
+          }
+        },
+        "required": [
+          "definition_id",
+          "adapter",
+          "display_name",
+          "enabled",
+          "locality"
+        ],
+        "title": "IntegrationConfigView",
+        "type": "object"
+      },
       "LoadModelOptions": {
         "additionalProperties": false,
         "description": "Provider-agnostic load options; providers ignore what they cannot honour.",
@@ -2281,6 +2327,16 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/RuntimeConfig"
+          },
+          "integrations": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationConfigView"
+            },
+            "title": "Integrations",
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "redacted_fields": {
             "items": {
