@@ -604,6 +604,15 @@ the only shared surface; each adapter has a private `client.py` that contains ev
 engine-specific detail (imports, wire format, error vocabulary). Neither adapter imports
 the other, and the service layer imports neither engine.
 
+### Empty provider replies
+
+A reply with no text and no tool calls is a completion when `finish_reason` is `length`
+or `content_filter`. A token cap or a provider content filter can stop the model before
+it writes anything, and the caller receives that reason instead of an error. A
+structured-output request still fails in that case, because it has no JSON object to
+parse. An empty reply whose reason is `stop` or absent is a protocol error, because it
+hides a provider fault.
+
 ### AirLLM (in-process Python library)
 
 Investigated behaviour (`airllm >= 3.0`):
