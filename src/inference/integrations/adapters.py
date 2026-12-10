@@ -31,6 +31,12 @@ KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
             routes=HTTP_ROUTES,
             settings_group=OpenAISettings,
         ),
+        # Media engines run in this process. The definition describes the
+        # engine; the pipeline stays in ``inference.media``.
+        "built-in-media": AdapterSpec(
+            kind="media",
+            protocols=frozenset({"none"}),
+        ),
     }
 )
 

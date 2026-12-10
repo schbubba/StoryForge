@@ -258,13 +258,17 @@ def check_directory(root: Path, *, adapters=KNOWN_ADAPTERS) -> list[str]:
     for path in sorted(root.glob(f"*/*/{DEFINITION_FILE_NAME}")):
         readme = path.with_name(README_FILE_NAME)
         source = readme.relative_to(root.parent).as_posix()
-        if not readme.is_file():
-            problems.append(f"{source}: missing")
-            continue
         try:
             loaded = load_file(path, adapters=adapters)
         except IntegrationLoadError as exc:
             problems.append(str(exc))
+            continue
+        # A media definition describes an engine's identity, not an adapter's
+        # routes and settings; the engine tests cover it.
+        if loaded.definition.kind != "inference":
+            continue
+        if not readme.is_file():
+            problems.append(f"{source}: missing")
             continue
         problems.extend(
             check_readme(loaded, readme.read_text(encoding="utf-8"), source=source)

@@ -14,7 +14,7 @@ import pytest
 
 from inference.contracts.exceptions import ConfigurationError, InvalidRequestError
 from inference.contracts.media import MediaInput, MediaModality, MediaRequest
-from inference.media import FakeMusicEngine, default_media_engines
+from inference.media import FakeMusicEngine, MediaEngine, default_media_engines
 from inference.media.music import (
     AceStepMusicEngine,
     acestep_available,
@@ -138,13 +138,19 @@ def test_ace_step_is_advertised_only_when_its_pipeline_class_imports(monkeypatch
 
 
 def test_ace_step_construction_runs_the_engine_contract():
-    class Unlicensed(AceStepMusicEngine):
+    assert AceStepMusicEngine().descriptor().modality is MediaModality.MUSIC
+
+    class NoModel(MediaEngine):
+        engine_id = "no-model"
+        model_id = "custom-v1"
         licence = ""
+        modality = MediaModality.MUSIC
+
+        async def generate(self, request):
+            return []
 
     with pytest.raises(ConfigurationError, match="model_id and licence"):
-        Unlicensed()
-
-    assert AceStepMusicEngine().descriptor().modality is MediaModality.MUSIC
+        NoModel()
 
 
 def test_ace_step_loads_its_pipeline_once_under_concurrency():

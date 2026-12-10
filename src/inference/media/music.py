@@ -19,8 +19,6 @@ from ..contracts.exceptions import InvalidRequestError, MediaGenerationFailedErr
 from ..contracts.media import (
     MediaArtifact,
     MediaArtifactType,
-    MediaExecution,
-    MediaModality,
     MediaRequest,
 )
 from .availability import optional_engine_available
@@ -164,20 +162,12 @@ class AceStepMusicEngine(MediaEngine):
     """Optional local ACE-Step engine, loaded only when diffusers is present."""
 
     engine_id = "ace-step"
-    display_name = "ACE-Step music"
-    version = "1.0.0"
-    model_id = "ACE-Step/ACE-Step-v1-5"
-    licence = "MIT"
-    attribution = "ACE-Step contributors"
-    execution = MediaExecution.LOCAL
-    description = "Local ACE-Step music generation; requires optional weights."
-    capabilities = ("music", "local")
-    modality = MediaModality.MUSIC
+    supported_capabilities = ("music", "local")
 
-    def __init__(self) -> None:
-        # Through the base class, so the engine-id, model, licence and modality
+    def __init__(self, facts=None) -> None:
+        # Through the base class, so the engine-id, capability and modality
         # checks run for this engine too.
-        super().__init__()
+        super().__init__(facts)
         self._pipeline = None
         self._pipeline_lock = threading.Lock()
 

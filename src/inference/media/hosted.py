@@ -21,8 +21,6 @@ from ..contracts.exceptions import InvalidRequestError, MediaGenerationFailedErr
 from ..contracts.media import (
     MediaArtifact,
     MediaArtifactType,
-    MediaExecution,
-    MediaModality,
     MediaRequest,
 )
 from .base import MediaEngine
@@ -53,24 +51,10 @@ class DeepgramSpeechEngine(MediaEngine):
     """Hosted Deepgram Aura-2 speech, used only when named explicitly."""
 
     engine_id = "deepgram-aura-2"
-    display_name = "Deepgram Aura-2 (hosted)"
-    version = "1.0.0"
-    model_id = "aura-2"
-    licence = (
-        "Deepgram Aura-2 terms of service (hosted; dialogue text leaves this "
-        "machine and is processed by Deepgram)"
-    )
-    attribution = "Speech synthesized by Deepgram Aura-2"
-    execution = MediaExecution.HOSTED
-    description = (
-        "Opt-in hosted quality pass. Requires DEEPGRAM_API_KEY and sends the "
-        "dialogue text to Deepgram; never selected implicitly."
-    )
-    capabilities = ("speech", "hosted", "network")
-    modality = MediaModality.SPEECH
+    supported_capabilities = ("speech", "hosted", "network")
 
-    def __init__(self, api_key: str | None = None) -> None:
-        super().__init__()
+    def __init__(self, api_key: str | None = None, *, facts=None) -> None:
+        super().__init__(facts)
         self._api_key = (api_key or os.environ.get(DEEPGRAM_API_KEY_ENV, "")).strip()
         if not self._api_key:
             raise InvalidRequestError(deepgram_unavailable_reason())

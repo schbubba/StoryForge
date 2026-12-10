@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: media
+id: fake-image
+name: Fake still image
+description: Deterministic PNG still for contract and storage tests.
+version: 1.0.0
+adapter: built-in-media
+protocol: none
+auth:
+  schemes: [none]
+capabilities:
+  - id: generate
+media:
+  modality: image
+  model: storyforge-fake-image-v1
+  licence: CC0-1.0
+  execution: local
+  capabilities: [fake, deterministic]

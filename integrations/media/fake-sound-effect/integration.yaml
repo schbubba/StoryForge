@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: media
+id: fake-sound-effect
+name: Fake sound effect
+description: Deterministic WAV effect standing in for an effects engine.
+version: 1.0.0
+adapter: built-in-media
+protocol: none
+auth:
+  schemes: [none]
+capabilities:
+  - id: generate
+media:
+  modality: sound_effect
+  model: storyforge-fake-sfx-v1
+  licence: CC0-1.0
+  execution: local
+  capabilities: [fake, deterministic]

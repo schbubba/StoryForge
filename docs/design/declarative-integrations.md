@@ -79,7 +79,7 @@ integrations/
     openai/
       integration.yaml
       README.md
-  media/            # planned (§8); no media definition ships yet
+  media/            # one definition per built-in media engine
     openai-images/
       integration.yaml
       README.md
@@ -183,10 +183,10 @@ because a definition whose named settings group supplies neither can still lack
 one: such an id is refused at startup with the variable to set, and a remote
 endpoint with no key stops its definition. A group that always supplies one
 makes the flag inert. The loader also rejects `required: true` on a `kind: media`
-definition, because no media definition is registered yet, so nothing would check
-it; a media adapter that enforces the flag can lift that rule. A media file that
-already carries the flag must set it to false, because the loader stops on the
-first bad definition and with it the whole start.
+definition, because the built-in media adapter checks no required value; an
+adapter that enforces the flag can lift that rule. A media file that already
+carries the flag must set it to false, because the loader stops on the first bad
+definition and with it the whole start.
 
 An HTTP adapter sends three routes: `chat` (`POST`), `list_models` (`GET`) and
 `health` (`GET`). The loader refuses a definition that names such an adapter and
@@ -505,8 +505,8 @@ endpoint:
 auth:
   schemes: [bearer]
   fields:
-    # A media definition is not registered, so `required` is not enforced and
-    # the loader refuses it. Set it to false until a media adapter checks it.
+    # The built-in media adapter checks no required value, so the loader
+    # refuses `required: true`. Set it to false for a media definition.
     - {name: api_key, secret: true, required: false}
 config:
   - {name: model, required: false, default: gpt-image-1}
@@ -521,6 +521,39 @@ This is the case the acceptance criteria ask for: a non-inference integration
 that fits the same catalog. `returns: [data]` names the provider field; the
 adapter maps it into the media contract's assets. The `media-rest` adapter
 would be new code; the definition alone is not enough, and the design says so.
+
+The engines this build ships use the `built-in-media` adapter. Their pipeline
+stays in `inference.media`; the definition supplies everything the capability
+report and the provenance record state:
+
+```yaml
+schemaVersion: 1
+kind: media
+id: kokoro
+name: Kokoro speech
+description: Kokoro-82M rendered locally, then normalized and returned as WAV.
+version: 1.0.0
+adapter: built-in-media
+protocol: none
+auth: {schemes: [none]}
+capabilities: [{id: generate}]
+media:
+  modality: speech
+  model: kokoro-82m
+  licence: Apache-2.0
+  attribution: Kokoro-82M (hexgrad), Apache License 2.0
+  execution: local
+  capabilities: [speech, offline, cpu]
+```
+
+An engine class owns its pipeline and its id. The name, model, licence,
+attribution, execution, modality and extra capabilities come from the
+definition, using the merged catalog the service loaded, so an override is used.
+An engine whose id has no definition is reported as unavailable with that id
+named, and an optional engine with no definition cannot join the catalog. A
+malformed shipped file stops startup when the catalog loads, before any engine
+exists. A definition may describe an engine this build does not ship; nothing
+registers it, and it does not appear in the capability report.
 
 ### Evidence outside inference: the Samsung SmartTV files
 

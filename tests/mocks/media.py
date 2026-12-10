@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from inference.contracts.media import MediaArtifact, MediaRequest
+from inference.contracts.media import MediaArtifact, MediaModality, MediaRequest
 from inference.media import FakeImageEngine
 
 
@@ -18,6 +18,10 @@ class BlockingImageEngine(FakeImageEngine):
 
     engine_id = "blocking-image"
     display_name = "Blocking fake still"
+    version = "1.0.0"
+    model_id = "blocking-v1"
+    licence = "none"
+    modality = MediaModality.IMAGE
 
     def __init__(self, *, max_concurrency: int = 1) -> None:
         self.max_concurrency = max_concurrency

@@ -95,8 +95,8 @@ MEDIA = {
     "endpoint": {"default": "https://api.openai.com/v1", "configurable": True},
     "auth": {
         "schemes": ["bearer"],
-        # A media definition is not registered, so `required` is not enforced
-        # there and the loader refuses the flag.
+        # The built-in media adapter checks no required value, so the loader
+        # refuses the flag.
         "fields": [{"name": "api_key", "secret": True, "required": False}],
     },
     "config": [{"name": "model", "required": False, "default": "gpt-image-1"}],
@@ -563,7 +563,7 @@ def test_a_required_api_key_is_still_accepted() -> None:
 def test_a_media_definition_refuses_required_until_it_is_enforced(
     section: str,
 ) -> None:
-    # No media definition is registered yet, so nothing would check the flag.
+    # The built-in media adapter checks no required value, so nothing would.
     document = copy.deepcopy(MEDIA)
     if section == "auth.fields":
         document["auth"]["fields"][0]["required"] = True
@@ -572,7 +572,7 @@ def test_a_media_definition_refuses_required_until_it_is_enforced(
         document["config"] = [{"name": "model", "required": True}]
         field = "config[0].required"
 
-    _rejects(document, field, "media", "'required' is not enforced")
+    _rejects(document, field, "media", "checks no required value")
 
 
 # -- endpoints -------------------------------------------------------------
@@ -842,6 +842,14 @@ def test_the_shipped_definitions_load() -> None:
         ("inference", "colibri"),
         ("inference", "lmstudio"),
         ("inference", "openai"),
+        ("media", "ace-step"),
+        ("media", "deepgram-aura-2"),
+        ("media", "fake-image"),
+        ("media", "fake-music"),
+        ("media", "fake-sound-effect"),
+        ("media", "fake-speech"),
+        ("media", "fake-video"),
+        ("media", "kokoro"),
     ]
     colibri = catalog.get("inference", "colibri")
     lmstudio = catalog.get("inference", "lmstudio")

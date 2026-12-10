@@ -45,8 +45,8 @@ class AuthField(_Strict):
             "value stops startup, with the definition and the field named. "
             "Refused on 'display_name', 'locality' and any name the adapter's "
             "settings model owns (for example 'verify_tls'), which always hold "
-            "a value, and on a 'kind: media' definition, which nothing "
-            "registers yet."
+            "a value, and on a 'kind: media' definition, whose built-in "
+            "adapter checks no required value."
         ),
     )
     default: str | None = None
@@ -72,8 +72,8 @@ class ConfigField(_Strict):
             "definition can start without the value and report the gap at work. "
             "Refused on 'display_name', 'locality' and any name the adapter's "
             "settings model owns (for example 'verify_tls'), which always hold "
-            "a value, and on a 'kind: media' definition, which nothing "
-            "registers yet."
+            "a value, and on a 'kind: media' definition, whose built-in "
+            "adapter checks no required value."
         ),
     )
     #: A scalar, or a list of strings for a setting such as a model pattern
@@ -139,6 +139,22 @@ class UnsupportedFeature(_Strict):
     reason: str = Field(min_length=1)
 
 
+class MediaFacts(_Strict):
+    """The identity a media engine reports, declared by its definition.
+
+    The engine class keeps the pipeline. These are the values the capability
+    report publishes: the same fields a ``MediaEngineDescriptor`` carries.
+    """
+
+    modality: Literal["image", "speech", "music", "sound_effect", "video"]
+    model: str = Field(min_length=1)
+    licence: str = Field(min_length=1)
+    attribution: str | None = None
+    execution: Literal["local", "hosted"]
+    #: Extra capability ids beyond the adapter contract, such as ``fake``.
+    capabilities: tuple[str, ...] = ()
+
+
 class IntegrationDefinition(_Strict):
     """One ``integration.yaml``."""
 
@@ -164,3 +180,5 @@ class IntegrationDefinition(_Strict):
     capabilities: tuple[Capability, ...] = Field(min_length=1)
     config: tuple[ConfigField, ...] = ()
     unsupported: tuple[UnsupportedFeature, ...] = ()
+    #: Present on a ``kind: media`` definition and refused on inference.
+    media: MediaFacts | None = None
