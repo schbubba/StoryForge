@@ -43,12 +43,16 @@ surfaced with its status and message; it is never silently dropped.
 | Setting | Required | Secret | Meaning |
 | --- | --- | --- | --- |
 
-The definition declares no settings. Enable the provider with one environment
-value:
+The definition declares no settings. Enable the provider in the managed
+configuration:
 
-```bash
-INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true
+```json
+{"providers": {"lmstudio": true}}
 ```
+
+Send that to `PUT /v1/admin/config` and restart. The deprecated
+`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true` variable still works for one
+release and logs a warning.
 
 The endpoint and locality come from the definition, so no other value is
 needed. Set `INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL` only if the server

@@ -630,6 +630,28 @@ def test_config_update_survives_restart_and_preserves_redacted_secrets(tmp_path)
     assert health.json()["service"] == "renamed"
 
 
+def test_managed_provider_enablement_round_trips_through_the_admin_config(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+
+    with client:
+        payload = client.get("/v1/admin/config", headers=_auth(token)).json()["config"]
+        payload["providers"] = {"colibri": True, "lmstudio": True}
+        first = client.put("/v1/admin/config", headers=_auth(token), json=payload)
+        # A second partial update sends the map alone. The map is replaced whole,
+        # so the entry left out is removed, as the docs state.
+        second = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"providers": {"lmstudio": False}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert after["config"]["providers"] == {"lmstudio": False}
+    assert config.load()["providers"] == {"lmstudio": False}
+
+
 def test_invalid_config_update_does_not_overwrite_the_store(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     before = config.load()

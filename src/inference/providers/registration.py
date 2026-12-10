@@ -41,8 +41,11 @@ from ..integrations.loader import ENFORCEABLE_REQUIRED_FIELDS, IntegrationCatalo
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from ..integrations.settings_groups import SETTINGS_GROUPS
+from ..monitoring.logging import get_logger
 from .base import InferenceProvider
 from .openai_compatible import OpenAICompatibleProvider
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -167,6 +170,54 @@ def _reject_in_process_overrides(
         )
 
 
+def _check_provider_enablement(
+    providers: Mapping[str, bool], catalog: IntegrationCatalog
+) -> None:
+    """Refuse a managed entry that names no inference definition."""
+    known = {
+        loaded.definition.id for loaded in catalog.for_kind("inference")
+    }
+    for name in providers:
+        if name not in known:
+            raise ConfigurationError(
+                (
+                    f"Provider enablement names unknown integration '{name}'; "
+                    f"known: {', '.join(sorted(known)) or 'none'}"
+                ),
+                details={"setting": f"providers.{name}"},
+            )
+
+
+def _enabled(
+    definition_id: str,
+    settings: ServiceSettings,
+    override: IntegrationOverride,
+    default: bool,
+) -> bool:
+    """Resolve one definition's enabled flag, highest precedence first.
+
+    The managed ``providers`` map is the supported source and wins over
+    everything. ``INFERENCE_INTEGRATIONS_<ID>__ENABLED`` is deprecated for one
+    release, so an existing deployment keeps working, and logs a warning. The
+    legacy settings group (and therefore its environment seed) is next, and the
+    definition is last.
+    """
+    managed = settings.providers.get(definition_id)
+    if managed is not None:
+        return managed
+    if override.enabled is not None:
+        logger.warning(
+            "Deprecated provider enablement setting; set it in the managed "
+            "configuration instead",
+            extra={
+                "provider_id": definition_id,
+                "setting": f"providers.{definition_id}",
+            },
+        )
+        return override.enabled
+    return default
+
+
 def resolve_provider_configs(
     settings: ServiceSettings,
     catalog: IntegrationCatalog,
@@ -176,6 +227,7 @@ def resolve_provider_configs(
     """Resolve every inference definition, in catalog order."""
     source = os.environ if environ is None else environ
     _check_environment_names(catalog, source)
+    _check_provider_enablement(settings.providers, catalog)
     configs: list[ProviderConfig] = []
     for loaded in catalog.for_kind("inference"):
         definition = loaded.definition
@@ -194,8 +246,8 @@ def resolve_provider_configs(
                 if override.display_name is not None
                 else defaults.display_name
             ),
-            enabled=(
-                override.enabled if override.enabled is not None else defaults.enabled
+            enabled=_enabled(
+                definition.id, settings, override, defaults.enabled
             ),
             base_url=(
                 override.base_url

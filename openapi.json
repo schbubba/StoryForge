@@ -2285,6 +2285,13 @@
             "title": "Provider Health Cache Seconds",
             "type": "number"
           },
+          "providers": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Providers",
+            "type": "object"
+          },
           "service_name": {
             "default": "python-inference",
             "minLength": 1,

@@ -357,8 +357,8 @@ Each enabled `kind: inference` definition registers one provider at startup:
 - its `endpoint.default`, `name` and `endpoint.local` supply the default
   address, display name and locality. An in-process definition with no endpoint
   defaults to `local`;
-- runtime values come from `INFERENCE_INTEGRATIONS_<ID>__ENABLED`,
-  `__BASE_URL`, `__API_KEY`, `__DISPLAY_NAME` and `__LOCALITY`, where the id is
+- runtime values come from `INFERENCE_INTEGRATIONS_<ID>__BASE_URL`,
+  `__API_KEY`, `__DISPLAY_NAME` and `__LOCALITY`, where the id is
   upper-cased and its hyphens become underscores. Two underscores separate the
   id from the field, so the ids `a` and `a-b` cannot share a prefix. These are
   read from the process environment, not from the `.env` file, and are not stored
@@ -370,8 +370,10 @@ before; the generic block overrides the values above that the adapter uses. An
 override definition may not name one, and an unknown name is a startup error
 naming the definition and the field.
 An in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
-it has no address and no key. A new definition is disabled until its `__ENABLED`
-is true.
+it has no address and no key. Enablement is managed: the runtime document's
+`providers` map (definition id to bool) is edited through `/v1/admin/config` and
+wins over everything. The deprecated `__ENABLED` variable is next for one
+release, then the legacy settings group, then the definition default (off).
 
 The catalog is the only registration path: a provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name their

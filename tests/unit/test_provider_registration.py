@@ -338,6 +338,91 @@ def test_the_named_settings_group_supplies_every_common_value():
     assert configs["lmstudio"].base_url == "http://127.0.0.1:1234/v1"
 
 
+def test_a_managed_enablement_entry_wins_over_the_group_and_the_environment():
+    settings = ServiceSettings(
+        _env_file=None,
+        providers={"colibri": False, "openai": True},
+        colibri=ColibriSettings(_env_file=None, enabled=True),
+        openai=OpenAISettings(
+            _env_file=None, enabled=False, api_key="openai-key"
+        ),
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            settings,
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "false"},
+        )
+    }
+
+    # The managed map is the supported source, so it beats both the legacy
+    # group and the deprecated environment alias.
+    assert configs["colibri"].enabled is False
+    assert configs["openai"].enabled is True
+
+
+def test_a_managed_entry_enables_a_definition_with_no_settings_group():
+    settings = ServiceSettings(_env_file=None, providers={"lmstudio": True})
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    assert configs["lmstudio"].enabled is True
+    assert configs["lmstudio"].display_name == "LM Studio"
+
+
+def test_enablement_naming_an_unknown_definition_stops_startup():
+    settings = ServiceSettings(_env_file=None, providers={"nope": True})
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(settings, catalog, environ={})
+
+    assert caught.value.details["setting"] == "providers.nope"
+    assert "unknown integration 'nope'" in str(caught.value)
+
+
+def test_the_environment_enable_flag_is_deprecated_but_still_works(caplog):
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            settings,
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"},
+        )
+    }
+
+    # One release of compatibility: the flag still enables the provider, and a
+    # warning points at the managed setting that replaces it.
+    assert configs["lmstudio"].enabled is True
+    assert "Deprecated provider enablement setting" in caplog.text
+
+
+def test_a_managed_entry_silences_the_deprecated_alias(caplog):
+    settings = ServiceSettings(_env_file=None, providers={"lmstudio": True})
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            settings,
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "false"},
+        )
+    }
+
+    # The managed value decides, and nothing warns about a flag it overrides.
+    assert configs["lmstudio"].enabled is True
+    assert "Deprecated" not in caplog.text
+
+
 def test_an_unknown_settings_group_stops_the_load(tmp_path: Path):
     document = _definition("probe")
     document["legacySettings"] = "nope"

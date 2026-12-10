@@ -41,6 +41,8 @@ class IntegrationOverride(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    #: Deprecated: enablement moved to the managed ``providers`` map. Kept for
+    #: one release so an existing deployment keeps working; a warning is logged.
     enabled: bool | None = None
     base_url: str | None = None
     api_key: SecretStr | None = None
@@ -416,6 +418,12 @@ class ServiceSettings(BaseSettings):
     #: Largest accepted request body in bytes, checked before parsing. Message
     #: count and content length are fixed contract limits (see contracts/models).
     max_request_bytes: int = Field(default=1_048_576, ge=1)
+
+    #: Per-definition enablement, managed through the runtime configuration and
+    #: the admin API: definition id -> enabled. This is the supported way to
+    #: turn a provider on or off. An id without an entry falls back to the
+    #: legacy settings group (when one exists) and then to the definition.
+    providers: dict[str, bool] = Field(default_factory=dict)
 
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
