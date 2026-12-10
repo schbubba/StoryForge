@@ -6,7 +6,7 @@ import pytest
 from inference.configuration.settings import ColibriSettings
 from inference.contracts import HealthStatus
 from inference.contracts.exceptions import ProviderTimeoutError
-from inference.providers.colibri.adapter import ColibriProvider
+from inference.providers.openai_compatible.adapter import OpenAICompatibleProvider
 from inference.services.container import build_container
 from tests.support import (
     COLIBRI_ROUTES,
@@ -30,7 +30,9 @@ def _colibri_settings(url: str) -> ColibriSettings:
 @pytest.mark.asyncio
 async def test_health_uses_short_timeout_against_unresponsive_server():
     with unresponsive_server() as url:
-        provider = ColibriProvider(_colibri_settings(url), routes=COLIBRI_ROUTES)
+        provider = OpenAICompatibleProvider(
+            _colibri_settings(url), provider_id="colibri", routes=COLIBRI_ROUTES
+        )
         try:
             started = time.monotonic()
             report = await provider.health()
@@ -48,7 +50,9 @@ async def test_health_uses_short_timeout_against_unresponsive_server():
 @pytest.mark.asyncio
 async def test_discovery_uses_bounded_timeout_against_unresponsive_server():
     with unresponsive_server() as url:
-        provider = ColibriProvider(_colibri_settings(url), routes=COLIBRI_ROUTES)
+        provider = OpenAICompatibleProvider(
+            _colibri_settings(url), provider_id="colibri", routes=COLIBRI_ROUTES
+        )
         try:
             started = time.monotonic()
             with pytest.raises(ProviderTimeoutError):
@@ -64,7 +68,9 @@ async def test_discovery_uses_bounded_timeout_against_unresponsive_server():
 async def test_startup_is_bounded_when_colibri_discovery_hangs():
     with unresponsive_server() as url:
         colibri = _colibri_settings(url)
-        provider = ColibriProvider(colibri, routes=COLIBRI_ROUTES)
+        provider = OpenAICompatibleProvider(
+            colibri, provider_id="colibri", routes=COLIBRI_ROUTES
+        )
         settings = make_settings(colibri=colibri, model_cache_ttl_seconds=0.0)
 
         started = time.monotonic()
@@ -77,7 +83,9 @@ async def test_startup_is_bounded_when_colibri_discovery_hangs():
 
 def test_metadata_route_is_bounded_when_colibri_health_hangs():
     with unresponsive_server() as url:
-        provider = ColibriProvider(_colibri_settings(url), routes=COLIBRI_ROUTES)
+        provider = OpenAICompatibleProvider(
+            _colibri_settings(url), provider_id="colibri", routes=COLIBRI_ROUTES
+        )
         with make_client([provider], model_cache_ttl_seconds=0.0) as client:
             started = time.monotonic()
             response = client.get("/v1/providers")

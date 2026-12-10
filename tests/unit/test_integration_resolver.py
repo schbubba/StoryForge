@@ -25,7 +25,7 @@ from inference.integrations import (
 )
 from inference.providers.registration import (
     ProviderConfig,
-    build_colibri,
+    build_openai_compatible,
     resolve_provider_configs,
 )
 from inference.services.provider_discovery import ProviderDiscoveryService
@@ -39,7 +39,7 @@ def _document(definition_id: str = "colibri", **changes) -> dict:
         "name": "Colibri",
         "description": "HTTP adapter for an external engine.",
         "version": "1.0",
-        "adapter": "colibri",
+        "adapter": "openai-compatible",
         "protocol": "sse",
         "endpoint": {"default": "http://127.0.0.1:8000", "local": True},
         "auth": {"schemes": ["none"]},
@@ -507,7 +507,9 @@ def test_a_reference_value_reaches_the_adapter_settings(
         def __init__(self, settings, **kwargs) -> None:
             captured["settings"] = settings
 
-    monkeypatch.setattr("inference.providers.registration.ColibriProvider", _Capture)
+    monkeypatch.setattr(
+        "inference.providers.registration.OpenAICompatibleProvider", _Capture
+    )
     catalog = _catalog(
         tmp_path,
         _document(
@@ -522,7 +524,7 @@ def test_a_reference_value_reaches_the_adapter_settings(
     (config,) = resolve_provider_configs(
         _settings(), catalog, environ={"VERIFY_TLS": "false", "TIMEOUT": "12.5"}
     )
-    build_colibri(config, _settings())
+    build_openai_compatible(config, _settings())
 
     settings = captured["settings"]
     assert settings.verify_tls is False
@@ -538,7 +540,9 @@ def test_a_literal_definition_default_does_not_change_adapter_settings(
         def __init__(self, settings, **kwargs) -> None:
             captured["settings"] = settings
 
-    monkeypatch.setattr("inference.providers.registration.ColibriProvider", _Capture)
+    monkeypatch.setattr(
+        "inference.providers.registration.OpenAICompatibleProvider", _Capture
+    )
     catalog = _catalog(
         tmp_path,
         _document(
@@ -547,7 +551,7 @@ def test_a_literal_definition_default_does_not_change_adapter_settings(
     )
 
     (config,) = resolve_provider_configs(_settings(), catalog, environ={})
-    build_colibri(config, _settings())
+    build_openai_compatible(config, _settings())
 
     assert captured["settings"].verify_tls is True
 
@@ -561,7 +565,7 @@ def test_no_resolved_value_is_printable() -> None:
     )
     config = ProviderConfig(
         definition_id="colibri",
-        adapter="colibri",
+        adapter="openai-compatible",
         display_name="Colibri",
         enabled=True,
         base_url=None,
@@ -593,7 +597,7 @@ def test_a_resolved_config_holds_no_secret_value() -> None:
     )
     config = ProviderConfig(
         definition_id="colibri",
-        adapter="colibri",
+        adapter="openai-compatible",
         display_name="Colibri",
         enabled=True,
         base_url="http://127.0.0.1:8000",

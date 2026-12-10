@@ -1,9 +1,9 @@
-"""HTTP client for a hosted OpenAI-compatible chat-completions API.
+"""HTTP client for an OpenAI-compatible chat-completions API.
 
 The only module that knows the wire format. It speaks the documented OpenAI
-chat contract: ``GET {base}/models``, ``POST {base}/chat/completions`` and
-server-sent events when ``stream`` is true. There is no separate health
-endpoint on a hosted API, so the model list is the health probe.
+chat contract: a chat POST, a model list and server-sent events when ``stream``
+is true. The definition names all three paths, so nothing here hard-codes a
+route, and the same client serves a hosted API and a local engine.
 
 Errors keep their OpenAI shape: ``{"error": {"message", "type", "code"}}``. A
 quota or rate refusal (429) is a resource error, a rejected key (401 or 403) is
@@ -72,14 +72,22 @@ class OpenAIHTTPClient:
         health_path: str,
         timeout: float = 300.0,
         connect_timeout: float = 5.0,
+        health_timeout: float = 10.0,
         discovery_timeout: float = 10.0,
         verify_tls: bool = True,
+        provider_id: str = "openai",
+        provider_name: str = "OpenAI",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._chat_path = chat_path
         self._models_path = models_path
         self._health_path = health_path
+        self._provider_id = provider_id
+        self._name = provider_name
+        self._health_timeout = httpx.Timeout(
+            health_timeout, connect=min(connect_timeout, health_timeout)
+        )
         self._discovery_timeout = httpx.Timeout(
             discovery_timeout, connect=min(connect_timeout, discovery_timeout)
         )
@@ -106,19 +114,23 @@ class OpenAIHTTPClient:
         await self._client.aclose()
 
     # -- transport ---------------------------------------------------------
-    async def _get(self, path: str) -> HTTPResult:
+    async def _get(
+        self, path: str, *, override: httpx.Timeout | None = None
+    ) -> HTTPResult:
         try:
-            response = await self._client.get(path, timeout=self._discovery_timeout)
+            response = await self._client.get(
+                path, timeout=override or self._discovery_timeout
+            )
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(
-                f"OpenAI request to {path} timed out",
-                provider_id="openai",
+                f"{self._name} request to {path} timed out",
+                provider_id=self._provider_id,
                 details={"path": path},
                 cause=exc,
             ) from exc
         except httpx.HTTPError as exc:
             logger.warning(
-                "OpenAI request failed",
+                f"{self._name} request failed",
                 extra={
                     "base_url": self._base_url,
                     "path": path,
@@ -127,8 +139,8 @@ class OpenAIHTTPClient:
                 },
             )
             raise ProviderUnavailableError(
-                "OpenAI is unreachable",
-                provider_id="openai",
+                f"{self._name} is unreachable",
+                provider_id=self._provider_id,
                 details={"path": path, "error": type(exc).__name__},
                 cause=exc,
             ) from exc
@@ -139,14 +151,14 @@ class OpenAIHTTPClient:
             response = await self._client.post(path, json=payload)
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(
-                f"OpenAI request to {path} timed out",
-                provider_id="openai",
+                f"{self._name} request to {path} timed out",
+                provider_id=self._provider_id,
                 details={"path": path},
                 cause=exc,
             ) from exc
         except httpx.HTTPError as exc:
             logger.warning(
-                "OpenAI request failed",
+                f"{self._name} request failed",
                 extra={
                     "base_url": self._base_url,
                     "path": path,
@@ -155,8 +167,8 @@ class OpenAIHTTPClient:
                 },
             )
             raise ProviderUnavailableError(
-                "OpenAI is unreachable",
-                provider_id="openai",
+                f"{self._name} is unreachable",
+                provider_id=self._provider_id,
                 details={"path": path, "error": type(exc).__name__},
                 cause=exc,
             ) from exc
@@ -164,8 +176,12 @@ class OpenAIHTTPClient:
 
     # -- endpoints ---------------------------------------------------------
     async def health(self) -> HTTPResult:
-        """Probe the key and the address over the declared health route."""
-        return await self._get(self._health_path)
+        """Probe the key and the address over the declared health route.
+
+        The probe uses its own short timeout, so a hung server cannot make the
+        health route or provider metadata wait for the inference timeout.
+        """
+        return await self._get(self._health_path, override=self._health_timeout)
 
     async def list_models(self) -> list[dict[str, Any]]:
         result = await self._get(self._models_path)
@@ -174,8 +190,8 @@ class OpenAIHTTPClient:
         data = result.body.get("data")
         if not isinstance(data, list):
             raise ProviderProtocolError(
-                "OpenAI /models did not return a 'data' array",
-                provider_id="openai",
+                f"{self._name} /models did not return a 'data' array",
+                provider_id=self._provider_id,
                 details={"status_code": result.status_code},
             )
         return [entry for entry in data if isinstance(entry, dict)]
@@ -186,8 +202,8 @@ class OpenAIHTTPClient:
             self._raise_for_result(result)
         if not result.body:
             raise ProviderProtocolError(
-                "OpenAI returned an empty chat completion body",
-                provider_id="openai",
+                f"{self._name} returned an empty chat completion body",
+                provider_id=self._provider_id,
                 details={"status_code": result.status_code},
             )
         return result.body
@@ -212,8 +228,8 @@ class OpenAIHTTPClient:
                         frame = json.loads(event)
                     except json.JSONDecodeError as exc:
                         raise ProviderProtocolError(
-                            "OpenAI emitted a malformed SSE frame",
-                            provider_id="openai",
+                            f"{self._name} emitted a malformed SSE frame",
+                            provider_id=self._provider_id,
                             details={"frame": _brief(event, 200)},
                             cause=exc,
                         ) from exc
@@ -221,11 +237,13 @@ class OpenAIHTTPClient:
                         yield frame
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(
-                "OpenAI stream timed out", provider_id="openai", cause=exc
+                f"{self._name} stream timed out",
+                provider_id=self._provider_id,
+                cause=exc,
             ) from exc
         except httpx.HTTPError as exc:
             logger.warning(
-                "OpenAI stream failed",
+                f"{self._name} stream failed",
                 extra={
                     "base_url": self._base_url,
                     "error": type(exc).__name__,
@@ -233,8 +251,8 @@ class OpenAIHTTPClient:
                 },
             )
             raise ProviderUnavailableError(
-                "OpenAI stream failed",
-                provider_id="openai",
+                f"{self._name} stream failed",
+                provider_id=self._provider_id,
                 details={"error": type(exc).__name__},
                 cause=exc,
             ) from exc
@@ -272,7 +290,7 @@ class OpenAIHTTPClient:
             "upstream_code": upstream_code or None,
         }
         logger.warning(
-            "OpenAI request rejected",
+            f"{self._name} request rejected",
             extra={
                 "upstream_status": status,
                 "upstream_code": upstream_code or None,
@@ -282,42 +300,43 @@ class OpenAIHTTPClient:
 
         if status in (401, 403):
             raise ProviderAuthenticationError(
-                f"OpenAI rejected this service's credentials: {message}",
-                provider_id="openai",
+                f"{self._name} rejected this service's credentials: {message}",
+                provider_id=self._provider_id,
                 details=details,
             )
         if status == 429:
             raise ResourceExhaustedError(
-                f"OpenAI is saturated: {message}",
-                provider_id="openai",
+                f"{self._name} is saturated: {message}",
+                provider_id=self._provider_id,
                 details=details,
             )
         if status == 503:
             raise ProviderUnavailableError(
-                f"OpenAI is unavailable: {message}",
-                provider_id="openai",
+                f"{self._name} is unavailable: {message}",
+                provider_id=self._provider_id,
                 details=details,
             )
         if status == 504:
             raise ProviderTimeoutError(
-                f"OpenAI timed out: {message}",
-                provider_id="openai",
+                f"{self._name} timed out: {message}",
+                provider_id=self._provider_id,
                 details=details,
             )
         if status == 400 and upstream_code == "context_length_exceeded":
             raise ContextLengthExceededError(
-                f"OpenAI rejected the prompt as too long: {message}",
-                provider_id="openai",
+                f"{self._name} rejected the prompt as too long: {message}",
+                provider_id=self._provider_id,
                 details=details,
             )
         if 400 <= status < 500:
             raise InvalidRequestError(
-                f"OpenAI rejected the request: {message}",
-                provider_id="openai",
+                f"{self._name} rejected the request: {message}",
+                provider_id=self._provider_id,
                 details=details,
             )
         raise ProviderExecutionError(
-            f"OpenAI failed: {message}",
-            provider_id="openai",
+            f"{self._name} failed: {message}",
+            provider_id=self._provider_id,
             details=details,
+            retryable=status >= 500,
         )

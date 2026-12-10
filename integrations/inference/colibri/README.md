@@ -1,6 +1,12 @@
 # Colibri
 
-HTTP adapter for the external Colibri (`coli serve`) inference engine.
+The external Colibri (`coli serve`) inference engine, over the shared
+OpenAI-compatible HTTP adapter. Colibri has no adapter of its own; its engine
+facts live in its settings group (`INFERENCE_COLIBRI_*`).
+
+An older out-of-repo definition that says `adapter: colibri` now stops the load
+with `unknown adapter 'colibri'`; change it to `adapter: openai-compatible` and
+keep its routes.
 
 The endpoint defaults to `http://127.0.0.1:8000` and is configurable. It is the
 server root: the routes below carry `v1` themselves, so an endpoint that ends in
@@ -26,9 +32,9 @@ Capabilities: `chat` (streaming, tools, structured output), `list_models`, `heal
 - `seed`, `top_k` and `penalties`. Colibri does not honour them, so the service
   rejects them locally instead of dropping them.
 
-The definition declares `tools` and `structured_output` because the adapter
-carries them. A given model has one only when it is enabled by configuration;
-a request for a feature the model does not advertise is rejected.
+The definition declares `tools` and `structured_output` because the shared
+adapter carries them. A given model has one only when it is enabled by
+configuration; a request for a feature the model does not advertise is rejected.
 
 ## Settings
 

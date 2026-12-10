@@ -17,11 +17,8 @@ KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
     {
         # In-process: the engine runs inside this service and has no endpoint.
         "airllm": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
-        # OpenAI-compatible HTTP with server-sent events for streaming.
-        "colibri": AdapterSpec(
-            kind="inference", protocols=frozenset({"sse"}), routes=HTTP_ROUTES
-        ),
-        # The hosted implementation of the same wire contract.
+        # OpenAI-compatible HTTP with server-sent events for streaming. A hosted
+        # API and a local engine both use it; the definition names the adapter.
         "openai-compatible": AdapterSpec(
             kind="inference", protocols=frozenset({"sse"}), routes=HTTP_ROUTES
         ),

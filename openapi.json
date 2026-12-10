@@ -429,7 +429,7 @@
         "type": "object"
       },
       "ColibriSettings": {
-        "description": "Colibri is an external HTTP service started by the operator.",
+        "description": "Colibri's settings group: the shared HTTP adapter tuned for a local engine.",
         "properties": {
           "api_key": {
             "title": "Api Key",
@@ -451,6 +451,11 @@
             "title": "Connect Timeout Seconds",
             "type": "number"
           },
+          "degraded_on_503": {
+            "default": true,
+            "title": "Degraded On 503",
+            "type": "boolean"
+          },
           "discovery_timeout_seconds": {
             "default": 5.0,
             "exclusiveMinimum": 0.0,
@@ -467,11 +472,23 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "excluded_model_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded Model Patterns",
+            "type": "array"
+          },
           "health_timeout_seconds": {
             "default": 2.0,
             "exclusiveMinimum": 0.0,
             "title": "Health Timeout Seconds",
             "type": "number"
+          },
+          "json_schema_supported": {
+            "default": false,
+            "title": "Json Schema Supported",
+            "type": "boolean"
           },
           "locality": {
             "$ref": "#/components/schemas/Locality",
@@ -484,12 +501,32 @@
             "title": "Logprob Capable Models",
             "type": "array"
           },
+          "max_concurrency": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "max_tokens_field": {
+            "default": "max_tokens",
+            "enum": [
+              "max_completion_tokens",
+              "max_tokens"
+            ],
+            "title": "Max Tokens Field",
+            "type": "string"
+          },
           "message_name_capable_models": {
             "items": {
               "type": "string"
             },
             "title": "Message Name Capable Models",
             "type": "array"
+          },
+          "per_model_capabilities": {
+            "default": true,
+            "title": "Per Model Capabilities",
+            "type": "boolean"
           },
           "reasoning_capable_models": {
             "items": {
@@ -1847,6 +1884,11 @@
             "title": "Connect Timeout Seconds",
             "type": "number"
           },
+          "degraded_on_503": {
+            "default": false,
+            "title": "Degraded On 503",
+            "type": "boolean"
+          },
           "discovery_timeout_seconds": {
             "default": 10.0,
             "exclusiveMinimum": 0.0,
@@ -1870,9 +1912,27 @@
             "title": "Excluded Model Patterns",
             "type": "array"
           },
+          "health_timeout_seconds": {
+            "default": 10.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Health Timeout Seconds",
+            "type": "number"
+          },
+          "json_schema_supported": {
+            "default": true,
+            "title": "Json Schema Supported",
+            "type": "boolean"
+          },
           "locality": {
             "$ref": "#/components/schemas/Locality",
             "default": "cloud"
+          },
+          "logprob_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Logprob Capable Models",
+            "type": "array"
           },
           "max_concurrency": {
             "default": 8,
@@ -1880,11 +1940,60 @@
             "title": "Max Concurrency",
             "type": "integer"
           },
+          "max_tokens_field": {
+            "default": "max_completion_tokens",
+            "enum": [
+              "max_completion_tokens",
+              "max_tokens"
+            ],
+            "title": "Max Tokens Field",
+            "type": "string"
+          },
+          "message_name_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Message Name Capable Models",
+            "type": "array"
+          },
+          "per_model_capabilities": {
+            "default": false,
+            "title": "Per Model Capabilities",
+            "type": "boolean"
+          },
+          "reasoning_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasoning Capable Models",
+            "type": "array"
+          },
           "request_timeout_seconds": {
             "default": 300.0,
             "exclusiveMinimum": 0.0,
             "title": "Request Timeout Seconds",
             "type": "number"
+          },
+          "stop_sequence_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stop Sequence Capable Models",
+            "type": "array"
+          },
+          "structured_output_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Structured Output Capable Models",
+            "type": "array"
+          },
+          "tool_capable_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Capable Models",
+            "type": "array"
           },
           "verify_tls": {
             "default": true,

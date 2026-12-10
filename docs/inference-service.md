@@ -11,11 +11,12 @@ production state, story/character data, episode management or workflow orchestra
 
 **Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
 provider and model discovery, capability advertisement, basic model selection, and an
-automated test suite that needs no GPU and no inference engine. AirLLM and Colibri
-adapters are implemented against their real APIs. Colibri and the OpenAI-compatible
-adapter have been exercised against live servers (LM Studio for the latter), and the
-automated suite uses stub transports with no key or network. See
-[Live engine validation](#live-engine-validation).
+automated test suite that needs no GPU and no inference engine. AirLLM runs in
+process. Colibri, OpenAI and LM Studio share one OpenAI-compatible HTTP adapter;
+Colibri's engine facts live in its settings group, not in a second adapter. Colibri
+and the shared adapter have been exercised against live servers (LM Studio for the
+hosted shape), and the automated suite uses stub transports with no key or network.
+See [Live engine validation](#live-engine-validation).
 
 ## Layout
 
@@ -36,8 +37,7 @@ python-inference/
             base.py              # InferenceProvider ABC + parameter/capability checks
             registry.py           # provider lookup and lifecycle
             airllm/  adapter.py, client.py
-            colibri/ adapter.py, client.py
-            openai_compatible/ adapter.py, client.py
+            openai_compatible/ adapter.py, client.py, verification.py
         services/
             inference_service.py  # resolve → validate → load → execute → normalize
             model_registry.py     # cached model discovery + reference resolution
@@ -267,6 +267,8 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_COLIBRI_STOP_SEQUENCE_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to honour a stop list |
 | `INFERENCE_COLIBRI_STRUCTURED_OUTPUT_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to return a JSON object |
 | `INFERENCE_COLIBRI_MESSAGE_NAME_CAPABLE_MODELS` | `[]` | fnmatch patterns for models whose template uses message `name` |
+| `INFERENCE_COLIBRI_REASONING_CAPABLE_MODELS` | `[]` | fnmatch patterns for models that return separate reasoning content |
+| `INFERENCE_COLIBRI_LOGPROB_CAPABLE_MODELS` | `[]` | fnmatch patterns for models that return token log probabilities |
 | `INFERENCE_COLIBRI_VERIFY_TLS` | `true` | Verify TLS certificates for an `https://` Colibri endpoint |
 | `INFERENCE_OPENAI_ENABLED` | `false` | Register the hosted OpenAI-compatible provider |
 | `INFERENCE_OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base URL including the API version; `https` is required unless the host is loopback (`127.0.0.1`, `::1`, `localhost`) |
@@ -274,11 +276,16 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_OPENAI_DISPLAY_NAME` | `OpenAI` | Display name in provider descriptors |
 | `INFERENCE_OPENAI_LOCALITY` | `cloud` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
 | `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP and stream read timeout |
-| `INFERENCE_OPENAI_DISCOVERY_TIMEOUT_SECONDS` | `10` | Model-list timeout, also used as the health probe |
+| `INFERENCE_OPENAI_DISCOVERY_TIMEOUT_SECONDS` | `10` | Model-list timeout used by discovery and startup |
+| `INFERENCE_OPENAI_HEALTH_TIMEOUT_SECONDS` | `10` | Health-probe timeout, independent of inference and discovery |
 | `INFERENCE_OPENAI_CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect timeout, capped by the shorter probe timeout |
 | `INFERENCE_OPENAI_VERIFY_TLS` | `true` | Verify TLS certificates |
 | `INFERENCE_OPENAI_MAX_CONCURRENCY` | `8` | Concurrent requests this service sends to the hosted API |
 | `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS` | non-chat families | fnmatch patterns hidden from the chat catalogue (embeddings, audio, image, moderation and similar); set to `[]` to list everything |
+| `INFERENCE_OPENAI_PER_MODEL_CAPABILITIES` | `false` | Claim the base set plus only the features a model's pattern matches, instead of the whole chat contract |
+| `INFERENCE_OPENAI_MAX_TOKENS_FIELD` | `max_completion_tokens` | The request field that carries the output token cap; set `max_tokens` for an older server |
+| `INFERENCE_OPENAI_JSON_SCHEMA_SUPPORTED` | `true` | Whether a `json_schema` response format is verified; when false the request is refused |
+| `INFERENCE_OPENAI_DEGRADED_ON_503` | `false` | Whether a 503 on the health route means degraded instead of unhealthy |
 
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
@@ -289,6 +296,12 @@ set `INFERENCE_OPENAI_ENABLED=true`,
 unhealthy and never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
+
+Colibri, OpenAI and LM Studio share this adapter. The Colibri group is the same
+settings model with engine defaults: per-model capability gating on, `max_tokens`
+as the output cap field, no `json_schema` verification, a 503 on the health route
+means degraded, concurrency 1 and no hidden catalogue entries. All four wire
+settings above exist in the `INFERENCE_COLIBRI_*` group too.
 
 ### Catalog-driven providers
 
@@ -935,8 +948,8 @@ Covered without a GPU or any inference engine:
 - unsupported capabilities, invalid requests, provider unavailable, provider errors
 - model selection filtering/ranking and hardware-fit exclusion
 - AirLLM adapter against a fake runtime, including the "not installed" path
-- Colibri client and adapter against `httpx.MockTransport` (models, chat, SSE, error
-  mapping, health states)
+- the shared HTTP client and Colibri's settings profile against `httpx.MockTransport`
+  (models, chat, SSE, error mapping, health states)
 - concurrency exclusivity: a generation timeout cannot overlap a second generation, and
   `shutdown()` cannot deadlock behind one
 - stream cancellation and bounded shutdown: a timed-out or closed stream leaves no
@@ -972,8 +985,8 @@ other account must use a pull request.
 
 ### A definition for an existing adapter
 
-If the provider speaks an adapter this build already has (`airllm`, `colibri` or
-`openai-compatible`), add a definition only:
+If the provider speaks an adapter this build already has (`airllm`, or
+`openai-compatible`, which Colibri, OpenAI and LM Studio use), add a definition only:
 
 1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
    auth and capabilities.
@@ -983,7 +996,10 @@ If the provider speaks an adapter this build already has (`airllm`, `colibri` or
 
 No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an
-OpenAI-compatible server such as LM Studio.
+OpenAI-compatible server such as LM Studio. `colibri` is not an adapter id: an
+out-of-repo definition that still says `adapter: colibri` stops the load with
+`unknown adapter 'colibri'`. Change it to `openai-compatible` and keep its
+routes; the shipped Colibri definition shows the shape.
 
 The catalog is the only registration path. A provider that no definition names
 is never built. The shipped ids `airllm`, `colibri` and `openai` keep their own

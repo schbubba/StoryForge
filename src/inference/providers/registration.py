@@ -43,7 +43,6 @@ from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from .airllm import AirLLMProvider
 from .base import InferenceProvider
-from .colibri import ColibriProvider
 from .openai_compatible import OpenAICompatibleProvider
 
 
@@ -81,10 +80,12 @@ class _Defaults:
 
 @dataclass(frozen=True)
 class _Group:
-    """Which of the common values a legacy settings group supplies.
+    """Which values a legacy settings group supplies.
 
     ``enabled`` always comes from the group; the other four are named here so a
-    group that has no address (AirLLM) cannot leak one.
+    group that has no address (AirLLM) cannot leak one. ``settings`` is the
+    model a shared adapter reads its tuning from, or None for a group that only
+    holds common values.
     """
 
     name: str
@@ -92,6 +93,7 @@ class _Group:
     api_key: bool = False
     display_name: bool = False
     locality: bool = False
+    settings: type[OpenAISettings] | None = None
 
 
 #: The settings group behind a shipped id, kept so existing deployments behave
@@ -100,8 +102,10 @@ class _Group:
 _COMPATIBILITY_GROUPS: Mapping[str, _Group] = MappingProxyType(
     {
         "airllm": _Group("airllm"),
-        "colibri": _Group("colibri", True, True, True, True),
-        "openai": _Group("openai", True, True, True, True),
+        "colibri": _Group(
+            "colibri", True, True, True, True, settings=ColibriSettings
+        ),
+        "openai": _Group("openai", True, True, True, True, settings=OpenAISettings),
     }
 )
 
@@ -359,14 +363,22 @@ def _reject_versioned_endpoint(
 ) -> None:
     """Refuse an endpoint whose path repeats the version in the routes.
 
-    An adapter whose routes already carry ``v1`` is given the server root. An
-    endpoint that ends in ``/v1`` would send every request one level too deep,
-    so this runs with the other checks, before any provider exists: a factory
-    that raises is logged and the provider disappears.
+    The definition owns the paths. When they already carry ``v1`` the endpoint
+    must be the server root; an endpoint that also ends in ``/v1`` would send
+    every request one level too deep. This runs with the other checks, before
+    any provider exists: a factory that raises is logged and the provider
+    disappears.
     """
     if not config.enabled or config.base_url is None:
         return
-    if definition.adapter != "colibri":
+    if definition.endpoint is None:
+        return
+    routes = Routes.from_definition(definition)
+    versioned = any(
+        path == "v1" or path.startswith("v1/")
+        for path in (routes.chat, routes.models, routes.health)
+    )
+    if not versioned:
         return
     path = urlsplit(config.base_url).path.rstrip("/")
     if path.endswith("/v1"):
@@ -469,15 +481,20 @@ def _is_scalar(annotation: object) -> bool:
 def build_openai_compatible(
     config: ProviderConfig, settings: ServiceSettings
 ) -> InferenceProvider:
-    """Build the OpenAI-compatible provider for any matching definition."""
-    if config.base_url is None:
-        raise ConfigurationError(
-            f"Integration '{config.definition_id}' has no endpoint",
-            details={"definition": config.definition_id},
-        )
-    # The adapter group supplies tuning (timeouts, excluded patterns,
-    # concurrency); the five common values are replaced below.
-    values = settings.openai.model_dump() if config.definition_id == "openai" else {}
+    """Build the shared HTTP provider for any definition that names it.
+
+    The definition's settings group supplies the tuning (timeouts, the wire
+    profile, excluded patterns, concurrency); the common values are replaced
+    below. A definition with no group and no endpoint is left to the provider,
+    which reports it as unconfigured instead of vanishing from the catalogue.
+    """
+    group = _COMPATIBILITY_GROUPS.get(config.definition_id)
+    model = group.settings if group is not None and group.settings else OpenAISettings
+    values = (
+        getattr(settings, group.name).model_dump()
+        if group is not None
+        else {}
+    )
     values.update(_reference_values(config, OpenAISettings))
     values.update(
         enabled=True,
@@ -487,7 +504,7 @@ def build_openai_compatible(
         locality=config.locality,
     )
     return OpenAICompatibleProvider(
-        OpenAISettings(_env_file=None, **values),
+        model(_env_file=None, **values),
         provider_id=config.definition_id,
         routes=_routes(config),
     )
@@ -505,29 +522,10 @@ def build_airllm(config: ProviderConfig, settings: ServiceSettings) -> Inference
     )
 
 
-def build_colibri(config: ProviderConfig, settings: ServiceSettings) -> InferenceProvider:
-    """Build the Colibri provider, reusing its engine tuning."""
-    values = settings.colibri.model_dump()
-    values.update(_reference_values(config, ColibriSettings))
-    values.update(
-        enabled=True,
-        base_url=config.base_url,
-        api_key=_api_key(config),
-        display_name=config.display_name,
-        locality=config.locality,
-    )
-    return ColibriProvider(
-        ColibriSettings(_env_file=None, **values),
-        provider_id=config.definition_id,
-        routes=_routes(config),
-    )
-
-
 #: Adapter id -> the settings model its definition's references feed.
 ADAPTER_SETTINGS: Mapping[str, type[BaseModel]] = MappingProxyType(
     {
         "airllm": AirLLMSettings,
-        "colibri": ColibriSettings,
         "openai-compatible": OpenAISettings,
     }
 )
@@ -538,7 +536,6 @@ ADAPTER_SETTINGS: Mapping[str, type[BaseModel]] = MappingProxyType(
 ADAPTER_FACTORIES: Mapping[str, AdapterFactory] = MappingProxyType(
     {
         "airllm": build_airllm,
-        "colibri": build_colibri,
         "openai-compatible": build_openai_compatible,
     }
 )

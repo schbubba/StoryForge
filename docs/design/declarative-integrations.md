@@ -247,6 +247,14 @@ loader fails on an unknown quirk id. It does not accept a whole second adapter
 for one difference, which would duplicate the adapter. There is no "best
 effort" fallback, because a silent fallback hides lost data.
 
+One adapter can serve several providers when the difference is data. Colibri,
+OpenAI and LM Studio all speak the chat contract, so they share
+`openai-compatible`; the definition names the adapter and the paths, and the
+settings hold the wire facts that differ - the output-token field, whether a
+JSON schema is verified, the meaning of a 503 on the health route, and the
+per-model capability patterns. No adapter branches on a provider id. A new
+compatibility group is a row in the settings table, not a second adapter.
+
 StrangeWave draws the same boundary. Its `translate_capability` table in
 `DeviceManager` is provider-specific code that stayed in code. It did not go
 into YAML.
@@ -270,9 +278,10 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - usage and token counts;
 - reasoning metadata.
 
-The Python service has two local engine adapters (`airllm`, `colibri`) and one
-hosted adapter (`openai-compatible`, shipped as `openai` and `lmstudio`). Step 4
-of §11 added the hosted one; a second hosted adapter is not decided.
+The Python service has one in-process adapter (`airllm`) and one HTTP adapter
+(`openai-compatible`), shipped as `colibri`, `openai` and `lmstudio`. Step 4 of
+§11 added the HTTP one. Colibri kept no adapter of its own: its engine facts are
+settings, as §4 describes.
 
 ### Media
 
@@ -498,7 +507,9 @@ Declarative definitions stop at these points. Each one needs code:
 - **Binary media handling.** Uploads, polling jobs and asset downloads are code.
 - **Provider quirks.** Tool-call dialects, error bodies and empty-content rules
   need code. Name a registered quirk next to the adapter, as §4 says. Do not
-  grow the YAML, and do not add a second adapter for one difference.
+  grow the YAML, and do not add a second adapter for one difference: a wire fact
+  that a setting can express (a field name, a status meaning, a per-model
+  pattern) is a setting, not an adapter.
 - **Discovery.** SSDP, mDNS, device matching and fuzzy app-name lookup are code.
 - **Cost and rate rules.** Keep them in code until a second provider shows the
   same shape twice.

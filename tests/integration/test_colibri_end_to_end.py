@@ -7,8 +7,8 @@ import json
 import httpx
 
 from inference.configuration.settings import ColibriSettings
-from inference.providers.colibri.adapter import ColibriProvider
-from inference.providers.colibri.client import ColibriHTTPClient
+from inference.providers.openai_compatible.adapter import OpenAICompatibleProvider
+from inference.providers.openai_compatible.client import OpenAIHTTPClient
 from tests.support import COLIBRI_ROUTES, make_client
 
 
@@ -51,16 +51,22 @@ def _handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404, json={"error": {"message": "not found"}})
 
 
-def _colibri() -> ColibriProvider:
+def _colibri() -> OpenAICompatibleProvider:
     settings = ColibriSettings(_env_file=None, base_url="http://colibri.test")
-    client = ColibriHTTPClient(
+    client = OpenAIHTTPClient(
         base_url="http://colibri.test",
+        api_key=None,
         chat_path=COLIBRI_ROUTES.chat,
         models_path=COLIBRI_ROUTES.models,
         health_path=COLIBRI_ROUTES.health,
+        health_timeout=settings.health_timeout_seconds,
+        provider_id="colibri",
+        provider_name=settings.display_name,
         transport=httpx.MockTransport(_handler),
     )
-    return ColibriProvider(settings, client=client, routes=COLIBRI_ROUTES)
+    return OpenAICompatibleProvider(
+        settings, client=client, provider_id="colibri", routes=COLIBRI_ROUTES
+    )
 
 
 def test_colibri_is_discovered_inferred_and_streamed_through_the_api():

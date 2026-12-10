@@ -1,8 +1,8 @@
-"""Live, per-model verification of Colibri's optional capabilities.
+"""Live, per-model verification of an engine's optional capabilities.
 
-The adapter only advertises optional features for models the operator has
-verified. This module performs that verification against a running engine and
-returns evidence that can be archived and rerun after an upgrade. It never
+A per-model adapter only advertises optional features for models the operator
+has verified. This module performs that verification against a running engine
+and returns evidence that can be archived and rerun after an upgrade. It never
 enables a capability itself; it only reports what the engine did.
 """
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from ...contracts.capabilities import Capability
 from ...contracts.exceptions import InferenceError
-from .client import ColibriHTTPClient
+from .client import OpenAIHTTPClient
 
 _CHECKED = (
     Capability.TOOL_CALLING,
@@ -82,7 +82,7 @@ def _payload(model_id: str, prompt: str, **extra: Any) -> dict[str, Any]:
 
 
 async def _tool_check(
-    client: ColibriHTTPClient, model_id: str
+    client: OpenAIHTTPClient, model_id: str
 ) -> CapabilityEvidence:
     body = await client.chat_completion(
         _payload(
@@ -115,7 +115,7 @@ async def _tool_check(
 
 
 async def _stop_check(
-    client: ColibriHTTPClient, model_id: str
+    client: OpenAIHTTPClient, model_id: str
 ) -> CapabilityEvidence:
     body = await client.chat_completion(
         _payload(model_id, "Count upward forever: 1, 2, 3, ...", stop=["STOP"])
@@ -132,7 +132,7 @@ async def _stop_check(
 
 
 async def _structured_check(
-    client: ColibriHTTPClient, model_id: str
+    client: OpenAIHTTPClient, model_id: str
 ) -> CapabilityEvidence:
     body = await client.chat_completion(
         _payload(
@@ -153,7 +153,7 @@ async def _structured_check(
 
 
 async def _message_name_check(
-    client: ColibriHTTPClient, model_id: str
+    client: OpenAIHTTPClient, model_id: str
 ) -> CapabilityEvidence:
     body = await client.chat_completion(
         {
@@ -175,7 +175,7 @@ async def _message_name_check(
 
 
 async def _logprob_check(
-    client: ColibriHTTPClient, model_id: str
+    client: OpenAIHTTPClient, model_id: str
 ) -> CapabilityEvidence:
     body = await client.chat_completion(
         _payload(model_id, "Say hello.", logprobs=True, top_logprobs=2)
@@ -193,7 +193,7 @@ async def _logprob_check(
 
 
 async def _reasoning_check(
-    client: ColibriHTTPClient, model_id: str
+    client: OpenAIHTTPClient, model_id: str
 ) -> CapabilityEvidence:
     body = await client.chat_completion(
         _payload(model_id, "Think briefly, then answer: 2 + 2?")
@@ -211,7 +211,7 @@ async def _reasoning_check(
     )
 
 
-_CHECKS: dict[str, Callable[[ColibriHTTPClient, str], Awaitable[CapabilityEvidence]]] = {
+_CHECKS: dict[str, Callable[[OpenAIHTTPClient, str], Awaitable[CapabilityEvidence]]] = {
     Capability.TOOL_CALLING.value: _tool_check,
     Capability.STOP_SEQUENCES.value: _stop_check,
     Capability.STRUCTURED_OUTPUT.value: _structured_check,
@@ -222,7 +222,7 @@ _CHECKS: dict[str, Callable[[ColibriHTTPClient, str], Awaitable[CapabilityEviden
 
 
 async def verify_model(
-    client: ColibriHTTPClient,
+    client: OpenAIHTTPClient,
     model_id: str,
     *,
     engine_version: str = "unknown",

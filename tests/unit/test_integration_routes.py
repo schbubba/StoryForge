@@ -27,7 +27,6 @@ from inference.integrations import (
 from inference.integrations.definition import IntegrationDefinition
 from inference.integrations.resolver import ResolvedIntegration
 from inference.integrations.routes import Routes
-from inference.providers.colibri.client import ColibriHTTPClient
 from inference.providers.openai_compatible.client import OpenAIHTTPClient
 from inference.providers.registration import (
     ProviderConfig,
@@ -106,34 +105,6 @@ async def test_the_openai_client_sends_the_declared_paths() -> None:
         await client.aclose()
 
     assert seen == ["/v1/api/status", "/v1/api/models", "/v1/api/chat"]
-
-
-@pytest.mark.asyncio
-async def test_the_colibri_client_sends_the_declared_paths() -> None:
-    routes = Routes.from_definition(_definition(**CUSTOM))
-    seen: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request.url.path)
-        if request.url.path.endswith("models"):
-            return httpx.Response(200, json={"data": []})
-        return httpx.Response(200, json={"choices": []})
-
-    client = ColibriHTTPClient(
-        base_url="http://probe.test",
-        chat_path=routes.chat,
-        models_path=routes.models,
-        health_path=routes.health,
-        transport=httpx.MockTransport(handler),
-    )
-    try:
-        await client.health()
-        await client.list_models()
-        await client.chat_completion({})
-    finally:
-        await client.aclose()
-
-    assert seen == ["/api/status", "/api/models", "/api/chat"]
 
 
 @pytest.mark.parametrize("name", ["colibri", "openai", "lmstudio"])
@@ -251,8 +222,10 @@ async def test_a_provider_built_from_a_definition_sends_its_routes(monkeypatch) 
 
 
 def test_an_endpoint_that_already_carries_v1_stops_startup(tmp_path: Path) -> None:
-    document = yaml.safe_load(_document())
-    document["adapter"] = "colibri"
+    # The routes carry 'v1', so the endpoint must be the server root.
+    document = yaml.safe_load(
+        _document(chat="v1/chat/completions", models="v1/models", health="v1/health")
+    )
     document["endpoint"]["default"] = "https://probe.test/v1"
     directory = tmp_path / "inference" / "probe"
     directory.mkdir(parents=True)
@@ -275,8 +248,9 @@ def test_an_endpoint_that_already_carries_v1_stops_startup(tmp_path: Path) -> No
 
 
 def test_a_switched_off_provider_is_not_asked_about_its_endpoint(tmp_path: Path) -> None:
-    document = yaml.safe_load(_document())
-    document["adapter"] = "colibri"
+    document = yaml.safe_load(
+        _document(chat="v1/chat/completions", models="v1/models", health="v1/health")
+    )
     document["endpoint"]["default"] = "https://probe.test/v1"
     directory = tmp_path / "inference" / "probe"
     directory.mkdir(parents=True)
