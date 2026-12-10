@@ -127,7 +127,7 @@ namespace InferencePlatform.Generated.Models
             AdditionalData = new Dictionary<string, object>();
             ConnectTimeoutSeconds = 5.0;
             DiscoveryTimeoutSeconds = 5.0;
-            Enabled = true;
+            Enabled = false;
             HealthTimeoutSeconds = 2.0;
             MaxConcurrency = 1;
             RequestTimeoutSeconds = 300.0;

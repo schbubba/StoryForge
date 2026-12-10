@@ -243,7 +243,7 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_ADMISSION_RETRY_AFTER_SECONDS` | `5` | `Retry-After` value (seconds) sent with a `429` |
 | `INFERENCE_MAX_REQUEST_BYTES` | `1048576` | Largest accepted request body, checked before parsing |
 | `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
-| `INFERENCE_COLIBRI_ENABLED` | `true` | Seed the Colibri group; the managed `providers` map wins when it has an entry |
+| `INFERENCE_COLIBRI_ENABLED` | `false` | Seed the Colibri group; the managed `providers` map wins when it has an entry |
 | `INFERENCE_COLIBRI_BASE_URL` | the definition endpoint | `coli serve` root, e.g. `http://127.0.0.1:8000`; set it to override the definition |
 | `INFERENCE_COLIBRI_API_KEY` | unset | Bearer token, if `COLI_API_KEY` is set |
 | `INFERENCE_COLIBRI_DISPLAY_NAME` | the definition `name` | Display name in provider descriptors; set it to override the definition |
@@ -362,6 +362,11 @@ An entry that names no inference definition is a startup error naming
 `providers.<id>`. A managed entry wins over an environment value, so the map is
 the reliable place to turn a provider off. The deprecated variable is removed in
 the next release.
+
+Every shipped inference definition starts disabled. A fresh installation starts
+with no provider, and startup does not contact, probe, discover models for, or
+validate credentials of a disabled provider. Disabling a provider keeps its
+definition and the operator's values; enabling it again uses them unchanged.
 
 Registration applies `required` to auth and config fields alike and refuses an
 enabled definition whose required field has no value, naming the definition, the
