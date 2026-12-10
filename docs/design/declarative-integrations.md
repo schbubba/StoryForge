@@ -149,8 +149,8 @@ Capability object:
 | `streaming` | no | The capability can stream. |
 | `tools` | no | The capability accepts tool definitions. |
 | `structured_output` | no | The capability accepts a response schema. |
-| `method` | no | HTTP method, for protocol adapters that send a request. |
-| `path` | no | Path under the endpoint, same case as `method`. |
+| `method` | no | HTTP method the adapter sends. It appears with `path`. |
+| `path` | no | Wire path, relative to `endpoint.default`. A leading `/`, a scheme and `..` are refused. |
 | `returns` | no | Provider fields the adapter maps into the contract. |
 
 Auth field: `name`, `secret` (bool), `required` (bool), and optional `default`.
@@ -173,6 +173,20 @@ supplied by the definition, the legacy group or the override block, so a `config
 entry with one of those names takes its value the same way; an author who needs a
 value no channel can supply names it something else, and registration refuses the
 definition at startup when nothing holds it.
+
+An HTTP adapter sends three routes: `chat` (`POST`), `list_models` (`GET`) and
+`health` (`GET`). The loader refuses a definition that names such an adapter and
+omits one of the three, or gives it another method, because the adapter would
+send a request that cannot work. The adapter reads every path from the
+definition, so a definition that names `api/chat` is called there and nowhere
+else. No client holds a default path.
+
+The loader refuses a leading `/`, a scheme and `..` in a path. A definition that
+names an HTTP adapter cannot put a `{placeholder}` in one of those three routes:
+the adapter sends the path as written and cannot fill it. An override written
+before this rule needs a method and a path on its `chat`, `list_models` and
+`health` capabilities; without them the loader names the missing route and
+stops startup.
 
 Terms, used only this way:
 

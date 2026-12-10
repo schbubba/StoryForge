@@ -9,7 +9,7 @@ import httpx
 from inference.configuration.settings import ColibriSettings
 from inference.providers.colibri.adapter import ColibriProvider
 from inference.providers.colibri.client import ColibriHTTPClient
-from tests.support import make_client
+from tests.support import COLIBRI_ROUTES, make_client
 
 
 def _handler(request: httpx.Request) -> httpx.Response:
@@ -54,9 +54,13 @@ def _handler(request: httpx.Request) -> httpx.Response:
 def _colibri() -> ColibriProvider:
     settings = ColibriSettings(_env_file=None, base_url="http://colibri.test")
     client = ColibriHTTPClient(
-        base_url="http://colibri.test", transport=httpx.MockTransport(_handler)
+        base_url="http://colibri.test",
+        chat_path=COLIBRI_ROUTES.chat,
+        models_path=COLIBRI_ROUTES.models,
+        health_path=COLIBRI_ROUTES.health,
+        transport=httpx.MockTransport(_handler),
     )
-    return ColibriProvider(settings, client=client)
+    return ColibriProvider(settings, client=client, routes=COLIBRI_ROUTES)
 
 
 def test_colibri_is_discovered_inferred_and_streamed_through_the_api():

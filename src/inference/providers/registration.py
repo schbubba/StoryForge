@@ -40,6 +40,7 @@ from ..contracts.models import Locality
 from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
+from ..integrations.routes import Routes
 from .airllm import AirLLMProvider
 from .base import InferenceProvider
 from .colibri import ColibriProvider
@@ -242,6 +243,7 @@ def resolve_provider_configs(
             ),
             resolved=resolved,
         )
+        _reject_versioned_endpoint(definition, config)
         _check_required_fields(definition, config)
         configs.append(config)
     return configs
@@ -339,6 +341,40 @@ def _advice(
 
 def _quoted(names: list[str]) -> str:
     return ", ".join(f"'{name}'" for name in names)
+
+
+def _routes(config: ProviderConfig) -> Routes:
+    """The routes the definition declares, or a startup error naming it."""
+    if config.resolved is None:
+        raise ConfigurationError(
+            f"Integration '{config.definition_id}' has no definition to read its "
+            "routes from",
+            details={"definition": config.definition_id},
+        )
+    return Routes.from_definition(config.resolved.definition)
+
+
+def _reject_versioned_endpoint(
+    definition: IntegrationDefinition, config: ProviderConfig
+) -> None:
+    """Refuse an endpoint whose path repeats the version in the routes.
+
+    An adapter whose routes already carry ``v1`` is given the server root. An
+    endpoint that ends in ``/v1`` would send every request one level too deep,
+    so this runs with the other checks, before any provider exists: a factory
+    that raises is logged and the provider disappears.
+    """
+    if not config.enabled or config.base_url is None:
+        return
+    if definition.adapter != "colibri":
+        return
+    path = urlsplit(config.base_url).path.rstrip("/")
+    if path.endswith("/v1"):
+        raise ConfigurationError(
+            f"Integration '{definition.id}' points its endpoint at '/v1', and "
+            "its routes already carry 'v1'; use the server root",
+            details={"definition": definition.id, "field": "base_url"},
+        )
 
 
 def _api_key(config: ProviderConfig) -> str | None:
@@ -453,6 +489,7 @@ def build_openai_compatible(
     return OpenAICompatibleProvider(
         OpenAISettings(_env_file=None, **values),
         provider_id=config.definition_id,
+        routes=_routes(config),
     )
 
 
@@ -482,6 +519,7 @@ def build_colibri(config: ProviderConfig, settings: ServiceSettings) -> Inferenc
     return ColibriProvider(
         ColibriSettings(_env_file=None, **values),
         provider_id=config.definition_id,
+        routes=_routes(config),
     )
 
 

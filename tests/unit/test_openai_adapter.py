@@ -35,7 +35,7 @@ from inference.contracts.exceptions import (
 )
 from inference.providers.openai_compatible import OpenAICompatibleProvider
 from inference.providers.openai_compatible.client import OpenAIHTTPClient
-from tests.support import make_client
+from tests.support import OPENAI_ROUTES, make_client
 
 MODELS = {
     "object": "list",
@@ -82,9 +82,14 @@ def _provider(
     client = OpenAIHTTPClient(
         base_url=settings.base_url,
         api_key=settings.api_key,
+        chat_path=OPENAI_ROUTES.chat,
+        models_path=OPENAI_ROUTES.models,
+        health_path=OPENAI_ROUTES.health,
         transport=httpx.MockTransport(handler),
     )
-    return OpenAICompatibleProvider(settings, client=client)
+    return OpenAICompatibleProvider(
+        settings, client=client, routes=OPENAI_ROUTES
+    )
 
 
 def _request(model: str = "gpt-4.1", **parameters) -> InferenceRequest:
@@ -677,10 +682,13 @@ async def test_a_definition_id_becomes_the_provider_id():
     client = OpenAIHTTPClient(
         base_url=settings.base_url,
         api_key=None,
+        chat_path=OPENAI_ROUTES.chat,
+        models_path=OPENAI_ROUTES.models,
+        health_path=OPENAI_ROUTES.health,
         transport=httpx.MockTransport(_router),
     )
     provider = OpenAICompatibleProvider(
-        settings, client=client, provider_id="lmstudio"
+        settings, client=client, provider_id="lmstudio", routes=OPENAI_ROUTES
     )
 
     assert provider.provider_id == "lmstudio"

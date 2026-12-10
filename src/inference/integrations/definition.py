@@ -81,12 +81,28 @@ class Endpoint(_Strict):
 class Capability(_Strict):
     """One operation callers can ask for."""
 
-    id: str = Field(min_length=1)
+    id: str = Field(
+        min_length=1,
+        description=(
+            "The operation name. An HTTP adapter sends 'chat', 'list_models' "
+            "and 'health', and refuses a definition that does not declare "
+            "each one with a method and a path."
+        ),
+    )
     streaming: bool = False
     tools: bool = False
     structured_output: bool = False
-    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None = None
-    path: str | None = None
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None = Field(
+        default=None,
+        description="The HTTP method the adapter sends. It appears with 'path'.",
+    )
+    path: str | None = Field(
+        default=None,
+        description=(
+            "The wire path, relative to endpoint.default. The adapter sends "
+            "this path; a leading '/', a scheme and '..' are refused."
+        ),
+    )
     returns: tuple[str, ...] = ()
 
 

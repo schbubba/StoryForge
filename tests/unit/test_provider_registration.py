@@ -43,8 +43,9 @@ def _definition(
         "endpoint": {"default": endpoint, "configurable": True, "local": local},
         "auth": {"schemes": ["none"]},
         "capabilities": [
-            {"id": "chat", "streaming": True},
+            {"id": "chat", "streaming": True, "method": "POST", "path": "v1/chat/completions"},
             {"id": "list_models", "method": "GET", "path": "v1/models"},
+            {"id": "health", "method": "GET", "path": "health"},
         ],
     }
 

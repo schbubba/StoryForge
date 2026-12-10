@@ -47,6 +47,7 @@ from ...contracts.responses import (
     TokenAlternative,
     TokenLogprob,
 )
+from ...integrations.routes import Routes
 from ...monitoring.logging import get_logger
 from ..base import InferenceProvider, require_request_supported
 from .client import COLIBRI_BASE_URL_ENV, ColibriHTTPClient
@@ -156,6 +157,7 @@ class ColibriProvider(InferenceProvider):
         client: ColibriHTTPClient | None = None,
         *,
         provider_id: str = "colibri",
+        routes: Routes,
     ) -> None:
         self.provider_id = provider_id
         self._settings = settings
@@ -163,6 +165,9 @@ class ColibriProvider(InferenceProvider):
         self.display_name = settings.display_name
         self._client = client or ColibriHTTPClient(
             base_url=settings.base_url,
+            chat_path=routes.chat,
+            models_path=routes.models,
+            health_path=routes.health,
             api_key=settings.api_key,
             timeout=settings.request_timeout_seconds,
             connect_timeout=settings.connect_timeout_seconds,

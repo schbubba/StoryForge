@@ -19,7 +19,7 @@ definition is local, so plain `http` is allowed.
 - Stop sequences, seed, token penalties and token log probabilities, when the
   loaded model honours them.
 
-Capabilities: `chat` (streaming, tools, structured output), `list_models`.
+Capabilities: `chat` (streaming, tools, structured output), `list_models`, `health`.
 
 ## What it does not support
 
@@ -63,6 +63,7 @@ Adapter tuning, such as timeouts and model pattern filters, comes from
 | --- | --- | --- |
 | `chat` | yes | One chat completion. Tools and structured output are not streamed. |
 | `list_models` | no | The models the LM Studio server currently serves. |
+| `health` | no | The health probe: the same route as the model list. |
 
 A request stops after 300 s (`timeoutSeconds`). Model listing and the health
 probe use shorter timeouts. Concurrent requests to this server are bounded by

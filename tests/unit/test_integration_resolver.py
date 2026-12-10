@@ -43,7 +43,11 @@ def _document(definition_id: str = "colibri", **changes) -> dict:
         "protocol": "sse",
         "endpoint": {"default": "http://127.0.0.1:8000", "local": True},
         "auth": {"schemes": ["none"]},
-        "capabilities": [{"id": "chat", "streaming": True}],
+        "capabilities": [
+            {"id": "chat", "streaming": True, "method": "POST", "path": "v1/chat/completions"},
+            {"id": "list_models", "method": "GET", "path": "v1/models"},
+            {"id": "health", "method": "GET", "path": "health"},
+        ],
     }
     document.update(changes)
     return document
@@ -429,7 +433,7 @@ def test_the_resolved_endpoint_becomes_the_provider_address(tmp_path: Path) -> N
         tmp_path,
         _document(
             definition_id="engine",
-            endpoint={"default": "https://${HOST}/v1", "configurable": True},
+            endpoint={"default": "https://${HOST}/api", "configurable": True},
             config=[{"name": "host"}],
         ),
     )
@@ -438,7 +442,7 @@ def test_the_resolved_endpoint_becomes_the_provider_address(tmp_path: Path) -> N
         _settings(), catalog, environ={"HOST": "engine.example.test"}
     )
 
-    assert config.base_url == "https://engine.example.test/v1"
+    assert config.base_url == "https://engine.example.test/api"
     assert config.resolved is not None
     assert "engine.example.test" in config.base_url
 

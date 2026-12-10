@@ -56,6 +56,7 @@ from ...contracts.responses import (
     TokenAlternative,
     TokenLogprob,
 )
+from ...integrations.routes import Routes
 from ...monitoring.logging import get_logger
 from ..base import InferenceProvider, require_request_supported
 from .client import OPENAI_API_KEY_ENV, OpenAIHTTPClient
@@ -176,6 +177,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         client: OpenAIHTTPClient | None = None,
         *,
         provider_id: str | None = None,
+        routes: Routes,
     ) -> None:
         self._settings = settings
         self.display_name = settings.display_name
@@ -184,6 +186,9 @@ class OpenAICompatibleProvider(InferenceProvider):
         self._client = client or OpenAIHTTPClient(
             base_url=settings.base_url,
             api_key=settings.api_key,
+            chat_path=routes.chat,
+            models_path=routes.models,
+            health_path=routes.health,
             timeout=settings.request_timeout_seconds,
             connect_timeout=settings.connect_timeout_seconds,
             discovery_timeout=settings.discovery_timeout_seconds,

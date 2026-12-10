@@ -20,6 +20,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from inference.configuration.settings import ServiceSettings  # noqa: E402
+from inference.integrations import (  # noqa: E402
+    KNOWN_ADAPTERS,
+    load_file,
+    shipped_catalog,
+)
+from inference.integrations.routes import Routes  # noqa: E402
 from inference.providers.colibri.client import ColibriHTTPClient  # noqa: E402
 from inference.providers.colibri.verification import verify_model  # noqa: E402
 
@@ -31,8 +37,16 @@ def _write_report(path: str, text: str) -> None:
 
 async def run(args: argparse.Namespace) -> int:
     settings = ServiceSettings()
+    definition = load_file(
+        shipped_catalog() / "inference" / "colibri" / "integration.yaml",
+        adapters=KNOWN_ADAPTERS,
+    ).definition
+    routes = Routes.from_definition(definition)
     client = ColibriHTTPClient(
         base_url=settings.colibri.base_url,
+        chat_path=routes.chat,
+        models_path=routes.models,
+        health_path=routes.health,
         api_key=settings.colibri.api_key,
         timeout=settings.colibri.request_timeout_seconds,
         connect_timeout=settings.colibri.connect_timeout_seconds,

@@ -2,9 +2,11 @@
 
 HTTP adapter for the external Colibri (`coli serve`) inference engine.
 
-The endpoint defaults to `http://127.0.0.1:8000` and is configurable. A
-trailing `/v1` is tolerated. Because the default is local, this definition
-allows `http`; a remote deployment must override it with an `https` URL.
+The endpoint defaults to `http://127.0.0.1:8000` and is configurable. It is the
+server root: the routes below carry `v1` themselves, so an endpoint that ends in
+`/v1` is refused at startup with the definition named. Because the default is
+local, this definition allows `http`; a remote deployment must override it with
+an `https` URL.
 
 ## What it supports
 
@@ -14,7 +16,7 @@ allows `http`; a remote deployment must override it with an `https` URL.
 - Optional, per model: `tool_calling`, `structured_output`, `stop_sequences`,
   `message_names`, `reasoning` and `logprobs`.
 
-Capabilities: `chat` (streaming, tools, structured output), `list_models`.
+Capabilities: `chat` (streaming, tools, structured output), `list_models`, `health`.
 
 ## What it does not support
 
@@ -50,6 +52,7 @@ written in this definition.
 | --- | --- | --- |
 | `chat` | yes | One chat completion. Tools and structured output depend on the model. |
 | `list_models` | no | The models the Colibri server currently serves. |
+| `health` | no | The engine's own health route, where a restart reports 503. |
 
 A request stops after 300 s (`timeoutSeconds`). Health checks stop after 2 s and
 model discovery after 5 s, so neither inherits the inference timeout.

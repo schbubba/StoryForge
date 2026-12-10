@@ -13,11 +13,15 @@ from inference.contracts.exceptions import (
     ResourceExhaustedError,
 )
 from inference.providers.colibri.client import ColibriHTTPClient, _parse_sse_line
+from tests.support import COLIBRI_ROUTES
 
 
 def _client(handler, **kwargs) -> ColibriHTTPClient:
     return ColibriHTTPClient(
         base_url="http://colibri.test",
+        chat_path=COLIBRI_ROUTES.chat,
+        models_path=COLIBRI_ROUTES.models,
+        health_path=COLIBRI_ROUTES.health,
         api_key="secret",
         transport=httpx.MockTransport(handler),
         **kwargs,
@@ -163,7 +167,12 @@ async def test_malformed_sse_frame_is_a_protocol_error():
 
 @pytest.mark.asyncio
 async def test_unconfigured_client_raises_with_env_hint():
-    client = ColibriHTTPClient(base_url=None)
+    client = ColibriHTTPClient(
+        base_url=None,
+        chat_path=COLIBRI_ROUTES.chat,
+        models_path=COLIBRI_ROUTES.models,
+        health_path=COLIBRI_ROUTES.health,
+    )
     with pytest.raises(ProviderUnavailableError) as excinfo:
         await client.list_models()
     assert excinfo.value.details["environment_variable"] == "INFERENCE_COLIBRI_BASE_URL"

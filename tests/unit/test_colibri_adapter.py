@@ -25,7 +25,7 @@ from inference.contracts.exceptions import (
 )
 from inference.providers.colibri.adapter import ColibriProvider
 from inference.providers.colibri.client import ColibriHTTPClient
-from tests.support import make_client
+from tests.support import COLIBRI_ROUTES, make_client
 
 MODELS = {
     "object": "list",
@@ -52,9 +52,13 @@ def _provider(
     options.update(overrides)
     settings = ColibriSettings(_env_file=None, base_url=base_url, **options)
     client = ColibriHTTPClient(
-        base_url=base_url, transport=httpx.MockTransport(handler)
+        base_url=base_url,
+        chat_path=COLIBRI_ROUTES.chat,
+        models_path=COLIBRI_ROUTES.models,
+        health_path=COLIBRI_ROUTES.health,
+        transport=httpx.MockTransport(handler),
     )
-    return ColibriProvider(settings, client=client)
+    return ColibriProvider(settings, client=client, routes=COLIBRI_ROUTES)
 
 
 def _request(model: str = "glm-5.2-colibri", **parameters) -> InferenceRequest:
