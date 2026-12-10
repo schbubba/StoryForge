@@ -11,7 +11,8 @@ auth:
   fields:
     - {name: hf_token, secret: true, required: false}
 config:
-  - {name: models, required: true}
+  # Optional on purpose: with no models the service starts and reports degraded.
+  - {name: models, required: false}
   - {name: device, required: false}
   - {name: compression, required: false}
   - {name: layer_shards_path, required: false}

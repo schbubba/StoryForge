@@ -7,8 +7,9 @@ the defaults. Runtime values come from the generic
 legacy settings group (``airllm``, ``colibri``, ``openai``) keeps that group and
 its tuning, so existing deployments behave as before.
 
-Only a missing factory is tolerated here: the service warns and skips it. An
-unknown adapter is a loader error and never reaches this module.
+An enabled definition whose required field has no value stops startup here; a
+missing factory is tolerated and skipped, with a warning. An unknown adapter is a
+loader error and never reaches this module.
 """
 
 from __future__ import annotations
@@ -39,13 +40,10 @@ from ..contracts.models import Locality
 from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
-from ..monitoring.logging import get_logger
 from .airllm import AirLLMProvider
 from .base import InferenceProvider
 from .colibri import ColibriProvider
 from .openai_compatible import OpenAICompatibleProvider
-
-logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -252,53 +250,40 @@ def resolve_provider_configs(
 def _check_required_fields(
     definition: IntegrationDefinition, config: ProviderConfig
 ) -> None:
-    """Name the required fields that nothing supplies.
+    """Stop an enabled definition that a required field would break at work.
 
-    An enabled provider with no credential can only fail on its first request,
-    which is the wrong time to find out, so a missing required auth field stops
-    startup. A loopback endpoint is the exception the adapter documents: the
-    key is optional when the server is on this machine.
+    ``required`` means one thing for an auth field and a config field alike: the
+    definition needs the field to start. A provider that starts without it can
+    only fail on its first work, which is the wrong time to find out, so the
+    check names the definition, the field and the way to supply it. A disabled
+    definition is never asked.
 
-    A required config field is a warning instead. It is reported only when no
-    channel can supply it, because the definition then asks for something
-    nothing can deliver. A field the adapter's settings group does supply stays
-    the adapter's business - the shipped AirLLM definition marks ``models``
-    required and the service starts without models and reports degraded.
+    Two rules keep a supported deployment legal:
+
+    - A required ``api_key`` is satisfied on a loopback endpoint, because the
+      adapter sends no key to a server on this machine.
+    - A field counts as supplied when a channel holds it, even when the adapter
+      then leaves its value empty. A definition that can start without one of
+      its settings marks it optional and reports the gap at work, which is what
+      the shipped AirLLM definition does with its model catalogue.
     """
     if not config.enabled:
         return
-    missing_auth = [
+    missing = [
         field.name
-        for field in definition.auth.fields
+        for field in (*definition.auth.fields, *definition.config)
         if field.required and not _supplied(field.name, config)
     ]
-    if missing_auth:
-        remedy, details = _advice(definition, missing_auth)
-        raise ConfigurationError(
-            (
-                f"Integration '{definition.id}' requires "
-                f"{_quoted(missing_auth)}, and nothing supplies it: {remedy}"
-            ),
-            details={"definition": definition.id, **details},
-        )
-    unsupplied = [
-        field.name
-        for field in definition.config
-        if field.required and not _supplied(field.name, config)
-    ]
-    if unsupplied:
-        logger.warning(
-            "Integration '%s' requires config %s, which neither the definition "
-            "nor adapter '%s' can supply",
-            definition.id,
-            _quoted(unsupplied),
-            definition.adapter,
-            extra={
-                "definition": definition.id,
-                "field": unsupplied[0],
-                "adapter": definition.adapter,
-            },
-        )
+    if not missing:
+        return
+    remedy, details = _advice(definition, missing)
+    raise ConfigurationError(
+        (
+            f"Integration '{definition.id}' requires "
+            f"{_quoted(missing)}, and nothing supplies it: {remedy}"
+        ),
+        details={"definition": definition.id, **details},
+    )
 
 
 def _supplied(name: str, config: ProviderConfig) -> bool:

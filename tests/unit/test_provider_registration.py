@@ -8,7 +8,6 @@ their legacy settings group.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 import pytest
@@ -414,46 +413,78 @@ def test_a_disabled_provider_is_not_asked_for_its_key():
     assert configs["openai"].enabled is False
 
 
-def test_the_airllm_models_requirement_stays_with_the_adapter(
-    caplog: pytest.LogCaptureFixture,
-):
+def test_the_airllm_definition_starts_with_no_models():
     settings = ServiceSettings(_env_file=None)
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    airllm = next(
+        loaded
+        for loaded in catalog.for_kind("inference")
+        if loaded.definition.id == "airllm"
+    )
 
-    with caplog.at_level(logging.WARNING, logger="inference.providers.registration"):
-        resolve_provider_configs(settings, catalog, environ={})
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            settings,
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_AIRLLM__ENABLED": "true"},
+        )
+    }
 
-    # AirLLM starts without models and reports degraded, so its required
-    # ``models`` field is not a startup complaint.
-    assert [
-        record
-        for record in caplog.records
-        if "airllm" in record.getMessage() and "models" in record.getMessage()
-    ] == []
+    # The catalogue is optional on purpose: no models starts the service and
+    # reports degraded, so `required` never covers it.
+    assert [field.name for field in airllm.definition.config if field.required] == []
+    assert configs["airllm"].enabled is True
 
 
-def test_a_required_config_field_nothing_can_supply_is_a_warning(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-):
+def test_a_required_config_field_nothing_can_supply_stops_registration(tmp_path: Path):
     document = _definition("regionful")
     document["config"] = [{"name": "region", "required": True}]
     catalog = _catalog(tmp_path, document)
 
-    with caplog.at_level(logging.WARNING, logger="inference.providers.registration"):
-        configs = resolve_provider_configs(
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
             ServiceSettings(_env_file=None),
             catalog,
             environ={"INFERENCE_INTEGRATIONS_REGIONFUL__ENABLED": "true"},
         )
 
+    # A config field is enforced like a credential, with the field named and
+    # the one remedy that exists for a field no channel holds.
+    assert "Integration 'regionful' requires 'region'" in str(caught.value)
+    assert caught.value.details["field"] == "region"
+    assert caught.value.details["definition"] == "regionful"
+    assert "has no setting for it" in str(caught.value)
+
+
+def test_a_disabled_definition_is_not_asked_for_a_required_config_field(tmp_path: Path):
+    document = _definition("regionful")
+    document["config"] = [{"name": "region", "required": True}]
+    catalog = _catalog(tmp_path, document)
+
+    configs = resolve_provider_configs(ServiceSettings(_env_file=None), catalog, environ={})
+
+    # The same rule as for a credential: a definition the environment switched
+    # off is never asked for anything.
     assert [config.definition_id for config in configs] == ["regionful"]
-    warnings = [
-        record
-        for record in caplog.records
-        if record.getMessage().startswith("Integration 'regionful' requires config")
-    ]
-    assert warnings
-    assert warnings[0].field == "region"
+    assert configs[0].enabled is False
+
+
+def test_a_required_config_field_the_adapter_owns_counts_as_supplied(tmp_path: Path):
+    document = _in_process_definition("emptymodels")
+    document["config"] = [{"name": "models", "required": True}]
+    catalog = _catalog(tmp_path, document)
+
+    configs = resolve_provider_configs(
+        ServiceSettings(_env_file=None),
+        catalog,
+        environ={"INFERENCE_INTEGRATIONS_EMPTYMODELS__ENABLED": "true"},
+    )
+
+    # The adapter's settings group holds the field, so an empty catalogue is its
+    # own business: the definition starts and reports the gap at work.
+    assert [config.definition_id for config in configs] == ["emptymodels"]
+    assert configs[0].enabled is True
 
 
 def test_the_generic_block_enables_the_openai_definition():

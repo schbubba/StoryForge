@@ -22,7 +22,7 @@ silently.
 
 | Setting | Required | Secret | Meaning |
 | --- | --- | --- | --- |
-| `models` | yes | no | The model catalogue. AirLLM has no registry to query. |
+| `models` | no | no | The model catalogue. AirLLM has no registry to query. Empty by design: the service starts and reports degraded until an operator adds one. |
 | `device` | no | no | Torch device string. Unset lets AirLLM choose. |
 | `compression` | no | no | `4bit`, `8bit` or unset. |
 | `layer_shards_path` | no | no | Directory for layer shards. |
