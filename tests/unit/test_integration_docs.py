@@ -41,7 +41,7 @@ DEFINITION = {
             {"name": "base_url", "secret": False},
         ],
     },
-    "capabilities": [{"id": "chat", "streaming": True}, {"id": "list_models"}],
+    "capabilities": [{"id": "chat"}, {"id": "list_models"}],
     "unsupported": [
         {"feature": "video_generation", "reason": "The chat contract has no video request."}
     ],

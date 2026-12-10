@@ -122,21 +122,6 @@
           },
           "title": "Returns",
           "type": "array"
-        },
-        "streaming": {
-          "default": false,
-          "title": "Streaming",
-          "type": "boolean"
-        },
-        "structured_output": {
-          "default": false,
-          "title": "Structured Output",
-          "type": "boolean"
-        },
-        "tools": {
-          "default": false,
-          "title": "Tools",
-          "type": "boolean"
         }
       },
       "required": [
@@ -351,14 +336,6 @@
       ],
       "title": "Protocol",
       "type": "string"
-    },
-    "quirks": {
-      "default": [],
-      "items": {
-        "type": "string"
-      },
-      "title": "Quirks",
-      "type": "array"
     },
     "schemaVersion": {
       "const": 1,

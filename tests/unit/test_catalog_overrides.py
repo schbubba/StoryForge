@@ -46,7 +46,7 @@ FAKE = {
     },
     "auth": {"schemes": ["none"]},
     "capabilities": [
-        {"id": "chat", "streaming": True, "method": "POST", "path": "chat/completions"},
+        {"id": "chat", "method": "POST", "path": "chat/completions"},
         {"id": "list_models", "method": "GET", "path": "models"},
         {"id": "health", "method": "GET", "path": "models"},
     ],

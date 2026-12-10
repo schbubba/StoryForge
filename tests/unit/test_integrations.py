@@ -32,11 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "integrations/inference/openai-compatible/integration.yaml"
 
 ADAPTERS = {
-    "openai-compatible": AdapterSpec(
-        kind="inference",
-        protocols=frozenset({"sse"}),
-        quirks=frozenset({"anthropic-tool-blocks"}),
-    ),
+    "openai-compatible": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
     "media-rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
     "in-process": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
     "colibri": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
@@ -53,7 +49,7 @@ IN_PROCESS = {
     "adapter": "in-process",
     "protocol": "none",
     "auth": {"schemes": ["none"]},
-    "capabilities": [{"id": "chat", "streaming": True}],
+    "capabilities": [{"id": "chat"}],
 }
 
 INFERENCE = {
@@ -78,10 +74,7 @@ INFERENCE = {
             },
         ],
     },
-    "capabilities": [
-        {"id": "chat", "streaming": True, "tools": True, "structured_output": True},
-        {"id": "list_models"},
-    ],
+    "capabilities": [{"id": "chat"}, {"id": "list_models"}],
     "unsupported": [
         {
             "feature": "video_generation",
@@ -302,14 +295,10 @@ def test_an_unknown_capability_field_names_the_nested_field() -> None:
     document = copy.deepcopy(INFERENCE)
     document["capabilities"][1]["tool_calls"] = True
 
-    _rejects(
-        document,
-        "capabilities[1].tool_calls: unknown field",
-        "did you mean 'tools'",
-    )
+    _rejects(document, "capabilities[1].tool_calls: unknown field")
 
 
-# -- adapters, kinds, protocols and quirks --------------------------------
+# -- adapters, kinds and protocols ------------------------------------------
 
 
 def test_an_unknown_adapter_is_rejected() -> None:
@@ -351,18 +340,23 @@ def test_a_protocol_the_adapter_does_not_support_is_rejected() -> None:
     _rejects(document, "protocol", "does not support protocol 'rest'", "sse")
 
 
-def test_an_unknown_quirk_is_rejected() -> None:
+@pytest.mark.parametrize("flag", ["streaming", "tools", "structured_output"])
+def test_a_capability_cannot_claim_a_flag_the_adapter_owns(flag: str) -> None:
+    # The adapter advertises what it can send. A definition that claims a flag
+    # would not reach it, so the loader refuses the field.
     document = copy.deepcopy(INFERENCE)
-    document["quirks"] = ["made-up"]
+    document["capabilities"][0][flag] = True
 
-    _rejects(document, "quirks[0]", "unknown quirk 'made-up'")
+    _rejects(document, f"capabilities[0].{flag}: unknown field")
 
 
-def test_a_registered_quirk_is_accepted() -> None:
+def test_a_quirks_section_is_rejected() -> None:
+    # A provider quirk is adapter code. The registry is gone, so a definition
+    # cannot name one.
     document = copy.deepcopy(INFERENCE)
     document["quirks"] = ["anthropic-tool-blocks"]
 
-    assert _load(document).definition.quirks == ("anthropic-tool-blocks",)
+    _rejects(document, "quirks")
 
 
 # -- fields and substitutions ---------------------------------------------

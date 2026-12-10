@@ -130,7 +130,6 @@ Top level:
 | `version` | yes | Integration version, quoted string. |
 | `adapter` | yes | Registered adapter id. The loader fails on an unknown id. |
 | `legacySettings` | no | Settings group kept for compatibility. Its enablement flag and adapter tuning apply; its address, display name and locality apply only when the operator set them, so the definition stays the default. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
-| `quirks` | no | List of registered quirk ids layered on the adapter. |
 | `protocol` | yes | `rest`, `sse` or `none`. |
 | `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. |
 | `auth` | yes | `schemes` (closed list) and `fields`. |
@@ -143,9 +142,6 @@ Capability object:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Stable name used by callers. |
-| `streaming` | no | The capability can stream. |
-| `tools` | no | The capability accepts tool definitions. |
-| `structured_output` | no | The capability accepts a response schema. |
 | `method` | no | HTTP method the adapter sends. It appears with `path`. |
 | `path` | no | Wire path, relative to `endpoint.default`. A leading `/`, a scheme and `..` are refused. |
 | `returns` | no | Provider fields the adapter maps into the contract. |
@@ -251,12 +247,11 @@ against one contract; **provider code** handles what the contract cannot
 express.
 
 A new provider on a supported contract needs a definition, a README and no
-code. A new protocol needs one adapter. A provider with a real quirk names a
-registered quirk next to the adapter, for example `adapter: openai-compatible`
-with `quirks: [anthropic-tool-blocks]`; the quirk handler is code, and the
-loader fails on an unknown quirk id. It does not accept a whole second adapter
-for one difference, which would duplicate the adapter. There is no "best
-effort" fallback, because a silent fallback hides lost data.
+code. A new protocol needs one adapter. A provider with a real quirk handles it
+in the adapter; a definition cannot name a quirk, and the loader refuses the
+field. The adapter does not fork into a whole second adapter for one difference,
+which would duplicate it. There is no "best effort" fallback, because a silent
+fallback hides lost data.
 
 One adapter can serve several providers when the difference is data. Colibri,
 OpenAI and LM Studio all speak the chat contract, so they share
@@ -412,6 +407,10 @@ Versioning:
   still carries `limits` now fails at load with the file and field named; delete
   the section. Timeouts are adapter tuning in the settings group, such as
   `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`.
+- `schemaVersion` also stays `1` after the capability flags `streaming`, `tools`
+  and `structured_output`, and the `quirks` list, were removed. No runtime code
+  read them, so no working definition relied on them. An override that still
+  carries one fails at load with the file and field named; delete the field.
 - `version` covers the integration.
 - The content hash covers the file bytes. Results that depend on a provider
   record the hash, as music and sfx results record their sheet and plan hashes.
@@ -422,7 +421,7 @@ Versioning:
   `version` is a conflict until one is removed.
 
 Errors name the file, the field and the rule. For example:
-`integrations/inference/openai-compatible/integration.yaml: capabilities[1].tool_calls: unknown field (did you mean 'tools'?)`.
+`integrations/inference/openai-compatible/integration.yaml: capabilities[1].streaming: unknown field`.
 
 ## 7. Security
 
@@ -462,7 +461,7 @@ auth:
     - {name: api_key, secret: true, required: true}
     - {name: base_url, secret: false, required: false, default: https://api.openai.com/v1}
 capabilities:
-  - {id: chat, streaming: true, tools: true, structured_output: true}
+  - {id: chat}
   - {id: list_models}
 unsupported:
   - feature: video_generation
@@ -535,10 +534,10 @@ Declarative definitions stop at these points. Each one needs code:
   adapter; it must not describe a parser grammar.
 - **Binary media handling.** Uploads, polling jobs and asset downloads are code.
 - **Provider quirks.** Tool-call dialects, error bodies and empty-content rules
-  need code. Name a registered quirk next to the adapter, as §4 says. Do not
-  grow the YAML, and do not add a second adapter for one difference: a wire fact
-  that a setting can express (a field name, a status meaning, a per-model
-  pattern) is a setting, not an adapter.
+  need code. Handle them in the adapter; a definition cannot name a quirk, and
+  the loader refuses the field. Do not grow the YAML, and do not add a second
+  adapter for one difference: a wire fact that a setting can express (a field
+  name, a status meaning, a per-model pattern) is a setting, not an adapter.
 - **Discovery.** SSDP, mDNS, device matching and fuzzy app-name lookup are code.
 - **Cost, rate and timeout rules.** Keep them in code until a second provider
   shows the same shape twice. Adapter tuning such as
@@ -580,23 +579,25 @@ current code force now, before a second case exists. Each entry names the case
 and the decision, plus an assumption or a reopen condition where one exists. A
 later provider can reopen any decision with a case that breaks it.
 
-### 12.1 Capability states
+### 12.1 Capability advertisement
 
-Observation. The `openai` definition declares `tools` and `structured_output` for the
-integration, not for each model. The adapter claims both for every chat model,
-and the stub tests assert that claim. No live model has rejected one yet. Before
-its first model list, the provider advertises no capabilities at all.
+Observation. The definition used to declare `streaming`, `tools` and
+`structured_output` for a capability. Nothing read those flags: the adapter
+advertises what its own contract can send, gated by settings and by model data.
+The flags were removed; a definition names a capability id and, where the
+adapter needs one, its route.
 
-Decision. Two states stay. A capability flag is a claim about the adapter and
-the definition: `true` means the adapter can send the feature, and a missing
-flag means it cannot. "Unknown" is not a third YAML state. Model-level
-differences are model data, not definition data; §12.2 covers them.
+Decision. The adapter is the only owner of capability advertisement. A
+definition cannot claim a feature the adapter does not support, because it
+cannot name the flag at all. Model-level differences are model data, not
+definition data; §12.2 covers them.
 
 Assumption. A model that rejects a declared feature returns its own error, and
 the caller sees it. The service does not retry with the feature removed.
 
 Reopen when. One model's support changes at run time for the same provider and
-model id, for example by plan or region, so a boolean cannot describe it.
+model id, for example by plan or region, so the adapter's static claim cannot
+describe it.
 
 ### 12.2 Models and model metadata
 
