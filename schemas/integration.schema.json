@@ -372,6 +372,19 @@
       "title": "Kind",
       "type": "string"
     },
+    "legacySettings": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Legacy settings group"
+    },
     "limits": {
       "anyOf": [
         {

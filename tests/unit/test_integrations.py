@@ -325,6 +325,20 @@ def test_an_unknown_adapter_is_rejected() -> None:
     )
 
 
+def test_a_media_definition_may_not_name_a_settings_group() -> None:
+    document = copy.deepcopy(MEDIA)
+    document["legacySettings"] = "openai"
+
+    # Only an inference definition registers a provider, so the field would be
+    # inert on a media file. The loader refuses it instead.
+    _rejects(
+        document,
+        "legacySettings",
+        "integration 'openai-images'",
+        "only an inference definition",
+    )
+
+
 def test_a_kind_that_disagrees_with_the_adapter_is_rejected() -> None:
     document = copy.deepcopy(INFERENCE)
     document["adapter"] = "media-rest"
@@ -511,8 +525,8 @@ def test_a_settings_owned_field_with_required_false_is_accepted() -> None:
 
 
 def test_a_required_base_url_is_still_accepted() -> None:
-    # An id whose settings group holds no address can genuinely lack one, so the
-    # flag is enforced; registration proves the refusal below.
+    # A definition whose named settings group holds no address can genuinely
+    # lack one, so the flag is enforced; registration proves the refusal below.
     document = copy.deepcopy(INFERENCE)
     document["auth"]["fields"] = [
         field for field in document["auth"]["fields"] if field["name"] != "base_url"

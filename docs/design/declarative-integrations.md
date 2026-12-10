@@ -129,6 +129,7 @@ Top level:
 | `description` | yes | One sentence. |
 | `version` | yes | Integration version, quoted string. |
 | `adapter` | yes | Registered adapter id. The loader fails on an unknown id. |
+| `legacySettings` | no | Settings group that supplies `enabled`, the address, the key, the display name and the locality. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
 | `quirks` | no | List of registered quirk ids layered on the adapter. |
 | `protocol` | yes | `rest`, `sse` or `none`. |
 | `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. |
@@ -166,19 +167,20 @@ gap at work instead.
 
 Two exemptions keep a supported deployment legal. A loopback endpoint supplies a
 required `api_key`, because the adapter sends no key to a server on this machine.
-A `base_url` or `api_key` the id's settings group holds also counts as supplied.
+A `base_url` or `api_key` the definition's named settings group holds also
+counts as supplied.
 
 `required` is refused where nothing could enforce it. The loader rejects
 `required: true` on `display_name` and `locality`: the definition always supplies
 one (the definition's `name` or the group's `display_name` fills the first, and
-the endpoint or the id's settings group fills the second), so the flag could never
+the endpoint or the named settings group fills the second), so the flag could never
 fail. It also rejects the flag on any name the adapter's settings model owns, such
 as `verify_tls` or `request_timeout_seconds`: the model always holds a value, so
 the flag could never fail there either. `base_url` and `api_key` keep the flag,
-because an id whose settings group supplies neither can still lack one: such an
-id is refused at startup with the variable to set, and a remote endpoint with no
-key stops its definition. A group that always supplies one makes the flag inert;
-that belongs to the id-to-group change (#303). The loader also rejects `required: true` on a `kind: media`
+because a definition whose named settings group supplies neither can still lack
+one: such an id is refused at startup with the variable to set, and a remote
+endpoint with no key stops its definition. A group that always supplies one
+makes the flag inert. The loader also rejects `required: true` on a `kind: media`
 definition, because no media definition is registered yet, so nothing would check
 it; a media adapter that enforces the flag can lift that rule. A media file that
 already carries the flag must set it to false, because the loader stops on the
@@ -362,21 +364,28 @@ Each enabled `kind: inference` definition registers one provider at startup:
   read from the process environment, not from the `.env` file, and are not stored
   in the runtime configuration store. An unset value falls back to the definition.
 
-A definition id that already has a legacy settings group (`colibri`, `openai`)
-keeps that group, so existing deployments and adapter tuning behave as
+A shipped definition that names a legacy settings group (`legacySettings:
+colibri`) keeps that group, so existing deployments and adapter tuning behave as
 before; the generic block overrides the values above that the adapter uses. An
-in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
+override definition may not name one, and an unknown name is a startup error
+naming the definition and the field.
+An in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
 it has no address and no key. A new definition is disabled until its `__ENABLED`
 is true.
 
 The catalog is the only registration path: a provider that no definition names
-is never built. The two shipped ids (`colibri`, `openai`) keep
-their own settings group as a compatibility source for enabled, address,
-display name and locality, so an existing `INFERENCE_COLIBRI_ENABLED=true`
-deployment behaves as before; the `INFERENCE_INTEGRATIONS_<ID>__*` block
-overrides any of them. Which of those values a group supplies is a four-row
-data table, not a branch per id, and a definition with a new id does not use
-it. Removing the table is a deployment migration, not a cleanup.
+is never built. The shipped `colibri` and `openai` definitions name their
+settings group as a compatibility source for enabled, address, display name and
+locality, so an existing `INFERENCE_COLIBRI_ENABLED=true` deployment behaves as
+before; the `INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of them. Which
+of those values a group supplies is a small table keyed by group name, not by
+definition id, so no Python module switches on an id. Removing the table is a
+deployment migration, not a cleanup.
+
+An override that replaces a shipped definition replaces its `legacySettings`
+too, so it no longer reads that settings group. Set values with
+`INFERENCE_INTEGRATIONS_<ID>__*` instead; the loader refuses a group name in an
+override.
 
 An unknown adapter fails the loader. A known adapter with no factory is a
 startup warning and is skipped. A factory that raises is logged and skipped, so
@@ -711,7 +720,7 @@ A secret auth field may not carry any default, reference or literal; the
 loader already refuses one. A reference may not name a secret setting either,
 so `settings.openai.api_key` is refused: a resolved value is never a secret.
 Secrets keep their existing path, the `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
-block or the legacy settings group.
+block or the definition's named settings group.
 
 ### 13.3 Precedence
 

@@ -5,6 +5,7 @@ name: Colibri
 description: The external Colibri (coli serve) inference engine, over the shared HTTP adapter.
 version: "1.0"
 adapter: openai-compatible
+legacySettings: colibri
 protocol: sse
 endpoint:
   default: http://127.0.0.1:8000
