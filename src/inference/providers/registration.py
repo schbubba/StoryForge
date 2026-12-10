@@ -37,8 +37,9 @@ from ..configuration.settings import (
 )
 from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
+from ..integrations.adapters import ADAPTER_SETTINGS
 from ..integrations.definition import IntegrationDefinition
-from ..integrations.loader import IntegrationCatalog
+from ..integrations.loader import ENFORCEABLE_REQUIRED_FIELDS, IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from .airllm import AirLLMProvider
@@ -268,10 +269,13 @@ def _check_required_fields(
 
     - A required ``api_key`` is satisfied on a loopback endpoint, because the
       adapter sends no key to a server on this machine.
-    - A field counts as supplied when a channel holds it, even when the adapter
-      then leaves its value empty. A definition that can start without one of
-      its settings marks it optional and reports the gap at work, which is what
-      the shipped AirLLM definition does with its model catalogue.
+    - A field counts as supplied when the definition resolves it or the
+      override block sets it, even when the adapter then leaves its value
+      empty. A definition that can start without one of its settings marks it
+      optional and reports the gap at work, which is what the shipped AirLLM
+      definition does with its model catalogue. A field the adapter's settings
+      group owns is never required: the loader refuses the flag, because the
+      group always holds a value.
     """
     if not config.enabled:
         return
@@ -295,11 +299,13 @@ def _check_required_fields(
 def _supplied(name: str, config: ProviderConfig) -> bool:
     """Whether any channel holds a value for one required field.
 
-    Three channels can supply a declared field, and this is the only place that
+    Two channels can supply a required field, and this is the only place that
     knows them: a value the definition resolves (a default or a ``${...}``
-    reference), a value the ``INFERENCE_INTEGRATIONS_<ID>__*`` block supplies,
-    and a setting the adapter's own group holds. Reading all three is what stops
-    the check from refusing a field an operator has already set.
+    reference), and a value the ``INFERENCE_INTEGRATIONS_<ID>__*`` block
+    supplies. Reading both is what stops the check from refusing a field an
+    operator has already set. Any other name cannot be required: the loader
+    refuses the flag on a field the adapter's settings group owns, because the
+    group always holds a value.
     """
     if config.resolved is not None and name in config.resolved.values:
         return True
@@ -312,16 +318,16 @@ def _supplied(name: str, config: ProviderConfig) -> bool:
         )
     if name == "base_url":
         return config.base_url is not None
-    # `display_name` and `locality` cannot be required: the loader refuses the
-    # flag on them because a definition always supplies a value.
-    settings_model = ADAPTER_SETTINGS.get(config.adapter)
-    return settings_model is not None and name in settings_model.model_fields
+    # `display_name` and `locality` cannot be required, because a definition
+    # always supplies a value; every other name the settings group owns cannot
+    # be required either, and the loader refuses the flag on it.
+    return False
 
 
 #: Fields the ``INFERENCE_INTEGRATIONS_<ID>__*`` block can actually set, limited
-#: to the ones a definition can still be missing (the loader refuses `required`
-#: on `display_name` and `locality`).
-_SETTABLE_FIELDS = frozenset({"api_key", "base_url"})
+#: to the ones a definition can still be missing. It is the loader's own set, so
+#: the two rules cannot drift.
+_SETTABLE_FIELDS = ENFORCEABLE_REQUIRED_FIELDS
 
 
 def _advice(
@@ -520,15 +526,6 @@ def build_airllm(config: ProviderConfig, settings: ServiceSettings) -> Inference
         provider_id=config.definition_id,
         display_name=config.display_name,
     )
-
-
-#: Adapter id -> the settings model its definition's references feed.
-ADAPTER_SETTINGS: Mapping[str, type[BaseModel]] = MappingProxyType(
-    {
-        "airllm": AirLLMSettings,
-        "openai-compatible": OpenAISettings,
-    }
-)
 
 
 #: Adapter id -> the code that builds its provider. A new definition that names

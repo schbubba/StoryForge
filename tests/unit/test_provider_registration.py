@@ -18,7 +18,12 @@ from inference.contracts import HealthReport, HealthStatus, InferenceRequest
 from inference.contracts.capabilities import ProviderCapabilities
 from inference.contracts.exceptions import ConfigurationError
 from inference.contracts.models import Locality, ModelInfo
-from inference.integrations import KNOWN_ADAPTERS, load_catalog, shipped_catalog
+from inference.integrations import (
+    KNOWN_ADAPTERS,
+    IntegrationLoadError,
+    load_catalog,
+    shipped_catalog,
+)
 from inference.providers.base import InferenceProvider
 from inference.providers.registration import resolve_provider_configs
 from inference.services.provider_discovery import ProviderDiscoveryService
@@ -479,7 +484,8 @@ def test_the_airllm_definition_starts_with_no_models():
     }
 
     # The catalogue is optional on purpose: no models starts the service and
-    # reports degraded, so `required` never covers it.
+    # reports degraded. The loader would refuse `required` on it, because the
+    # settings group always holds a field.
     assert [field.name for field in airllm.definition.config if field.required] == []
     assert configs["airllm"].enabled is True
 
@@ -517,21 +523,18 @@ def test_a_disabled_definition_is_not_asked_for_a_required_config_field(tmp_path
     assert configs[0].enabled is False
 
 
-def test_a_required_config_field_the_adapter_owns_counts_as_supplied(tmp_path: Path):
+def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path):
     document = _in_process_definition("emptymodels")
     document["config"] = [{"name": "models", "required": True}]
-    catalog = _catalog(tmp_path, document)
 
-    configs = resolve_provider_configs(
-        ServiceSettings(_env_file=None),
-        catalog,
-        environ={"INFERENCE_INTEGRATIONS_EMPTYMODELS__ENABLED": "true"},
-    )
+    # The adapter's settings group always holds the field, so the flag could
+    # never fail. The loader refuses it, and registration never sees it.
+    with pytest.raises(IntegrationLoadError) as caught:
+        _catalog(tmp_path, document)
 
-    # The adapter's settings group holds the field, so an empty catalogue is its
-    # own business: the definition starts and reports the gap at work.
-    assert [config.definition_id for config in configs] == ["emptymodels"]
-    assert configs[0].enabled is True
+    assert "config[0].required" in str(caught.value)
+    assert "'models'" in str(caught.value)
+    assert "airllm" in str(caught.value)
 
 
 def test_the_generic_block_enables_the_openai_definition():

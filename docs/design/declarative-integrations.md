@@ -162,27 +162,30 @@ key; a secret belongs under `auth.fields`.
 `required` means the same in both lists: the definition needs the field to start.
 Registration refuses an enabled definition whose required field has no value, with
 the definition, the field and the way to supply it named; a disabled definition is
-never asked. A field counts as supplied when a channel holds it, even when the
-adapter then holds an empty value; a definition that can start without a setting
-marks it optional and reports the gap at work instead.
+never asked. A field counts as supplied when the definition resolves it or the
+override block sets it, even when the adapter then holds an empty value; a
+definition that can start without a setting marks it optional and reports the
+gap at work instead.
 
 Two exemptions keep a supported deployment legal. A loopback endpoint supplies a
 required `api_key`, because the adapter sends no key to a server on this machine.
-A field the adapter's settings group holds counts as supplied even when its value
-is empty.
+A `base_url` or `api_key` the id's settings group holds also counts as supplied.
 
 `required` is refused where nothing could enforce it. The loader rejects
 `required: true` on `display_name` and `locality`: the definition always supplies
 one (the definition's `name` or the group's `display_name` fills the first, and
 the endpoint or the id's settings group fills the second), so the flag could never
-fail. `base_url` and `api_key` keep the flag, because both can be missing: an id
-whose settings group holds no address is refused at startup with the variable to
-set, and a remote endpoint with no key stops its definition. The loader also
-rejects `required: true` on a `kind: media` definition, because no media
-definition is registered yet, so nothing would check it; a media adapter that
-enforces the flag can lift that rule. A media file that already carries the flag
-must set it to false, because the loader stops on the first bad definition and
-with it the whole start.
+fail. It also rejects the flag on any name the adapter's settings model owns, such
+as `verify_tls` or `request_timeout_seconds`: the model always holds a value, so
+the flag could never fail there either. `base_url` and `api_key` keep the flag,
+because an id whose settings group supplies neither can still lack one: such an
+id is refused at startup with the variable to set, and a remote endpoint with no
+key stops its definition. A group that always supplies one makes the flag inert;
+that belongs to the id-to-group change (#303). The loader also rejects `required: true` on a `kind: media`
+definition, because no media definition is registered yet, so nothing would check
+it; a media adapter that enforces the flag can lift that rule. A media file that
+already carries the flag must set it to false, because the loader stops on the
+first bad definition and with it the whole start.
 
 An HTTP adapter sends three routes: `chat` (`POST`), `list_models` (`GET`) and
 `health` (`GET`). The loader refuses a definition that names such an adapter and
@@ -383,9 +386,11 @@ one bad provider cannot stop the service. Media definitions do not register
 inference providers in this step.
 
 Registration enforces `required` as §3 states: for auth and config fields alike,
-with the loopback `api_key` and the adapter-owned field as the two exemptions. The
-shipped AirLLM definition marks `models` optional, so the service starts with no
-models and reports degraded, which is the behaviour it had before this rule.
+with the loopback `api_key` and a `base_url` or `api_key` the group holds as the
+two exemptions. A field the adapter's settings model owns is never asked, because
+the loader refuses `required` on it. The shipped AirLLM definition marks `models`
+optional, so the service starts with no models and reports degraded, which is the
+behaviour it had before this rule.
 
 Versioning:
 

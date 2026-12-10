@@ -336,13 +336,14 @@ Registration applies `required` to auth and config fields alike and refuses an
 enabled definition whose required field has no value, naming the definition, the
 field and the environment variable to set when the
 `INFERENCE_INTEGRATIONS_<ID>__*` block carries that field. Section 3 of
-`docs/design/declarative-integrations.md` states the rule and its two exemptions:
-a loopback endpoint supplies a required `api_key`, and a field the adapter's
-settings group holds counts as supplied even when its value is empty. The loader
-refuses `required: true` where nothing could enforce it: on `display_name` and
-`locality`, which always hold a value, and on a `kind: media` definition, which is
-not registered yet. `base_url` and `api_key` keep the flag because either can be
-missing.
+`docs/design/declarative-integrations.md` states the rule and its exemptions: a
+loopback endpoint supplies a required `api_key`, and a `base_url` or `api_key`
+held by the id's settings group also counts as supplied. The loader refuses
+`required: true` where nothing could enforce it: on `display_name`, `locality`
+and any name the adapter's settings model owns (for example `verify_tls`), which
+always hold a value, and on a `kind: media` definition, which is not registered
+yet. `base_url` and `api_key` keep the flag because an id whose settings group
+supplies neither can still lack one.
 
 The shipped AirLLM definition marks `models` optional, so a start with no models
 is legal and reports degraded instead of failing. An enabled `openai` definition

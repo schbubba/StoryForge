@@ -24,7 +24,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
@@ -52,6 +52,10 @@ class AdapterSpec:
     #: Capability ids the adapter needs a method and path for. A definition that
     #: omits one cannot start: the adapter would have no route to send.
     routes: frozenset[str] = frozenset()
+    #: The settings model the adapter reads its own tuning from. A field the
+    #: model already owns always has a value, so `required` on its name would
+    #: never fail; the loader refuses the flag there.
+    settings_group: type[BaseModel] | None = None
 
 
 @dataclass(frozen=True)
@@ -292,7 +296,7 @@ def _check_rules(
     _check_adapter(definition, source=source, adapters=adapters)
     _check_auth(definition, source)
     _check_fields(definition, source)
-    _check_required(definition, source)
+    _check_required(definition, source=source, adapters=adapters)
     _check_secret_names(definition, source)
     _check_references(definition, source)
     _check_capabilities(definition, source)
@@ -377,20 +381,38 @@ def _check_fields(definition: IntegrationDefinition, source: str) -> None:
 #: on either could never fail.
 _ALWAYS_SUPPLIED = frozenset({"display_name", "locality"})
 
+#: Names registration still checks even when an adapter's settings model owns
+#: them. An id whose group holds no address can lack `base_url`, and a remote
+#: endpoint can lack `api_key`, so both flags can fail. A group that always
+#: supplies one makes its flag inert, which the id-to-group change owns (#303).
+ENFORCEABLE_REQUIRED_FIELDS = frozenset({"base_url", "api_key"})
 
-def _check_required(definition: IntegrationDefinition, source: str) -> None:
+
+def _check_required(
+    definition: IntegrationDefinition,
+    *,
+    source: str,
+    adapters: Mapping[str, AdapterSpec],
+) -> None:
     """Refuse `required` where nothing could enforce it.
 
     `required` means "needed to start", and registration checks it against the
     values a definition and its channels hold. The two names above always hold
-    a value, so a flag on either would be a lie. `base_url` and `api_key` keep
-    the flag because both can be missing: an id whose settings group holds no
-    address is refused at startup with the variable to set, and a remote
-    endpoint with no key stops the definition.
+    a value, so a flag on either would be a lie. A field the adapter's settings
+    model owns always holds a value too, so a flag on one of those names is
+    refused. `base_url` and `api_key` keep the flag because both can be missing:
+    an id whose settings group holds no address is refused at startup with the
+    variable to set, and a remote endpoint with no key stops the definition.
 
     A media definition is not registered, so none of its required fields is
     checked. The flag is refused there until a media adapter enforces it.
     """
+    spec = adapters.get(definition.adapter)
+    group_fields = (
+        frozenset(spec.settings_group.model_fields)
+        if spec is not None and spec.settings_group is not None
+        else frozenset()
+    )
     for section, fields in (
         ("auth.fields", definition.auth.fields),
         ("config", definition.config),
@@ -418,6 +440,19 @@ def _check_required(definition: IntegrationDefinition, source: str) -> None:
                         f"'{field.name}' always has a value from the definition "
                         "or its settings group, so 'required: true' cannot fail; "
                         "remove it"
+                    ),
+                )
+            if (
+                field.name in group_fields
+                and field.name not in ENFORCEABLE_REQUIRED_FIELDS
+            ):
+                raise IntegrationLoadError(
+                    source,
+                    f"{section}[{index}].required",
+                    (
+                        f"'{field.name}' always has a value from adapter "
+                        f"'{definition.adapter}' settings, so 'required: true' "
+                        "cannot fail; remove it"
                     ),
                 )
 

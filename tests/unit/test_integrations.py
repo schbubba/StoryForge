@@ -443,6 +443,73 @@ def test_required_is_refused_on_a_common_auth_field() -> None:
     _rejects(document, "auth.fields[2].required", "'display_name'", "cannot fail")
 
 
+def _shipped_openai() -> dict:
+    """The real definition, so the rule reads the real adapter settings table."""
+    path = ROOT / "integrations" / "inference" / "openai" / "integration.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _load_shipped(document: dict):
+    return load_text(
+        yaml.safe_dump(document),
+        source="integrations/inference/openai/integration.yaml",
+        adapters=KNOWN_ADAPTERS,
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["verify_tls", "request_timeout_seconds", "max_concurrency"]
+)
+def test_required_is_refused_on_a_field_the_adapter_settings_group_owns(
+    name: str,
+) -> None:
+    # The settings model always holds a value, so the flag could never fail.
+    document = _shipped_openai()
+    document["config"] = [{"name": name, "required": True}]
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        _load_shipped(document)
+
+    message = str(caught.value)
+    assert "config[0].required" in message, message
+    assert f"'{name}'" in message, message
+    assert "openai-compatible" in message, message
+    assert "cannot fail" in message, message
+
+
+def test_required_is_refused_on_a_settings_owned_auth_field() -> None:
+    document = _shipped_openai()
+    document["auth"]["fields"].append(
+        {"name": "request_timeout_seconds", "secret": False, "required": True}
+    )
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        _load_shipped(document)
+
+    message = str(caught.value)
+    assert "auth.fields[1].required" in message, message
+    assert "'request_timeout_seconds'" in message, message
+    assert "cannot fail" in message, message
+
+
+def test_a_required_field_the_settings_group_does_not_own_is_accepted() -> None:
+    document = _shipped_openai()
+    document["config"] = [{"name": "deployment", "required": True}]
+
+    loaded = _load_shipped(document)
+
+    assert loaded.definition.config[0].required is True
+
+
+def test_a_settings_owned_field_with_required_false_is_accepted() -> None:
+    document = _shipped_openai()
+    document["config"] = [{"name": "verify_tls", "required": False}]
+
+    loaded = _load_shipped(document)
+
+    assert loaded.definition.config[0].required is False
+
+
 def test_a_required_base_url_is_still_accepted() -> None:
     # An id whose settings group holds no address can genuinely lack one, so the
     # flag is enforced; registration proves the refusal below.
