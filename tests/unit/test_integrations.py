@@ -82,7 +82,6 @@ INFERENCE = {
         {"id": "chat", "streaming": True, "tools": True, "structured_output": True},
         {"id": "list_models"},
     ],
-    "limits": {"timeoutSeconds": 120},
     "unsupported": [
         {
             "feature": "video_generation",
@@ -116,7 +115,6 @@ MEDIA = {
             "returns": ["data"],
         }
     ],
-    "limits": {"timeoutSeconds": 300},
 }
 
 
@@ -706,11 +704,29 @@ def test_an_id_that_is_not_path_safe_is_rejected() -> None:
     _rejects(document, "id", "must match")
 
 
-def test_limits_must_be_positive() -> None:
+def test_a_limits_section_is_rejected_as_unknown() -> None:
+    # Limits were accepted but never applied. Their removal is the contract:
+    # a definition cannot declare a bound the runtime ignores.
     document = copy.deepcopy(INFERENCE)
-    document["limits"] = {"timeoutSeconds": 0}
+    document["limits"] = {"timeoutSeconds": 5}
 
-    _rejects(document, "limits.timeoutSeconds", "must be greater than 0")
+    _rejects(document, "limits")
+
+
+def test_a_definition_that_still_declares_limits_fails_a_directory_load(
+    tmp_path: Path,
+) -> None:
+    # The startup path reads a directory, not one text document, so the real
+    # operator entry point must refuse the removed field too.
+    document = copy.deepcopy(INFERENCE)
+    document["limits"] = {"timeoutSeconds": 5}
+    _write(tmp_path, "inference", "openai-compatible", document)
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_directory(tmp_path, adapters=ADAPTERS)
+
+    assert "limits" in str(caught.value)
+    assert DEFINITION_FILE_NAME in str(caught.value)
 
 
 def test_an_auth_scheme_outside_the_closed_list_is_rejected() -> None:

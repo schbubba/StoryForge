@@ -115,14 +115,6 @@ class Capability(_Strict):
     returns: tuple[str, ...] = ()
 
 
-class Limits(_Strict):
-    """Bounds the adapter enforces."""
-
-    timeoutSeconds: int | None = Field(default=None, gt=0)
-    maxPayloadBytes: int | None = Field(default=None, gt=0)
-    requestsPerMinute: int | None = Field(default=None, gt=0)
-
-
 class UnsupportedFeature(_Strict):
     """A real provider feature this integration does not carry."""
 
@@ -155,5 +147,4 @@ class IntegrationDefinition(_Strict):
     auth: Auth
     capabilities: tuple[Capability, ...] = Field(min_length=1)
     config: tuple[ConfigField, ...] = ()
-    limits: Limits | None = None
     unsupported: tuple[UnsupportedFeature, ...] = ()

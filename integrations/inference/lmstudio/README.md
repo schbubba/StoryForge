@@ -69,9 +69,9 @@ Adapter tuning, such as timeouts and model pattern filters, comes from
 | `list_models` | no | The models the LM Studio server currently serves. |
 | `health` | no | The health probe: the same route as the model list. |
 
-A request stops after 300 s (`timeoutSeconds`). Model listing and the health
-probe use shorter timeouts. Concurrent requests to this server are bounded by
-configuration, not by one engine slot.
+A request stops after 300 s (`INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`). Model
+listing and the health probe use shorter timeouts. Concurrent requests to this
+server are bounded by configuration, not by one engine slot.
 
 ## Behaviour and errors
 

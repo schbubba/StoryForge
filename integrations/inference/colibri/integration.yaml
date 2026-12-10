@@ -32,8 +32,6 @@ capabilities:
     path: v1/chat/completions
   - {id: list_models, method: GET, path: v1/models}
   - {id: health, method: GET, path: health}
-limits:
-  timeoutSeconds: 300
 unsupported:
   - {feature: model_loading, reason: Colibri owns its model process; the service cannot load or unload a model.}
   - {feature: json_schema, reason: Only json_object responses are verified; json_schema is rejected.}

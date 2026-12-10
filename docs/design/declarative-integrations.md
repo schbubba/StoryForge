@@ -136,7 +136,6 @@ Top level:
 | `auth` | yes | `schemes` (closed list) and `fields`. |
 | `capabilities` | yes | List of capability objects. |
 | `config` | no | Extra configuration fields. |
-| `limits` | no | Object: optional `timeoutSeconds`, `maxPayloadBytes`, `requestsPerMinute`. |
 | `unsupported` | no | List of `{feature, reason}` objects. |
 
 Capability object:
@@ -221,7 +220,7 @@ The README is the human record. It must cover:
 
 - what the integration supports, and what it does not;
 - required settings and which ones are secret;
-- the capabilities it exposes and their limits;
+- the capabilities it exposes;
 - known provider quirks and error behaviour;
 - one worked example.
 
@@ -408,6 +407,11 @@ Versioning:
 
 - `schemaVersion` covers the file format. The loader reads supported versions
   only, and names the file that needs a newer schema.
+- `schemaVersion` stays `1` after `limits` was removed. The field was accepted
+  but never applied, so no working definition relied on it. A definition that
+  still carries `limits` now fails at load with the file and field named; delete
+  the section. Timeouts are adapter tuning in the settings group, such as
+  `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`.
 - `version` covers the integration.
 - The content hash covers the file bytes. Results that depend on a provider
   record the hash, as music and sfx results record their sheet and plan hashes.
@@ -460,8 +464,6 @@ auth:
 capabilities:
   - {id: chat, streaming: true, tools: true, structured_output: true}
   - {id: list_models}
-limits:
-  timeoutSeconds: 120
 unsupported:
   - feature: video_generation
     reason: The chat contract has no video request.
@@ -498,8 +500,6 @@ capabilities:
     method: POST
     path: images/generations
     returns: [data]
-limits:
-  timeoutSeconds: 300
 ```
 
 This is the case the acceptance criteria ask for: a non-inference integration
@@ -540,8 +540,10 @@ Declarative definitions stop at these points. Each one needs code:
   that a setting can express (a field name, a status meaning, a per-model
   pattern) is a setting, not an adapter.
 - **Discovery.** SSDP, mDNS, device matching and fuzzy app-name lookup are code.
-- **Cost and rate rules.** Keep them in code until a second provider shows the
-  same shape twice.
+- **Cost, rate and timeout rules.** Keep them in code until a second provider
+  shows the same shape twice. Adapter tuning such as
+  `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` stays in the settings group, not in
+  the definition.
 
 The rule: if a field would need an expression, a loop or a branch, it is code,
 not YAML.

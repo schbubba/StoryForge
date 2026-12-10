@@ -24,8 +24,6 @@ capabilities:
   - {id: list_models, method: GET, path: models}
   # The model list is the health probe for this contract.
   - {id: health, method: GET, path: models}
-limits:
-  timeoutSeconds: 300
 unsupported:
   - {feature: developer_role, reason: The shared contract has no developer role; use the system role.}
   - {feature: streaming_tool_calls, reason: The service refuses stream and tools together; tool calls work in a non-streaming request.}
