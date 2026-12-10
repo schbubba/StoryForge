@@ -431,6 +431,19 @@ remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 
 `GET /v1/admin/config` redacts `airllm.hf_token`, `colibri.api_key` and
 `openai.api_key` as `********`.
+
+The same response carries `integrations`: one read-only entry per inference
+definition, with the definition id, the adapter, the display name, whether it is
+enabled, its base URL, whether a key is set, and its locality. These values come
+from the definition and the environment, so `PUT /v1/admin/config` does not take
+them; each entry says `api_key_set`, never the key itself.
+
+The integration entries are the values resolved at startup. A changed
+`INFERENCE_INTEGRATIONS_*` variable needs a restart, and neither the entries nor
+`restart_required` notice the change before then. `integrations` is `null` when the
+process was started with explicit providers instead of the catalog, because no
+definition settings were resolved; an empty list is therefore never a stand-in for
+"not known here".
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
 every level, so sending one provider setting leaves its siblings and its stored secret
 alone. `null` clears an optional setting. An unknown key inside a provider section, a
@@ -727,7 +740,7 @@ and ReDoc at `/v1/redoc`.
 | POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
-| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted |
+| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus the read-only settings of every inference definition |
 | PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |

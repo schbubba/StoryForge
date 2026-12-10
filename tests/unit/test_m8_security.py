@@ -902,6 +902,58 @@ def test_a_stored_document_the_api_schema_rejects_is_an_invalid_request(tmp_path
     assert response.json()["error"]["details"]["setting"] == "service_name"
 
 
+def test_the_admin_config_shows_each_definition_and_never_a_key(
+    tmp_path, monkeypatch
+):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    _, token = keys.create(name="test", scopes=(ApiScope.ADMIN,))
+    settings = _secure_settings(tmp_path)
+    config.save(with_config_version(runtime_document(settings)))
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__ENABLED", "true")
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__API_KEY", "sk-definition-secret")
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_COLIBRI__ENABLED", "true")
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_AIRLLM__ENABLED", "false")
+    # No providers are injected, so the app registers them from the catalog.
+    app = create_app(settings, config_store=config, api_keys=keys)
+
+    with TestClient(app) as client:
+        body = client.get("/v1/admin/config", headers=_auth(token)).json()
+        rejected = client.put(
+            "/v1/admin/config", headers=_auth(token), json={"integrations": []}
+        )
+
+    integrations = {entry["definition_id"]: entry for entry in body["integrations"]}
+    # Every inference definition is listed, not only the enabled ones.
+    assert {"airllm", "colibri", "openai", "lmstudio"} <= set(integrations)
+    assert integrations["openai"]["enabled"] is True
+    assert integrations["openai"]["adapter"] == "openai-compatible"
+    assert integrations["openai"]["display_name"] == "OpenAI"
+    assert integrations["openai"]["locality"] == "cloud"
+    assert integrations["openai"]["base_url"] == "https://api.openai.com/v1"
+    assert integrations["openai"]["api_key_set"] is True
+    assert integrations["colibri"]["enabled"] is True
+    # A disabled definition is still part of the report, with its state.
+    assert integrations["airllm"]["enabled"] is False
+    # The value is never returned, only the fact that one is set.
+    assert "sk-definition-secret" not in str(body)
+    # Read-only: the section is not in the writable document.
+    assert "integrations" not in body["config"]
+    assert rejected.status_code == 422
+
+
+def test_the_admin_config_says_when_no_definition_was_resolved(tmp_path):
+    # Injected providers bypass the catalog, so there are no definition settings
+    # to report. Null says so; an empty list would look like "no definitions".
+    client, token, _, _ = _admin_client(tmp_path)
+
+    with client:
+        body = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert body["integrations"] is None
+
+
 def test_an_unchanged_round_trip_leaves_no_restart_pending(tmp_path):
     client, token, _, _ = _admin_client(tmp_path)
 

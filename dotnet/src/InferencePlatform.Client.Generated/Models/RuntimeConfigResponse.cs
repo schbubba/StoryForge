@@ -20,6 +20,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public global::InferencePlatform.Generated.Models.RuntimeConfig Config { get; set; }
 #endif
+        /// <summary>The integrations property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.IntegrationConfigView>? Integrations { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.IntegrationConfigView> Integrations { get; set; }
+#endif
         /// <summary>The redacted_fields property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -56,6 +64,7 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "config", n => { Config = n.GetObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig>(global::InferencePlatform.Generated.Models.RuntimeConfig.CreateFromDiscriminatorValue); } },
+                { "integrations", n => { Integrations = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.IntegrationConfigView>(global::InferencePlatform.Generated.Models.IntegrationConfigView.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "redacted_fields", n => { RedactedFields = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "restart_required", n => { RestartRequired = n.GetBoolValue(); } },
             };
@@ -68,6 +77,7 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig>("config", Config);
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.IntegrationConfigView>("integrations", Integrations);
             writer.WriteCollectionOfPrimitiveValues<string>("redacted_fields", RedactedFields);
             writer.WriteBoolValue("restart_required", RestartRequired);
         }

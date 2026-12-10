@@ -26,6 +26,7 @@ from ..providers.base import InferenceProvider
 from ..providers.registration import (
     ADAPTER_FACTORIES,
     AdapterFactory,
+    ProviderConfig,
     resolve_provider_configs,
 )
 
@@ -50,6 +51,18 @@ class ProviderDiscoveryService:
         self._clock = health_clock
         self._health_cache: dict[str, tuple[float, HealthReport]] = {}
         self._health_inflight: dict[str, asyncio.Task[HealthReport]] = {}
+        self._configs: list[ProviderConfig] = []
+        self._resolved = False
+
+    @property
+    def configs(self) -> list[ProviderConfig] | None:
+        """The definition settings from the last build, disabled ones included.
+
+        An operator needs to see a definition the environment switched off, so
+        the disabled ones stay here even though they build no provider. None
+        means no catalog was resolved, so no definition settings exist to show.
+        """
+        return list(self._configs) if self._resolved else None
 
     def build(
         self,
@@ -73,9 +86,10 @@ class ProviderDiscoveryService:
         self, catalog: IntegrationCatalog, environ: Mapping[str, str] | None
     ) -> list[InferenceProvider]:
         providers: list[InferenceProvider] = []
-        for config in resolve_provider_configs(
-            self._settings, catalog, environ=environ
-        ):
+        configs = resolve_provider_configs(self._settings, catalog, environ=environ)
+        self._configs = list(configs)
+        self._resolved = True
+        for config in configs:
             if not config.enabled:
                 logger.info(
                     "Integration provider disabled by configuration",

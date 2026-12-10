@@ -46,6 +46,7 @@ from .schemas import (
     ApiKeyCreateResponse,
     ApiKeyListResponse,
     ApiKeyView,
+    IntegrationConfigView,
     ModelListResponse,
     PrincipalResponse,
     ProviderHealthEntry,
@@ -548,10 +549,16 @@ async def get_admin_config(
     store = _require_config_store(container)
     document = _updated_document(container, store.load(), {})
     redacted, redacted_fields = redact_runtime_document(document)
+    configs = container.discovery.configs
     return RuntimeConfigResponse(
         config=_config_view(redacted),
         redacted_fields=redacted_fields,
         restart_required=document != runtime_document(container.settings),
+        integrations=(
+            None
+            if configs is None
+            else [IntegrationConfigView.from_config(definition) for definition in configs]
+        ),
     )
 
 
