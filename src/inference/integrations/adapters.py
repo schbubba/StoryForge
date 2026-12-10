@@ -19,7 +19,7 @@ from ..configuration.settings import OpenAISettings
 from .loader import AdapterSpec
 from .routes import HTTP_ROUTES
 
-#: Adapter id -> the kind, protocols, quirks and settings model it accepts.
+#: Adapter id -> the kind, protocols, routes and settings model it accepts.
 KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
     {
         # OpenAI-compatible HTTP with server-sent events for streaming. A

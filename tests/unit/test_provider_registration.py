@@ -53,7 +53,7 @@ def _definition(
         "endpoint": {"default": endpoint, "configurable": True, "local": local},
         "auth": {"schemes": ["none"]},
         "capabilities": [
-            {"id": "chat", "streaming": True, "method": "POST", "path": "chat/completions"},
+            {"id": "chat", "method": "POST", "path": "chat/completions"},
             {"id": "list_models", "method": "GET", "path": "models"},
             {"id": "health", "method": "GET", "path": "models"},
         ],
@@ -79,7 +79,7 @@ def _in_process_definition(definition_id: str = "local-engine") -> dict:
         "adapter": "in-process",
         "protocol": "none",
         "auth": {"schemes": ["none"]},
-        "capabilities": [{"id": "chat", "streaming": True}],
+        "capabilities": [{"id": "chat"}],
     }
 
 

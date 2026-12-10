@@ -98,9 +98,6 @@ class Capability(_Strict):
             "each one with a method and a path."
         ),
     )
-    streaming: bool = False
-    tools: bool = False
-    structured_output: bool = False
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None = Field(
         default=None,
         description="The HTTP method the adapter sends. It appears with 'path'.",
@@ -140,7 +137,6 @@ class IntegrationDefinition(_Strict):
         title="Legacy settings group",
         pattern=r"^[a-z][a-z0-9_]*$",
     )
-    quirks: tuple[str, ...] = ()
     protocol: Literal["rest", "sse", "none"]
     #: Required unless the protocol is ``none``: an in-process engine has none.
     endpoint: Endpoint | None = None

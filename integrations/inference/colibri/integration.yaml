@@ -25,9 +25,6 @@ config:
   - {name: logprob_capable_models, required: false}
 capabilities:
   - id: chat
-    streaming: true
-    tools: true
-    structured_output: true
     method: POST
     path: v1/chat/completions
   - {id: list_models, method: GET, path: v1/models}

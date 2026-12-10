@@ -44,12 +44,11 @@ class AdapterSpec:
     """What the loader must know about an adapter before it accepts a definition.
 
     An adapter is code, so it registers its own spec. The loader fails on any
-    definition that names an adapter, a protocol or a quirk that is not here.
+    definition that names an adapter or a protocol that is not here.
     """
 
     kind: str
     protocols: frozenset[str]
-    quirks: frozenset[str] = frozenset()
     #: Capability ids the adapter needs a method and path for. A definition that
     #: omits one cannot start: the adapter would have no route to send.
     routes: frozenset[str] = frozenset()
@@ -348,14 +347,6 @@ def _check_adapter(
                 f"'{definition.protocol}'; it supports: {supported}"
             ),
         )
-    for index, quirk in enumerate(definition.quirks):
-        if quirk not in spec.quirks:
-            registered = ", ".join(sorted(spec.quirks)) or "none"
-            raise IntegrationLoadError(
-                source,
-                f"quirks[{index}]",
-                f"unknown quirk '{quirk}'; registered: {registered}",
-            )
 
 
 def _check_settings_group(definition: IntegrationDefinition, source: str) -> None:

@@ -44,7 +44,7 @@ def _document(definition_id: str = "colibri", **changes) -> dict:
         "endpoint": {"default": "http://127.0.0.1:8000", "local": True},
         "auth": {"schemes": ["none"]},
         "capabilities": [
-            {"id": "chat", "streaming": True, "method": "POST", "path": "v1/chat/completions"},
+            {"id": "chat", "method": "POST", "path": "v1/chat/completions"},
             {"id": "list_models", "method": "GET", "path": "v1/models"},
             {"id": "health", "method": "GET", "path": "health"},
         ],

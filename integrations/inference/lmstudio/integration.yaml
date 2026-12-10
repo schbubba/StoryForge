@@ -14,9 +14,6 @@ auth:
   schemes: [none]
 capabilities:
   - id: chat
-    streaming: true
-    tools: true
-    structured_output: true
     method: POST
     path: chat/completions
   - {id: list_models, method: GET, path: models}
