@@ -159,6 +159,21 @@ A single value form is `{name: api_key, secret: true, required: true}`.
 `config` field: `name`, `required` (bool), and optional `default`. No `secret`
 key; a secret belongs under `auth.fields`.
 
+`required` means the same in both lists: the definition needs the field to start.
+Registration refuses an enabled definition whose required field has no value, with
+the definition, the field and the way to supply it named; a disabled definition is
+never asked. A field counts as supplied when a channel holds it, even when the
+adapter then holds an empty value; a definition that can start without a setting
+marks it optional and reports the gap at work instead.
+
+Two exemptions keep a supported deployment legal. A loopback endpoint supplies a
+required `api_key`, because the adapter sends no key to a server on this machine.
+The four common values `base_url`, `api_key`, `display_name` and `locality` are
+supplied by the definition, the legacy group or the override block, so a `config`
+entry with one of those names takes its value the same way; an author who needs a
+value no channel can supply names it something else, and registration refuses the
+definition at startup when nothing holds it.
+
 Terms, used only this way:
 
 - **Configuration field**: a value the user sets at runtime. It is declared, and
@@ -332,13 +347,12 @@ it. Removing the table is a deployment migration, not a cleanup.
 An unknown adapter fails the loader. A known adapter with no factory is a
 startup warning and is skipped. A factory that raises is logged and skipped, so
 one bad provider cannot stop the service. Media definitions do not register
-inference providers in this step. Registration enforces `required` for auth
-fields: an enabled definition whose required credential has no value stops
-startup with the definition and field named, and a loopback endpoint satisfies a
-required `api_key` because the adapter sends none. A required config field is a
-warning when neither the definition nor the adapter's settings group can supply
-it; a value the adapter owns, such as AirLLM's `models`, stays the adapter's
-business and may start empty.
+inference providers in this step.
+
+Registration enforces `required` as §3 states: for auth and config fields alike,
+with the loopback `api_key` and the adapter-owned field as the two exemptions. The
+shipped AirLLM definition marks `models` optional, so the service starts with no
+models and reports degraded, which is the behaviour it had before this rule.
 
 Versioning:
 

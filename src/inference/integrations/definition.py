@@ -37,7 +37,13 @@ class AuthField(_Strict):
 
     name: Annotated[str, Field(pattern=FIELD_NAME)]
     secret: bool
-    required: bool = False
+    required: bool = Field(
+        default=False,
+        description=(
+            "Needed to start. An enabled definition whose required field has no "
+            "value stops startup, with the definition and the field named."
+        ),
+    )
     default: str | None = None
 
 
@@ -54,7 +60,13 @@ class ConfigField(_Strict):
     """A non-secret value the user sets at run time."""
 
     name: Annotated[str, Field(pattern=FIELD_NAME)]
-    required: bool = False
+    required: bool = Field(
+        default=False,
+        description=(
+            "Needed to start, as for an auth field. Mark it false when the "
+            "definition can start without the value and report the gap at work."
+        ),
+    )
     default: str | int | float | bool | None = None
 
 
