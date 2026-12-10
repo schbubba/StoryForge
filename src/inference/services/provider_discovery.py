@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from ..configuration.settings import ServiceSettings
 from ..contracts.capabilities import ProviderCapabilities
+from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import (
     HealthReport,
     HealthStatus,
@@ -21,10 +22,7 @@ from ..contracts.models import (
 )
 from ..integrations.loader import IntegrationCatalog
 from ..monitoring.logging import get_logger
-from ..providers.airllm import create_airllm_provider
 from ..providers.base import InferenceProvider
-from ..providers.colibri import create_colibri_provider
-from ..providers.openai_compatible import create_openai_provider
 from ..providers.registration import (
     ADAPTER_FACTORIES,
     AdapterFactory,
@@ -33,28 +31,16 @@ from ..providers.registration import (
 
 logger = get_logger(__name__)
 
-ProviderFactory = Callable[[ServiceSettings], InferenceProvider | None]
-
-DEFAULT_FACTORIES: Mapping[str, ProviderFactory] = {
-    "airllm": create_airllm_provider,
-    "colibri": create_colibri_provider,
-    "openai": create_openai_provider,
-}
-
 
 class ProviderDiscoveryService:
     def __init__(
         self,
         settings: ServiceSettings,
         *,
-        factories: Mapping[str, ProviderFactory] | None = None,
         adapter_factories: Mapping[str, AdapterFactory] | None = None,
         health_clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._settings = settings
-        self._factories: dict[str, ProviderFactory] = dict(
-            DEFAULT_FACTORIES if factories is None else factories
-        )
         self._adapter_factories: dict[str, AdapterFactory] = dict(
             ADAPTER_FACTORIES
             if adapter_factories is None
@@ -65,39 +51,23 @@ class ProviderDiscoveryService:
         self._health_cache: dict[str, tuple[float, HealthReport]] = {}
         self._health_inflight: dict[str, asyncio.Task[HealthReport]] = {}
 
-    @property
-    def factories(self) -> Mapping[str, ProviderFactory]:
-        return dict(self._factories)
-
     def build(
         self,
-        catalog: IntegrationCatalog | None = None,
+        catalog: IntegrationCatalog | None,
         *,
         environ: Mapping[str, str] | None = None,
     ) -> list[InferenceProvider]:
         """Instantiate the enabled providers, isolating failures.
 
-        With a catalog, one provider is built per enabled inference definition
-        through its adapter. Without one, the legacy fixed table is used, which
-        keeps tests and embedding callers working unchanged.
+        One provider is built per enabled inference definition through its
+        adapter. There is no second path: a provider that is not in the catalog
+        does not exist, and the catalog is validated before this runs.
         """
         if catalog is None:
-            return self._build_legacy()
+            raise ConfigurationError(
+                "No integration catalog was loaded; providers cannot be registered"
+            )
         return self._build_from_catalog(catalog, environ)
-
-    def _build_legacy(self) -> list[InferenceProvider]:
-        providers: list[InferenceProvider] = []
-        for provider_id, factory in self._factories.items():
-            try:
-                provider = factory(self._settings)
-            except Exception:  # noqa: BLE001 - a bad provider must not stop the service
-                logger.exception(
-                    "Provider could not be constructed", extra={"provider_id": provider_id}
-                )
-                continue
-            if provider is not None:
-                providers.append(provider)
-        return providers
 
     def _build_from_catalog(
         self, catalog: IntegrationCatalog, environ: Mapping[str, str] | None

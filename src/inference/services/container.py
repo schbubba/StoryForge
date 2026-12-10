@@ -92,7 +92,11 @@ async def build_container(
     registry = ProviderRegistry()
     discovery = ProviderDiscoveryService(settings)
 
-    resolved = list(providers) if providers is not None else discovery.build(catalog)
+    # A caller that passes no explicit providers is registered from the catalog;
+    # discovery refuses a missing one, so that rule has one owner.
+    resolved = (
+        list(providers) if providers is not None else discovery.build(catalog)
+    )
     for provider in resolved:
         registry.register(provider)
     await registry.startup_all()

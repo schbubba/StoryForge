@@ -23,7 +23,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from concurrent.futures import Future, InvalidStateError
 
-from ...configuration.settings import AirLLMModelConfig, AirLLMSettings, ServiceSettings
+from ...configuration.settings import AirLLMModelConfig, AirLLMSettings
 from ...contracts.capabilities import (
     Capability,
     ModelCapabilities,
@@ -741,10 +741,3 @@ class AirLLMProvider(InferenceProvider):
 
     def resources(self) -> ResourceInfo | None:
         return self._client.resources()
-
-
-def create_airllm_provider(settings: ServiceSettings) -> AirLLMProvider | None:
-    if not settings.airllm.enabled:
-        logger.info("AirLLM provider disabled by configuration")
-        return None
-    return AirLLMProvider(settings.airllm)

@@ -922,6 +922,15 @@ No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an
 OpenAI-compatible server such as LM Studio.
 
+The catalog is the only registration path. A provider that no definition names
+is never built. The shipped ids `airllm`, `colibri` and `openai` keep their own
+settings group as a compatibility source for enabled, address, display name and
+locality, so an existing `INFERENCE_AIRLLM_ENABLED=true` deployment behaves as
+before; the `INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of those
+values. That group is a four-row data table in `providers/registration.py`, not
+a second registration path, and a definition that names a new id does not use
+it.
+
 ### A value that differs between machines
 
 A definition may point at a deployment value instead of hard-coding it. Two

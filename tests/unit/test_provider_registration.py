@@ -250,16 +250,60 @@ def test_existing_definitions_keep_their_settings_group():
     assert configs["openai"].locality is Locality.CLOUD
 
 
-def test_the_catalog_builds_the_same_legacy_providers():
+def test_registration_refuses_a_missing_catalog():
+    discovery = ProviderDiscoveryService(ServiceSettings(_env_file=None))
+
+    with pytest.raises(ConfigurationError) as caught:
+        discovery.build(None)
+
+    assert "catalog" in str(caught.value)
+
+
+def test_the_shipped_catalog_registers_airllm_and_colibri():
     settings = ServiceSettings(_env_file=None)
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
-    legacy = ProviderDiscoveryService(settings).build()
-    from_catalog = ProviderDiscoveryService(settings).build(catalog, environ={})
+    providers = ProviderDiscoveryService(settings).build(catalog, environ={})
 
-    assert [provider.provider_id for provider in legacy] == ["airllm", "colibri"]
-    assert [provider.provider_id for provider in from_catalog] == [
-        provider.provider_id for provider in legacy
+    assert [provider.provider_id for provider in providers] == ["airllm", "colibri"]
+
+
+def test_a_disabled_legacy_group_removes_its_provider():
+    settings = ServiceSettings(_env_file=None, airllm={"enabled": False})
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    providers = ProviderDiscoveryService(settings).build(catalog, environ={})
+
+    assert [provider.provider_id for provider in providers] == ["colibri"]
+
+
+def test_the_generic_block_can_disable_a_legacy_provider():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    providers = ProviderDiscoveryService(settings).build(
+        catalog, environ={"INFERENCE_INTEGRATIONS_AIRLLM__ENABLED": "false"}
+    )
+
+    assert [provider.provider_id for provider in providers] == ["colibri"]
+
+
+def test_the_generic_block_enables_the_openai_definition():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    providers = ProviderDiscoveryService(settings).build(
+        catalog,
+        environ={
+            "INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true",
+            "INFERENCE_INTEGRATIONS_OPENAI__API_KEY": "sk-test",
+        },
+    )
+
+    assert [provider.provider_id for provider in providers] == [
+        "airllm",
+        "colibri",
+        "openai",
     ]
 
 

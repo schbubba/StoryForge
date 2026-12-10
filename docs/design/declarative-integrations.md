@@ -317,6 +317,15 @@ in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, becaus
 it has no address and no key. A new definition is disabled until its `__ENABLED`
 is true.
 
+The catalog is the only registration path: a provider that no definition names
+is never built. The three shipped ids (`airllm`, `colibri`, `openai`) keep
+their own settings group as a compatibility source for enabled, address,
+display name and locality, so an existing `INFERENCE_AIRLLM_ENABLED=true`
+deployment behaves as before; the `INFERENCE_INTEGRATIONS_<ID>__*` block
+overrides any of them. Which of those values a group supplies is a four-row
+data table, not a branch per id, and a definition with a new id does not use
+it. Removing the table is a deployment migration, not a cleanup.
+
 An unknown adapter fails the loader. A known adapter with no factory is a
 startup warning and is skipped. A factory that raises is logged and skipped, so
 one bad provider cannot stop the service. Media definitions do not register
