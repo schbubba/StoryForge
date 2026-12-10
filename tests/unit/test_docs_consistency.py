@@ -64,6 +64,16 @@ def test_docs_describe_the_authentication_that_exists() -> None:
     ], "\n".join(allowed)
 
 
+def test_the_required_rule_matches_the_loader() -> None:
+    text = (ROOT / "docs" / "inference-service.md").read_text(encoding="utf-8")
+
+    # The old exemption described a rule the loader now refuses: a setting the
+    # adapter's settings model owns cannot carry a meaningful `required` flag.
+    assert "settings group holds counts as supplied" not in text
+    assert "any name the adapter's settings model owns" in text
+    assert "for example `verify_tls`" in text
+
+
 def test_the_two_m8_milestones_are_numbered() -> None:
     assert "milestone #8" in TOOLS.read_text(encoding="utf-8").splitlines()[0]
     assert "milestone #9" in SECURITY.read_text(encoding="utf-8").splitlines()[0]
