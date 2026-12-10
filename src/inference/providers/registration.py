@@ -23,6 +23,7 @@ from pydantic import BaseModel, SecretStr, ValidationError
 
 from ..configuration.settings import (
     INTEGRATION_ENV_PREFIX,
+    INTEGRATION_PATH_ENV,
     AirLLMSettings,
     ColibriSettings,
     IntegrationOverride,
@@ -153,6 +154,9 @@ def _check_environment_names(
         for loaded in catalog.entries.values()
     )
     for name in environ:
+        if name == INTEGRATION_PATH_ENV:
+            # Startup reads this one as the override directory.
+            continue
         if name.startswith(INTEGRATION_ENV_PREFIX) and not name.startswith(known):
             raise ConfigurationError(
                 f"Unknown integration setting '{name}'",

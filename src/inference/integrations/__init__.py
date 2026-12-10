@@ -17,7 +17,12 @@ from .loader import (
     load_file,
     load_text,
 )
-from .paths import ShippedCatalogMissing, shipped_catalog
+from .paths import (
+    ShippedCatalogMissing,
+    default_override_catalog,
+    override_catalog_for,
+    shipped_catalog,
+)
 from .references import Reference, ReferenceSyntaxError
 from .resolver import ResolvedIntegration, ResolvedValue, resolve_integration
 from .validation import IntegrationLoadError
@@ -41,5 +46,7 @@ __all__ = [
     "load_text",
     "resolve_integration",
     "ShippedCatalogMissing",
+    "default_override_catalog",
+    "override_catalog_for",
     "shipped_catalog",
 ]

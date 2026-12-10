@@ -184,6 +184,10 @@ class IntegrationOverride(BaseModel):
 
 INTEGRATION_ENV_PREFIX = "INFERENCE_INTEGRATIONS_"
 
+#: The override directory shares the integration prefix but is not a
+#: per-definition block, so registration skips this exact name.
+INTEGRATION_PATH_ENV = f"{INTEGRATION_ENV_PREFIX}PATH"
+
 
 def integration_env_prefix(definition_id: str) -> str:
     """The environment prefix for one definition.
@@ -395,6 +399,10 @@ class ServiceSettings(BaseSettings):
     #: SQLite file holding runtime configuration and API keys. The parent
     #: directory is created on first use; an empty value disables the store.
     database_path: str = "data/inference.db"
+    #: Extra definition directory, read after the shipped catalog. Unset uses
+    #: the documented per-user location; a path names another directory; an
+    #: empty value reads no overrides at all.
+    integrations_path: str | None = None
     #: Opt-in request authentication. Off by default so existing loopback
     #: deployments keep working until an operator provisions a key.
     auth_enabled: bool = False

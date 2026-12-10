@@ -108,7 +108,10 @@ Install layout:
   `~/.config/storyforge/integrations` elsewhere) is read after the shipped
   directory. An override replaces a definition with the same `kind`, `id` and
   `version`. A different `version` is a separate entry and is reported as a
-  conflict until one is removed.
+  conflict until one is removed. `INFERENCE_INTEGRATIONS_PATH` names another
+  directory; unset uses the location above and an empty value reads none. The
+  path is startup topology: it is not stored in SQLite or shown by the admin
+  API.
 - The loader never writes to either directory.
 
 ## 3. One schema: YAML and Markdown

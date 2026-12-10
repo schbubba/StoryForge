@@ -17,10 +17,10 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
@@ -57,6 +57,10 @@ class LoadedIntegration:
     definition: IntegrationDefinition
     source: str
     digest: str
+    #: Which directory pass produced this entry. The loader knows, because it is
+    #: where a later pass replaces an earlier one, so startup never has to infer
+    #: it from file paths.
+    origin: Literal["shipped", "override"] = "shipped"
 
 
 @dataclass(frozen=True)
@@ -184,7 +188,7 @@ def load_catalog(
                         "remove one"
                     ),
                 )
-            entries[key] = loaded
+            entries[key] = replace(loaded, origin="override")
             replaced.add(key)
 
     return IntegrationCatalog(
