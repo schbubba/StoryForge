@@ -170,7 +170,7 @@ class IntegrationOverride(BaseModel):
             raise ValueError("base_url must be an absolute http:// or https:// URL")
         if "@" in parsed.netloc:
             raise ValueError("base_url must not contain credentials")
-        if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
+        if parsed.scheme == "http" and not is_loopback_host(parsed.hostname):
             raise ValueError("base_url must use https unless the host is loopback")
         return value
 
@@ -227,7 +227,7 @@ def read_integration_override(
         ) from exc
 
 
-def _is_loopback_host(host: str | None) -> bool:
+def is_loopback_host(host: str | None) -> bool:
     """True for a literal loopback address or ``localhost``.
 
     No name resolution happens during validation, so a name that could point
@@ -309,7 +309,7 @@ class OpenAISettings(BaseSettings):
             raise ValueError("base_url must start with http:// or https://")
         if not parsed.hostname or "@" in parsed.netloc:
             raise ValueError("base_url must be an absolute URL with a host")
-        if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
+        if parsed.scheme == "http" and not is_loopback_host(parsed.hostname):
             raise ValueError("base_url must use https unless the host is loopback")
         return value
 
@@ -327,7 +327,7 @@ class OpenAISettings(BaseSettings):
 
         This decides whether a key is required, not the reported locality.
         """
-        return _is_loopback_host(urlsplit(self.base_url).hostname)
+        return is_loopback_host(urlsplit(self.base_url).hostname)
 
     @property
     def configured(self) -> bool:

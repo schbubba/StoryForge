@@ -317,9 +317,20 @@ in-process definition has no endpoint, so it rejects `__BASE_URL`, `__API_KEY`
 and `__LOCALITY`. A new definition is disabled until its `__ENABLED` is true. A
 definition whose adapter has no factory is skipped with a warning. A factory
 that fails is logged and skipped. The block is not stored in the runtime
-configuration store and is not part of the configuration API. Registration does
-not enforce `auth.fields[].required`; a provider without its key reports
-unhealthy and sends no request.
+configuration store and is not part of the configuration API.
+
+Registration enforces `required` for credentials. An enabled definition whose
+required auth field has no value stops startup with the definition and the field
+named, and names the environment variable to set when the field is one the
+`INFERENCE_INTEGRATIONS_<ID>__*` block carries; a field no channel can supply
+says so instead of naming a variable that cannot exist. A disabled definition is
+never asked. A required `api_key` is satisfied when the endpoint is loopback,
+because the adapter sends no key to a server on this machine.
+
+A required config field is a warning, not an error, and only when no channel can
+supply it. A value the adapter's settings group owns stays the adapter's
+business: the shipped AirLLM definition marks `models` required, and the service
+starts without models and reports degraded rather than refusing to start.
 
 The shipped `lmstudio` definition is ready to enable: set
 `INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true`. Its endpoint defaults to

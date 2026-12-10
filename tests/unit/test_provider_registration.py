@@ -8,6 +8,7 @@ their legacy settings group.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -286,6 +287,173 @@ def test_the_generic_block_can_disable_a_legacy_provider():
     )
 
     assert [provider.provider_id for provider in providers] == ["colibri"]
+
+
+def test_an_enabled_provider_without_its_required_key_stops_registration():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            settings,
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true"},
+        )
+
+    # The failure must name the definition and the field to set, at startup.
+    message = str(caught.value)
+    assert "'openai'" in message
+    assert "'api_key'" in message
+    assert "INFERENCE_INTEGRATIONS_OPENAI__API_KEY" in message
+    assert caught.value.details["field"] == "api_key"
+
+
+def test_a_loopback_endpoint_needs_no_key_for_a_required_api_key():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            settings,
+            catalog,
+            environ={
+                "INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true",
+                "INFERENCE_INTEGRATIONS_OPENAI__BASE_URL": "http://127.0.0.1:1234/v1",
+            },
+        )
+    }
+
+    # The adapter's own rule: a server on this machine sends no key.
+    assert configs["openai"].enabled is True
+    assert configs["openai"].api_key is None
+
+
+def test_a_required_auth_field_set_through_the_override_block_is_supplied(
+    tmp_path: Path,
+):
+    document = _definition("probe", endpoint="https://example.test/v1", local=False)
+    # No endpoint or default can fill this one, so only the block can.
+    document["auth"] = {
+        "schemes": ["bearer"],
+        "fields": [{"name": "display_name", "secret": False, "required": True}],
+    }
+    catalog = _catalog(tmp_path, document)
+
+    configs = resolve_provider_configs(
+        ServiceSettings(_env_file=None),
+        catalog,
+        environ={
+            "INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true",
+            "INFERENCE_INTEGRATIONS_PROBE__DISPLAY_NAME": "Probe gateway",
+        },
+    )
+
+    # The block is one of the channels that supplies a field, so this must not
+    # be refused with advice to set the variable it already set.
+    assert [config.display_name for config in configs] == ["Probe gateway"]
+
+
+def test_the_advice_points_at_the_variable_the_operator_can_set(
+    tmp_path: Path,
+):
+    document = _definition("probe", endpoint="https://example.test/v1", local=False)
+    document["auth"] = {
+        "schemes": ["bearer"],
+        "fields": [
+            {"name": "token", "secret": True, "required": True},
+            {"name": "api_key", "secret": True, "required": True},
+        ],
+    }
+    catalog = _catalog(tmp_path, document)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true"},
+        )
+
+    # One of the two is settable, so the remedy must name that one.
+    assert "INFERENCE_INTEGRATIONS_PROBE__API_KEY" in str(caught.value)
+    assert caught.value.details["field"] == "api_key"
+
+
+def test_a_required_auth_field_with_no_channel_names_no_variable(
+    tmp_path: Path,
+):
+    document = _definition("probe", endpoint="https://example.test/v1", local=False)
+    document["auth"] = {
+        "schemes": ["bearer"],
+        "fields": [{"name": "token", "secret": True, "required": True}],
+    }
+    catalog = _catalog(tmp_path, document)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true"},
+        )
+
+    # The override block has no such setting, so the message must not suggest it.
+    assert "'token'" in str(caught.value)
+    assert "INFERENCE_INTEGRATIONS_PROBE__TOKEN" not in str(caught.value)
+    assert "has no setting for it" in str(caught.value)
+
+
+def test_a_disabled_provider_is_not_asked_for_its_key():
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    assert configs["openai"].enabled is False
+
+
+def test_the_airllm_models_requirement_stays_with_the_adapter(
+    caplog: pytest.LogCaptureFixture,
+):
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    with caplog.at_level(logging.WARNING, logger="inference.providers.registration"):
+        resolve_provider_configs(settings, catalog, environ={})
+
+    # AirLLM starts without models and reports degraded, so its required
+    # ``models`` field is not a startup complaint.
+    assert [
+        record
+        for record in caplog.records
+        if "airllm" in record.getMessage() and "models" in record.getMessage()
+    ] == []
+
+
+def test_a_required_config_field_nothing_can_supply_is_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    document = _definition("regionful")
+    document["config"] = [{"name": "region", "required": True}]
+    catalog = _catalog(tmp_path, document)
+
+    with caplog.at_level(logging.WARNING, logger="inference.providers.registration"):
+        configs = resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_REGIONFUL__ENABLED": "true"},
+        )
+
+    assert [config.definition_id for config in configs] == ["regionful"]
+    warnings = [
+        record
+        for record in caplog.records
+        if record.getMessage().startswith("Integration 'regionful' requires config")
+    ]
+    assert warnings
+    assert warnings[0].field == "region"
 
 
 def test_the_generic_block_enables_the_openai_definition():
