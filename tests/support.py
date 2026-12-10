@@ -18,6 +18,8 @@ def make_settings(**overrides) -> ServiceSettings:
     values: dict = {
         "airllm": AirLLMSettings(_env_file=None, enabled=False),
         "colibri": ColibriSettings(_env_file=None, enabled=False),
+        # A test run must not read the developer's own override directory.
+        "integrations_path": "",
         "model_cache_ttl_seconds": 0.0,
         "provider_health_cache_seconds": 0.0,
         "log_level": "WARNING",

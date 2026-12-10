@@ -11,6 +11,7 @@ import math
 import re
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -28,7 +29,13 @@ from .contracts.exceptions import ConfigurationError, InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
 from .contracts.version import CONTRACT_VERSION
-from .integrations import KNOWN_ADAPTERS, load_catalog, shipped_catalog
+from .integrations import (
+    KNOWN_ADAPTERS,
+    IntegrationCatalog,
+    default_override_catalog,
+    load_catalog,
+    shipped_catalog,
+)
 from .media import MediaEngine
 from .monitoring.logging import (
     bind_log_context,
@@ -72,6 +79,86 @@ def _require_authenticated_bind(settings: ServiceSettings) -> None:
             "environment_variable": "INFERENCE_AUTH_ENABLED",
         },
     )
+
+
+def _override_directory(settings: ServiceSettings) -> tuple[Path | None, bool]:
+    """The directory to read, and whether an operator named it.
+
+    Unset means the documented per-user location, so a file dropped there is
+    read without setting anything. An empty value means no overrides at all.
+    The second item separates a normal absence from a mistake: a default
+    directory that does not exist is every fresh install, while a configured
+    one that does not exist is worth saying out loud.
+    """
+    value = settings.integrations_path
+    if value is None:
+        return default_override_catalog().resolve(), False
+    value = value.strip()
+    if not value:
+        return None, False
+    # Resolve against the working directory once, so the log names the path the
+    # process actually read rather than a relative name that may mean another.
+    return Path(value).expanduser().resolve(), True
+
+
+def _load_catalog(settings: ServiceSettings) -> IntegrationCatalog:
+    """Load the shipped catalog, then the override directory.
+
+    The log line says what each directory contributed, because a definition an
+    operator placed outside the package is otherwise invisible: it changes the
+    catalog hash and the provider list and nothing else names it.
+    """
+    overrides, configured = _override_directory(settings)
+    if overrides is not None and not overrides.is_dir():
+        if overrides.exists():
+            if configured:
+                # A named path that is not a directory is an operator mistake.
+                raise ConfigurationError(
+                    f"The integration override path is not a directory: {overrides}",
+                    details={"setting": "integrations_path", "path": str(overrides)},
+                )
+            logger.warning(
+                "Integration override path is not a directory; reading none",
+                extra={"setting": "integrations_path", "path": str(overrides)},
+            )
+        elif configured:
+            logger.warning(
+                "Integration override directory does not exist; reading none",
+                extra={"setting": "integrations_path", "path": str(overrides)},
+            )
+        else:
+            logger.debug(
+                "No integration override directory; reading the shipped catalog only",
+                extra={"setting": "integrations_path", "path": str(overrides)},
+            )
+    shipped = shipped_catalog()
+    if overrides is not None and shipped.resolve().is_relative_to(overrides):
+        # Reading the shipped catalog again as if it were overrides would report
+        # every shipped definition as an override, which is never what is meant.
+        logger.warning(
+            "The integration override directory contains the shipped catalog; reading none",
+            extra={"setting": "integrations_path", "path": str(overrides)},
+        )
+        overrides = None
+    catalog = load_catalog(shipped, overrides, adapters=KNOWN_ADAPTERS)
+    from_overrides = sorted(
+        f"{kind}/{integration_id}"
+        for (kind, integration_id), entry in catalog.entries.items()
+        if entry.origin == "override"
+    )
+    named = f" ({', '.join(from_overrides)})" if from_overrides else ""
+    logger.info(
+        "Loaded the integration catalog: %d shipped, %d from the override directory%s",
+        len(catalog) - len(from_overrides),
+        len(from_overrides),
+        named,
+        extra={
+            "catalog_hash": catalog.digest,
+            "overrides": from_overrides,
+            "override_path": str(overrides) if overrides else None,
+        },
+    )
+    return catalog
 
 
 def _error_body(detail: ErrorDetail) -> dict:
@@ -180,12 +267,8 @@ def create_app(
         # catalog error. Then validate the catalog once, before any provider is
         # built, so a bad definition stops startup instead of a request later.
         _require_authenticated_bind(effective)
-        catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+        catalog = _load_catalog(effective)
         app.state.catalog = catalog
-        logger.info(
-            "Loaded the integration catalog",
-            extra={"catalog_hash": catalog.digest, "definitions": len(catalog)},
-        )
         auth: AuthService | None = None
         if effective.auth_enabled:
             if resolved_api_keys is None:

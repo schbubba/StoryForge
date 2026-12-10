@@ -31,6 +31,9 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         "database_path",
         "auth_enabled",
         "auth_bootstrap_token",
+        # The catalog is loaded once, before providers register, so this is
+        # startup topology like the bind address, not runtime configuration.
+        "integrations_path",
     }
 )
 

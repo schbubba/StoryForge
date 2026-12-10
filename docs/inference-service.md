@@ -229,6 +229,7 @@ Infrastructure values stay in the environment and are never stored:
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging. `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG` and `NOTSET` are accepted; `NOTSET` logs everything in Python and starts uvicorn at `debug` |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
+| `INFERENCE_INTEGRATIONS_PATH` | `%APPDATA%\StoryForge\integrations` on Windows, `~/.config/storyforge/integrations` elsewhere | Directory read after the shipped catalog, holding definitions an operator added or replaced; empty reads no overrides |
 
 The remaining settings below are persisted in SQLite. Changing one through the API
 requires a restart because providers are constructed during startup.
@@ -327,9 +328,32 @@ definition and its README live in `integrations/inference/lmstudio/`. Adapter
 tuning for it comes from `INFERENCE_OPENAI_*`.
 
 At startup the service loads the shipped integration catalog through
-`shipped_catalog()`, validates every definition, and registers the enabled
-inference providers. `/v1/health` reports its content hash as `catalog_hash`. A
-bad definition stops startup with the file and field named.
+`shipped_catalog()`, then the override directory named by
+`INFERENCE_INTEGRATIONS_PATH`, validates every definition, and registers the
+enabled inference providers. `/v1/health` reports the content hash of the merged
+catalog as `catalog_hash`, so an added or changed definition changes it. A bad
+definition stops startup with the file and field named.
+
+The override directory is optional. Unset uses the documented per-user
+location, so dropping a file there is enough; an empty value reads no overrides
+at all. The rest of the rule:
+
+- A missing default directory is silent. It means this installation has no
+  overrides.
+- A missing configured path is a warning, because someone asked for it.
+- A configured path that exists but is not a directory stops startup, with the
+  path named.
+- A path that contains the shipped catalog is a warning, and no overrides are
+  read. Re-reading the shipped files as overrides would report every shipped
+  definition as an override.
+
+The startup log line names the count from each directory and every definition
+read from the override, because nothing else in the service says where a
+definition was read from. The
+directory is environment-only: it is never stored in SQLite and never shown by
+`/v1/admin/config`. A definition there must name an adapter this build knows, so
+adding a provider reuses `airllm`, `colibri` or `openai-compatible`; a new
+adapter is code, not configuration.
 
 Provider health reports are cached briefly; concurrent callers still share a single
 in-flight probe when caching is disabled with `0`. Colibri health and model discovery
