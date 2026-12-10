@@ -284,6 +284,26 @@ def test_a_union_error_reports_the_field_without_the_branch_tag() -> None:
     assert ".dict" not in message
 
 
+def test_a_config_field_takes_a_list_of_literal_strings() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [
+        {"name": "excluded_model_patterns", "default": ["*embedding*", "*tts*"]}
+    ]
+
+    loaded = _load(document)
+
+    assert loaded.definition.config[0].default == ["*embedding*", "*tts*"]
+
+
+def test_a_config_list_default_holds_no_placeholders() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [
+        {"name": "excluded_model_patterns", "default": ["*{model}*"]}
+    ]
+
+    _rejects(document, "config[0].default", "literal strings")
+
+
 def test_a_list_field_given_a_mapping_says_list() -> None:
     document = copy.deepcopy(INFERENCE)
     document["capabilities"] = {"id": "chat"}

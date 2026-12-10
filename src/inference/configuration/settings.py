@@ -133,6 +133,20 @@ def is_loopback_host(host: str | None) -> bool:
         return False
 
 
+#: Settings the definition's ``config`` must supply. The adapter reads them as
+#: plain values, so an enabled definition that leaves one unset is refused at
+#: startup. The marker lives here, next to the fields that own it.
+DEFINITION_TUNING_FIELDS: frozenset[str] = frozenset(
+    {
+        "max_tokens_field",
+        "json_schema_supported",
+        "degraded_on_503",
+        "per_model_capabilities",
+        "excluded_model_patterns",
+    }
+)
+
+
 class OpenAISettings(BaseSettings):
     """A hosted or local OpenAI-compatible endpoint. Off by default."""
 
@@ -168,11 +182,11 @@ class OpenAISettings(BaseSettings):
     max_concurrency: int = Field(default=8, ge=1)
     #: Health probes must not inherit the long inference timeout.
     health_timeout_seconds: float = Field(default=10.0, gt=0)
-    #: Per-model capability gating. Off: every model behind this adapter speaks
-    #: the whole chat contract, which is what a hosted API offers. On: a model
-    #: claims the base set plus only the optional features its pattern matches,
-    #: which is what an engine with several builds needs.
-    per_model_capabilities: bool = False
+    #: Per-model capability gating. Unset means the definition's ``config``
+    #: supplies it. Off: every model behind this adapter speaks the whole chat
+    #: contract, which is what a hosted API offers. On: a model claims the base
+    #: set plus only the optional features its pattern matches.
+    per_model_capabilities: bool | None = None
     #: fnmatch patterns per optional feature, read only when
     #: ``per_model_capabilities`` is on.
     tool_capable_models: list[str] = Field(default_factory=list)
@@ -181,41 +195,22 @@ class OpenAISettings(BaseSettings):
     reasoning_capable_models: list[str] = Field(default_factory=list)
     logprob_capable_models: list[str] = Field(default_factory=list)
     message_name_capable_models: list[str] = Field(default_factory=list)
-    #: The request field that carries the output token cap. OpenAI moved to
-    #: ``max_completion_tokens``; an older compatible server keeps ``max_tokens``.
-    max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = (
-        "max_completion_tokens"
-    )
-    #: Whether a schema response format is verified. When false, a
-    #: ``json_schema`` request is refused instead of being sent.
-    json_schema_supported: bool = True
+    #: The request field that carries the output token cap. Unset means the
+    #: definition's ``config`` supplies it: OpenAI uses
+    #: ``max_completion_tokens``, an older compatible server uses ``max_tokens``.
+    max_tokens_field: Literal["max_completion_tokens", "max_tokens"] | None = None
+    #: Whether a schema response format is verified. Unset means the
+    #: definition's ``config`` supplies it. When false, a ``json_schema``
+    #: request is refused instead of being sent.
+    json_schema_supported: bool | None = None
     #: Whether a 503 on the health route means "between states" (degraded)
-    #: rather than "gone" (unhealthy).
-    degraded_on_503: bool = False
-    #: fnmatch patterns for catalogue entries that are not chat models. OpenAI's
-    #: model list includes embeddings, audio, image and moderation models, which
-    #: this chat contract cannot use.
-    excluded_model_patterns: list[str] = Field(
-        default_factory=lambda: [
-            "*embedding*",
-            "*moderation*",
-            "*whisper*",
-            "*transcribe*",
-            "*tts*",
-            "*dall-e*",
-            "*gpt-image*",
-            "*realtime*",
-            "*computer-use*",
-            "*sora*",
-            "*diarize*",
-            "*codex*",
-            "*deep-research*",
-            "*-pro",
-            "gpt-*instruct*",
-            "davinci*",
-            "babbage*",
-        ]
-    )
+    #: rather than "gone" (unhealthy). Unset means the definition's ``config``
+    #: supplies it.
+    degraded_on_503: bool | None = None
+    #: fnmatch patterns for catalogue entries that are not chat models. Unset
+    #: means the definition's ``config`` supplies the list; an operator who sets
+    #: it replaces that list.
+    excluded_model_patterns: list[str] | None = None
 
     @field_validator("base_url")
     @classmethod
@@ -270,10 +265,10 @@ class OpenAISettings(BaseSettings):
 class ColibriSettings(OpenAISettings):
     """Colibri's settings group: the shared HTTP adapter tuned for a local engine."""
 
-    # Every value overridden below is a fact about the engine, not a branch in
-    # the code: only some of its models carry the optional chat features, it
-    # caps output with ``max_tokens``, it does not verify a JSON schema, and a
-    # 503 from its health route means it is restarting.
+    # Only deployment tuning stays here: timeouts and concurrency. The values
+    # that describe the engine's wire contract - the token field, JSON schema,
+    # per-model gating, a 503 meaning and the model exclusions - live in the
+    # definition's ``config`` section, and an operator can override them here.
 
     model_config = SettingsConfigDict(
         env_prefix="INFERENCE_COLIBRI_",
@@ -292,16 +287,6 @@ class ColibriSettings(OpenAISettings):
     discovery_timeout_seconds: float = Field(default=5.0, gt=0)
     connect_timeout_seconds: float = Field(default=5.0, gt=0)
     max_concurrency: int = Field(default=1, ge=1)
-    #: The engine serves only the models it was started with, all of them chat
-    #: models, so nothing needs hiding.
-    excluded_model_patterns: list[str] = Field(default_factory=list)
-    #: Optional engine features are claimed per model, never globally: support
-    #: depends on the engine build and the model's chat template, and a wrong
-    #: claim turns into a request the engine silently ignores.
-    per_model_capabilities: bool = True
-    max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = "max_tokens"
-    json_schema_supported: bool = False
-    degraded_on_503: bool = True
 
     @field_validator("base_url")
     @classmethod

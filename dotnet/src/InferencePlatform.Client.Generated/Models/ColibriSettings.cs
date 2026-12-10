@@ -126,14 +126,10 @@ namespace InferencePlatform.Generated.Models
         {
             AdditionalData = new Dictionary<string, object>();
             ConnectTimeoutSeconds = 5.0;
-            DegradedOn503 = true;
             DiscoveryTimeoutSeconds = 5.0;
             Enabled = true;
             HealthTimeoutSeconds = 2.0;
-            JsonSchemaSupported = false;
             MaxConcurrency = 1;
-            MaxTokensField = global::InferencePlatform.Generated.Models.ColibriSettings_max_tokens_field.Max_tokens;
-            PerModelCapabilities = true;
             RequestTimeoutSeconds = 300.0;
             VerifyTls = true;
         }

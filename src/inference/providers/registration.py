@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType, UnionType
 from typing import TypeVar, Union, get_args, get_origin
 from urllib.parse import urlsplit
@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from ..configuration.settings import (
+    DEFINITION_TUNING_FIELDS,
     INTEGRATION_ENV_PREFIX,
     INTEGRATION_PATH_ENV,
     IntegrationOverride,
@@ -62,6 +63,9 @@ class ProviderConfig:
     #: The definition plus the values its ``${...}`` references resolved to.
     #: Kept out of the representation, so a resolved value cannot reach a log.
     resolved: ResolvedIntegration | None = field(default=None, repr=False)
+    #: The merged adapter settings, built once. The factory copies it and sets
+    #: the resolved identity, so the check and the provider cannot drift.
+    tuning: BaseModel | None = field(default=None, repr=False)
 
 
 AdapterFactory = Callable[[ProviderConfig, ServiceSettings], InferenceProvider | None]
@@ -235,6 +239,7 @@ def resolve_provider_configs(
         definition = loaded.definition
         resolved = resolve_integration(loaded, settings=settings, environ=source)
         _check_reference_values(definition, resolved)
+        _check_config_names(definition)
         group = _compatibility_defaults(settings, definition)
         defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
@@ -271,7 +276,8 @@ def resolve_provider_configs(
         )
         _reject_versioned_endpoint(definition, config)
         _check_required_fields(definition, config)
-        configs.append(config)
+        tuning = _check_definition_tuning(config, definition, settings)
+        configs.append(replace(config, tuning=tuning))
     return configs
 
 
@@ -427,24 +433,115 @@ def _api_key(config: ProviderConfig) -> str | None:
     return config.api_key.get_secret_value() if config.api_key else None
 
 
-def _reference_values(
+def _definition_values(
     config: ProviderConfig, model: type[BaseModel]
 ) -> dict[str, object]:
-    """The values a definition's references supply for a settings model.
+    """The values a definition's ``config`` supplies for a settings model.
 
-    Only a reference counts: a literal default is the definition's own opinion
-    and must not override a setting the operator already chose. A list-valued
-    setting is skipped, because a reference is a single value - a list syntax is
-    a separate decision.
+    Both a literal default and a resolved reference count. The caller has
+    already refused a name the adapter's settings model does not own.
     """
     if config.resolved is None:
         return {}
-    allowed = _scalar_fields(model)
-    return {
-        name: value
-        for name, value in config.resolved.reference_values().items()
-        if name in allowed
-    }
+    values: dict[str, object] = {}
+    for name, resolved in config.resolved.values.items():
+        if name not in model.model_fields:
+            continue
+        value = resolved.value
+        values[name] = list(value) if isinstance(value, tuple) else value
+    return values
+
+
+def _tuning_values(
+    config: ProviderConfig,
+    definition: IntegrationDefinition,
+    settings: ServiceSettings,
+    model: type[BaseModel],
+) -> dict[str, object]:
+    """Merge adapter tuning, lowest precedence first.
+
+    The settings group holds the deployment values and their defaults. An
+    operator value in the group is explicit and wins; otherwise the definition's
+    ``config`` value replaces the group default, so the definition is the one
+    owner of the shipped wire profile.
+    """
+    name = definition.legacySettings
+    group = getattr(settings, name) if name else None
+    if group is None:
+        # A group-less definition reads the adapter's environment prefix, as it
+        # did before the tuning moved. The admin document is scoped to a named
+        # group, so it must not tune a definition that names none.
+        group = model(_env_file=None)
+    values: dict[str, object] = group.model_dump()
+    explicit = group.model_fields_set
+    for key, value in _definition_values(config, model).items():
+        if key in explicit and values.get(key) is not None:
+            continue
+        values[key] = value
+    return values
+
+
+def _check_config_names(definition: IntegrationDefinition) -> None:
+    """Refuse a config field that no adapter setting consumes.
+
+    A registered inference adapter reads its settings model, so that model is
+    the only consumer a config field can have. This covers every config field,
+    with or without a default, and runs for a disabled definition too: a dead
+    declaration is a definition error, not a deployment choice.
+    """
+    if definition.adapter not in ADAPTER_SETTINGS:
+        return
+    name = definition.legacySettings
+    model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
+    for index, entry in enumerate(definition.config):
+        if entry.name in model.model_fields:
+            continue
+        raise ConfigurationError(
+            f"Integration '{definition.id}' sets config[{index}] "
+            f"'{entry.name}', and nothing consumes it: adapter "
+            f"'{definition.adapter}' has no setting with that name",
+            details={"definition": definition.id, "field": f"config[{index}].name"},
+        )
+
+
+def _check_definition_tuning(
+    config: ProviderConfig,
+    definition: IntegrationDefinition,
+    settings: ServiceSettings,
+) -> BaseModel | None:
+    """Build and validate the adapter settings, before any factory runs.
+
+    The check runs before any factory, so a bad value stops startup with the
+    definition and field named instead of making the provider disappear. It
+    also refuses a definition that would leave a required tuning value as None.
+    """
+    if config.resolved is None or definition.adapter not in ADAPTER_SETTINGS:
+        return None
+    name = definition.legacySettings
+    model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
+    try:
+        merged = model(_env_file=None, **_tuning_values(config, definition, settings, model))
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        location = ".".join(str(part) for part in error["loc"]) or "config"
+        raise ConfigurationError(
+            f"Integration '{definition.id}' has an unusable value for "
+            f"'{location}': {error['msg']}",
+            details={"definition": definition.id, "field": location},
+        ) from None
+    missing = sorted(
+        name
+        for name in DEFINITION_TUNING_FIELDS
+        if name in model.model_fields and getattr(merged, name) is None
+    )
+    if config.enabled and missing:
+        fields = ", ".join(f"'{field}'" for field in missing)
+        raise ConfigurationError(
+            f"Integration '{definition.id}' must set {fields} in its config; "
+            "the adapter reads them as tuning",
+            details={"definition": definition.id, "fields": missing},
+        )
+    return merged
 
 
 def _scalar_fields(model: type[BaseModel]) -> set[str]:
@@ -517,25 +614,29 @@ def build_openai_compatible(
 ) -> InferenceProvider:
     """Build the shared HTTP provider for any definition that names it.
 
-    The definition's settings group supplies the tuning (timeouts, the wire
-    profile, excluded patterns, concurrency); the common values are replaced
-    below. A definition with no group and no endpoint is left to the provider,
-    which reports it as unconfigured instead of vanishing from the catalogue.
+    The definition's ``config`` supplies the tuning (the wire profile, excluded
+    patterns); an operator value in the named settings group, or in the adapter
+    environment for a group-less definition, wins. Timeouts and concurrency stay
+    group defaults. A definition with no endpoint is left to the provider, which
+    reports it as unconfigured instead of vanishing from the catalogue.
     """
     definition = config.resolved.definition if config.resolved is not None else None
     name = definition.legacySettings if definition is not None else None
     model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
-    values = getattr(settings, name).model_dump() if name else {}
-    values.update(_reference_values(config, OpenAISettings))
-    values.update(
-        enabled=True,
-        base_url=config.base_url,
-        api_key=_api_key(config),
-        display_name=config.display_name,
-        locality=config.locality,
+    # A config from the resolver always carries its merged tuning. A caller
+    # that builds one by hand gets the environment model, with no second merge.
+    settings_values = config.tuning if config.tuning is not None else model(_env_file=None)
+    settings_values = settings_values.model_copy(
+        update={
+            "enabled": True,
+            "base_url": config.base_url,
+            "api_key": _api_key(config),
+            "display_name": config.display_name,
+            "locality": config.locality,
+        }
     )
     return OpenAICompatibleProvider(
-        model(_env_file=None, **values),
+        settings_values,
         provider_id=config.definition_id,
         routes=_routes(config),
     )

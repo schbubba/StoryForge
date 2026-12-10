@@ -24,6 +24,11 @@ def _colibri_settings(url: str) -> ColibriSettings:
         health_timeout_seconds=0.1,
         discovery_timeout_seconds=0.1,
         connect_timeout_seconds=0.1,
+        max_tokens_field="max_tokens",
+        json_schema_supported=False,
+        degraded_on_503=True,
+        per_model_capabilities=True,
+        excluded_model_patterns=[],
     )
 
 

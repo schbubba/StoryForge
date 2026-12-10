@@ -45,6 +45,13 @@ FAKE = {
         "local": True,
     },
     "auth": {"schemes": ["none"]},
+    "config": [
+        {"name": "max_tokens_field", "default": "max_completion_tokens"},
+        {"name": "json_schema_supported", "default": True},
+        {"name": "degraded_on_503", "default": False},
+        {"name": "per_model_capabilities", "default": False},
+        {"name": "excluded_model_patterns", "default": []},
+    ],
     "capabilities": [
         {"id": "chat", "method": "POST", "path": "chat/completions"},
         {"id": "list_models", "method": "GET", "path": "models"},

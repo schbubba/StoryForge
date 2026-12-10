@@ -195,6 +195,66 @@ def test_version_4_returns_seeded_identity_values_to_the_definition(tmp_path):
     assert stored["openai"]["api_key"] == "sk-kept"
 
 
+def test_version_5_returns_seeded_tuning_values_to_the_definition(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save(
+        {
+            "config_version": 4,
+            "openai": {
+                "max_tokens_field": "max_completion_tokens",
+                "json_schema_supported": True,
+                "degraded_on_503": False,
+                "per_model_capabilities": False,
+                "excluded_model_patterns": [
+                    "*embedding*",
+                    "*moderation*",
+                    "*whisper*",
+                    "*transcribe*",
+                    "*tts*",
+                    "*dall-e*",
+                    "*gpt-image*",
+                    "*realtime*",
+                    "*computer-use*",
+                    "*sora*",
+                    "*diarize*",
+                    "*codex*",
+                    "*deep-research*",
+                    "*-pro",
+                    "gpt-*instruct*",
+                    "davinci*",
+                    "babbage*",
+                ],
+                "api_key": "sk-kept",
+            },
+            "colibri": {
+                "max_tokens_field": "max_tokens",
+                "json_schema_supported": False,
+                "degraded_on_503": True,
+                "per_model_capabilities": True,
+                "excluded_model_patterns": [],
+                "verify_tls": False,
+            },
+        }
+    )
+
+    load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    stored = store.load()
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
+    for name in (
+        "max_tokens_field",
+        "json_schema_supported",
+        "degraded_on_503",
+        "per_model_capabilities",
+        "excluded_model_patterns",
+    ):
+        assert name not in stored["openai"]
+        assert name not in stored["colibri"]
+    assert stored["openai"]["api_key"] == "sk-kept"
+    # A custom deployment value stays.
+    assert stored["colibri"] == {"verify_tls": False}
+
+
 def test_version_4_keeps_a_custom_identity_value(tmp_path):
     store = RuntimeConfigStore(_database(tmp_path))
     store.save(

@@ -48,6 +48,11 @@ configuration; a request for a feature the model does not advertise is rejected.
 | `message_name_capable_models` | no | no | Model patterns that accept named messages. |
 | `reasoning_capable_models` | no | no | Model patterns that return reasoning content. |
 | `logprob_capable_models` | no | no | Model patterns that return token log probabilities. |
+| `max_tokens_field` | no | no | Request field for the output token cap: `max_tokens`. |
+| `json_schema_supported` | no | no | Verify `json_schema` responses. Default: false. |
+| `degraded_on_503` | no | no | Treat a 503 from the health route as degraded. Default: true. |
+| `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: true. |
+| `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. Default: none. |
 
 `api_key` is the only secret. It comes from the secret store. It is never
 written in this definition.

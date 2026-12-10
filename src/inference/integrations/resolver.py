@@ -43,6 +43,9 @@ from .references import Reference, ReferenceSyntaxError, find
 #: A resolved scalar. An environment value is text; a setting keeps its type.
 Scalar = str | int | float | bool
 
+#: A resolved value: a scalar, or the literal list a config field declares.
+Value = Scalar | tuple[str, ...]
+
 
 @dataclass(frozen=True)
 class ResolvedValue:
@@ -53,7 +56,7 @@ class ResolvedValue:
     a blocklist guessed every spelling of a secret.
     """
 
-    value: Scalar = dataclass_field(repr=False)
+    value: Value = dataclass_field(repr=False)
     reference: Reference | None = None
 
     @property
@@ -146,10 +149,14 @@ class _Context:
         self.settings = settings
         self.environ = environ
 
-    def value(self, declared: Scalar | None, *, field: str) -> ResolvedValue | None:
+    def value(
+        self, declared: Scalar | list[str] | None, *, field: str
+    ) -> ResolvedValue | None:
         """Resolve a declared default, which may be a literal or a reference."""
         if declared is None:
             return None
+        if isinstance(declared, list):
+            return ResolvedValue(value=tuple(declared))
         if not isinstance(declared, str):
             return ResolvedValue(value=declared)
         references = self._references(declared, field=field)

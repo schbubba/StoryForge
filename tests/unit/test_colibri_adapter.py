@@ -49,7 +49,14 @@ def _provider(
     **overrides: object,
 ) -> OpenAICompatibleProvider:
     """The shared adapter with Colibri's settings group and routes."""
-    options: dict[str, object] = {"tool_capable_models": ["glm-*"]}
+    options: dict[str, object] = {
+        "tool_capable_models": ["glm-*"],
+        "max_tokens_field": "max_tokens",
+        "json_schema_supported": False,
+        "degraded_on_503": True,
+        "per_model_capabilities": True,
+        "excluded_model_patterns": [],
+    }
     options.update(overrides)
     settings = ColibriSettings(_env_file=None, base_url=base_url, **options)
     client = OpenAIHTTPClient(

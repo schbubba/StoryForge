@@ -210,6 +210,12 @@ such a value when it still equals that default, and the integration definition
 supplies it instead. A value the operator chose differently stays. After the
 upgrade, a null identity value in `/v1/admin/config` means "use the definition".
 
+A document written before version 5 can hold the five tuning values that moved
+into a definition's `config`: the token field, `json_schema` support, the 503
+meaning, per-model gating and the model exclusions. A version 5 read drops a
+stored value that still equals the old seeded default, so the definition owns it
+again; a custom value stays. Stored nulls read as unset.
+
 Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
@@ -280,11 +286,16 @@ unhealthy and never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
 
-Colibri, OpenAI and LM Studio share this adapter. The Colibri group is the same
-settings model with engine defaults: per-model capability gating on, `max_tokens`
-as the output cap field, no `json_schema` verification, a 503 on the health route
-means degraded, concurrency 1 and no hidden catalogue entries. All four wire
-settings above exist in the `INFERENCE_COLIBRI_*` group too.
+Colibri, OpenAI and LM Studio share this adapter. The five wire settings above
+come from each definition's `config`: OpenAI and LM Studio use
+`max_completion_tokens`, verify `json_schema`, treat a 503 as unhealthy and hide
+non-chat entries; Colibri uses `max_tokens`, refuses `json_schema`, treats a 503
+as degraded, gates features per model and hides nothing. When a definition
+names a legacy group, a value an operator sets in that group's environment
+replaces the definition value. LM Studio names no group; its adapter
+environment (`INFERENCE_OPENAI_*`) is the operator channel, and the admin
+`openai` section does not tune it. The Colibri group also keeps concurrency 1 and its short health and
+discovery timeouts.
 
 ### Catalog-driven providers
 
@@ -370,8 +381,10 @@ An enabled `openai` definition with no key exits 3 at startup.
 The shipped `lmstudio` definition is ready to enable: set
 `"providers": {"lmstudio": true}` in `/v1/admin/config`. Its endpoint defaults to
 `http://127.0.0.1:1234/v1`, its locality is `local`, and it needs no key. The
-definition and its README live in `integrations/inference/lmstudio/`. Adapter
-tuning for it comes from `INFERENCE_OPENAI_*`.
+definition and its README live in `integrations/inference/lmstudio/`. Its tuning
+defaults come from the definition's `config`; because it names no legacy group,
+`INFERENCE_OPENAI_*` supplies an operator override, while the admin `openai`
+section stays scoped to the OpenAI definition.
 
 At startup the service loads the shipped integration catalog through
 `shipped_catalog()`, then the override directory named by
@@ -966,7 +979,9 @@ If the provider speaks an adapter this build already has (`openai-compatible`,
 which Colibri, OpenAI and LM Studio use), add a definition only:
 
 1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
-   auth and capabilities.
+   auth, capabilities and the five tuning values in `config`
+   (`max_tokens_field`, `json_schema_supported`, `degraded_on_503`,
+   `per_model_capabilities`, `excluded_model_patterns`).
 2. Add the README in the shape `scripts/check_integration_docs.py` expects.
 3. Set its values with the `INFERENCE_INTEGRATIONS_<ID>__*` block and enable it
    with a `providers` entry in `/v1/admin/config`.
@@ -1011,10 +1026,12 @@ the reference; an empty environment value counts as unset. A reference may not
 read a secret setting - keys keep their `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
 or legacy settings path.
 
-Only a value a reference supplied is applied over the adapter's settings group,
-so a literal default never overrides a setting an operator chose. A list-valued
-setting (for example `INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`) cannot be
-referenced yet. The full rules are in
+A definition's literal default, or the value its reference supplied, is applied
+over the adapter's settings group only where the operator did not set that
+field. An explicit operator value always wins; a stored null reads as unset. A
+list-valued setting (for example `INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`) can be
+set by a literal list default, but a `${...}` reference still supplies one
+scalar. The full rules are in
 [`docs/design/declarative-integrations.md`](design/declarative-integrations.md)
 §13.
 
@@ -1034,12 +1051,13 @@ No contract, service or API change is required.
 ## Known limitations
 
 - **A definition-added provider shares its adapter's tuning.** The generic block
-  covers enabled, endpoint, key, display name and locality only. Timeouts, model
-  patterns, TLS and concurrency come from the adapter group (`INFERENCE_OPENAI_*`
-  for `openai-compatible`, `INFERENCE_COLIBRI_*`; defaults
-  unless the operator changed them), and a second provider on the same adapter
-  shares them. A definition can supply a single scalar of that tuning with a
-  `${...}` reference; it cannot supply a list.
+  covers enabled, endpoint, key, display name and locality only. The five wire
+  values above come from the definition's `config`; other tuning, such as
+  timeouts, TLS and concurrency, comes from the adapter group
+  (`INFERENCE_OPENAI_*` for `openai-compatible`, `INFERENCE_COLIBRI_*`) and a
+  second provider on the same adapter shares it. An operator value in that group
+  replaces a definition value. A definition can supply a scalar or a list of
+  literal strings; a `${...}` reference still supplies one scalar.
 - **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
   A loopback `http` endpoint without a key and with `locality=local`, model
   discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the

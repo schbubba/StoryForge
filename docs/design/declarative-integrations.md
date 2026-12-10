@@ -150,7 +150,14 @@ Auth field: `name`, `secret` (bool), `required` (bool), and optional `default`.
 A single value form is `{name: api_key, secret: true, required: true}`.
 
 `config` field: `name`, `required` (bool), and optional `default`. No `secret`
-key; a secret belongs under `auth.fields`.
+key; a secret belongs under `auth.fields`. A default is a scalar or a list of
+literal strings, such as the model patterns a provider hides. A list holds no
+reference and no `{placeholder}`. A value an operator sets in the named
+settings group wins; otherwise the definition's value replaces the group
+default, so the definition is the one owner of the shipped tuning. A definition
+that the service registers must supply `max_tokens_field`,
+`json_schema_supported`, `degraded_on_503`, `per_model_capabilities` and
+`excluded_model_patterns` when its adapter reads them.
 
 `required` means the same in both lists: the definition needs the field to start.
 Registration refuses an enabled definition whose required field has no value, with
@@ -411,6 +418,12 @@ Versioning:
   and `structured_output`, and the `quirks` list, were removed. No runtime code
   read them, so no working definition relied on them. An override that still
   carries one fails at load with the file and field named; delete the field.
+- An enabled definition for the `openai-compatible` adapter must now carry the
+  five tuning values in `config`: `max_tokens_field`, `json_schema_supported`,
+  `degraded_on_503`, `per_model_capabilities` and `excluded_model_patterns`.
+  The adapter reads them as values. An existing definition without them fails
+  at startup with the definition and the missing names; add the fields under
+  `config`. The shipped `openai`, `colibri` and `lmstudio` files are examples.
 - `version` covers the integration.
 - The content hash covers the file bytes. Results that depend on a provider
   record the hash, as music and sfx results record their sheet and plan hashes.
@@ -602,9 +615,9 @@ describe it.
 ### 12.2 Models and model metadata
 
 Case. `openai` and `colibri` discover models from `GET /models`. Neither
-definition lists a model. The OpenAI list contains non-chat entries, and the
-operator hides them with `excluded_model_patterns`, a setting, not a
-definition field.
+definition lists a model. The OpenAI list contains non-chat entries. The
+shipped definition hides them with `excluded_model_patterns`, a `config`
+default; an operator who sets the group value replaces that list.
 
 Decision. A definition never enumerates models. It names the discovery
 capability (`list_models`), and the adapter turns the provider list into
@@ -612,8 +625,8 @@ capability (`list_models`), and the adapter turns the provider list into
 input and not a catalog entry. Each adapter maps only the fields it
 understands: OpenAI maps id, family and context window; Colibri also maps
 display name and max output tokens; both keep unread fields in
-`ModelInfo.metadata.raw`. The non-chat denylist stays an operator setting
-because it is deployment policy, not provider identity.
+`ModelInfo.metadata.raw`. The non-chat denylist is a `config` default in the
+shipped definition; an operator who sets the group value replaces it.
 
 Consequence. The catalog and its hash do not change when a provider adds or
 removes a model. The registry serves cached models until its TTL ends, and a
@@ -700,8 +713,7 @@ A reference may be the whole value or part of it:
 endpoint:
   default: https://${REGION}.example.test/v1
 config:
-  - {name: region}
-  - {name: timeout, default: "${settings.colibri.request_timeout_seconds}"}
+  - {name: request_timeout_seconds, default: "${settings.colibri.request_timeout_seconds}"}
 ```
 
 A `$` that does not start `${` is literal text. There is no default, no
@@ -733,19 +745,23 @@ block or the definition's named settings group.
 
 ### 13.3 Precedence
 
-For one declared value, the candidate sources are checked once, in this order:
+For one declared value on a registered inference definition, the sources are:
 
-1. the field's declared `default`, with every reference in it resolved;
-2. for `endpoint.default` only, `INFERENCE_INTEGRATIONS_<ID>__BASE_URL`, which
-already overrides the definition in §6.
+1. an explicit operator value in the named settings group, or in the adapter's
+   environment prefix when the definition names no group;
+2. the field's declared `default`, with every reference in it resolved;
+3. the settings model's own default.
+
+For `endpoint.default`, `INFERENCE_INTEGRATIONS_<ID>__BASE_URL` overrides the
+definition as §6 says. A stored null counts as unset, so the definition applies.
 
 A literal default and a reference are not mixed: a field has one default, and
-that default either names its source or is the value. The resolver returns the
-literal defaults separately from the values a reference supplied, and only the
-latter are applied over an adapter's settings group. An operator's setting
-therefore always wins over a definition's own opinion. The legacy groups
-(`INFERENCE_COLIBRI_*`, `INFERENCE_OPENAI_*`) stay the
-source for adapter tuning, and a reference fills a name only where the
+that default either names its source or is the value. Both a literal and a
+referenced value are applied over the adapter's settings group, unless the
+operator set that field explicitly; a stored null counts as unset. An operator's setting therefore always wins over a definition's own opinion. A
+group-less definition reads the adapter's environment prefix as that operator
+channel. The legacy groups (`INFERENCE_COLIBRI_*`, `INFERENCE_OPENAI_*`) stay
+the source for adapter tuning, and a reference fills a name only where the
 definition already declares it.
 
 ### 13.4 Failure
@@ -772,8 +788,8 @@ factory where the failure would only be logged.
 ### 13.5 Boundaries of this first slice
 
 - A reference yields one value. A list-valued setting, such as
-  `colibri.tool_capable_models`, cannot be referenced; a list
-  syntax is a separate decision. It is refused at startup, not ignored.
+  `colibri.tool_capable_models`, cannot be referenced; it takes a literal list
+  default instead. A reference to one is refused at startup, not ignored.
 - Every reference must have an effect. A name the adapter has no scalar setting
   for - a list, or a misspelling - is a startup error, because a value that
   resolves and changes nothing is the hardest mistake to notice.
