@@ -43,9 +43,9 @@ def _definition(
         "endpoint": {"default": endpoint, "configurable": True, "local": local},
         "auth": {"schemes": ["none"]},
         "capabilities": [
-            {"id": "chat", "streaming": True, "method": "POST", "path": "v1/chat/completions"},
-            {"id": "list_models", "method": "GET", "path": "v1/models"},
-            {"id": "health", "method": "GET", "path": "health"},
+            {"id": "chat", "streaming": True, "method": "POST", "path": "chat/completions"},
+            {"id": "list_models", "method": "GET", "path": "models"},
+            {"id": "health", "method": "GET", "path": "models"},
         ],
     }
 
@@ -258,6 +258,14 @@ def test_registration_refuses_a_missing_catalog():
         discovery.build(None)
 
     assert "catalog" in str(caught.value)
+
+
+def test_the_shipped_colibri_definition_uses_the_shared_http_adapter():
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    colibri = catalog.get("inference", "colibri")
+
+    assert colibri is not None
+    assert colibri.definition.adapter == "openai-compatible"
 
 
 def test_the_shipped_catalog_registers_airllm_and_colibri():

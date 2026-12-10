@@ -8,7 +8,7 @@ using System;
 namespace InferencePlatform.Generated.Models
 {
     /// <summary>
-    /// Colibri is an external HTTP service started by the operator.
+    /// Colibri&apos;s settings group: the shared HTTP adapter tuned for a local engine.
     /// </summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class ColibriSettings : IAdditionalDataHolder, IParsable
@@ -33,6 +33,8 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The connect_timeout_seconds property</summary>
         public double? ConnectTimeoutSeconds { get; set; }
+        /// <summary>The degraded_on_503 property</summary>
+        public bool? DegradedOn503 { get; set; }
         /// <summary>The discovery_timeout_seconds property</summary>
         public double? DiscoveryTimeoutSeconds { get; set; }
         /// <summary>The display_name property</summary>
@@ -45,8 +47,18 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The enabled property</summary>
         public bool? Enabled { get; set; }
+        /// <summary>The excluded_model_patterns property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<string>? ExcludedModelPatterns { get; set; }
+#nullable restore
+#else
+        public List<string> ExcludedModelPatterns { get; set; }
+#endif
         /// <summary>The health_timeout_seconds property</summary>
         public double? HealthTimeoutSeconds { get; set; }
+        /// <summary>The json_schema_supported property</summary>
+        public bool? JsonSchemaSupported { get; set; }
         /// <summary>Where a provider runs. Never inferred from a URL.</summary>
         public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
         /// <summary>The logprob_capable_models property</summary>
@@ -57,6 +69,10 @@ namespace InferencePlatform.Generated.Models
 #else
         public List<string> LogprobCapableModels { get; set; }
 #endif
+        /// <summary>The max_concurrency property</summary>
+        public int? MaxConcurrency { get; set; }
+        /// <summary>The max_tokens_field property</summary>
+        public global::InferencePlatform.Generated.Models.ColibriSettings_max_tokens_field? MaxTokensField { get; set; }
         /// <summary>The message_name_capable_models property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -65,6 +81,8 @@ namespace InferencePlatform.Generated.Models
 #else
         public List<string> MessageNameCapableModels { get; set; }
 #endif
+        /// <summary>The per_model_capabilities property</summary>
+        public bool? PerModelCapabilities { get; set; }
         /// <summary>The reasoning_capable_models property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -108,11 +126,16 @@ namespace InferencePlatform.Generated.Models
         {
             AdditionalData = new Dictionary<string, object>();
             ConnectTimeoutSeconds = 5.0;
+            DegradedOn503 = true;
             DiscoveryTimeoutSeconds = 5.0;
             DisplayName = "Colibri";
             Enabled = true;
             HealthTimeoutSeconds = 2.0;
+            JsonSchemaSupported = false;
             Locality = global::InferencePlatform.Generated.Models.Locality.Local;
+            MaxConcurrency = 1;
+            MaxTokensField = global::InferencePlatform.Generated.Models.ColibriSettings_max_tokens_field.Max_tokens;
+            PerModelCapabilities = true;
             RequestTimeoutSeconds = 300.0;
             VerifyTls = true;
         }
@@ -137,13 +160,19 @@ namespace InferencePlatform.Generated.Models
                 { "api_key", n => { ApiKey = n.GetStringValue(); } },
                 { "base_url", n => { BaseUrl = n.GetStringValue(); } },
                 { "connect_timeout_seconds", n => { ConnectTimeoutSeconds = n.GetDoubleValue(); } },
+                { "degraded_on_503", n => { DegradedOn503 = n.GetBoolValue(); } },
                 { "discovery_timeout_seconds", n => { DiscoveryTimeoutSeconds = n.GetDoubleValue(); } },
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
                 { "enabled", n => { Enabled = n.GetBoolValue(); } },
+                { "excluded_model_patterns", n => { ExcludedModelPatterns = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "health_timeout_seconds", n => { HealthTimeoutSeconds = n.GetDoubleValue(); } },
+                { "json_schema_supported", n => { JsonSchemaSupported = n.GetBoolValue(); } },
                 { "locality", n => { Locality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
                 { "logprob_capable_models", n => { LogprobCapableModels = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
+                { "max_concurrency", n => { MaxConcurrency = n.GetIntValue(); } },
+                { "max_tokens_field", n => { MaxTokensField = n.GetEnumValue<global::InferencePlatform.Generated.Models.ColibriSettings_max_tokens_field>(); } },
                 { "message_name_capable_models", n => { MessageNameCapableModels = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
+                { "per_model_capabilities", n => { PerModelCapabilities = n.GetBoolValue(); } },
                 { "reasoning_capable_models", n => { ReasoningCapableModels = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "request_timeout_seconds", n => { RequestTimeoutSeconds = n.GetDoubleValue(); } },
                 { "stop_sequence_capable_models", n => { StopSequenceCapableModels = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
@@ -162,13 +191,19 @@ namespace InferencePlatform.Generated.Models
             writer.WriteStringValue("api_key", ApiKey);
             writer.WriteStringValue("base_url", BaseUrl);
             writer.WriteDoubleValue("connect_timeout_seconds", ConnectTimeoutSeconds);
+            writer.WriteBoolValue("degraded_on_503", DegradedOn503);
             writer.WriteDoubleValue("discovery_timeout_seconds", DiscoveryTimeoutSeconds);
             writer.WriteStringValue("display_name", DisplayName);
             writer.WriteBoolValue("enabled", Enabled);
+            writer.WriteCollectionOfPrimitiveValues<string>("excluded_model_patterns", ExcludedModelPatterns);
             writer.WriteDoubleValue("health_timeout_seconds", HealthTimeoutSeconds);
+            writer.WriteBoolValue("json_schema_supported", JsonSchemaSupported);
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("locality", Locality);
             writer.WriteCollectionOfPrimitiveValues<string>("logprob_capable_models", LogprobCapableModels);
+            writer.WriteIntValue("max_concurrency", MaxConcurrency);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.ColibriSettings_max_tokens_field>("max_tokens_field", MaxTokensField);
             writer.WriteCollectionOfPrimitiveValues<string>("message_name_capable_models", MessageNameCapableModels);
+            writer.WriteBoolValue("per_model_capabilities", PerModelCapabilities);
             writer.WriteCollectionOfPrimitiveValues<string>("reasoning_capable_models", ReasoningCapableModels);
             writer.WriteDoubleValue("request_timeout_seconds", RequestTimeoutSeconds);
             writer.WriteCollectionOfPrimitiveValues<string>("stop_sequence_capable_models", StopSequenceCapableModels);

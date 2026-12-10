@@ -26,8 +26,12 @@ from inference.integrations import (  # noqa: E402
     shipped_catalog,
 )
 from inference.integrations.routes import Routes  # noqa: E402
-from inference.providers.colibri.client import ColibriHTTPClient  # noqa: E402
-from inference.providers.colibri.verification import verify_model  # noqa: E402
+from inference.providers.openai_compatible.client import (  # noqa: E402
+    OpenAIHTTPClient,
+)
+from inference.providers.openai_compatible.verification import (  # noqa: E402
+    verify_model,
+)
 
 
 def _write_report(path: str, text: str) -> None:
@@ -41,8 +45,14 @@ async def run(args: argparse.Namespace) -> int:
         shipped_catalog() / "inference" / "colibri" / "integration.yaml",
         adapters=KNOWN_ADAPTERS,
     ).definition
+    if not settings.colibri.base_url:
+        print(
+            "INFERENCE_COLIBRI_BASE_URL is not configured; nothing to verify.",
+            file=sys.stderr,
+        )
+        return 2
     routes = Routes.from_definition(definition)
-    client = ColibriHTTPClient(
+    client = OpenAIHTTPClient(
         base_url=settings.colibri.base_url,
         chat_path=routes.chat,
         models_path=routes.models,
@@ -53,13 +63,9 @@ async def run(args: argparse.Namespace) -> int:
         health_timeout=settings.colibri.health_timeout_seconds,
         discovery_timeout=settings.colibri.discovery_timeout_seconds,
         verify_tls=settings.colibri.verify_tls,
+        provider_id="colibri",
+        provider_name=settings.colibri.display_name,
     )
-    if not client.configured:
-        print(
-            "INFERENCE_COLIBRI_BASE_URL is not configured; nothing to verify.",
-            file=sys.stderr,
-        )
-        return 2
     try:
         health = await client.health()
         version = str(health.body.get("version") or "unknown")

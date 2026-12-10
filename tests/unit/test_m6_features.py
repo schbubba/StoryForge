@@ -10,7 +10,7 @@ from inference.contracts import (
     SelectionObjective,
 )
 from inference.contracts.exceptions import ProviderUnavailableError
-from inference.providers.colibri.verification import verify_model
+from inference.providers.openai_compatible.verification import verify_model
 from inference.providers.registry import ProviderRegistry
 from inference.services.model_registry import ModelRegistry
 from inference.services.model_selection import ModelSelectionService

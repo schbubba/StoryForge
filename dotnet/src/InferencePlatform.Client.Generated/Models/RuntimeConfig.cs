@@ -29,7 +29,7 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The auto_load_models property</summary>
         public bool? AutoLoadModels { get; set; }
-        /// <summary>Colibri is an external HTTP service started by the operator.</summary>
+        /// <summary>Colibri&apos;s settings group: the shared HTTP adapter tuned for a local engine.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
         public global::InferencePlatform.Generated.Models.ColibriSettings? Colibri { get; set; }

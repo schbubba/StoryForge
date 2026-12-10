@@ -23,8 +23,8 @@ from inference.contracts.exceptions import (
     ProviderProtocolError,
     ProviderUnavailableError,
 )
-from inference.providers.colibri.adapter import ColibriProvider
-from inference.providers.colibri.client import ColibriHTTPClient
+from inference.providers.openai_compatible.adapter import OpenAICompatibleProvider
+from inference.providers.openai_compatible.client import OpenAIHTTPClient
 from tests.support import COLIBRI_ROUTES, make_client
 
 MODELS = {
@@ -47,18 +47,25 @@ def _provider(
     *,
     base_url: str | None = "http://colibri.test",
     **overrides: object,
-) -> ColibriProvider:
+) -> OpenAICompatibleProvider:
+    """The shared adapter with Colibri's settings group and routes."""
     options: dict[str, object] = {"tool_capable_models": ["glm-*"]}
     options.update(overrides)
     settings = ColibriSettings(_env_file=None, base_url=base_url, **options)
-    client = ColibriHTTPClient(
-        base_url=base_url,
+    client = OpenAIHTTPClient(
+        base_url=base_url or "http://unused.test",
+        api_key=None,
         chat_path=COLIBRI_ROUTES.chat,
         models_path=COLIBRI_ROUTES.models,
         health_path=COLIBRI_ROUTES.health,
+        health_timeout=settings.health_timeout_seconds,
+        provider_id="colibri",
+        provider_name=settings.display_name,
         transport=httpx.MockTransport(handler),
     )
-    return ColibriProvider(settings, client=client, routes=COLIBRI_ROUTES)
+    return OpenAICompatibleProvider(
+        settings, client=client, provider_id="colibri", routes=COLIBRI_ROUTES
+    )
 
 
 def _request(model: str = "glm-5.2-colibri", **parameters) -> InferenceRequest:
@@ -722,6 +729,24 @@ async def test_streaming_still_skips_frames_without_choices():
     chunks = [chunk async for chunk in provider.stream(_request(), model)]
     assert "".join(chunk.delta for chunk in chunks) == "Par"
     assert any(chunk.usage is not None for chunk in chunks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [("length", FinishReason.LENGTH), ("content_filter", FinishReason.CONTENT_FILTER)],
+)
+async def test_an_empty_reply_stopped_by_a_cap_is_a_completion(reason, expected):
+    # The shared adapter treats a token cap and a content filter as normal
+    # completions, so Colibri no longer raises on them.
+    body = {"choices": [{"message": {"content": ""}, "finish_reason": reason}]}
+    provider = _provider(_completion_handler(body))
+    model = (await provider.discover_models())[0]
+
+    response = await provider.infer(_request(), model)
+
+    assert response.output.text == ""
+    assert response.finish_reason is expected
 
 
 @pytest.mark.asyncio

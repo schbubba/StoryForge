@@ -2,9 +2,9 @@ schemaVersion: 1
 kind: inference
 id: colibri
 name: Colibri
-description: HTTP adapter for the external Colibri (coli serve) inference engine.
+description: The external Colibri (coli serve) inference engine, over the shared HTTP adapter.
 version: "1.0"
-adapter: colibri
+adapter: openai-compatible
 protocol: sse
 endpoint:
   default: http://127.0.0.1:8000

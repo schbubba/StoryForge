@@ -14,6 +14,7 @@ from __future__ import annotations
 import ipaddress
 import os
 from collections.abc import Mapping
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -91,55 +92,6 @@ class AirLLMSettings(BaseSettings):
                 raise ValueError(f"duplicate AirLLM model_id: {model.model_id}")
             seen.add(model.model_id)
         return self
-
-
-class ColibriSettings(BaseSettings):
-    """Colibri is an external HTTP service started by the operator."""
-
-    model_config = SettingsConfigDict(
-        env_prefix="INFERENCE_COLIBRI_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
-
-    enabled: bool = True
-    #: Root URL of ``coli serve``, e.g. http://127.0.0.1:8000 (a trailing /v1 is tolerated).
-    base_url: str | None = None
-    api_key: str | None = None
-    display_name: str = "Colibri"
-    #: Explicit deployment posture, never inferred from base_url. A tunnel can
-    #: point at localhost and a LAN address can still be local.
-    locality: Locality = Locality.LOCAL
-    request_timeout_seconds: float = Field(default=300.0, gt=0)
-    #: Health probes must not inherit the long inference timeout.
-    health_timeout_seconds: float = Field(default=2.0, gt=0)
-    #: Model-list/metadata requests (including startup discovery) are bounded too.
-    discovery_timeout_seconds: float = Field(default=5.0, gt=0)
-    connect_timeout_seconds: float = Field(default=5.0, gt=0)
-    #: Optional engine features are claimed per model, never globally: support
-    #: depends on the engine build and the model's chat template, and a wrong
-    #: claim turns into a request the engine silently ignores. Each field holds
-    #: fnmatch patterns for models verified against the running engine.
-    tool_capable_models: list[str] = Field(default_factory=list)
-    stop_sequence_capable_models: list[str] = Field(default_factory=list)
-    structured_output_capable_models: list[str] = Field(default_factory=list)
-    #: Models whose engine build has been observed to return separate reasoning
-    #: content or token log probabilities.
-    reasoning_capable_models: list[str] = Field(default_factory=list)
-    logprob_capable_models: list[str] = Field(default_factory=list)
-    message_name_capable_models: list[str] = Field(default_factory=list)
-    verify_tls: bool = True
-
-    @field_validator("base_url")
-    @classmethod
-    def _validate_url(cls, value: str | None) -> str | None:
-        if value is None or value.strip() == "":
-            return None
-        value = value.strip().rstrip("/")
-        if not value.startswith(("http://", "https://")):
-            raise ValueError("base_url must start with http:// or https://")
-        return value
 
 
 class IntegrationOverride(BaseModel):
@@ -275,6 +227,32 @@ class OpenAISettings(BaseSettings):
     #: Concurrent requests this service sends to the hosted API. It is not one
     #: model process, so the single-engine admission rule would throttle batches.
     max_concurrency: int = Field(default=8, ge=1)
+    #: Health probes must not inherit the long inference timeout.
+    health_timeout_seconds: float = Field(default=10.0, gt=0)
+    #: Per-model capability gating. Off: every model behind this adapter speaks
+    #: the whole chat contract, which is what a hosted API offers. On: a model
+    #: claims the base set plus only the optional features its pattern matches,
+    #: which is what an engine with several builds needs.
+    per_model_capabilities: bool = False
+    #: fnmatch patterns per optional feature, read only when
+    #: ``per_model_capabilities`` is on.
+    tool_capable_models: list[str] = Field(default_factory=list)
+    stop_sequence_capable_models: list[str] = Field(default_factory=list)
+    structured_output_capable_models: list[str] = Field(default_factory=list)
+    reasoning_capable_models: list[str] = Field(default_factory=list)
+    logprob_capable_models: list[str] = Field(default_factory=list)
+    message_name_capable_models: list[str] = Field(default_factory=list)
+    #: The request field that carries the output token cap. OpenAI moved to
+    #: ``max_completion_tokens``; an older compatible server keeps ``max_tokens``.
+    max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = (
+        "max_completion_tokens"
+    )
+    #: Whether a schema response format is verified. When false, a
+    #: ``json_schema`` request is refused instead of being sent.
+    json_schema_supported: bool = True
+    #: Whether a 503 on the health route means "between states" (degraded)
+    #: rather than "gone" (unhealthy).
+    degraded_on_503: bool = False
     #: fnmatch patterns for catalogue entries that are not chat models. OpenAI's
     #: model list includes embeddings, audio, image and moderation models, which
     #: this chat contract cannot use.
@@ -327,12 +305,82 @@ class OpenAISettings(BaseSettings):
 
         This decides whether a key is required, not the reported locality.
         """
-        return is_loopback_host(urlsplit(self.base_url).hostname)
+        hostname = urlsplit(self.base_url).hostname if self.base_url else None
+        return is_loopback_host(hostname)
+
+    def configuration_problem(self) -> tuple[str, str] | None:
+        """What stops this adapter from working, and the variable that fixes it.
+
+        One owner for the rule: an endpoint is always needed, and a key is
+        needed unless the server runs on this machine.
+        """
+        if not self.base_url:
+            return ("endpoint is not configured", "INFERENCE_OPENAI_BASE_URL")
+        if not self.api_key and not self.loopback:
+            return ("API key is not configured", "INFERENCE_OPENAI_API_KEY")
+        return None
 
     @property
     def configured(self) -> bool:
         """A remote endpoint needs a key; a loopback endpoint does not."""
-        return bool(self.api_key) or self.loopback
+        return self.configuration_problem() is None
+
+
+class ColibriSettings(OpenAISettings):
+    """Colibri's settings group: the shared HTTP adapter tuned for a local engine."""
+
+    # Every value overridden below is a fact about the engine, not a branch in
+    # the code: only some of its models carry the optional chat features, it
+    # caps output with ``max_tokens``, it does not verify a JSON schema, and a
+    # 503 from its health route means it is restarting.
+
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_COLIBRI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enabled: bool = True
+    #: Root URL of ``coli serve``, e.g. http://127.0.0.1:8000. The definition's
+    #: routes carry ``v1`` themselves, so the root is the address to use.
+    base_url: str | None = None
+    display_name: str = "Colibri"
+    #: Explicit deployment posture, never inferred from base_url. A tunnel can
+    #: point at localhost and a LAN address can still be local.
+    locality: Locality = Locality.LOCAL
+    #: Health probes must not inherit the long inference timeout.
+    health_timeout_seconds: float = Field(default=2.0, gt=0)
+    #: Model-list/metadata requests (including startup discovery) are bounded too.
+    discovery_timeout_seconds: float = Field(default=5.0, gt=0)
+    connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    max_concurrency: int = Field(default=1, ge=1)
+    #: The engine serves only the models it was started with, all of them chat
+    #: models, so nothing needs hiding.
+    excluded_model_patterns: list[str] = Field(default_factory=list)
+    #: Optional engine features are claimed per model, never globally: support
+    #: depends on the engine build and the model's chat template, and a wrong
+    #: claim turns into a request the engine silently ignores.
+    per_model_capabilities: bool = True
+    max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = "max_tokens"
+    json_schema_supported: bool = False
+    degraded_on_503: bool = True
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        if value is None or value.strip() == "":
+            return None
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("base_url must start with http:// or https://")
+        return value
+
+    def configuration_problem(self) -> tuple[str, str] | None:
+        """The engine is local: a base URL is the only thing it needs."""
+        if not self.base_url:
+            return ("endpoint is not configured", "INFERENCE_COLIBRI_BASE_URL")
+        return None
 
 
 class ModelPricing(BaseModel):
