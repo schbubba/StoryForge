@@ -341,25 +341,63 @@ def test_a_required_auth_field_set_through_the_override_block_is_supplied(
     tmp_path: Path,
 ):
     document = _definition("probe", endpoint="https://example.test/v1", local=False)
-    # No endpoint or default can fill this one, so only the block can.
+    # A remote endpoint needs this one, and only the block can fill it here.
     document["auth"] = {
         "schemes": ["bearer"],
-        "fields": [{"name": "display_name", "secret": False, "required": True}],
+        "fields": [{"name": "api_key", "secret": True, "required": True}],
     }
     catalog = _catalog(tmp_path, document)
 
-    configs = resolve_provider_configs(
+    (config,) = resolve_provider_configs(
         ServiceSettings(_env_file=None),
         catalog,
         environ={
             "INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true",
-            "INFERENCE_INTEGRATIONS_PROBE__DISPLAY_NAME": "Probe gateway",
+            "INFERENCE_INTEGRATIONS_PROBE__API_KEY": "sk-live",
         },
     )
 
     # The block is one of the channels that supplies a field, so this must not
     # be refused with advice to set the variable it already set.
-    assert [config.display_name for config in configs] == ["Probe gateway"]
+    assert config.api_key is not None
+
+
+def test_a_required_base_url_stops_an_id_whose_group_has_no_address(
+    tmp_path: Path,
+) -> None:
+    # `colibri` takes its address from the settings group, and that group has no
+    # default, so a required `base_url` is enforced here rather than vacuous.
+    document = _definition("colibri", endpoint="http://127.0.0.1:8000")
+    document["config"] = [{"name": "base_url", "required": True}]
+    catalog = _catalog(tmp_path, document)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_COLIBRI__ENABLED": "true"},
+        )
+
+    assert "INFERENCE_INTEGRATIONS_COLIBRI__BASE_URL" in str(caught.value)
+    assert caught.value.details["field"] == "base_url"
+
+
+def test_a_required_base_url_is_supplied_by_a_group_default(
+    tmp_path: Path,
+) -> None:
+    # The other half of the same rule: an id whose group has a default address is
+    # supplied without help, so a required `base_url` must not be refused here.
+    document = _definition("openai", endpoint="https://example.test/v1", local=False)
+    document["config"] = [{"name": "base_url", "required": True}]
+    catalog = _catalog(tmp_path, document)
+
+    (config,) = resolve_provider_configs(
+        ServiceSettings(_env_file=None),
+        catalog,
+        environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true"},
+    )
+
+    assert config.base_url is not None
 
 
 def test_the_advice_points_at_the_variable_the_operator_can_set(

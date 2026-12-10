@@ -103,7 +103,9 @@ MEDIA = {
     "endpoint": {"default": "https://api.openai.com/v1", "configurable": True},
     "auth": {
         "schemes": ["bearer"],
-        "fields": [{"name": "api_key", "secret": True, "required": True}],
+        # A media definition is not registered, so `required` is not enforced
+        # there and the loader refuses the flag.
+        "fields": [{"name": "api_key", "secret": True, "required": False}],
     },
     "config": [{"name": "model", "required": False, "default": "gpt-image-1"}],
     "capabilities": [
@@ -417,6 +419,67 @@ def test_duplicate_capability_ids_are_rejected() -> None:
     document["capabilities"][1]["id"] = "chat"
 
     _rejects(document, "capabilities[1].id", "duplicate capability 'chat'")
+
+
+# -- required, where it can and cannot be enforced --------------------------
+
+
+@pytest.mark.parametrize("name", ["display_name", "locality"])
+def test_required_is_refused_on_a_name_the_definition_always_supplies(name: str) -> None:
+    # `name` fills the first and the endpoint fills the second, so the flag could
+    # never fail. Refuse it instead of ignoring it.
+    document = copy.deepcopy(INFERENCE)
+    document["config"] = [{"name": name, "required": True}]
+
+    _rejects(document, "config[0].required", f"'{name}'", "cannot fail")
+
+
+def test_required_is_refused_on_a_common_auth_field() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["auth"]["fields"].append(
+        {"name": "display_name", "secret": False, "required": True}
+    )
+
+    _rejects(document, "auth.fields[2].required", "'display_name'", "cannot fail")
+
+
+def test_a_required_base_url_is_still_accepted() -> None:
+    # An id whose settings group holds no address can genuinely lack one, so the
+    # flag is enforced; registration proves the refusal below.
+    document = copy.deepcopy(INFERENCE)
+    document["auth"]["fields"] = [
+        field for field in document["auth"]["fields"] if field["name"] != "base_url"
+    ]
+    document["config"] = [{"name": "base_url", "required": True}]
+
+    loaded = _load(document)
+
+    assert loaded.definition.config[0].name == "base_url"
+    assert loaded.definition.config[0].required is True
+
+
+def test_a_required_api_key_is_still_accepted() -> None:
+    # A remote endpoint can genuinely lack a key, so the flag has meaning.
+    loaded = _load()
+
+    assert loaded.definition.auth.fields[0].name == "api_key"
+    assert loaded.definition.auth.fields[0].required is True
+
+
+@pytest.mark.parametrize("section", ["auth.fields", "config"])
+def test_a_media_definition_refuses_required_until_it_is_enforced(
+    section: str,
+) -> None:
+    # No media definition is registered yet, so nothing would check the flag.
+    document = copy.deepcopy(MEDIA)
+    if section == "auth.fields":
+        document["auth"]["fields"][0]["required"] = True
+        field = "auth.fields[0].required"
+    else:
+        document["config"] = [{"name": "model", "required": True}]
+        field = "config[0].required"
+
+    _rejects(document, field, "media", "'required' is not enforced")
 
 
 # -- endpoints -------------------------------------------------------------

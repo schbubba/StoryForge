@@ -312,16 +312,16 @@ def _supplied(name: str, config: ProviderConfig) -> bool:
         )
     if name == "base_url":
         return config.base_url is not None
-    if name == "display_name":
-        return bool(config.display_name)
-    if name == "locality":
-        return config.locality is not None
+    # `display_name` and `locality` cannot be required: the loader refuses the
+    # flag on them because a definition always supplies a value.
     settings_model = ADAPTER_SETTINGS.get(config.adapter)
     return settings_model is not None and name in settings_model.model_fields
 
 
-#: Fields the ``INFERENCE_INTEGRATIONS_<ID>__*`` block can actually set.
-_SETTABLE_FIELDS = frozenset({"api_key", "base_url", "display_name", "locality"})
+#: Fields the ``INFERENCE_INTEGRATIONS_<ID>__*`` block can actually set, limited
+#: to the ones a definition can still be missing (the loader refuses `required`
+#: on `display_name` and `locality`).
+_SETTABLE_FIELDS = frozenset({"api_key", "base_url"})
 
 
 def _advice(
