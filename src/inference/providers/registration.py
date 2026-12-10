@@ -74,39 +74,54 @@ class _Defaults:
     locality: Locality
 
 
-def _legacy_defaults(
-    settings: ServiceSettings, definition: IntegrationDefinition
+@dataclass(frozen=True)
+class _Group:
+    """Which of the common values a legacy settings group supplies.
+
+    ``enabled`` always comes from the group; the other four are named here so a
+    group that has no address (AirLLM) cannot leak one.
+    """
+
+    name: str
+    base_url: bool = False
+    api_key: bool = False
+    display_name: bool = False
+    locality: bool = False
+
+
+#: The settings group behind a shipped id, kept so existing deployments behave
+#: as before. This table is data: it is the only id-keyed lookup left, and making
+#: it a definition field is a schema change tracked separately.
+_COMPATIBILITY_GROUPS: Mapping[str, _Group] = MappingProxyType(
+    {
+        "airllm": _Group("airllm"),
+        "colibri": _Group("colibri", True, True, True, True),
+        "openai": _Group("openai", True, True, True, True),
+    }
+)
+
+
+def _compatibility_defaults(
+            settings: ServiceSettings, definition: IntegrationDefinition
 ) -> _Defaults | None:
-    """The settings group an existing provider already uses, if it has one."""
-    definition_id = definition.id
-    if definition_id == "airllm":
-        group = settings.airllm
-        return _Defaults(
-            enabled=group.enabled,
-            base_url=None,
-            api_key=None,
-            display_name=definition.name,
-            locality=Locality.LOCAL,
-        )
-    if definition_id == "colibri":
-        group = settings.colibri
-        return _Defaults(
-            enabled=group.enabled,
-            base_url=group.base_url,
-            api_key=_secret(group.api_key),
-            display_name=group.display_name,
-            locality=group.locality,
-        )
-    if definition_id == "openai":
-        group = settings.openai
-        return _Defaults(
-            enabled=group.enabled,
-            base_url=group.base_url,
-            api_key=_secret(group.api_key),
-            display_name=group.display_name,
-            locality=group.locality,
-        )
-    return None
+    """The settings group an existing provider already uses, if it has one.
+
+    The group keeps ``INFERENCE_AIRLLM_ENABLED`` and the Colibri/OpenAI groups
+    working, so an existing deployment behaves as before.
+    """
+    mapping = _COMPATIBILITY_GROUPS.get(definition.id)
+    if mapping is None:
+        return None
+    group = getattr(settings, mapping.name)
+    return _Defaults(
+        enabled=group.enabled,
+        base_url=group.base_url if mapping.base_url else None,
+        api_key=_secret(group.api_key) if mapping.api_key else None,
+        display_name=(
+            group.display_name if mapping.display_name else definition.name
+        ),
+        locality=group.locality if mapping.locality else Locality.LOCAL,
+    )
 
 
 def _definition_defaults(
@@ -189,7 +204,7 @@ def resolve_provider_configs(
         definition = loaded.definition
         resolved = resolve_integration(loaded, settings=settings, environ=source)
         _check_reference_values(definition, resolved)
-        defaults = _legacy_defaults(settings, definition)
+        defaults = _compatibility_defaults(settings, definition)
         if defaults is None:
             defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)

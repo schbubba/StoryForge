@@ -1,14 +1,15 @@
 """Provider plugins and their registry.
 
 Adding a provider means adding a package here that implements
-:class:`~inference.providers.base.InferenceProvider` and a factory function; no
-common contract, service or API change is required.
+:class:`~inference.providers.base.InferenceProvider`, a factory in
+``registration.py`` and a definition in the integration catalog. The catalog is
+the only registration path: a provider that no definition names is never built.
 """
 
-from .airllm import AirLLMProvider, create_airllm_provider
+from .airllm import AirLLMProvider
 from .base import InferenceProvider, require_parameters_supported
-from .colibri import ColibriProvider, create_colibri_provider
-from .openai_compatible import OpenAICompatibleProvider, create_openai_provider
+from .colibri import ColibriProvider
+from .openai_compatible import OpenAICompatibleProvider
 from .registry import ProviderRegistry
 
 __all__ = [
@@ -17,8 +18,5 @@ __all__ = [
     "InferenceProvider",
     "OpenAICompatibleProvider",
     "ProviderRegistry",
-    "create_airllm_provider",
-    "create_colibri_provider",
-    "create_openai_provider",
     "require_parameters_supported",
 ]

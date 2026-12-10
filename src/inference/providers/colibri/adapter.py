@@ -15,7 +15,7 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
-from ...configuration.settings import ColibriSettings, ServiceSettings
+from ...configuration.settings import ColibriSettings
 from ...contracts.capabilities import (
     Capability,
     ModelCapabilities,
@@ -841,10 +841,3 @@ class ColibriProvider(InferenceProvider):
 
     async def shutdown(self) -> None:
         await self._client.aclose()
-
-
-def create_colibri_provider(settings: ServiceSettings) -> ColibriProvider | None:
-    if not settings.colibri.enabled:
-        logger.info("Colibri provider disabled by configuration")
-        return None
-    return ColibriProvider(settings.colibri)

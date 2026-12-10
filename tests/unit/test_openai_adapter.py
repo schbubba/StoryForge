@@ -10,7 +10,7 @@ import json
 import httpx
 import pytest
 
-from inference.configuration.settings import OpenAISettings, ServiceSettings
+from inference.configuration.settings import OpenAISettings
 from inference.contracts import (
     Capability,
     ChatMessage,
@@ -33,10 +33,7 @@ from inference.contracts.exceptions import (
     ProviderUnavailableError,
     ResourceExhaustedError,
 )
-from inference.providers.openai_compatible import (
-    OpenAICompatibleProvider,
-    create_openai_provider,
-)
+from inference.providers.openai_compatible import OpenAICompatibleProvider
 from inference.providers.openai_compatible.client import OpenAIHTTPClient
 
 MODELS = {
@@ -547,17 +544,6 @@ async def test_model_lifecycle_is_not_owned_by_this_service():
         await provider.load_model(model.model_id)
     with pytest.raises(CapabilityNotSupportedError):
         await provider.unload_model(model.model_id)
-
-
-def test_the_factory_is_opt_in():
-    assert create_openai_provider(ServiceSettings(_env_file=None)) is None
-
-    settings = ServiceSettings(
-        _env_file=None, openai=OpenAISettings(_env_file=None, enabled=True)
-    )
-    provider = create_openai_provider(settings)
-    assert provider is not None
-    assert provider.provider_id == "openai"
 
 
 @pytest.mark.asyncio
