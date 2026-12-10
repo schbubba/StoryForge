@@ -1044,7 +1044,7 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
 
     integrations = {entry["definition_id"]: entry for entry in body["integrations"]}
     # Every inference definition is listed, not only the enabled ones.
-    assert {"colibri", "openai", "lmstudio"} <= set(integrations)
+    assert {"colibri", "llamacpp", "openai", "lmstudio"} <= set(integrations)
     assert integrations["openai"]["enabled"] is True
     assert integrations["openai"]["adapter"] == "openai-compatible"
     assert integrations["openai"]["display_name"] == "OpenAI"

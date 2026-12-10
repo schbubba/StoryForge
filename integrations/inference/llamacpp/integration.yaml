@@ -1,0 +1,36 @@
+schemaVersion: 1
+kind: inference
+id: llamacpp
+name: llama.cpp
+description: Local llama.cpp server over its OpenAI-compatible API.
+version: "1.0"
+adapter: openai-compatible
+protocol: sse
+endpoint:
+  default: http://127.0.0.1:9931/v1
+  configurable: true
+  local: true
+auth:
+  schemes: [none, bearer]
+  fields:
+    - {name: api_key, secret: true, required: false}
+config:
+  - {name: max_tokens_field, default: max_tokens}
+  - {name: json_schema_supported, default: true}
+  - {name: degraded_on_503, default: true}
+  - {name: per_model_capabilities, default: false}
+  - {name: excluded_model_patterns, default: ["*embed*"]}
+capabilities:
+  - id: chat
+    method: POST
+    path: chat/completions
+  - {id: list_models, method: GET, path: models}
+  # llama.cpp serves its own health route, and answers 503 while the model loads.
+  - {id: health, method: GET, path: health}
+unsupported:
+  - {feature: developer_role, reason: The shared contract has no developer role; use the system role.}
+  - {feature: streaming_tool_calls, reason: The service refuses stream and tools together; tool calls work in a non-streaming request.}
+  - {feature: reasoning, reason: llama.cpp can return reasoning text. This definition does not advertise it; a request that asks for it is rejected.}
+  - {feature: top_k, reason: top_k is not an OpenAI chat parameter; the request is rejected locally.}
+  - {feature: message_names, reason: Message names are not verified for this contract; the request is rejected.}
+  - {feature: model_loading, reason: llama.cpp owns its model process; the service cannot load or unload one.}

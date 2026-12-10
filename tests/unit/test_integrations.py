@@ -840,6 +840,7 @@ def test_the_shipped_definitions_load() -> None:
 
     assert sorted(catalog.entries) == [
         ("inference", "colibri"),
+        ("inference", "llamacpp"),
         ("inference", "lmstudio"),
         ("inference", "openai"),
         ("media", "ace-step"),
@@ -852,10 +853,21 @@ def test_the_shipped_definitions_load() -> None:
         ("media", "kokoro"),
     ]
     colibri = catalog.get("inference", "colibri")
+    llamacpp = catalog.get("inference", "llamacpp")
     lmstudio = catalog.get("inference", "lmstudio")
     openai = catalog.get("inference", "openai")
-    assert colibri is not None and lmstudio is not None and openai is not None
+    assert (
+        colibri is not None
+        and llamacpp is not None
+        and lmstudio is not None
+        and openai is not None
+    )
     assert openai.definition.adapter == "openai-compatible"
+    assert llamacpp.definition.adapter == "openai-compatible"
+    assert llamacpp.definition.endpoint is not None
+    assert llamacpp.definition.endpoint.default == "http://127.0.0.1:9931/v1"
+    assert llamacpp.definition.endpoint.local is True
+    assert llamacpp.definition.auth.schemes == ("none", "bearer")
     assert lmstudio.definition.adapter == "openai-compatible"
     assert lmstudio.definition.endpoint is not None
     assert lmstudio.definition.endpoint.default == "http://127.0.0.1:1234/v1"

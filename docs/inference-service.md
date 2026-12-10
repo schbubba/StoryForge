@@ -11,8 +11,8 @@ production state, story/character data, episode management or workflow orchestra
 
 **Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
 provider and model discovery, capability advertisement, basic model selection, and an
-automated test suite that needs no GPU and no inference engine. Colibri, OpenAI
-and LM Studio share one OpenAI-compatible HTTP adapter;
+automated test suite that needs no GPU and no inference engine. Colibri, OpenAI,
+LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter;
 Colibri's engine facts live in its settings group, not in a second adapter. Colibri
 and the shared adapter have been exercised against live servers (LM Studio for the
 hosted shape), and the automated suite uses stub transports with no key or network.
@@ -261,16 +261,18 @@ never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
 
-Colibri, OpenAI and LM Studio share this adapter. The five wire settings above
-come from each definition's `config`: OpenAI and LM Studio use
+Colibri, OpenAI, LM Studio and llama.cpp share this adapter. The five wire
+settings above come from each definition's `config`: OpenAI and LM Studio use
 `max_completion_tokens`, verify `json_schema`, treat a 503 as unhealthy and hide
-non-chat entries; Colibri uses `max_tokens`, refuses `json_schema`, treats a 503
-as degraded, gates features per model and hides nothing. When a definition
-names a legacy group, a value an operator sets in that group's section of
-`/v1/admin/config` replaces the definition value. LM Studio names no group; its
-definition supplies the tuning, and the `openai` section does not tune it. The
-Colibri section also keeps concurrency 1 and its short health and discovery
-timeouts.
+non-chat entries; llama.cpp uses `max_tokens`, verifies `json_schema`, treats a
+503 as degraded because the server answers it while the model loads, claims the
+whole chat contract and hides embedding models; Colibri uses `max_tokens`,
+refuses `json_schema`, treats a 503 as degraded, gates features per model and
+hides nothing. When a definition names a legacy group, a value an operator sets
+in that group's section of `/v1/admin/config` replaces the definition value. LM
+Studio and llama.cpp name no group; their definitions supply the tuning, and the
+`openai` section does not tune them. The Colibri section also keeps concurrency
+1 and its short health and discovery timeouts.
 
 ### Catalog-driven providers
 
@@ -352,6 +354,13 @@ definition and its README live in `integrations/inference/lmstudio/`. Its tuning
 defaults come from the definition's `config`; because it names no legacy group,
 the `openai` section does not tune it. To use another address, add an override
 definition.
+
+The shipped `llamacpp` definition is ready to enable: set
+`"providers": {"llamacpp": true}` in `/v1/admin/config`. Its endpoint defaults
+to `http://127.0.0.1:9931/v1`, its locality is `local`, and it needs no key
+unless the server runs with `--api-key`. Current llama.cpp builds listen on port
+9931; older builds use 8080, so set the port or add an override definition. The
+definition and its README live in `integrations/inference/llamacpp/`.
 
 At startup the service loads the shipped integration catalog through
 `shipped_catalog()`, then the override directory named by
@@ -944,7 +953,7 @@ other account must use a pull request.
 ### A definition for an existing adapter
 
 If the provider speaks an adapter this build already has (`openai-compatible`,
-which Colibri, OpenAI and LM Studio use), add a definition only:
+which Colibri, OpenAI, LM Studio and llama.cpp use), add a definition only:
 
 1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
    auth, capabilities and the five tuning values in `config`
@@ -1029,6 +1038,10 @@ No contract, service or API change is required.
   contract only. Non-chat catalogue families are hidden by
   `openai.excluded_model_patterns`; an operator can override the list in the
   `openai` section.
+- **llama.cpp is not live-tested.** Its definition follows the documented
+  `llama-server` contract: port 9931, `/v1/health`, `max_tokens`, `json_schema`
+  and OpenAI-shaped errors. The automated tests use a stub transport. A live run
+  against a real server and a GGUF model is still to do.
 - **Colibri live coverage is one model on one backend.** The
   [live validation](#live-engine-validation) covers `inkling-2-mini-colibri` on Vulkan
   only; image input, tool calling, stop sequences, structured output, message names,
