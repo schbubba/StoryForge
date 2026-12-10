@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType, UnionType
 from typing import Union, get_args, get_origin
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, SecretStr, ValidationError
 
@@ -30,6 +31,7 @@ from ..configuration.settings import (
     OpenAISettings,
     ServiceSettings,
     integration_env_prefix,
+    is_loopback_host,
     read_integration_override,
 )
 from ..contracts.exceptions import ConfigurationError
@@ -37,10 +39,13 @@ from ..contracts.models import Locality
 from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
+from ..monitoring.logging import get_logger
 from .airllm import AirLLMProvider
 from .base import InferenceProvider
 from .colibri import ColibriProvider
 from .openai_compatible import OpenAICompatibleProvider
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -213,39 +218,142 @@ def resolve_provider_configs(
             defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
-        configs.append(
-            ProviderConfig(
-                definition_id=definition.id,
-                adapter=definition.adapter,
-                display_name=(
-                    override.display_name
-                    if override.display_name is not None
-                    else defaults.display_name
-                ),
-                enabled=(
-                    override.enabled
-                    if override.enabled is not None
-                    else defaults.enabled
-                ),
-                base_url=(
-                    override.base_url
-                    if override.base_url is not None
-                    else defaults.base_url
-                ),
-                api_key=(
-                    override.api_key
-                    if override.api_key is not None
-                    else defaults.api_key
-                ),
-                locality=(
-                    override.locality
-                    if override.locality is not None
-                    else defaults.locality
-                ),
-                resolved=resolved,
-            )
+        config = ProviderConfig(
+            definition_id=definition.id,
+            adapter=definition.adapter,
+            display_name=(
+                override.display_name
+                if override.display_name is not None
+                else defaults.display_name
+            ),
+            enabled=(
+                override.enabled if override.enabled is not None else defaults.enabled
+            ),
+            base_url=(
+                override.base_url
+                if override.base_url is not None
+                else defaults.base_url
+            ),
+            api_key=(
+                override.api_key if override.api_key is not None else defaults.api_key
+            ),
+            locality=(
+                override.locality
+                if override.locality is not None
+                else defaults.locality
+            ),
+            resolved=resolved,
         )
+        _check_required_fields(definition, config)
+        configs.append(config)
     return configs
+
+
+def _check_required_fields(
+    definition: IntegrationDefinition, config: ProviderConfig
+) -> None:
+    """Name the required fields that nothing supplies.
+
+    An enabled provider with no credential can only fail on its first request,
+    which is the wrong time to find out, so a missing required auth field stops
+    startup. A loopback endpoint is the exception the adapter documents: the
+    key is optional when the server is on this machine.
+
+    A required config field is a warning instead. It is reported only when no
+    channel can supply it, because the definition then asks for something
+    nothing can deliver. A field the adapter's settings group does supply stays
+    the adapter's business - the shipped AirLLM definition marks ``models``
+    required and the service starts without models and reports degraded.
+    """
+    if not config.enabled:
+        return
+    missing_auth = [
+        field.name
+        for field in definition.auth.fields
+        if field.required and not _supplied(field.name, config)
+    ]
+    if missing_auth:
+        remedy, details = _advice(definition, missing_auth)
+        raise ConfigurationError(
+            (
+                f"Integration '{definition.id}' requires "
+                f"{_quoted(missing_auth)}, and nothing supplies it: {remedy}"
+            ),
+            details={"definition": definition.id, **details},
+        )
+    unsupplied = [
+        field.name
+        for field in definition.config
+        if field.required and not _supplied(field.name, config)
+    ]
+    if unsupplied:
+        logger.warning(
+            "Integration '%s' requires config %s, which neither the definition "
+            "nor adapter '%s' can supply",
+            definition.id,
+            _quoted(unsupplied),
+            definition.adapter,
+            extra={
+                "definition": definition.id,
+                "field": unsupplied[0],
+                "adapter": definition.adapter,
+            },
+        )
+
+
+def _supplied(name: str, config: ProviderConfig) -> bool:
+    """Whether any channel holds a value for one required field.
+
+    Three channels can supply a declared field, and this is the only place that
+    knows them: a value the definition resolves (a default or a ``${...}``
+    reference), a value the ``INFERENCE_INTEGRATIONS_<ID>__*`` block supplies,
+    and a setting the adapter's own group holds. Reading all three is what stops
+    the check from refusing a field an operator has already set.
+    """
+    if config.resolved is not None and name in config.resolved.values:
+        return True
+    if name == "api_key":
+        if config.api_key is not None:
+            return True
+        # The adapter sends no key to a server on this machine.
+        return config.base_url is not None and is_loopback_host(
+            urlsplit(config.base_url).hostname
+        )
+    if name == "base_url":
+        return config.base_url is not None
+    if name == "display_name":
+        return bool(config.display_name)
+    if name == "locality":
+        return config.locality is not None
+    settings_model = ADAPTER_SETTINGS.get(config.adapter)
+    return settings_model is not None and name in settings_model.model_fields
+
+
+#: Fields the ``INFERENCE_INTEGRATIONS_<ID>__*`` block can actually set.
+_SETTABLE_FIELDS = frozenset({"api_key", "base_url", "display_name", "locality"})
+
+
+def _advice(
+    definition: IntegrationDefinition, names: list[str]
+) -> tuple[str, dict[str, str]]:
+    """How to supply a missing field, and the details that go with it.
+
+    Only a field the override block carries gets an environment variable in the
+    message; naming a variable the service rejects would be worse than none. When
+    several fields are missing, the remedy points at one the operator can act on.
+    """
+    settable = next((name for name in names if name in _SETTABLE_FIELDS), None)
+    if settable is not None:
+        variable = f"{integration_env_prefix(definition.id)}{settable.upper()}"
+        return f"set {variable}", {
+            "field": settable,
+            "environment_variable": variable,
+        }
+    return f"adapter '{definition.adapter}' has no setting for it", {"field": names[0]}
+
+
+def _quoted(names: list[str]) -> str:
+    return ", ".join(f"'{name}'" for name in names)
 
 
 def _api_key(config: ProviderConfig) -> str | None:

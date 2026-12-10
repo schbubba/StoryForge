@@ -332,9 +332,13 @@ it. Removing the table is a deployment migration, not a cleanup.
 An unknown adapter fails the loader. A known adapter with no factory is a
 startup warning and is skipped. A factory that raises is logged and skipped, so
 one bad provider cannot stop the service. Media definitions do not register
-inference providers in this step. Registration does not enforce
-`auth.fields[].required`: a definition describes the need, and a provider without
-its key reports unhealthy and sends no request.
+inference providers in this step. Registration enforces `required` for auth
+fields: an enabled definition whose required credential has no value stops
+startup with the definition and field named, and a loopback endpoint satisfies a
+required `api_key` because the adapter sends none. A required config field is a
+warning when neither the definition nor the adapter's settings group can supply
+it; a value the adapter owns, such as AirLLM's `models`, stays the adapter's
+business and may start empty.
 
 Versioning:
 
