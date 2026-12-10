@@ -922,6 +922,35 @@ No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an
 OpenAI-compatible server such as LM Studio.
 
+### A value that differs between machines
+
+A definition may point at a deployment value instead of hard-coding it. Two
+reference forms exist:
+
+```yaml
+endpoint:
+  default: https://${REGION}.example.test/v1
+config:
+  - {name: region}                                             # ${REGION} above
+  - {name: timeout, default: "${settings.colibri.request_timeout_seconds}"}
+```
+
+`${NAME}` reads an environment variable; `${settings.dotted.path}` reads one
+scalar runtime setting. A reference may appear in `endpoint.default`, a
+`config[].default` or a non-secret `auth.fields[].default`, and nowhere else.
+
+A reference with no value stops startup and names the definition, the field and
+the reference; an empty environment value counts as unset. A reference may not
+read a secret setting - keys keep their `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
+or legacy settings path.
+
+Only a value a reference supplied is applied over the adapter's settings group,
+so a literal default never overrides a setting an operator chose. A list-valued
+setting (for example `INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`) cannot be
+referenced yet. The full rules are in
+[`docs/design/declarative-integrations.md`](design/declarative-integrations.md)
+§13.
+
 ### A new adapter
 
 1. Create `providers/<id>/` with `client.py` (the only engine-specific code) and
@@ -941,7 +970,8 @@ No contract, service or API change is required.
   patterns, TLS and concurrency come from the adapter group (`INFERENCE_OPENAI_*`
   for `openai-compatible`, `INFERENCE_AIRLLM_*`, `INFERENCE_COLIBRI_*`; defaults
   unless the operator changed them), and a second provider on the same adapter
-  shares them.
+  shares them. A definition can supply a single scalar of that tuning with a
+  `${...}` reference; it cannot supply a list.
 - **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
   A loopback `http` endpoint without a key and with `locality=local`, model
   discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the

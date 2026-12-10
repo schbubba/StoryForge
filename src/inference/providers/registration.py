@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from types import MappingProxyType
+from dataclasses import dataclass, field
+from types import MappingProxyType, UnionType
+from typing import Union, get_args, get_origin
 
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from ..configuration.settings import (
     INTEGRATION_ENV_PREFIX,
@@ -34,6 +35,7 @@ from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
 from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import IntegrationCatalog
+from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from .airllm import AirLLMProvider
 from .base import InferenceProvider
 from .colibri import ColibriProvider
@@ -51,6 +53,9 @@ class ProviderConfig:
     base_url: str | None
     api_key: SecretStr | None
     locality: Locality
+    #: The definition plus the values its ``${...}`` references resolved to.
+    #: Kept out of the representation, so a resolved value cannot reach a log.
+    resolved: ResolvedIntegration | None = field(default=None, repr=False)
 
 
 AdapterFactory = Callable[[ProviderConfig, ServiceSettings], InferenceProvider | None]
@@ -104,15 +109,17 @@ def _legacy_defaults(
     return None
 
 
-def _definition_defaults(definition: IntegrationDefinition) -> _Defaults:
+def _definition_defaults(
+    definition: IntegrationDefinition, endpoint: str | None
+) -> _Defaults:
     """Defaults for a definition with no legacy settings group."""
-    endpoint = definition.endpoint
-    if endpoint is None:
+    declared = definition.endpoint
+    if endpoint is None or declared is None:
         # In-process definitions have no address and run on this machine.
         base_url, locality = None, Locality.LOCAL
     else:
-        base_url = endpoint.default
-        locality = Locality.LOCAL if endpoint.local else Locality.CLOUD
+        base_url = endpoint
+        locality = Locality.LOCAL if declared.local else Locality.CLOUD
     return _Defaults(
         enabled=False,
         base_url=base_url,
@@ -180,9 +187,11 @@ def resolve_provider_configs(
     configs: list[ProviderConfig] = []
     for loaded in catalog.for_kind("inference"):
         definition = loaded.definition
+        resolved = resolve_integration(loaded, settings=settings, environ=source)
+        _check_reference_values(definition, resolved)
         defaults = _legacy_defaults(settings, definition)
         if defaults is None:
-            defaults = _definition_defaults(definition)
+            defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
         configs.append(
@@ -214,6 +223,7 @@ def resolve_provider_configs(
                     if override.locality is not None
                     else defaults.locality
                 ),
+                resolved=resolved,
             )
         )
     return configs
@@ -221,6 +231,91 @@ def resolve_provider_configs(
 
 def _api_key(config: ProviderConfig) -> str | None:
     return config.api_key.get_secret_value() if config.api_key else None
+
+
+def _reference_values(
+    config: ProviderConfig, model: type[BaseModel]
+) -> dict[str, object]:
+    """The values a definition's references supply for a settings model.
+
+    Only a reference counts: a literal default is the definition's own opinion
+    and must not override a setting the operator already chose. A list-valued
+    setting is skipped, because a reference is a single value - a list syntax is
+    a separate decision.
+    """
+    if config.resolved is None:
+        return {}
+    allowed = _scalar_fields(model)
+    return {
+        name: value
+        for name, value in config.resolved.reference_values().items()
+        if name in allowed
+    }
+
+
+def _scalar_fields(model: type[BaseModel]) -> set[str]:
+    """The settings a single reference can supply."""
+    return {
+        name for name, field in model.model_fields.items() if _is_scalar(field.annotation)
+    }
+
+
+def _check_reference_values(
+    definition: IntegrationDefinition, resolved: ResolvedIntegration
+) -> None:
+    """Refuse a resolved value the adapter cannot use, before any provider exists.
+
+    A bad value would otherwise make the settings model raise inside a factory,
+    where the failure is logged and the provider silently disappears. Startup
+    names the setting instead.
+
+    A reference the adapter would ignore is also an error. A misspelled name or
+    a list-valued setting would otherwise resolve and change nothing, which is
+    the hardest kind of configuration mistake to notice.
+    """
+    supplied = resolved.reference_values()
+    if not supplied:
+        return
+    model = ADAPTER_SETTINGS.get(definition.adapter)
+    if model is None:
+        raise ConfigurationError(
+            f"Integration '{definition.id}' resolves values, but adapter "
+            f"'{definition.adapter}' has no settings to apply them to",
+            details={"definition": definition.id, "adapter": definition.adapter},
+        )
+    scalars = _scalar_fields(model)
+    for name in supplied:
+        field = model.model_fields.get(name)
+        if field is None:
+            raise ConfigurationError(
+                f"Integration '{definition.id}' resolves '{name}', but adapter "
+                f"'{definition.adapter}' has no setting with that name",
+                details={"definition": definition.id, "setting": name},
+            )
+        if name not in scalars:
+            raise ConfigurationError(
+                f"Integration '{definition.id}' resolves '{name}', but that "
+                "setting is a list; a reference supplies one value",
+                details={"definition": definition.id, "setting": name},
+            )
+    supplied = {name: value for name, value in supplied.items() if name in scalars}
+    try:
+        model(_env_file=None, **supplied)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        location = ".".join(str(part) for part in error["loc"]) or "references"
+        raise ConfigurationError(
+            f"Integration '{definition.id}' has an unusable value for "
+            f"'{location}': {error['msg']}",
+            details={"definition": definition.id, "setting": location},
+        ) from None
+
+
+def _is_scalar(annotation: object) -> bool:
+    """True for ``str``, ``int``, ``float`` or ``bool``, with or without None."""
+    if get_origin(annotation) in (Union, UnionType):
+        return any(_is_scalar(argument) for argument in get_args(annotation))
+    return annotation in (str, int, float, bool)
 
 
 def build_openai_compatible(
@@ -235,6 +330,7 @@ def build_openai_compatible(
     # The adapter group supplies tuning (timeouts, excluded patterns,
     # concurrency); the five common values are replaced below.
     values = settings.openai.model_dump() if config.definition_id == "openai" else {}
+    values.update(_reference_values(config, OpenAISettings))
     values.update(
         enabled=True,
         base_url=config.base_url,
@@ -251,6 +347,7 @@ def build_openai_compatible(
 def build_airllm(config: ProviderConfig, settings: ServiceSettings) -> InferenceProvider:
     """Build the in-process AirLLM provider with its configured model list."""
     values = settings.airllm.model_dump()
+    values.update(_reference_values(config, AirLLMSettings))
     values["enabled"] = True
     return AirLLMProvider(
         AirLLMSettings(_env_file=None, **values),
@@ -262,6 +359,7 @@ def build_airllm(config: ProviderConfig, settings: ServiceSettings) -> Inference
 def build_colibri(config: ProviderConfig, settings: ServiceSettings) -> InferenceProvider:
     """Build the Colibri provider, reusing its engine tuning."""
     values = settings.colibri.model_dump()
+    values.update(_reference_values(config, ColibriSettings))
     values.update(
         enabled=True,
         base_url=config.base_url,
@@ -273,6 +371,16 @@ def build_colibri(config: ProviderConfig, settings: ServiceSettings) -> Inferenc
         ColibriSettings(_env_file=None, **values),
         provider_id=config.definition_id,
     )
+
+
+#: Adapter id -> the settings model its definition's references feed.
+ADAPTER_SETTINGS: Mapping[str, type[BaseModel]] = MappingProxyType(
+    {
+        "airllm": AirLLMSettings,
+        "colibri": ColibriSettings,
+        "openai-compatible": OpenAISettings,
+    }
+)
 
 
 #: Adapter id -> the code that builds its provider. A new definition that names

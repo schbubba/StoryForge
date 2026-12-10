@@ -26,7 +26,9 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import ValidationError
 
+from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
+from .references import ReferenceSyntaxError, contains, find, strip
 from .validation import IntegrationLoadError, find_unknown_field, validation_error
 
 #: §2: file names are stable, so the loader reads this name and rejects others.
@@ -282,6 +284,8 @@ def _check_rules(
     _check_adapter(definition, source=source, adapters=adapters)
     _check_auth(definition, source)
     _check_fields(definition, source)
+    _check_secret_names(definition, source)
+    _check_references(definition, source)
     _check_capabilities(definition, source)
     _check_endpoint(definition, source)
 
@@ -379,7 +383,11 @@ def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:
             )
         if capability.path is not None:
             _check_placeholders(
-                capability.path, f"capabilities[{index}].path", declared, source
+                capability.path,
+                f"capabilities[{index}].path",
+                declared,
+                source,
+                allow_references=False,
             )
 
 
@@ -406,6 +414,21 @@ def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:
         raise IntegrationLoadError(
             source, "endpoint.default", "the endpoint must not start or end with whitespace"
         )
+    if endpoint.startswith("${") and not strip(endpoint):
+        # The whole address is a reference; the resolver checks it once it has
+        # a value. There is nothing else to parse here.
+        return
+    if contains(endpoint) and not endpoint.lower().startswith(("https://", "http://")):
+        # A referenced scheme cannot be checked before it has a value, and an
+        # address is not allowed to silently become plain http.
+        raise IntegrationLoadError(
+            source,
+            "endpoint.default",
+            (
+                "the scheme must be literal: start the endpoint with https:// "
+                "or http://, or make the whole address one '${...}' reference"
+            ),
+        )
     parsed = urlsplit(endpoint)
     if not definition.endpoint.local and parsed.scheme.lower() != "https":
         raise IntegrationLoadError(
@@ -427,9 +450,24 @@ def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:
 
 
 def _check_placeholders(
-    value: str, field: str, declared: set[str], source: str
+    value: str,
+    field: str,
+    declared: set[str],
+    source: str,
+    *,
+    allow_references: bool = True,
 ) -> None:
-    for match in _PLACEHOLDER.finditer(value):
+    if contains(value) and not allow_references:
+        raise IntegrationLoadError(
+            source,
+            field,
+            (
+                "a '${...}' reference is not allowed here; a capability path "
+                "fills '{name}' from the request"
+            ),
+        )
+    remainder = strip(value)
+    for match in _PLACEHOLDER.finditer(remainder):
         name = match.group(1)
         if name not in declared:
             raise IntegrationLoadError(
@@ -440,13 +478,58 @@ def _check_placeholders(
                     "auth.fields or config"
                 ),
             )
-    remainder = _PLACEHOLDER.sub("", value)
+    remainder = _PLACEHOLDER.sub("", remainder)
     if "{" in remainder or "}" in remainder:
         raise IntegrationLoadError(
             source,
             field,
             "every brace must form a '{name}' placeholder",
         )
+
+
+#: Field names the runtime configuration already treats as secrets. A resolved
+#: value is readable, so a definition may not invent a non-secret field with one
+#: of these names.
+_SECRET_NAMES = frozenset(key for _, key in SECRET_PATHS)
+
+
+def _check_secret_names(definition: IntegrationDefinition, source: str) -> None:
+    """Refuse a secret name declared as an ordinary field."""
+    sections = (
+        ("config", definition.config, False),
+        ("auth.fields", definition.auth.fields, True),
+    )
+    for section, fields, has_secret_flag in sections:
+        for index, field in enumerate(fields):
+            if has_secret_flag and field.secret:
+                continue
+            if field.name in _SECRET_NAMES:
+                raise IntegrationLoadError(
+                    source,
+                    f"{section}[{index}].name",
+                    (
+                        f"'{field.name}' is a secret name; declare it under "
+                        "auth.fields with secret: true"
+                    ),
+                )
+
+
+def _check_references(definition: IntegrationDefinition, source: str) -> None:
+    """Reject a broken ``${...}`` span before any value is looked up."""
+    candidates: list[tuple[str, str]] = []
+    if definition.endpoint is not None:
+        candidates.append(("endpoint.default", definition.endpoint.default))
+    for index, field in enumerate(definition.config):
+        if isinstance(field.default, str):
+            candidates.append((f"config[{index}].default", field.default))
+    for index, field in enumerate(definition.auth.fields):
+        if isinstance(field.default, str):
+            candidates.append((f"auth.fields[{index}].default", field.default))
+    for field, value in candidates:
+        try:
+            find(value)
+        except ReferenceSyntaxError as exc:
+            raise IntegrationLoadError(source, field, str(exc)) from exc
 
 
 def _declared_names(definition: IntegrationDefinition) -> set[str]:
