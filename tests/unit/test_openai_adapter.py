@@ -405,7 +405,10 @@ def test_the_wire_says_the_model_claim_is_provider_wide():
     # The list reports no per-model features, so the entry cannot prove them.
     listing = {
         "object": "list",
-        "data": [{"id": "mystery-chat-model", "object": "model"}],
+        "data": [
+            {"id": "mystery-chat-model", "object": "model"},
+            {"id": "text-embedding-3-small", "object": "model"},
+        ],
     }
     provider = _provider(lambda request: httpx.Response(200, json=listing))
 
@@ -415,6 +418,7 @@ def test_the_wire_says_the_model_claim_is_provider_wide():
             "notes"
         ]
 
+    # A known non-chat model stays hidden, so it never claims the set.
     assert [model["model_id"] for model in models] == ["mystery-chat-model"]
     model_notes = models[0]["capabilities"]["notes"]
     assert any("not a per-model probe" in note for note in model_notes)
