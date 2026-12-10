@@ -246,7 +246,7 @@ public sealed class OpenApiContractTests
         var inline = new[]
         {
             "_structured", "_metadata", "_details", "_arguments", "_parameters",
-            "_json_schema", "_extra", "_model_scores", "_models",
+            "_json_schema", "_extra", "_model_scores", "_models", "_providers",
         };
 
         var extra = ModelTypes().Keys

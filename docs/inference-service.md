@@ -231,7 +231,7 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_ADMISSION_RETRY_AFTER_SECONDS` | `5` | `Retry-After` value (seconds) sent with a `429` |
 | `INFERENCE_MAX_REQUEST_BYTES` | `1048576` | Largest accepted request body, checked before parsing |
 | `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
-| `INFERENCE_COLIBRI_ENABLED` | `true` | Register the Colibri provider |
+| `INFERENCE_COLIBRI_ENABLED` | `true` | Seed the Colibri group; the managed `providers` map wins when it has an entry |
 | `INFERENCE_COLIBRI_BASE_URL` | unset | `coli serve` root, e.g. `http://127.0.0.1:8000` |
 | `INFERENCE_COLIBRI_API_KEY` | unset | Bearer token, if `COLI_API_KEY` is set |
 | `INFERENCE_COLIBRI_DISPLAY_NAME` | `Colibri` | Display name in provider descriptors |
@@ -288,26 +288,49 @@ legacy ids keep their existing groups. Runtime values use this block:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `INFERENCE_INTEGRATIONS_<ID>__ENABLED` | `false` for a new definition | Register the provider |
+| `INFERENCE_INTEGRATIONS_<ID>__ENABLED` | `false` for a new definition | Deprecated: use the managed `providers` map instead |
 | `INFERENCE_INTEGRATIONS_<ID>__BASE_URL` | the definition endpoint | Endpoint override |
 | `INFERENCE_INTEGRATIONS_<ID>__API_KEY` | unset | Bearer token; optional for a loopback endpoint |
 | `INFERENCE_INTEGRATIONS_<ID>__DISPLAY_NAME` | the definition `name` | Display name in descriptors |
 | `INFERENCE_INTEGRATIONS_<ID>__LOCALITY` | `local` if `endpoint.local`, else `cloud` | Deployment posture, never inferred |
 
 `<ID>` is the definition id in upper case with `-` replaced by `_`, for example
-`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED`. Two underscores separate the id from
+`INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL`. Two underscores separate the id from
 the field, so the ids `a` and `a-b` cannot collide. The block is read from the
 process environment, not from the `.env` file. An unknown field under the prefix
 is a startup error, so a typo cannot be ignored.
 
 The `colibri` and `openai` definitions name their settings group with
 `legacySettings`, so they keep their tuning; the generic block overrides the
-values above that the adapter uses. An
-in-process definition has no endpoint, so it rejects `__BASE_URL`, `__API_KEY`
-and `__LOCALITY`. A new definition is disabled until its `__ENABLED` is true. A
-definition whose adapter has no factory is skipped with a warning. A factory
-that fails is logged and skipped. The block is not stored in the runtime
-configuration store and is not part of the configuration API.
+values above that the adapter uses. An in-process definition has no endpoint, so
+it rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`. A definition whose adapter
+has no factory is skipped with a warning. A factory that fails is logged and
+skipped. The block is not stored in the runtime configuration store and is not
+part of the configuration API.
+
+### Provider enablement
+
+Enablement is managed configuration. The runtime document holds a `providers`
+map from definition id to `true` or `false`, and `/v1/admin/config` reads and
+writes it:
+
+```json
+{"providers": {"lmstudio": true, "openai": false}}
+```
+
+Precedence, highest first:
+
+1. the managed `providers` entry;
+2. the deprecated `INFERENCE_INTEGRATIONS_<ID>__ENABLED` variable, kept for one
+   release, which logs a warning;
+3. the legacy settings group (`INFERENCE_COLIBRI_ENABLED`,
+   `INFERENCE_OPENAI_ENABLED`), seeded into the store on first start;
+4. the definition default, which is off.
+
+An entry that names no inference definition is a startup error naming
+`providers.<id>`. A managed entry wins over an environment value, so the map is
+the reliable place to turn a provider off. The deprecated variable is removed in
+the next release.
 
 Registration applies `required` to auth and config fields alike and refuses an
 enabled definition whose required field has no value, naming the definition, the
@@ -325,7 +348,7 @@ settings group supplies neither can still lack one.
 An enabled `openai` definition with no key exits 3 at startup.
 
 The shipped `lmstudio` definition is ready to enable: set
-`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true`. Its endpoint defaults to
+`"providers": {"lmstudio": true}` in `/v1/admin/config`. Its endpoint defaults to
 `http://127.0.0.1:1234/v1`, its locality is `local`, and it needs no key. The
 definition and its README live in `integrations/inference/lmstudio/`. Adapter
 tuning for it comes from `INFERENCE_OPENAI_*`.
@@ -427,8 +450,9 @@ remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
 enabled, its base URL, whether a key is set, and its locality. These values come
-from the definition and the environment, so `PUT /v1/admin/config` does not take
-them; each entry says `api_key_set`, never the key itself.
+from the definition, the managed `providers` map and the environment, so
+`PUT /v1/admin/config` does not take them; each entry says `api_key_set`, never
+the key itself.
 
 The integration entries are the values resolved at startup. A changed
 `INFERENCE_INTEGRATIONS_*` variable needs a restart, and neither the entries nor
@@ -439,9 +463,9 @@ definition settings were resolved; an empty list is therefore never a stand-in f
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
 every level, so sending one provider setting leaves its siblings and its stored secret
 alone. `null` clears an optional setting. An unknown key inside a provider section or a
-price entry is rejected instead of silently dropped. A list or the free-form
-`pricing.models` map is replaced whole, so removing an entry means sending the map
-without it. The validated result is stored complete, so `GET` immediately
+price entry is rejected instead of silently dropped. A list, the free-form
+`pricing.models` map or the `providers` map is replaced whole, so removing an
+entry means sending the map without it. The validated result is stored complete, so `GET` immediately
 returns exactly what took effect and the environment cannot put a cleared setting
 back; sending the placeholder back preserves the stored secret, while `null` clears
 it. Both operations require the `admin` scope; an update reports `restart_required`
@@ -925,7 +949,7 @@ which Colibri, OpenAI and LM Studio use), add a definition only:
    auth and capabilities.
 2. Add the README in the shape `scripts/check_integration_docs.py` expects.
 3. Set its values with the `INFERENCE_INTEGRATIONS_<ID>__*` block and enable it
-   with `__ENABLED=true`.
+   with a `providers` entry in `/v1/admin/config`.
 
 No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an

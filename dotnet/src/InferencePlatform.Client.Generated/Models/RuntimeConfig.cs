@@ -61,6 +61,14 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The provider_health_cache_seconds property</summary>
         public double? ProviderHealthCacheSeconds { get; set; }
+        /// <summary>The providers property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.RuntimeConfig_providers? Providers { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.RuntimeConfig_providers Providers { get; set; }
+#endif
         /// <summary>The service_name property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -114,6 +122,7 @@ namespace InferencePlatform.Generated.Models
                 { "openai", n => { Openai = n.GetObjectValue<global::InferencePlatform.Generated.Models.OpenAISettings>(global::InferencePlatform.Generated.Models.OpenAISettings.CreateFromDiscriminatorValue); } },
                 { "pricing", n => { Pricing = n.GetObjectValue<global::InferencePlatform.Generated.Models.PricingSettings>(global::InferencePlatform.Generated.Models.PricingSettings.CreateFromDiscriminatorValue); } },
                 { "provider_health_cache_seconds", n => { ProviderHealthCacheSeconds = n.GetDoubleValue(); } },
+                { "providers", n => { Providers = n.GetObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig_providers>(global::InferencePlatform.Generated.Models.RuntimeConfig_providers.CreateFromDiscriminatorValue); } },
                 { "service_name", n => { ServiceName = n.GetStringValue(); } },
             };
         }
@@ -136,6 +145,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.OpenAISettings>("openai", Openai);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.PricingSettings>("pricing", Pricing);
             writer.WriteDoubleValue("provider_health_cache_seconds", ProviderHealthCacheSeconds);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig_providers>("providers", Providers);
             writer.WriteStringValue("service_name", ServiceName);
         }
     }
