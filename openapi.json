@@ -319,9 +319,11 @@
             "type": "number"
           },
           "degraded_on_503": {
-            "default": true,
             "title": "Degraded On 503",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "discovery_timeout_seconds": {
             "default": 5.0,
@@ -346,7 +348,10 @@
               "type": "string"
             },
             "title": "Excluded Model Patterns",
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "health_timeout_seconds": {
             "default": 2.0,
@@ -355,9 +360,11 @@
             "type": "number"
           },
           "json_schema_supported": {
-            "default": false,
             "title": "Json Schema Supported",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "locality": {
             "anyOf": [
@@ -383,13 +390,15 @@
             "type": "integer"
           },
           "max_tokens_field": {
-            "default": "max_tokens",
             "enum": [
               "max_completion_tokens",
               "max_tokens"
             ],
             "title": "Max Tokens Field",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "message_name_capable_models": {
             "items": {
@@ -399,9 +408,11 @@
             "type": "array"
           },
           "per_model_capabilities": {
-            "default": true,
             "title": "Per Model Capabilities",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "reasoning_capable_models": {
             "items": {
@@ -1762,9 +1773,11 @@
             "type": "number"
           },
           "degraded_on_503": {
-            "default": false,
             "title": "Degraded On 503",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "discovery_timeout_seconds": {
             "default": 10.0,
@@ -1789,7 +1802,10 @@
               "type": "string"
             },
             "title": "Excluded Model Patterns",
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "health_timeout_seconds": {
             "default": 10.0,
@@ -1798,9 +1814,11 @@
             "type": "number"
           },
           "json_schema_supported": {
-            "default": true,
             "title": "Json Schema Supported",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "locality": {
             "anyOf": [
@@ -1826,13 +1844,15 @@
             "type": "integer"
           },
           "max_tokens_field": {
-            "default": "max_completion_tokens",
             "enum": [
               "max_completion_tokens",
               "max_tokens"
             ],
             "title": "Max Tokens Field",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "message_name_capable_models": {
             "items": {
@@ -1842,9 +1862,11 @@
             "type": "array"
           },
           "per_model_capabilities": {
-            "default": false,
             "title": "Per Model Capabilities",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "reasoning_capable_models": {
             "items": {

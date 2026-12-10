@@ -48,8 +48,9 @@ RUNTIME_FIELDS: tuple[str, ...] = tuple(
 #: Version 3 drops the stored ``airllm`` section, whose provider no longer
 #: exists; an old document would otherwise fail validation at startup. Version 4
 #: stops storing seeded provider identity values, so the integration definition
-#: supplies them unless the operator chose a value.
-CONFIG_DOCUMENT_VERSION = 4
+#: supplies them unless the operator chose a value. Version 5 does the same for
+#: the five tuning values that moved into the definition's ``config`` section.
+CONFIG_DOCUMENT_VERSION = 5
 CONFIG_VERSION_FIELD = "config_version"
 
 
@@ -78,6 +79,46 @@ _LEGACY_IDENTITY_DEFAULTS: dict[str, dict[str, object]] = {
         "base_url": "https://api.openai.com/v1",
         "display_name": "OpenAI",
         "locality": "cloud",
+    },
+}
+
+
+#: Tuning values that version 4 and earlier persisted from settings defaults.
+#: Dropping one that still holds the old default is safe: the definition now
+#: supplies the same value. A custom one stays. Remove this table with the
+#: legacy settings groups.
+_LEGACY_TUNING_DEFAULTS: dict[str, dict[str, object]] = {
+    "colibri": {
+        "max_tokens_field": "max_tokens",
+        "json_schema_supported": False,
+        "degraded_on_503": True,
+        "per_model_capabilities": True,
+        "excluded_model_patterns": [],
+    },
+    "openai": {
+        "max_tokens_field": "max_completion_tokens",
+        "json_schema_supported": True,
+        "degraded_on_503": False,
+        "per_model_capabilities": False,
+        "excluded_model_patterns": [
+            "*embedding*",
+            "*moderation*",
+            "*whisper*",
+            "*transcribe*",
+            "*tts*",
+            "*dall-e*",
+            "*gpt-image*",
+            "*realtime*",
+            "*computer-use*",
+            "*sora*",
+            "*diarize*",
+            "*codex*",
+            "*deep-research*",
+            "*-pro",
+            "gpt-*instruct*",
+            "davinci*",
+            "babbage*",
+        ],
     },
 }
 
@@ -129,6 +170,28 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
                     migrated.pop(section)
                 logger.info(
                     "Returned a seeded provider identity value to its definition",
+                    extra={"setting": section, "document_version": version},
+                )
+    # Version 5 gives the adapter tuning back to the definition. The same rule
+    # applies: only a stored value that equals the old seeded default goes.
+    if version < 5:
+        for section, legacy in _LEGACY_TUNING_DEFAULTS.items():
+            values = migrated.get(section)
+            if not isinstance(values, dict):
+                continue
+            kept = dict(values)
+            for name, seeded in legacy.items():
+                if name in kept and kept[name] == seeded:
+                    kept.pop(name)
+            if len(kept) != len(values):
+                if kept:
+                    migrated[section] = kept
+                else:
+                    # Every stored key was seeded tuning, so the section has
+                    # nothing left to say.
+                    migrated.pop(section)
+                logger.info(
+                    "Returned a seeded tuning value to its definition",
                     extra={"setting": section, "document_version": version},
                 )
     migrated[CONFIG_VERSION_FIELD] = CONFIG_DOCUMENT_VERSION

@@ -356,7 +356,7 @@ class OpenAICompatibleProvider(InferenceProvider):
                 latency_ms=latency,
                 details={},
             )
-        if result.status_code == 503 and self._settings.degraded_on_503:
+        if result.status_code == 503 and self._settings.degraded_on_503 is True:
             state = body.get("status") or "unavailable"
             public_state = "restarting" if state == "restarting" else "unavailable"
             return HealthReport(
@@ -429,7 +429,7 @@ class OpenAICompatibleProvider(InferenceProvider):
     def _excluded(self, model_id: str) -> bool:
         return any(
             fnmatch.fnmatch(model_id, pattern)
-            for pattern in self._settings.excluded_model_patterns
+            for pattern in (self._settings.excluded_model_patterns or ())
         )
 
     @staticmethod
@@ -649,7 +649,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         if (
             response_format is not None
             and response_format.type.value == "json_schema"
-            and not self._settings.json_schema_supported
+            and self._settings.json_schema_supported is False
         ):
             raise CapabilityNotSupportedError(
                 f"{self.display_name} does not verify json_schema responses; use "
@@ -673,7 +673,12 @@ class OpenAICompatibleProvider(InferenceProvider):
         if parameters.top_p is not None:
             payload["top_p"] = parameters.top_p
         if parameters.max_tokens is not None:
-            payload[self._settings.max_tokens_field] = parameters.max_tokens
+            field = self._settings.max_tokens_field
+            if field is None:
+                raise CapabilityNotSupportedError(
+                    f"{self.display_name} has no output token field configured"
+                )
+            payload[field] = parameters.max_tokens
         if parameters.stop:
             payload["stop"] = parameters.stop
         if parameters.seed is not None:

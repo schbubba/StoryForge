@@ -42,6 +42,11 @@ its status and message. It is never silently dropped.
 | Setting | Required | Secret | Meaning |
 | --- | --- | --- | --- |
 | `api_key` | yes | yes | Bearer token for the hosted API. |
+| `max_tokens_field` | no | no | Request field for the output token cap: `max_completion_tokens`. |
+| `json_schema_supported` | no | no | Verify `json_schema` responses. Default: true. |
+| `degraded_on_503` | no | no | Treat a 503 from the health route as degraded. Default: false. |
+| `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: false. |
+| `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. |
 
 `api_key` is the only secret. It comes from the secret store. It is never
 written in this definition.

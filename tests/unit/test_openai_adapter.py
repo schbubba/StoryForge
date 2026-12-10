@@ -33,6 +33,7 @@ from inference.contracts.exceptions import (
     ProviderUnavailableError,
     ResourceExhaustedError,
 )
+from inference.integrations import KNOWN_ADAPTERS, load_file, shipped_catalog
 from inference.providers.openai_compatible import OpenAICompatibleProvider
 from inference.providers.openai_compatible.client import OpenAIHTTPClient
 from tests.support import OPENAI_ROUTES, make_client
@@ -65,6 +66,18 @@ COMPLETION = {
 }
 
 
+def _openai_exclusions() -> list[str]:
+    """The shipped definition's exclusion list, read from the file itself."""
+    path = shipped_catalog() / "inference" / "openai" / "integration.yaml"
+    definition = load_file(path, adapters=KNOWN_ADAPTERS).definition
+    default = next(
+        field.default
+        for field in definition.config
+        if field.name == "excluded_model_patterns"
+    )
+    return list(default)
+
+
 def _provider(
     handler,
     *,
@@ -77,6 +90,11 @@ def _provider(
         enabled=True,
         base_url=base_url,
         api_key=api_key,
+        max_tokens_field="max_completion_tokens",
+        json_schema_supported=True,
+        degraded_on_503=False,
+        per_model_capabilities=False,
+        excluded_model_patterns=_openai_exclusions(),
         **overrides,
     )
     client = OpenAIHTTPClient(

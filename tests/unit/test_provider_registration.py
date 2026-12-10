@@ -13,6 +13,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from inference.configuration.runtime import (
+    runtime_document,
+    runtime_settings_from_document,
+)
 from inference.configuration.settings import (
     ColibriSettings,
     OpenAISettings,
@@ -52,6 +56,13 @@ def _definition(
         "protocol": "sse",
         "endpoint": {"default": endpoint, "configurable": True, "local": local},
         "auth": {"schemes": ["none"]},
+        "config": [
+            {"name": "max_tokens_field", "default": "max_completion_tokens"},
+            {"name": "json_schema_supported", "default": True},
+            {"name": "degraded_on_503", "default": False},
+            {"name": "per_model_capabilities", "default": False},
+            {"name": "excluded_model_patterns", "default": []},
+        ],
         "capabilities": [
             {"id": "chat", "method": "POST", "path": "chat/completions"},
             {"id": "list_models", "method": "GET", "path": "models"},
@@ -269,6 +280,47 @@ def test_existing_definitions_keep_their_settings_group():
     assert configs["openai"].base_url == "https://api.openai.com/v1"
     assert configs["openai"].display_name == "OpenAI"
     assert configs["openai"].locality is Locality.CLOUD
+
+
+def test_a_restart_with_the_stored_document_keeps_the_definition_tuning():
+    # The stored document holds null tuning values now. They must read as unset,
+    # so the definition still supplies the wire profile on the second boot.
+    base = ServiceSettings(_env_file=None)
+    settings = runtime_settings_from_document(base, runtime_document(base))
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    colibri = configs["colibri"].tuning
+    assert colibri is not None
+    assert colibri.max_tokens_field == "max_tokens"
+    assert colibri.json_schema_supported is False
+    assert colibri.degraded_on_503 is True
+    assert colibri.per_model_capabilities is True
+    assert colibri.excluded_model_patterns == []
+
+
+def test_a_group_less_definition_reads_the_adapter_environment(monkeypatch):
+    monkeypatch.setenv("INFERENCE_OPENAI_MAX_TOKENS_FIELD", "max_tokens")
+    monkeypatch.setenv(
+        "INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS", '["*custom*"]'
+    )
+    settings = ServiceSettings(_env_file=None)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    tuning = configs["lmstudio"].tuning
+    assert tuning is not None
+    assert tuning.max_tokens_field == "max_tokens"
+    assert tuning.excluded_model_patterns == ["*custom*"]
+
 
 
 def test_one_explicit_group_value_does_not_erase_the_other_definition_defaults():
@@ -643,7 +695,7 @@ def test_a_required_base_url_is_supplied_by_the_definition(tmp_path: Path) -> No
     # used to depend on the settings group having no address.
     document = _definition("colibri", endpoint="http://127.0.0.1:8000")
     document["legacySettings"] = "colibri"
-    document["config"] = [{"name": "base_url", "required": True}]
+    document["config"] = [*document["config"], {"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
@@ -663,7 +715,7 @@ def test_a_required_base_url_is_supplied_by_a_definition_with_a_group(
     document = _definition("openai", endpoint="https://example.test/v1", local=False)
     document["name"] = "Definition OpenAI"
     document["legacySettings"] = "openai"
-    document["config"] = [{"name": "base_url", "required": True}]
+    document["config"] = [*document["config"], {"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
@@ -756,9 +808,9 @@ def test_a_disabled_provider_is_not_asked_for_its_key():
     assert configs["openai"].enabled is False
 
 
-def test_a_required_config_field_nothing_can_supply_stops_registration(tmp_path: Path):
+def test_a_config_field_nothing_consumes_stops_registration(tmp_path: Path):
     document = _definition("regionful")
-    document["config"] = [{"name": "region", "required": True}]
+    document["config"] = [{"name": "region", "required": True}, *document["config"]]
     catalog = _catalog(tmp_path, document)
 
     with pytest.raises(ConfigurationError) as caught:
@@ -768,30 +820,30 @@ def test_a_required_config_field_nothing_can_supply_stops_registration(tmp_path:
             environ={"INFERENCE_INTEGRATIONS_REGIONFUL__ENABLED": "true"},
         )
 
-    # A config field is enforced like a credential, with the field named and
-    # the one remedy that exists for a field no channel holds.
-    assert "Integration 'regionful' requires 'region'" in str(caught.value)
-    assert caught.value.details["field"] == "region"
+    # A declaration no route, endpoint or adapter setting reads is dead. The
+    # rule is the one #329 and #330 set: no accepted field without a consumer.
+    assert "nothing consumes it" in str(caught.value)
+    assert caught.value.details["field"] == "config[0].name"
     assert caught.value.details["definition"] == "regionful"
-    assert "has no setting for it" in str(caught.value)
 
 
-def test_a_disabled_definition_is_not_asked_for_a_required_config_field(tmp_path: Path):
+def test_a_dead_config_field_is_refused_even_when_the_definition_is_disabled(
+    tmp_path: Path,
+):
     document = _definition("regionful")
-    document["config"] = [{"name": "region", "required": True}]
+    document["config"] = [{"name": "region", "required": True}, *document["config"]]
     catalog = _catalog(tmp_path, document)
 
-    configs = resolve_provider_configs(ServiceSettings(_env_file=None), catalog, environ={})
+    # A dead declaration is a definition error, not a deployment choice.
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(ServiceSettings(_env_file=None), catalog, environ={})
 
-    # The same rule as for a credential: a definition the environment switched
-    # off is never asked for anything.
-    assert [config.definition_id for config in configs] == ["regionful"]
-    assert configs[0].enabled is False
+    assert "nothing consumes it" in str(caught.value)
 
 
 def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path):
     document = _definition("probe", endpoint="https://example.test/v1", local=False)
-    document["config"] = [{"name": "verify_tls", "required": True}]
+    document["config"] = [{"name": "verify_tls", "required": True}, *document["config"]]
 
     # The adapter's settings group always holds the field, so the flag could
     # never fail. The loader refuses it, and registration never sees it.

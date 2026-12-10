@@ -8,12 +8,18 @@ startup with the definition, the field and the reference named - never a value.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
 
-from inference.configuration.settings import ServiceSettings
+from inference.configuration.settings import (
+    ColibriSettings,
+    OpenAISettings,
+    ServiceSettings,
+)
 from inference.contracts.exceptions import ConfigurationError
 from inference.contracts.models import Locality
 from inference.integrations import (
@@ -30,6 +36,16 @@ from inference.providers.registration import (
 )
 from inference.services.provider_discovery import ProviderDiscoveryService
 
+#: The tuning every shipped HTTP definition must supply. A test definition that
+#: changes ``config`` keeps these and adds its own field after them.
+_TUNING = [
+    {"name": "max_tokens_field", "default": "max_completion_tokens"},
+    {"name": "json_schema_supported", "default": True},
+    {"name": "degraded_on_503", "default": False},
+    {"name": "per_model_capabilities", "default": False},
+    {"name": "excluded_model_patterns", "default": ["*embedding*"]},
+]
+
 
 def _document(definition_id: str = "colibri", **changes) -> dict:
     document = {
@@ -43,6 +59,7 @@ def _document(definition_id: str = "colibri", **changes) -> dict:
         "protocol": "sse",
         "endpoint": {"default": "http://127.0.0.1:8000", "local": True},
         "auth": {"schemes": ["none"]},
+        "config": list(_TUNING),
         "capabilities": [
             {"id": "chat", "method": "POST", "path": "v1/chat/completions"},
             {"id": "list_models", "method": "GET", "path": "v1/models"},
@@ -50,6 +67,12 @@ def _document(definition_id: str = "colibri", **changes) -> dict:
         ],
     }
     document.update(changes)
+    if "config" in changes:
+        overridden = {item["name"] for item in changes["config"]}
+        document["config"] = [
+            *changes["config"],
+            *(item for item in _TUNING if item["name"] not in overridden),
+        ]
     return document
 
 
@@ -369,7 +392,7 @@ def test_a_secret_auth_field_may_use_the_same_name() -> None:
         loaded, settings=_settings(), environ={"api_key": "sk-live-123"}
     )
 
-    assert resolved.values == {}
+    assert "api_key" not in resolved.values
     assert "sk-live-123" not in repr(resolved)
 
 
@@ -434,7 +457,6 @@ def test_the_resolved_endpoint_becomes_the_provider_address(tmp_path: Path) -> N
         _document(
             definition_id="engine",
             endpoint={"default": "https://${HOST}/api", "configurable": True},
-            config=[{"name": "host"}],
         ),
     )
 
@@ -531,7 +553,7 @@ def test_a_reference_value_reaches_the_adapter_settings(
     assert settings.request_timeout_seconds == 12.5
 
 
-def test_a_literal_definition_default_does_not_change_adapter_settings(
+def test_a_literal_definition_default_reaches_adapter_settings(
     tmp_path: Path, monkeypatch
 ) -> None:
     captured: dict[str, object] = {}
@@ -552,6 +574,119 @@ def test_a_literal_definition_default_does_not_change_adapter_settings(
 
     (config,) = resolve_provider_configs(_settings(), catalog, environ={})
     build_openai_compatible(config, _settings())
+
+    # The definition is the owner of the wire profile; its literal now applies.
+    assert captured["settings"].verify_tls is False
+
+
+def test_an_environment_value_beats_a_literal_definition_default(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _Capture:
+        def __init__(self, settings, **kwargs) -> None:
+            captured["settings"] = settings
+
+    monkeypatch.setattr(
+        "inference.providers.registration.OpenAICompatibleProvider", _Capture
+    )
+    monkeypatch.setenv("INFERENCE_OPENAI_DEGRADED_ON_503", "true")
+    catalog = _catalog(
+        tmp_path,
+        _document(
+            definition_id="openai",
+            legacySettings="openai",
+            config=[{"name": "degraded_on_503", "default": False}],
+        ),
+    )
+    settings = ServiceSettings(_env_file=None)
+
+    (config,) = resolve_provider_configs(settings, catalog, environ={})
+    build_openai_compatible(config, settings)
+
+    assert captured["settings"].degraded_on_503 is True
+
+
+def test_a_definition_list_default_filters_the_model_list(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import httpx
+
+    from inference.providers.openai_compatible.adapter import OpenAICompatibleProvider
+    from inference.providers.openai_compatible.client import OpenAIHTTPClient
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "chat-model"},
+                    {"id": "text-embedding-3-small"},
+                ]
+            },
+        )
+
+    original = OpenAIHTTPClient
+    monkeypatch.setattr(
+        "inference.providers.openai_compatible.adapter.OpenAIHTTPClient",
+        lambda **kwargs: original(
+            **kwargs, transport=httpx.MockTransport(handler)
+        ),
+    )
+    catalog = _catalog(
+        tmp_path,
+        _document(
+            definition_id="engine",
+            config=[
+                {"name": "excluded_model_patterns", "default": ["*embedding*"]}
+            ],
+        ),
+    )
+    settings = ServiceSettings(
+        _env_file=None,
+        openai=OpenAISettings(
+            _env_file=None,
+            enabled=False,
+        ),
+        providers={"engine": True},
+    )
+
+    (config,) = resolve_provider_configs(settings, catalog, environ={})
+    provider = build_openai_compatible(config, settings)
+
+    assert isinstance(provider, OpenAICompatibleProvider)
+    models = asyncio.run(provider.discover_models())
+    assert [model.model_id for model in models] == ["chat-model"]
+
+
+def test_an_operator_value_beats_a_literal_definition_default(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _Capture:
+        def __init__(self, settings, **kwargs) -> None:
+            captured["settings"] = settings
+
+    monkeypatch.setattr(
+        "inference.providers.registration.OpenAICompatibleProvider", _Capture
+    )
+    catalog = _catalog(
+        tmp_path,
+        _document(
+            definition_id="colibri",
+            legacySettings="colibri",
+            config=[{"name": "verify_tls", "default": False}],
+        ),
+    )
+    settings = ServiceSettings(
+        _env_file=None,
+        colibri=ColibriSettings(_env_file=None, verify_tls=True),
+    )
+
+    (config,) = resolve_provider_configs(settings, catalog, environ={})
+    build_openai_compatible(config, settings)
 
     assert captured["settings"].verify_tls is True
 

@@ -126,14 +126,10 @@ namespace InferencePlatform.Generated.Models
         {
             AdditionalData = new Dictionary<string, object>();
             ConnectTimeoutSeconds = 5.0;
-            DegradedOn503 = false;
             DiscoveryTimeoutSeconds = 10.0;
             Enabled = false;
             HealthTimeoutSeconds = 10.0;
-            JsonSchemaSupported = true;
             MaxConcurrency = 8;
-            MaxTokensField = global::InferencePlatform.Generated.Models.OpenAISettings_max_tokens_field.Max_completion_tokens;
-            PerModelCapabilities = false;
             RequestTimeoutSeconds = 300.0;
             VerifyTls = true;
         }

@@ -23,6 +23,11 @@ config:
   - {name: message_name_capable_models, required: false}
   - {name: reasoning_capable_models, required: false}
   - {name: logprob_capable_models, required: false}
+  - {name: max_tokens_field, default: max_tokens}
+  - {name: json_schema_supported, default: false}
+  - {name: degraded_on_503, default: true}
+  - {name: per_model_capabilities, default: true}
+  - {name: excluded_model_patterns, default: []}
 capabilities:
   - id: chat
     method: POST

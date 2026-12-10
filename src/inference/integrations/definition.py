@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 #: The only file format version this build reads.
 SCHEMA_VERSION = 1
@@ -76,7 +76,27 @@ class ConfigField(_Strict):
             "registers yet."
         ),
     )
-    default: str | int | float | bool | None = None
+    #: A scalar, or a list of strings for a setting such as a model pattern
+    #: list. A list holds literals only: no ``${...}`` reference and no
+    #: ``{placeholder}``.
+    default: str | int | float | bool | list[str] | None = None
+
+    @field_validator("default")
+    @classmethod
+    def _check_collection(
+        cls, value: str | int | float | bool | list[str] | None
+    ) -> str | int | float | bool | list[str] | None:
+        if not isinstance(value, list):
+            return value
+        for item in value:
+            if not item.strip():
+                raise ValueError("a list default must not hold an empty string")
+            if "{" in item or "}" in item or "${" in item:
+                raise ValueError(
+                    "a list default holds literal strings; it cannot hold a "
+                    "reference or a placeholder"
+                )
+        return value
 
 
 class Endpoint(_Strict):

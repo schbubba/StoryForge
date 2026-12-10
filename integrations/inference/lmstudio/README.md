@@ -42,9 +42,17 @@ surfaced with its status and message; it is never silently dropped.
 
 | Setting | Required | Secret | Meaning |
 | --- | --- | --- | --- |
+| `max_tokens_field` | no | no | Request field for the output token cap: `max_completion_tokens`. |
+| `json_schema_supported` | no | no | Verify `json_schema` responses. Default: true. |
+| `degraded_on_503` | no | no | Treat a 503 from the health route as degraded. Default: false. |
+| `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: false. |
+| `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. |
 
-The definition declares no settings. Enable the provider in the managed
-configuration:
+The definition declares no secret or required settings. It supplies the wire
+defaults above. A group-less definition reads `INFERENCE_OPENAI_*` as its
+operator channel, so set a value there to replace a definition default. The
+admin `openai` section is scoped to the OpenAI definition and does not tune this
+one. Enable the provider in the managed configuration:
 
 ```json
 {"providers": {"lmstudio": true}}
@@ -58,8 +66,6 @@ The endpoint and locality come from the definition, so no other value is
 needed. Set `INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL` only if the server
 listens elsewhere. A reverse proxy that adds a bearer token can use
 `INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`; the server itself needs none.
-Adapter tuning, such as timeouts and model pattern filters, comes from
-`INFERENCE_OPENAI_*`.
 
 ## Capabilities and limits
 
@@ -70,7 +76,8 @@ Adapter tuning, such as timeouts and model pattern filters, comes from
 | `health` | no | The health probe: the same route as the model list. |
 
 A request stops after 300 s (`INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`). Model
-listing and the health probe use shorter timeouts. Concurrent requests to this
+listing and the health probe use shorter timeouts. A value set in
+`INFERENCE_OPENAI_*` replaces the definition's tuning. Concurrent requests to this
 server are bounded by configuration, not by one engine slot.
 
 ## Behaviour and errors
