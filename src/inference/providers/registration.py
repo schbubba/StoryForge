@@ -676,9 +676,11 @@ def verify_adapter_registry(
 ) -> None:
     """Refuse metadata and construction tables that do not name the same adapters.
 
+    Only inference adapters build providers; a media adapter has no factory here.
     A same-id entry must also carry the known spec itself, so a second spec
     object cannot shadow the one the loader checks definitions against.
     """
+    specs = {name: spec for name, spec in specs.items() if spec.kind == "inference"}
     without_factory = sorted(set(specs) - set(registry))
     without_spec = sorted(set(registry) - set(specs))
     if without_factory or without_spec:

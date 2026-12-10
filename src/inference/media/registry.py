@@ -14,9 +14,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..contracts.exceptions import ConfigurationError
 from ..contracts.responses import MediaEngineAvailability
 from .availability import optional_engine_reason
 from .base import MediaEngine
+from .facts import MediaEngineFacts, media_facts_from_catalog, shipped_media_facts
 from .fakes import (
     FakeImageEngine,
     FakeMusicEngine,
@@ -26,22 +28,22 @@ from .fakes import (
 )
 
 
-def _create_kokoro() -> MediaEngine:
+def _create_kokoro(facts: MediaEngineFacts) -> MediaEngine:
     from .speech import KokoroSpeechEngine  # noqa: PLC0415 - optional, heavy import
 
-    return KokoroSpeechEngine()
+    return KokoroSpeechEngine(facts)
 
 
-def _create_ace_step() -> MediaEngine:
+def _create_ace_step(facts: MediaEngineFacts) -> MediaEngine:
     from .music import AceStepMusicEngine  # noqa: PLC0415 - optional, heavy import
 
-    return AceStepMusicEngine()
+    return AceStepMusicEngine(facts)
 
 
-def _create_deepgram() -> MediaEngine:
+def _create_deepgram(facts: MediaEngineFacts) -> MediaEngine:
     from .hosted import DeepgramSpeechEngine  # noqa: PLC0415 - opt-in engine
 
-    return DeepgramSpeechEngine()
+    return DeepgramSpeechEngine(facts=facts)
 
 
 def _hosted_reason() -> str | None:
@@ -55,7 +57,7 @@ class _OptionalEngine:
     """An engine that joins the catalog only when its availability check passes."""
 
     engine_id: str
-    create: Callable[[], MediaEngine]
+    create: Callable[[MediaEngineFacts], MediaEngine]
     reason: Callable[[], str | None]
 
 
@@ -80,6 +82,7 @@ def _available(engine_id: str) -> MediaEngineAvailability:
 
 def media_catalog_and_availability(
     *,
+    catalog=None,
     include_kokoro: bool | None = None,
     include_deepgram: bool | None = None,
     include_ace_step: bool | None = None,
@@ -100,18 +103,51 @@ def media_catalog_and_availability(
         "deepgram-aura-2": include_deepgram,
         "ace-step": include_ace_step,
     }
-    engines: list[MediaEngine] = [
-        FakeImageEngine(),
-        FakeSpeechEngine(),
-        FakeMusicEngine(),
-        FakeSoundEffectEngine(),
-        FakeVideoEngine(),
-    ]
-    availability = [_available(engine.engine_id) for engine in engines]
+    facts = (
+        media_facts_from_catalog(catalog)
+        if catalog is not None
+        else shipped_media_facts()
+    )
+    engines: list[MediaEngine] = []
+    availability: list[MediaEngineAvailability] = []
+
+    def add(
+        engine_id: str, create: Callable[[MediaEngineFacts], MediaEngine]
+    ) -> None:
+        """Join the catalog, or report why the engine cannot start."""
+        row = facts.get(engine_id)
+        if row is None:
+            availability.append(
+                MediaEngineAvailability(
+                    engine_id=engine_id,
+                    available=False,
+                    reason="no media definition names this engine",
+                )
+            )
+            return
+        try:
+            engine = create(row)
+        except ConfigurationError as exc:
+            availability.append(
+                MediaEngineAvailability(
+                    engine_id=engine_id, available=False, reason=str(exc)
+                )
+            )
+            return
+        engines.append(engine)
+        availability.append(_available(engine_id))
+
+    for fake in (
+        ("fake-image", FakeImageEngine),
+        ("fake-speech", FakeSpeechEngine),
+        ("fake-music", FakeMusicEngine),
+        ("fake-sound-effect", FakeSoundEffectEngine),
+        ("fake-video", FakeVideoEngine),
+    ):
+        add(fake[0], fake[1])
 
     def join(spec: _OptionalEngine) -> None:
-        engines.append(spec.create())
-        availability.append(_available(spec.engine_id))
+        add(spec.engine_id, spec.create)
 
     for spec in _OPTIONAL_ENGINES:
         include = includes[spec.engine_id]
@@ -133,9 +169,11 @@ def media_catalog_and_availability(
     return engines, sorted(availability, key=lambda row: row.engine_id)
 
 
-def default_media_engines(**options: bool | None) -> list[MediaEngine]:
+def default_media_engines(
+    *, catalog=None, **options: bool | None
+) -> list[MediaEngine]:
     """Every engine this build can run; see ``media_catalog_and_availability``."""
-    engines, _ = media_catalog_and_availability(**options)
+    engines, _ = media_catalog_and_availability(catalog=catalog, **options)
     return engines
 
 

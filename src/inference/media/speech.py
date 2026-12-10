@@ -22,8 +22,6 @@ from ..contracts.exceptions import InvalidRequestError
 from ..contracts.media import (
     MediaArtifact,
     MediaArtifactType,
-    MediaExecution,
-    MediaModality,
     MediaRequest,
 )
 from .availability import optional_engine_available
@@ -201,22 +199,15 @@ class KokoroSpeechEngine(MediaEngine):
     """Kokoro-82M rendered locally, then normalized and returned as WAV."""
 
     engine_id = "kokoro"
-    display_name = "Kokoro speech"
-    version = "1.0.0"
-    model_id = "kokoro-82m"
-    licence = "Apache-2.0"
-    attribution = "Kokoro-82M (hexgrad), Apache License 2.0"
-    execution = MediaExecution.LOCAL
+    supported_capabilities = ("speech", "offline", "cpu")
     description = (
         "Local, CPU-capable voice synthesis. Requires the optional kokoro "
         "package and the model weights; numpy is declared by the speech extra."
     )
-    capabilities = ("speech", "offline", "cpu")
-    modality = MediaModality.SPEECH
     sample_rate = 24_000
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, facts=None) -> None:
+        super().__init__(facts)
         # Loading the weights dominates a line, so one pipeline is kept per
         # language code and reused. The lock also keeps a first call from
         # building the same pipeline twice.

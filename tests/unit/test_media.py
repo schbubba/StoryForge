@@ -180,6 +180,9 @@ def test_catalog_requires_an_explicit_engine_when_a_modality_is_ambiguous():
     class SecondImageEngine(FakeImageEngine):
         engine_id = "fake-image-two"
         display_name = "Second fake still"
+        model_id = "second-v1"
+        licence = "none"
+        modality = MediaModality.IMAGE
 
     catalog = MediaEngineCatalog([FakeImageEngine(), SecondImageEngine()])
     with pytest.raises(InvalidRequestError) as error:

@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: media
+id: fake-speech
+name: Fake speech
+description: Deterministic WAV tone standing in for a voice engine.
+version: 1.0.0
+adapter: built-in-media
+protocol: none
+auth:
+  schemes: [none]
+capabilities:
+  - id: generate
+media:
+  modality: speech
+  model: storyforge-fake-speech-v1
+  licence: CC0-1.0
+  execution: local
+  capabilities: [fake, deterministic]

@@ -56,7 +56,7 @@
         },
         "required": {
           "default": false,
-          "description": "Needed to start. An enabled definition whose required field has no value stops startup, with the definition and the field named. Refused on 'display_name', 'locality' and any name the adapter's settings model owns (for example 'verify_tls'), which always hold a value, and on a 'kind: media' definition, which nothing registers yet.",
+          "description": "Needed to start. An enabled definition whose required field has no value stops startup, with the definition and the field named. Refused on 'display_name', 'locality' and any name the adapter's settings model owns (for example 'verify_tls'), which always hold a value, and on a 'kind: media' definition, whose built-in adapter checks no required value.",
           "title": "Required",
           "type": "boolean"
         },
@@ -168,7 +168,7 @@
         },
         "required": {
           "default": false,
-          "description": "Needed to start, as for an auth field. Mark it false when the definition can start without the value and report the gap at work. Refused on 'display_name', 'locality' and any name the adapter's settings model owns (for example 'verify_tls'), which always hold a value, and on a 'kind: media' definition, which nothing registers yet.",
+          "description": "Needed to start, as for an auth field. Mark it false when the definition can start without the value and report the gap at work. Refused on 'display_name', 'locality' and any name the adapter's settings model owns (for example 'verify_tls'), which always hold a value, and on a 'kind: media' definition, whose built-in adapter checks no required value.",
           "title": "Required",
           "type": "boolean"
         }
@@ -203,6 +203,69 @@
         "default"
       ],
       "title": "Endpoint",
+      "type": "object"
+    },
+    "MediaFacts": {
+      "additionalProperties": false,
+      "description": "The identity a media engine reports, declared by its definition.\n\nThe engine class keeps the pipeline. These are the values the capability\nreport publishes: the same fields a ``MediaEngineDescriptor`` carries.",
+      "properties": {
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
+        },
+        "capabilities": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "execution": {
+          "enum": [
+            "local",
+            "hosted"
+          ],
+          "title": "Execution",
+          "type": "string"
+        },
+        "licence": {
+          "minLength": 1,
+          "title": "Licence",
+          "type": "string"
+        },
+        "modality": {
+          "enum": [
+            "image",
+            "speech",
+            "music",
+            "sound_effect",
+            "video"
+          ],
+          "title": "Modality",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "modality",
+        "model",
+        "licence",
+        "execution"
+      ],
+      "title": "MediaFacts",
       "type": "object"
     },
     "UnsupportedFeature": {
@@ -328,6 +391,17 @@
       ],
       "default": null,
       "title": "Legacy settings group"
+    },
+    "media": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MediaFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "name": {
       "minLength": 1,

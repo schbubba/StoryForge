@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: media
+id: fake-video
+name: Fake video
+description: Deterministic placeholder payload for the video contract; it is not a playable file.
+version: 1.0.0
+adapter: built-in-media
+protocol: none
+auth:
+  schemes: [none]
+capabilities:
+  - id: generate
+media:
+  modality: video
+  model: storyforge-fake-video-v1
+  licence: CC0-1.0
+  execution: local
+  capabilities: [fake, deterministic]

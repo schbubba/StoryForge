@@ -372,9 +372,9 @@ loopback endpoint supplies a required `api_key`, and a `base_url` or `api_key`
 held by the definition's named settings group also counts as supplied. The loader refuses
 `required: true` where nothing could enforce it: on `display_name`, `locality`
 and any name the adapter's settings model owns (for example `verify_tls`), which
-always hold a value, and on a `kind: media` definition, which is not registered
-yet. `base_url` and `api_key` keep the flag because a definition whose named
-settings group supplies neither can still lack one.
+always hold a value, and on a `kind: media` definition, whose built-in adapter
+checks no required value. `base_url` and `api_key` keep the flag because a
+definition whose named settings group supplies neither can still lack one.
 
 An enabled `openai` definition with no key exits 3 at startup.
 

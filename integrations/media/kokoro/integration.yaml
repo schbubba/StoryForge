@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: media
+id: kokoro
+name: Kokoro speech
+description: Kokoro-82M rendered locally, then normalized and returned as WAV.
+version: 1.0.0
+adapter: built-in-media
+protocol: none
+auth:
+  schemes: [none]
+capabilities:
+  - id: generate
+media:
+  modality: speech
+  model: kokoro-82m
+  licence: Apache-2.0
+  attribution: Kokoro-82M (hexgrad), Apache License 2.0
+  execution: local
+  capabilities: [speech, offline, cpu]

@@ -312,6 +312,7 @@ def _check_rules(
     _check_capabilities(definition, source)
     _check_routes(definition, source=source, adapters=adapters)
     _check_endpoint(definition, source)
+    _check_media(definition, source)
 
 
 def _check_adapter(
@@ -433,8 +434,8 @@ def _check_required(
     an id whose settings group holds no address is refused at startup with the
     variable to set, and a remote endpoint with no key stops the definition.
 
-    A media definition is not registered, so none of its required fields is
-    checked. The flag is refused there until a media adapter enforces it.
+    The built-in media adapter checks none of its required fields, so the flag
+    is refused there until a media adapter enforces it.
     """
     spec = adapters.get(definition.adapter)
     group_fields = (
@@ -456,9 +457,8 @@ def _check_required(
                     source,
                     f"{section}[{index}].required",
                     (
-                        "a media definition is not registered, so 'required' is "
-                        "not enforced; set it to false until a media adapter "
-                        "checks it"
+                        "the built-in media adapter checks no required value; "
+                        "set it to false until a media adapter enforces it"
                     ),
                 )
             if field.name in _ALWAYS_SUPPLIED:
@@ -582,6 +582,21 @@ def _check_routes(
                     f"{capability.method}"
                 ),
             )
+
+
+def _check_media(definition: IntegrationDefinition, source: str) -> None:
+    """Only a media definition may carry engine facts.
+
+    A media definition without the block still loads, because it may describe an
+    engine this build does not ship. A registered engine needs the block; its
+    loader reports the definition that lacks one.
+    """
+    if definition.kind != "media" and definition.media is not None:
+        raise IntegrationLoadError(
+            source,
+            "media",
+            f"'{definition.id}' is kind '{definition.kind}', so it cannot carry media facts",
+        )
 
 
 def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:

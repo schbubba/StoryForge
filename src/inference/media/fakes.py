@@ -22,8 +22,6 @@ from ..contracts.media import (
     MediaArtifact,
     MediaArtifactType,
     MediaEngineDescriptor,
-    MediaExecution,
-    MediaModality,
     MediaRequest,
 )
 from .base import MediaEngine
@@ -131,19 +129,9 @@ def _png_still(prompt: str, width: int, height: int, seed: int) -> bytes:
     )
 
 
-class _FakeEngine(MediaEngine):
-    version = "1.0.0"
-    licence = "CC0-1.0"
-    execution = MediaExecution.LOCAL
-    capabilities = ("fake", "deterministic")
-
-
-class FakeImageEngine(_FakeEngine):
+class FakeImageEngine(MediaEngine):
     engine_id = "fake-image"
-    display_name = "Fake still image"
-    model_id = "storyforge-fake-image-v1"
-    description = "Deterministic PNG still for contract and storage tests."
-    modality = MediaModality.IMAGE
+    supported_capabilities = ("fake", "deterministic")
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         width = request.width or 1024
@@ -160,12 +148,9 @@ class FakeImageEngine(_FakeEngine):
         ]
 
 
-class FakeSpeechEngine(_FakeEngine):
+class FakeSpeechEngine(MediaEngine):
     engine_id = "fake-speech"
-    display_name = "Fake speech"
-    model_id = "storyforge-fake-speech-v1"
-    description = "Deterministic WAV tone standing in for a voice engine."
-    modality = MediaModality.SPEECH
+    supported_capabilities = ("fake", "deterministic")
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         line = (request.text or request.prompt).strip()
@@ -195,12 +180,9 @@ class FakeSpeechEngine(_FakeEngine):
         ]
 
 
-class FakeMusicEngine(_FakeEngine):
+class FakeMusicEngine(MediaEngine):
     engine_id = "fake-music"
-    display_name = "Fake music"
-    model_id = "storyforge-fake-music-v1"
-    description = "Deterministic WAV cue standing in for a music engine."
-    modality = MediaModality.MUSIC
+    supported_capabilities = ("fake", "deterministic")
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         mood, duration, level = parse_music_parameters(request)
@@ -220,12 +202,9 @@ class FakeMusicEngine(_FakeEngine):
         ]
 
 
-class FakeSoundEffectEngine(_FakeEngine):
+class FakeSoundEffectEngine(MediaEngine):
     engine_id = "fake-sound-effect"
-    display_name = "Fake sound effect"
-    model_id = "storyforge-fake-sfx-v1"
-    description = "Deterministic WAV effect standing in for an effects engine."
-    modality = MediaModality.SOUND_EFFECT
+    supported_capabilities = ("fake", "deterministic")
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         duration = request.duration_seconds or 1.0
@@ -240,15 +219,9 @@ class FakeSoundEffectEngine(_FakeEngine):
         ]
 
 
-class FakeVideoEngine(_FakeEngine):
+class FakeVideoEngine(MediaEngine):
     engine_id = "fake-video"
-    display_name = "Fake video"
-    model_id = "storyforge-fake-video-v1"
-    description = (
-        "Deterministic placeholder payload for the video contract; it is not "
-        "a playable file."
-    )
-    modality = MediaModality.VIDEO
+    supported_capabilities = ("fake", "deterministic")
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         width = request.width or 1280

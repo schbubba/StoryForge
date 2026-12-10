@@ -107,7 +107,9 @@ async def build_container(
         # Explicit engines are a test or embedding decision: all can run.
         media_catalog = MediaEngineCatalog(media_engines)
     else:
-        resolved_engines, media_availability = media_catalog_and_availability()
+        resolved_engines, media_availability = media_catalog_and_availability(
+            catalog=catalog
+        )
         media_catalog = MediaEngineCatalog(resolved_engines)
     # Text inference and media share one controller, so one pair of settings
     # controls the queue in front of both kinds of engine.
