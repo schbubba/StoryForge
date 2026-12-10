@@ -13,7 +13,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from inference.configuration.settings import ServiceSettings
+from inference.configuration.settings import (
+    ColibriSettings,
+    OpenAISettings,
+    ServiceSettings,
+)
 from inference.contracts import HealthReport, HealthStatus, InferenceRequest
 from inference.contracts.capabilities import ProviderCapabilities
 from inference.contracts.exceptions import ConfigurationError
@@ -265,6 +269,160 @@ def test_existing_definitions_keep_their_settings_group():
     assert configs["openai"].locality is Locality.CLOUD
 
 
+def test_the_shipped_definitions_name_their_settings_group():
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    # The definition, not the id, says which settings group it uses.
+    assert catalog.get("inference", "colibri").definition.legacySettings == "colibri"
+    assert catalog.get("inference", "openai").definition.legacySettings == "openai"
+    assert catalog.get("inference", "lmstudio").definition.legacySettings is None
+
+
+def test_the_named_settings_group_supplies_every_common_value():
+    # Parity gate for #303: these are the values the removed id-keyed table
+    # produced. A difference here means the definition field changed behaviour.
+    settings = ServiceSettings(
+        _env_file=None,
+        colibri=ColibriSettings(
+            _env_file=None,
+            enabled=True,
+            base_url="http://127.0.0.1:8123",
+            api_key="colibri-key",
+            display_name="Colibri local",
+            locality="local",
+        ),
+        openai=OpenAISettings(
+            _env_file=None,
+            enabled=True,
+            base_url="https://example.test/v1",
+            api_key="openai-key",
+            display_name="OpenAI test",
+            locality="cloud",
+        ),
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    expected = {
+        "colibri": (
+            True,
+            "http://127.0.0.1:8123",
+            "colibri-key",
+            "Colibri local",
+            Locality.LOCAL,
+        ),
+        "openai": (
+            True,
+            "https://example.test/v1",
+            "openai-key",
+            "OpenAI test",
+            Locality.CLOUD,
+        ),
+    }
+    for definition_id, values in expected.items():
+        enabled, base_url, api_key, display_name, locality = values
+        config = configs[definition_id]
+        assert config.enabled is enabled
+        assert config.base_url == base_url
+        assert config.api_key is not None
+        assert config.api_key.get_secret_value() == api_key
+        assert config.display_name == display_name
+        assert config.locality is locality
+
+    # LM Studio names no group, so the definition's own values stay in force.
+    assert configs["lmstudio"].enabled is False
+    assert configs["lmstudio"].display_name == "LM Studio"
+    assert configs["lmstudio"].base_url == "http://127.0.0.1:1234/v1"
+
+
+def test_an_unknown_settings_group_stops_the_load(tmp_path: Path):
+    document = _definition("probe")
+    document["legacySettings"] = "nope"
+
+    # The loader, not registration, owns the published name list, so startup
+    # with injected providers cannot skip the check.
+    with pytest.raises(IntegrationLoadError) as caught:
+        _catalog(tmp_path, document)
+
+    assert "integration 'probe'" in str(caught.value)
+    assert "legacySettings" in str(caught.value)
+    assert "settings group 'nope'" in str(caught.value)
+    assert "registered: colibri, openai" in str(caught.value)
+
+
+def test_an_override_definition_may_not_name_a_settings_group(tmp_path: Path):
+    document = _definition("probe")
+    document["legacySettings"] = "colibri"
+    folder = tmp_path / "inference" / "probe"
+    folder.mkdir(parents=True)
+    (folder / "integration.yaml").write_text(
+        yaml.safe_dump(document), encoding="utf-8"
+    )
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        load_catalog(shipped_catalog(), tmp_path, adapters=KNOWN_ADAPTERS)
+
+    assert "integration 'probe'" in str(caught.value)
+    assert "legacySettings" in str(caught.value)
+    assert "only a shipped definition" in str(caught.value)
+
+
+def test_the_environment_still_supplies_every_common_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The same gate through the real environment prefixes. A change to either
+    # settings model would fail here even if the direct-call test still passed.
+    for name, value in {
+        "INFERENCE_COLIBRI_ENABLED": "true",
+        "INFERENCE_COLIBRI_BASE_URL": "http://127.0.0.1:9123",
+        "INFERENCE_COLIBRI_API_KEY": "env-colibri-key",
+        "INFERENCE_COLIBRI_DISPLAY_NAME": "Colibri env",
+        "INFERENCE_COLIBRI_LOCALITY": "local",
+        "INFERENCE_OPENAI_ENABLED": "true",
+        "INFERENCE_OPENAI_BASE_URL": "https://env.test/v1",
+        "INFERENCE_OPENAI_API_KEY": "env-openai-key",
+        "INFERENCE_OPENAI_DISPLAY_NAME": "OpenAI env",
+        "INFERENCE_OPENAI_LOCALITY": "cloud",
+    }.items():
+        monkeypatch.setenv(name, value)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(
+            ServiceSettings(_env_file=None), catalog, environ={}
+        )
+    }
+
+    expected = {
+        "colibri": (
+            True,
+            "http://127.0.0.1:9123",
+            "env-colibri-key",
+            "Colibri env",
+            Locality.LOCAL,
+        ),
+        "openai": (
+            True,
+            "https://env.test/v1",
+            "env-openai-key",
+            "OpenAI env",
+            Locality.CLOUD,
+        ),
+    }
+    for definition_id, values in expected.items():
+        enabled, base_url, api_key, display_name, locality = values
+        config = configs[definition_id]
+        assert config.enabled is enabled
+        assert config.base_url == base_url
+        assert config.api_key is not None
+        assert config.api_key.get_secret_value() == api_key
+        assert config.display_name == display_name
+        assert config.locality is locality
+
+
 def test_registration_refuses_a_missing_catalog():
     discovery = ProviderDiscoveryService(ServiceSettings(_env_file=None))
 
@@ -382,6 +540,7 @@ def test_a_required_base_url_stops_an_id_whose_group_has_no_address(
     # `colibri` takes its address from the settings group, and that group has no
     # default, so a required `base_url` is enforced here rather than vacuous.
     document = _definition("colibri", endpoint="http://127.0.0.1:8000")
+    document["legacySettings"] = "colibri"
     document["config"] = [{"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
 
@@ -402,6 +561,7 @@ def test_a_required_base_url_is_supplied_by_a_group_default(
     # The other half of the same rule: an id whose group has a default address is
     # supplied without help, so a required `base_url` must not be refused here.
     document = _definition("openai", endpoint="https://example.test/v1", local=False)
+    document["legacySettings"] = "openai"
     document["config"] = [{"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
 

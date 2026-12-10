@@ -5,6 +5,7 @@ name: OpenAI
 description: Hosted OpenAI chat-completions API.
 version: "1.0"
 adapter: openai-compatible
+legacySettings: openai
 protocol: sse
 endpoint:
   default: https://api.openai.com/v1

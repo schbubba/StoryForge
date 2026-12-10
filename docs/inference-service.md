@@ -300,8 +300,9 @@ the field, so the ids `a` and `a-b` cannot collide. The block is read from the
 process environment, not from the `.env` file. An unknown field under the prefix
 is a startup error, so a typo cannot be ignored.
 
-The ids `colibri` and `openai` keep their existing settings groups and
-tuning; the generic block overrides the values above that the adapter uses. An
+The `colibri` and `openai` definitions name their settings group with
+`legacySettings`, so they keep their tuning; the generic block overrides the
+values above that the adapter uses. An
 in-process definition has no endpoint, so it rejects `__BASE_URL`, `__API_KEY`
 and `__LOCALITY`. A new definition is disabled until its `__ENABLED` is true. A
 definition whose adapter has no factory is skipped with a warning. A factory
@@ -314,12 +315,12 @@ field and the environment variable to set when the
 `INFERENCE_INTEGRATIONS_<ID>__*` block carries that field. Section 3 of
 `docs/design/declarative-integrations.md` states the rule and its exemptions: a
 loopback endpoint supplies a required `api_key`, and a `base_url` or `api_key`
-held by the id's settings group also counts as supplied. The loader refuses
+held by the definition's named settings group also counts as supplied. The loader refuses
 `required: true` where nothing could enforce it: on `display_name`, `locality`
 and any name the adapter's settings model owns (for example `verify_tls`), which
 always hold a value, and on a `kind: media` definition, which is not registered
-yet. `base_url` and `api_key` keep the flag because an id whose settings group
-supplies neither can still lack one.
+yet. `base_url` and `api_key` keep the flag because a definition whose named
+settings group supplies neither can still lack one.
 
 An enabled `openai` definition with no key exits 3 at startup.
 
@@ -934,13 +935,13 @@ out-of-repo definition that still says `adapter: colibri` stops the load with
 routes; the shipped Colibri definition shows the shape.
 
 The catalog is the only registration path. A provider that no definition names
-is never built. The shipped ids `colibri` and `openai` keep their own
-settings group as a compatibility source for enabled, address, display name and
-locality, so an existing `INFERENCE_COLIBRI_ENABLED=true` deployment behaves as
-before; the `INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of those
-values. That group is a data table in `providers/registration.py`, not
-a second registration path, and a definition that names a new id does not use
-it.
+is never built. The shipped `colibri` and `openai` definitions name a settings
+group with `legacySettings`, which is a compatibility source for enabled,
+address, display name and locality, so an existing
+`INFERENCE_COLIBRI_ENABLED=true` deployment behaves as before; the
+`INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of those values. The table
+of groups is keyed by group name in `providers/registration.py`, not by
+definition id, and an override definition may not name one.
 
 ### A value that differs between machines
 
@@ -976,7 +977,8 @@ referenced yet. The full rules are in
 1. Create `providers/<id>/` with `client.py` (the only engine-specific code) and
    `adapter.py` implementing `InferenceProvider`.
 2. Advertise capabilities truthfully per model; leave unsupported flags `False`.
-3. Add a settings group with an `INFERENCE_<ID>_` prefix for adapter tuning.
+3. Add a settings group with an `INFERENCE_<ID>_` prefix for adapter tuning, and
+   name it from the shipped definition with `legacySettings`.
 4. Add a factory to `src/inference/providers/registration.py` and register it in
    `ADAPTER_FACTORIES`, keyed by the definition's `adapter` id.
 5. Add adapter tests with a fake runtime/transport.

@@ -30,6 +30,7 @@ from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
 from .references import ReferenceSyntaxError, contains, find, strip
 from .routes import ROUTE_METHODS
+from .settings_groups import SETTINGS_GROUPS
 from .validation import IntegrationLoadError, find_unknown_field, validation_error
 
 #: §2: file names are stable, so the loader reads this name and rejects others.
@@ -196,6 +197,15 @@ def load_catalog(
                         "remove one"
                     ),
                 )
+            if loaded.definition.legacySettings is not None:
+                raise IntegrationLoadError(
+                    loaded.source,
+                    "legacySettings",
+                    (
+                        f"integration '{loaded.definition.id}' names settings "
+                        "group, and only a shipped definition may name one"
+                    ),
+                )
             entries[key] = replace(loaded, origin="override")
             replaced.add(key)
 
@@ -294,6 +304,7 @@ def _check_rules(
     adapters: Mapping[str, AdapterSpec],
 ) -> None:
     _check_adapter(definition, source=source, adapters=adapters)
+    _check_settings_group(definition, source)
     _check_auth(definition, source)
     _check_fields(definition, source)
     _check_required(definition, source=source, adapters=adapters)
@@ -347,6 +358,33 @@ def _check_adapter(
             )
 
 
+def _check_settings_group(definition: IntegrationDefinition, source: str) -> None:
+    """Refuse a group name this build cannot resolve, or one on a media file."""
+    name = definition.legacySettings
+    if name is None:
+        return
+    if definition.kind != "inference":
+        raise IntegrationLoadError(
+            source,
+            "legacySettings",
+            (
+                f"integration '{definition.id}' is kind '{definition.kind}', and "
+                "only an inference definition registers a provider"
+            ),
+        )
+    if name in SETTINGS_GROUPS:
+        return
+    registered = ", ".join(sorted(SETTINGS_GROUPS)) or "none"
+    raise IntegrationLoadError(
+        source,
+        "legacySettings",
+        (
+            f"integration '{definition.id}' names settings group '{name}', but no "
+            f"such group exists; registered: {registered}"
+        ),
+    )
+
+
 def _check_auth(definition: IntegrationDefinition, source: str) -> None:
     for index, field in enumerate(definition.auth.fields):
         if field.secret and field.default is not None:
@@ -382,9 +420,9 @@ def _check_fields(definition: IntegrationDefinition, source: str) -> None:
 _ALWAYS_SUPPLIED = frozenset({"display_name", "locality"})
 
 #: Names registration still checks even when an adapter's settings model owns
-#: them. An id whose group holds no address can lack `base_url`, and a remote
-#: endpoint can lack `api_key`, so both flags can fail. A group that always
-#: supplies one makes its flag inert, which the id-to-group change owns (#303).
+#: them. A definition whose named group holds no address can lack `base_url`,
+#: and a remote endpoint can lack `api_key`, so both flags can fail. A group
+#: that always supplies one makes its flag inert.
 ENFORCEABLE_REQUIRED_FIELDS = frozenset({"base_url", "api_key"})
 
 

@@ -26,6 +26,7 @@ INTEGRATION_ID = r"^[a-z0-9][a-z0-9-]*$"
 FIELD_NAME = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
 
+
 class _Strict(BaseModel):
     """Reject unknown keys and keep every definition immutable."""
 
@@ -139,6 +140,14 @@ class IntegrationDefinition(_Strict):
     description: str = Field(min_length=1)
     version: str = Field(min_length=1)
     adapter: str = Field(min_length=1)
+    #: The settings group that supplies this shipped definition's common values
+    #: (enabled, address, key, display name, locality). An override definition
+    #: may not name one, and an unknown name is a startup error.
+    legacySettings: str | None = Field(
+        default=None,
+        title="Legacy settings group",
+        pattern=r"^[a-z][a-z0-9_]*$",
+    )
     quirks: tuple[str, ...] = ()
     protocol: Literal["rest", "sse", "none"]
     #: Required unless the protocol is ``none``: an in-process engine has none.

@@ -3,9 +3,9 @@
 One definition registers one provider. The definition's ``id`` is the provider
 id, its ``adapter`` selects the factory, and its endpoint, name and locality are
 the defaults. Runtime values come from the generic
-``INFERENCE_INTEGRATIONS_<ID>__*`` block. A definition id that already has a
-legacy settings group (``colibri``, ``openai``) keeps that group and its tuning,
-so existing deployments behave as before.
+``INFERENCE_INTEGRATIONS_<ID>__*`` block. A shipped definition that names a
+legacy settings group (``legacySettings: colibri``) keeps that group and its
+tuning, so existing deployments behave as before.
 
 An enabled definition whose required field has no value stops startup here; a
 missing factory is tolerated and skipped, with a warning. An unknown adapter is a
@@ -26,7 +26,6 @@ from pydantic import BaseModel, SecretStr, ValidationError
 from ..configuration.settings import (
     INTEGRATION_ENV_PREFIX,
     INTEGRATION_PATH_ENV,
-    ColibriSettings,
     IntegrationOverride,
     OpenAISettings,
     ServiceSettings,
@@ -41,6 +40,7 @@ from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import ENFORCEABLE_REQUIRED_FIELDS, IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
+from ..integrations.settings_groups import SETTINGS_GROUPS
 from .base import InferenceProvider
 from .openai_compatible import OpenAICompatibleProvider
 
@@ -77,57 +77,24 @@ class _Defaults:
     locality: Locality
 
 
-@dataclass(frozen=True)
-class _Group:
-    """Which values a legacy settings group supplies.
-
-    ``enabled`` always comes from the group; the other four are named here so a
-    group that has no address cannot leak one. ``settings`` is the model a
-    shared adapter reads its tuning from, or None for a group that only holds
-    common values.
-    """
-
-    name: str
-    base_url: bool = False
-    api_key: bool = False
-    display_name: bool = False
-    locality: bool = False
-    settings: type[OpenAISettings] | None = None
-
-
-#: The settings group behind a shipped id, kept so existing deployments behave
-#: as before. This table is data: it is the only id-keyed lookup left, and making
-#: it a definition field is a schema change tracked separately.
-_COMPATIBILITY_GROUPS: Mapping[str, _Group] = MappingProxyType(
-    {
-        "colibri": _Group(
-            "colibri", True, True, True, True, settings=ColibriSettings
-        ),
-        "openai": _Group("openai", True, True, True, True, settings=OpenAISettings),
-    }
-)
-
-
 def _compatibility_defaults(
-            settings: ServiceSettings, definition: IntegrationDefinition
+    settings: ServiceSettings, definition: IntegrationDefinition
 ) -> _Defaults | None:
-    """The settings group an existing provider already uses, if it has one.
+    """The settings group a shipped definition names, if it names one.
 
-    The group keeps the Colibri and OpenAI groups working, so an existing
-    deployment behaves as before.
+    The loader has already refused an unknown name, a name on an override and a
+    name on a media definition, so a catalog member cannot reach here with one.
     """
-    mapping = _COMPATIBILITY_GROUPS.get(definition.id)
-    if mapping is None:
+    name = definition.legacySettings
+    if name is None:
         return None
-    group = getattr(settings, mapping.name)
+    values = getattr(settings, name)
     return _Defaults(
-        enabled=group.enabled,
-        base_url=group.base_url if mapping.base_url else None,
-        api_key=_secret(group.api_key) if mapping.api_key else None,
-        display_name=(
-            group.display_name if mapping.display_name else definition.name
-        ),
-        locality=group.locality if mapping.locality else Locality.LOCAL,
+        enabled=values.enabled,
+        base_url=values.base_url,
+        api_key=_secret(values.api_key),
+        display_name=values.display_name,
+        locality=values.locality,
     )
 
 
@@ -490,13 +457,10 @@ def build_openai_compatible(
     below. A definition with no group and no endpoint is left to the provider,
     which reports it as unconfigured instead of vanishing from the catalogue.
     """
-    group = _COMPATIBILITY_GROUPS.get(config.definition_id)
-    model = group.settings if group is not None and group.settings else OpenAISettings
-    values = (
-        getattr(settings, group.name).model_dump()
-        if group is not None
-        else {}
-    )
+    definition = config.resolved.definition if config.resolved is not None else None
+    name = definition.legacySettings if definition is not None else None
+    model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
+    values = getattr(settings, name).model_dump() if name else {}
     values.update(_reference_values(config, OpenAISettings))
     values.update(
         enabled=True,
