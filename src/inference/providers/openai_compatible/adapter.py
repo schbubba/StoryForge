@@ -86,6 +86,14 @@ _CAPABILITIES = frozenset(
 )
 
 
+#: The model list reports no per-model features, so every entry repeats this
+#: claim. One constant keeps the model and provider notes from drifting apart.
+_PROVIDER_WIDE_NOTE = (
+    "The model list reports no per-model features, so every entry repeats the "
+    "provider-wide chat-contract claim. That is not a per-model probe."
+)
+
+
 def _map_finish(reason: str | None) -> FinishReason | None:
     if reason is None:
         return None
@@ -212,6 +220,7 @@ class OpenAICompatibleProvider(InferenceProvider):
                 "Tool calling, structured output, stop sequences, seed, token "
                 "penalties and token log probabilities follow the OpenAI chat "
                 "contract; a model that rejects one returns its own error.",
+                _PROVIDER_WIDE_NOTE,
                 "Provider-level capabilities follow the latest successful model "
                 "discovery, so nothing is claimed before the first list.",
             ],
@@ -346,6 +355,7 @@ class OpenAICompatibleProvider(InferenceProvider):
                 notes=[
                     "Model lifecycle is owned by the provider.",
                     "Reasoning text is not returned by the chat API.",
+                    _PROVIDER_WIDE_NOTE,
                 ],
             ),
             context_window=(

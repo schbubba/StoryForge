@@ -494,6 +494,13 @@ gated per model by configuration, so a model is described as supporting stop
 sequences, JSON object output or message names only when an operator has enabled that
 claim for it.
 
+The OpenAI-compatible model list reports no per-model features, so each model entry
+repeats the provider-wide set and says so in its notes. That entry is a claim for the
+chat contract, not a probe of that model, and the provider notes say the same. A model
+that rejects a claimed feature returns its own error, which is surfaced.
+`/v1/capabilities` lists the union of these claims and has no note field, so read the
+provider and model entries for that caveat.
+
 A value the selected model cannot honour is rejected, never silently dropped:
 `max_tokens` above the model's advertised maximum returns 400 `invalid_request`, and
 `seed`/`top_k` on a model that does not advertise them returns 400

@@ -35,6 +35,7 @@ from inference.contracts.exceptions import (
 )
 from inference.providers.openai_compatible import OpenAICompatibleProvider
 from inference.providers.openai_compatible.client import OpenAIHTTPClient
+from tests.support import make_client
 
 MODELS = {
     "object": "list",
@@ -398,6 +399,30 @@ async def test_a_model_refusal_is_an_error_not_an_empty_completion():
     with pytest.raises(ProviderExecutionError) as excinfo:
         await provider.infer(_request(), model)
     assert "I cannot help with that." in excinfo.value.message
+
+
+def test_the_wire_says_the_model_claim_is_provider_wide():
+    # The list reports no per-model features, so the entry cannot prove them.
+    listing = {
+        "object": "list",
+        "data": [
+            {"id": "mystery-chat-model", "object": "model"},
+            {"id": "text-embedding-3-small", "object": "model"},
+        ],
+    }
+    provider = _provider(lambda request: httpx.Response(200, json=listing))
+
+    with make_client([provider]) as client:
+        models = client.get("/v1/providers/openai/models").json()["models"]
+        provider_notes = client.get("/v1/providers/openai").json()["capabilities"][
+            "notes"
+        ]
+
+    # A known non-chat model stays hidden, so it never claims the set.
+    assert [model["model_id"] for model in models] == ["mystery-chat-model"]
+    model_notes = models[0]["capabilities"]["notes"]
+    assert any("not a per-model probe" in note for note in model_notes)
+    assert any("not a per-model probe" in note for note in provider_notes)
 
 
 @pytest.mark.asyncio
