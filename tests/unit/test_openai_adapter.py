@@ -458,6 +458,29 @@ async def test_streaming_maps_deltas_usage_and_finish():
 
 
 @pytest.mark.asyncio
+async def test_streaming_a_filtered_reply_ends_with_its_reason():
+    body = (
+        'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n'
+        'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":0}}\n\n'
+        "data: [DONE]\n\n"
+    )
+    provider = _provider(
+        _serving(
+            lambda request: httpx.Response(
+                200, text=body, headers={"content-type": "text/event-stream"}
+            )
+        )
+    )
+    model = await _model(provider)
+
+    chunks = [chunk async for chunk in provider.stream(_request(), model)]
+
+    # No delta, but the reason still reaches the caller in a chunk of its own.
+    assert "".join(chunk.delta for chunk in chunks) == ""
+    assert any(chunk.finish_reason is FinishReason.CONTENT_FILTER for chunk in chunks)
+
+
+@pytest.mark.asyncio
 async def test_streaming_surfaces_an_error_frame():
     body = 'data: {"error": {"message": "engine exploded", "code": "server_error"}}\n\n'
     provider = _provider(
@@ -509,6 +532,27 @@ async def test_a_length_capped_reply_is_a_completion(content):
     assert response.output.tool_calls == []
     assert response.metadata["finish_reason_raw"] == "length"
     assert response.usage.completion_tokens == 16
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["", None])
+async def test_a_content_filtered_reply_is_a_completion(content):
+    body = {
+        "choices": [
+            {"message": {"content": content}, "finish_reason": "content_filter"}
+        ],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 0, "total_tokens": 4},
+    }
+    provider = _provider(_serving(lambda request: httpx.Response(200, json=body)))
+    model = await _model(provider)
+
+    response = await provider.infer(_request(), model)
+
+    # A filtered completion is a real outcome, not a protocol error.
+    assert response.finish_reason is FinishReason.CONTENT_FILTER
+    assert response.output.text == ""
+    assert response.output.tool_calls == []
+    assert response.metadata["finish_reason_raw"] == "content_filter"
 
 
 @pytest.mark.asyncio

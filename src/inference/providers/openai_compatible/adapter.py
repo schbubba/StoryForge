@@ -637,9 +637,14 @@ class OpenAICompatibleProvider(InferenceProvider):
             if isinstance(item, dict)
         ]
         finish = _map_finish(choice.get("finish_reason")) or FinishReason.UNKNOWN
-        # A token cap can stop the model before it writes any text. That is a
-        # normal completion with finish_reason 'length', not a broken reply.
-        if not text and not tool_calls and finish is not FinishReason.LENGTH:
+        # A token cap, or a provider-side content filter, can stop the model
+        # before it writes any text. Both are normal completions with their own
+        # finish_reason, not a broken reply.
+        if (
+            not text
+            and not tool_calls
+            and finish not in (FinishReason.LENGTH, FinishReason.CONTENT_FILTER)
+        ):
             raise ProviderProtocolError(
                 "OpenAI returned a reply with neither text nor tool calls",
                 provider_id=self.provider_id,
