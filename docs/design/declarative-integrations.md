@@ -353,8 +353,9 @@ The generated C# client parses it; no screen displays it yet.
 Each enabled `kind: inference` definition registers one provider at startup:
 
 - the definition's `id` is the provider id;
-- its `adapter` selects the factory. A new definition that names a registered
-  adapter needs no Python change;
+- its `adapter` selects the registry entry, which holds the loader metadata and
+  the factory. A new definition that names a registered adapter needs no Python
+  change;
 - its `endpoint.default`, `name` and `endpoint.local` supply the default
   address, display name and locality. An in-process definition with no endpoint
   defaults to `local`;
@@ -394,10 +395,12 @@ too, so it no longer reads that settings group. Set values with
 `INFERENCE_INTEGRATIONS_<ID>__*` instead; the loader refuses a group name in an
 override.
 
-An unknown adapter fails the loader. A known adapter with no factory is a
-startup warning and is skipped. A factory that raises is logged and skipped, so
-one bad provider cannot stop the service. Media definitions do not register
-inference providers in this step.
+An unknown adapter fails the loader. The adapter registry binds each adapter's
+loader metadata to its factory, so a known adapter with no factory cannot
+exist; a build whose two sides differ fails at import. At startup a definition
+whose adapter has no registered factory stops with an error that names both. A
+factory that raises is logged and skipped, so one bad provider cannot stop the
+service. Media definitions do not register inference providers in this step.
 
 Registration enforces `required` as §3 states: for auth and config fields alike,
 with the loopback `api_key` and a `base_url` or `api_key` the group holds as the

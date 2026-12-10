@@ -24,7 +24,7 @@ from ..integrations.loader import IntegrationCatalog
 from ..monitoring.logging import get_logger
 from ..providers.base import InferenceProvider
 from ..providers.registration import (
-    ADAPTER_FACTORIES,
+    ADAPTER_REGISTRY,
     AdapterFactory,
     ProviderConfig,
     resolve_provider_configs,
@@ -43,7 +43,7 @@ class ProviderDiscoveryService:
     ) -> None:
         self._settings = settings
         self._adapter_factories: dict[str, AdapterFactory] = dict(
-            ADAPTER_FACTORIES
+            {name: entry.factory for name, entry in ADAPTER_REGISTRY.items()}
             if adapter_factories is None
             else adapter_factories
         )
@@ -98,14 +98,14 @@ class ProviderDiscoveryService:
                 continue
             factory = self._adapter_factories.get(config.adapter)
             if factory is None:
-                logger.warning(
-                    "No provider factory for adapter; definition skipped",
-                    extra={
-                        "provider_id": config.definition_id,
+                raise ConfigurationError(
+                    f"Integration '{config.definition_id}' names adapter "
+                    f"'{config.adapter}', which has no registered factory",
+                    details={
+                        "definition": config.definition_id,
                         "adapter": config.adapter,
                     },
                 )
-                continue
             try:
                 provider = factory(config, self._settings)
             except Exception:  # noqa: BLE001 - a bad provider must not stop the service

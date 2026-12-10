@@ -1,7 +1,7 @@
 """The adapters this build knows, and what each one accepts.
 
 An adapter is code. This table is only the metadata the loader checks a
-definition against; it runs nothing and is not wired into the service.
+definition against; the adapter registry binds each entry to its factory.
 
 The settings model beside each adapter is the tuning the adapter reads once a
 provider exists. It is here, not in the provider layer, because the loader needs
