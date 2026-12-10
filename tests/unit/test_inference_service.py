@@ -147,10 +147,10 @@ async def test_auto_load_is_off_by_default():
     with pytest.raises(ModelLoadError) as excinfo:
         await container.inference.infer(_request("cold"))
     assert provider.load_calls == 0
-    assert excinfo.value.details["setting"] == "INFERENCE_AUTO_LOAD_MODELS"
+    assert excinfo.value.details["setting"] == "auto_load_models"
     # The refusal has to name the ways an operator can make the model usable.
     assert "--download-models" in excinfo.value.message
-    assert "INFERENCE_AUTO_LOAD_MODELS=true" in excinfo.value.message
+    assert "auto_load_models in /v1/admin/config" in excinfo.value.message
 
 
 @pytest.mark.asyncio

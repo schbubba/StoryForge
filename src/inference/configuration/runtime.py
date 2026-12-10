@@ -1,9 +1,10 @@
 """Runtime-configuration persistence and environment bootstrap.
 
-Environment variables remain the bootstrap source: on an empty database the
-validated environment settings are written once. Afterwards the stored document
-wins, while infrastructure-only values (bind address, logging, database path and
-authentication bootstrap) always come from the process environment.
+The environment supplies bootstrap values and credentials only. On an empty
+database the runtime defaults are written once; the environment does not seed
+them. Afterwards the stored document wins, while infrastructure-only values
+(bind address, logging, database path and authentication bootstrap) always come
+from the process environment.
 """
 
 from __future__ import annotations
@@ -16,26 +17,13 @@ from pydantic import BaseModel, ValidationError
 from ..contracts.exceptions import ConfigurationError
 from ..monitoring.logging import get_logger
 from ..storage.config import RuntimeConfigStore
-from .settings import ServiceSettings
+from .settings import INFRASTRUCTURE_FIELDS, ServiceSettings
 
 logger = get_logger(__name__)
 
 #: Values that must be supplied by the process that starts the service. They are
-#: excluded from the persisted document and from the admin API.
-INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
-    {
-        "host",
-        "port",
-        "log_level",
-        "log_json",
-        "database_path",
-        "auth_enabled",
-        "auth_bootstrap_token",
-        # The catalog is loaded once, before providers register, so this is
-        # startup topology like the bind address, not runtime configuration.
-        "integrations_path",
-    }
-)
+#: excluded from the persisted document and from the admin API. The canonical
+#: set lives in ``settings.py``, next to the model that owns the fields.
 
 RUNTIME_FIELDS: tuple[str, ...] = tuple(
     name for name in ServiceSettings.model_fields if name not in INFRASTRUCTURE_FIELDS
@@ -127,8 +115,8 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
     """Re-derive values whose stored form predates a safer default.
 
     A legacy document is not rejected: the affected setting is read as if it had
-    never been stored, so the current default (or the process environment)
-    decides it. :func:`load_runtime_settings` persists the upgraded document.
+    never been stored, so the current field default decides it.
+    :func:`load_runtime_settings` persists the upgraded document.
     """
     version = document.get(CONFIG_VERSION_FIELD)
     if not isinstance(version, int):
@@ -303,8 +291,8 @@ def persisted_runtime_document(
     """Return the values an admin reads and edits from the stored document.
 
     This is the document as saved: a key that is absent stays absent, so the
-    startup fallback (environment, then the field default) applies to it rather
-    than being frozen into an API response. A legacy document is migrated first,
+    startup fallback (the field default) applies to it rather than being frozen
+    into an API response. A legacy document is migrated first,
     exactly as startup reads it, and the version marker is not an API value.
     """
     if stored is None:

@@ -27,3 +27,12 @@ SETTINGS_GROUPS: Mapping[str, type[BaseModel]] = MappingProxyType(
         "openai": OpenAISettings,
     }
 )
+
+# settings.py derives the credential variables from the models that subclass
+# OpenAISettings. Keep that assumption true for every group in this registry.
+for _name, _model in SETTINGS_GROUPS.items():
+    if not issubclass(_model, OpenAISettings):
+        raise RuntimeError(
+            f"Settings group '{_name}' must derive from OpenAISettings so the "
+            "environment can supply its API key"
+        )

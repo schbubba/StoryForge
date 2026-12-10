@@ -114,15 +114,16 @@ def test_an_override_replaces_a_shipped_definition(tmp_path: Path) -> None:
 
 
 def test_a_definition_outside_the_repo_registers_its_provider(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     overrides = tmp_path / "overrides"
     _write(overrides, FAKE)
-    monkeypatch.setenv("INFERENCE_INTEGRATIONS_FAKE__ENABLED", "true")
     shipped = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     with caplog.at_level(logging.INFO, logger="inference.main"):
-        with _client(integrations_path=str(overrides)) as client:
+        with _client(
+            integrations_path=str(overrides), providers={"fake": True}
+        ) as client:
             assert "fake" in _provider_ids(client)
             catalog = client.app.state.catalog
 
@@ -147,11 +148,10 @@ def test_the_default_directory_is_read_when_no_path_is_configured(
 ) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
-    monkeypatch.setenv("INFERENCE_INTEGRATIONS_FAKE__ENABLED", "true")
     overrides = override_catalog_for(os.name, os.environ, tmp_path)
     _write(overrides, FAKE)
 
-    with _client(integrations_path=None) as client:
+    with _client(integrations_path=None, providers={"fake": True}) as client:
         assert "fake" in _provider_ids(client)
 
 

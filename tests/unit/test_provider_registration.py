@@ -1,8 +1,8 @@
 """Catalog-driven provider registration.
 
 One inference definition registers one provider. A new id needs no Python
-change as long as it names a known adapter; the generic
-``INFERENCE_INTEGRATIONS_<ID>__*`` block supplies its values. Existing ids keep
+change as long as it names a known adapter; the runtime configuration supplies
+its values and the environment supplies only a credential. Existing ids keep
 their legacy settings group.
 """
 
@@ -142,28 +142,52 @@ def test_a_new_definition_is_disabled_and_uses_the_definition_defaults(tmp_path:
     assert config.api_key is None
 
 
-def test_the_generic_block_sets_every_common_value(tmp_path: Path):
+def test_the_override_block_sets_only_the_key(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
-    environ = {
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true",
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "http://127.0.0.1:1234/v1/",
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "hunter2",
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__DISPLAY_NAME": "Local models",
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__LOCALITY": "local",
-    }
+    environ = {"INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "hunter2"}
 
     (config,) = resolve_provider_configs(
-        ServiceSettings(_env_file=None), catalog, environ=environ
+        ServiceSettings(_env_file=None, providers={"lmstudio": True}),
+        catalog,
+        environ=environ,
     )
 
     assert config.enabled is True
     assert config.base_url == "http://127.0.0.1:1234/v1"
     assert config.api_key is not None
     assert config.api_key.get_secret_value() == "hunter2"
-    assert config.display_name == "Local models"
+    assert config.display_name == "LM Studio"
     assert config.locality is Locality.LOCAL
     # The resolved config is safe to log.
     assert "hunter2" not in repr(config)
+
+
+def test_the_override_block_accepts_a_token_as_the_key(tmp_path: Path):
+    catalog = _catalog(tmp_path, _definition())
+
+    (config,) = resolve_provider_configs(
+        ServiceSettings(_env_file=None, providers={"lmstudio": True}),
+        catalog,
+        environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__TOKEN": "sk-token"},
+    )
+
+    assert config.api_key is not None
+    assert config.api_key.get_secret_value() == "sk-token"
+
+
+def test_a_dotenv_runtime_setting_is_refused_by_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        "INFERENCE_AUTO_LOAD_MODELS=true\n", encoding="utf-8"
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(ServiceSettings(_env_file=None), catalog)
+
+    assert caught.value.details["setting"] == "INFERENCE_AUTO_LOAD_MODELS"
 
 
 def test_a_hyphenated_id_has_its_own_prefix(tmp_path: Path):
@@ -172,21 +196,18 @@ def test_a_hyphenated_id_has_its_own_prefix(tmp_path: Path):
     configs = {
         config.definition_id: config
         for config in resolve_provider_configs(
-            ServiceSettings(_env_file=None),
+            ServiceSettings(_env_file=None, providers={"a-b": True}),
             catalog,
-            environ={
-                "INFERENCE_INTEGRATIONS_A_B__ENABLED": "true",
-                "INFERENCE_INTEGRATIONS_A__DISPLAY_NAME": "Only A",
-            },
+            environ={},
         )
     }
 
     assert configs["a-b"].enabled is True
     assert configs["a"].enabled is False
-    assert configs["a"].display_name == "Only A"
+    assert configs["a"].display_name == "LM Studio"
 
 
-def test_an_invalid_override_names_the_definition_and_hides_the_value(tmp_path: Path):
+def test_an_unknown_override_names_the_definition_and_hides_the_value(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
     with pytest.raises(ConfigurationError) as caught:
@@ -194,39 +215,31 @@ def test_an_invalid_override_names_the_definition_and_hides_the_value(tmp_path: 
             ServiceSettings(_env_file=None),
             catalog,
             environ={
-                "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "hunter2",
+                "INFERENCE_INTEGRATIONS_LMSTUDIO__TIMEOUT_SECONDS": "hunter2",
             },
         )
 
-    assert caught.value.details["environment_prefix"] == (
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__"
+    assert caught.value.details["setting"] == (
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__TIMEOUT_SECONDS"
     )
     assert "hunter2" not in str(caught.value)
     assert "hunter2" not in repr(caught.value.details)
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        ("INFERENCE_INTEGRATIONS_LOCAL_ENGINE__BASE_URL", "https://example.test/v1"),
-        ("INFERENCE_INTEGRATIONS_LOCAL_ENGINE__API_KEY", "secret"),
-        ("INFERENCE_INTEGRATIONS_LOCAL_ENGINE__LOCALITY", "cloud"),
-    ],
-)
-def test_an_in_process_definition_rejects_endpoint_key_and_locality(
-    tmp_path: Path, name: str, value: str
-):
+def test_an_in_process_definition_rejects_a_key(tmp_path: Path):
     catalog = _catalog(
         tmp_path, _in_process_definition(), adapters=IN_PROCESS_ADAPTERS
     )
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
-            ServiceSettings(_env_file=None), catalog, environ={name: value}
+            ServiceSettings(_env_file=None),
+            catalog,
+            environ={"INFERENCE_INTEGRATIONS_LOCAL_ENGINE__API_KEY": "secret"},
         )
 
     assert caught.value.details["definition"] == "local-engine"
-    assert caught.value.details["unsupported"] == [name.rsplit("__", 1)[1].lower()]
+    assert caught.value.details["unsupported"] == ["api_key"]
 
 
 def test_a_misspelled_definition_id_is_rejected(tmp_path: Path):
@@ -236,16 +249,16 @@ def test_a_misspelled_definition_id_is_rejected(tmp_path: Path):
         resolve_provider_configs(
             ServiceSettings(_env_file=None),
             catalog,
-            environ={"INFERENCE_INTEGRATIONS_LM_STUDIO__ENABLED": "true"},
+            environ={"INFERENCE_INTEGRATIONS_LM_STUDIO__API_KEY": "key"},
         )
 
     assert "LM_STUDIO" in str(caught.value)
 
 
-def test_a_remote_http_override_is_rejected(tmp_path: Path):
+def test_a_remote_http_override_cannot_come_from_the_environment(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
             ServiceSettings(_env_file=None),
             catalog,
@@ -254,16 +267,24 @@ def test_a_remote_http_override_is_rejected(tmp_path: Path):
             },
         )
 
+    assert caught.value.details["setting"] == (
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL"
+    )
+
 
 def test_an_unknown_field_is_rejected(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
             ServiceSettings(_env_file=None),
             catalog,
             environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__TIMEOUT_SECONDS": "1"},
         )
+
+    assert caught.value.details["setting"] == (
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__TIMEOUT_SECONDS"
+    )
 
 
 def test_existing_definitions_keep_their_settings_group():
@@ -307,23 +328,18 @@ def test_a_restart_with_the_stored_document_keeps_the_definition_tuning():
     assert colibri.excluded_model_patterns == []
 
 
-def test_a_group_less_definition_reads_the_adapter_environment(monkeypatch):
-    monkeypatch.setenv("INFERENCE_OPENAI_MAX_TOKENS_FIELD", "max_tokens")
-    monkeypatch.setenv(
-        "INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS", '["*custom*"]'
-    )
+def test_a_group_less_definition_cannot_be_tuned_from_the_environment():
     settings = ServiceSettings(_env_file=None)
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
-    configs = {
-        config.definition_id: config
-        for config in resolve_provider_configs(settings, catalog, environ={})
-    }
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            settings,
+            catalog,
+            environ={"INFERENCE_OPENAI_MAX_TOKENS_FIELD": "max_tokens"},
+        )
 
-    tuning = configs["lmstudio"].tuning
-    assert tuning is not None
-    assert tuning.max_tokens_field == "max_tokens"
-    assert tuning.excluded_model_patterns == ["*custom*"]
+    assert caught.value.details["setting"] == "INFERENCE_OPENAI_MAX_TOKENS_FIELD"
 
 
 
@@ -413,7 +429,7 @@ def test_the_named_settings_group_supplies_every_common_value():
     assert configs["lmstudio"].base_url == "http://127.0.0.1:1234/v1"
 
 
-def test_a_managed_enablement_entry_wins_over_the_group_and_the_environment():
+def test_a_managed_enablement_entry_wins_over_the_group():
     settings = ServiceSettings(
         _env_file=None,
         providers={"colibri": False, "openai": True},
@@ -425,15 +441,10 @@ def test_a_managed_enablement_entry_wins_over_the_group_and_the_environment():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
     configs = {
         config.definition_id: config
-        for config in resolve_provider_configs(
-            settings,
-            catalog,
-            environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "false"},
-        )
+        for config in resolve_provider_configs(settings, catalog, environ={})
     }
 
-    # The managed map is the supported source, so it beats both the legacy
-    # group and the deprecated environment alias.
+    # The managed map is the only enablement source, so it beats the group.
     assert configs["colibri"].enabled is False
     assert configs["openai"].enabled is True
 
@@ -450,9 +461,7 @@ def test_a_managed_entry_enables_a_definition_with_no_settings_group():
     assert configs["lmstudio"].display_name == "LM Studio"
 
 
-def test_every_shipped_inference_definition_starts_disabled(monkeypatch):
-    monkeypatch.delenv("INFERENCE_COLIBRI_ENABLED", raising=False)
-    monkeypatch.delenv("INFERENCE_OPENAI_ENABLED", raising=False)
+def test_every_shipped_inference_definition_starts_disabled():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     configs = resolve_provider_configs(
@@ -486,10 +495,7 @@ def test_disabled_shipped_definitions_never_call_a_factory():
 
 def test_disable_and_reenable_keep_the_operator_values():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
-    environ = {
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL": "http://127.0.0.1:4321/v1",
-        "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "keep-me",
-    }
+    environ = {"INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "keep-me"}
 
     enabled = {
         config.definition_id: config
@@ -510,7 +516,7 @@ def test_disable_and_reenable_keep_the_operator_values():
 
     assert enabled.enabled is True
     assert disabled.enabled is False
-    assert disabled.base_url == enabled.base_url == "http://127.0.0.1:4321/v1"
+    assert disabled.base_url == enabled.base_url == "http://127.0.0.1:1234/v1"
     assert disabled.display_name == enabled.display_name == "LM Studio"
     assert disabled.api_key is not None
     assert disabled.api_key.get_secret_value() == "keep-me"
@@ -527,26 +533,23 @@ def test_enablement_naming_an_unknown_definition_stops_startup():
     assert "unknown integration 'nope'" in str(caught.value)
 
 
-def test_the_environment_enable_flag_is_deprecated_but_still_works(caplog):
+def test_an_environment_enable_flag_is_refused():
     settings = ServiceSettings(_env_file=None)
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
-    configs = {
-        config.definition_id: config
-        for config in resolve_provider_configs(
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
             settings,
             catalog,
             environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"},
         )
-    }
 
-    # One release of compatibility: the flag still enables the provider, and a
-    # warning points at the managed setting that replaces it.
-    assert configs["lmstudio"].enabled is True
-    assert "Deprecated provider enablement setting" in caplog.text
+    assert caught.value.details["setting"] == (
+        "INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED"
+    )
 
 
-def test_a_managed_entry_silences_the_deprecated_alias(caplog):
+def test_a_managed_entry_keeps_working_with_a_key_from_the_environment():
     settings = ServiceSettings(_env_file=None, providers={"lmstudio": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
@@ -555,13 +558,13 @@ def test_a_managed_entry_silences_the_deprecated_alias(caplog):
         for config in resolve_provider_configs(
             settings,
             catalog,
-            environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "false"},
+            environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "sk-test"},
         )
     }
 
-    # The managed value decides, and nothing warns about a flag it overrides.
     assert configs["lmstudio"].enabled is True
-    assert "Deprecated" not in caplog.text
+    assert configs["lmstudio"].api_key is not None
+    assert configs["lmstudio"].api_key.get_secret_value() == "sk-test"
 
 
 def test_an_unknown_settings_group_stops_the_load(tmp_path: Path):
@@ -596,57 +599,24 @@ def test_an_override_definition_may_not_name_a_settings_group(tmp_path: Path):
     assert "only a shipped definition" in str(caught.value)
 
 
-def test_the_environment_still_supplies_every_common_value(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The same gate through the real environment prefixes. A change to either
-    # settings model would fail here even if the direct-call test still passed.
+def test_the_environment_cannot_supply_a_common_value() -> None:
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
     for name, value in {
         "INFERENCE_COLIBRI_ENABLED": "true",
         "INFERENCE_COLIBRI_BASE_URL": "http://127.0.0.1:9123",
-        "INFERENCE_COLIBRI_API_KEY": "env-colibri-key",
         "INFERENCE_COLIBRI_DISPLAY_NAME": "Colibri env",
         "INFERENCE_COLIBRI_LOCALITY": "local",
         "INFERENCE_OPENAI_ENABLED": "true",
         "INFERENCE_OPENAI_BASE_URL": "https://env.test/v1",
-        "INFERENCE_OPENAI_API_KEY": "env-openai-key",
         "INFERENCE_OPENAI_DISPLAY_NAME": "OpenAI env",
         "INFERENCE_OPENAI_LOCALITY": "cloud",
     }.items():
-        monkeypatch.setenv(name, value)
-    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
-    configs = {
-        config.definition_id: config
-        for config in resolve_provider_configs(
-            ServiceSettings(_env_file=None), catalog, environ={}
-        )
-    }
-
-    expected = {
-        "colibri": (
-            True,
-            "http://127.0.0.1:9123",
-            "env-colibri-key",
-            "Colibri env",
-            Locality.LOCAL,
-        ),
-        "openai": (
-            True,
-            "https://env.test/v1",
-            "env-openai-key",
-            "OpenAI env",
-            Locality.CLOUD,
-        ),
-    }
-    for definition_id, values in expected.items():
-        enabled, base_url, api_key, display_name, locality = values
-        config = configs[definition_id]
-        assert config.enabled is enabled
-        assert config.base_url == base_url
-        assert config.api_key is not None
-        assert config.api_key.get_secret_value() == api_key
-        assert config.display_name == display_name
-        assert config.locality is locality
+        with pytest.raises(ConfigurationError) as caught:
+            resolve_provider_configs(
+                ServiceSettings(_env_file=None), catalog, environ={name: value}
+            )
+        assert caught.value.details["setting"] == name
 
 
 def test_registration_refuses_a_missing_catalog():
@@ -684,27 +654,25 @@ def test_a_disabled_legacy_group_removes_its_provider():
     assert providers == []
 
 
-def test_the_generic_block_can_disable_a_legacy_provider():
-    settings = ServiceSettings(_env_file=None)
+def test_the_managed_map_can_disable_a_legacy_provider():
+    settings = ServiceSettings(
+        _env_file=None,
+        providers={"colibri": False},
+        colibri={"enabled": True},
+    )
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
-    providers = ProviderDiscoveryService(settings).build(
-        catalog, environ={"INFERENCE_INTEGRATIONS_COLIBRI__ENABLED": "false"}
-    )
+    providers = ProviderDiscoveryService(settings).build(catalog, environ={})
 
     assert providers == []
 
 
 def test_an_enabled_provider_without_its_required_key_stops_registration():
-    settings = ServiceSettings(_env_file=None)
+    settings = ServiceSettings(_env_file=None, providers={"openai": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     with pytest.raises(ConfigurationError) as caught:
-        resolve_provider_configs(
-            settings,
-            catalog,
-            environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true"},
-        )
+        resolve_provider_configs(settings, catalog, environ={})
 
     # The failure must name the definition and the field to set, at startup.
     message = str(caught.value)
@@ -715,19 +683,18 @@ def test_an_enabled_provider_without_its_required_key_stops_registration():
 
 
 def test_a_loopback_endpoint_needs_no_key_for_a_required_api_key():
-    settings = ServiceSettings(_env_file=None)
+    settings = ServiceSettings(
+        _env_file=None,
+        providers={"openai": True},
+        openai=OpenAISettings(
+            _env_file=None, base_url="http://127.0.0.1:1234/v1"
+        ),
+    )
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     configs = {
         config.definition_id: config
-        for config in resolve_provider_configs(
-            settings,
-            catalog,
-            environ={
-                "INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true",
-                "INFERENCE_INTEGRATIONS_OPENAI__BASE_URL": "http://127.0.0.1:1234/v1",
-            },
-        )
+        for config in resolve_provider_configs(settings, catalog, environ={})
     }
 
     # The adapter's own rule: a server on this machine sends no key.
@@ -747,17 +714,34 @@ def test_a_required_auth_field_set_through_the_override_block_is_supplied(
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
-        ServiceSettings(_env_file=None),
+        ServiceSettings(_env_file=None, providers={"probe": True}),
         catalog,
-        environ={
-            "INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true",
-            "INFERENCE_INTEGRATIONS_PROBE__API_KEY": "sk-live",
-        },
+        environ={"INFERENCE_INTEGRATIONS_PROBE__API_KEY": "sk-live"},
     )
 
     # The block is one of the channels that supplies a field, so this must not
     # be refused with advice to set the variable it already set.
     assert config.api_key is not None
+
+
+def test_a_missing_required_base_url_points_at_the_definition(
+    tmp_path: Path,
+) -> None:
+    document = _in_process_definition()
+    document["config"] = [{"name": "base_url", "required": True}]
+    catalog = _catalog(tmp_path, document, adapters=IN_PROCESS_ADAPTERS)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(
+            ServiceSettings(_env_file=None, providers={"local-engine": True}),
+            catalog,
+            environ={},
+        )
+
+    message = str(caught.value)
+    assert "INFERENCE_INTEGRATIONS_LOCAL_ENGINE__BASE_URL" not in message
+    assert "give the definition an endpoint" in message
+    assert caught.value.details["field"] == "base_url"
 
 
 def test_a_required_base_url_is_supplied_by_the_definition(tmp_path: Path) -> None:
@@ -769,9 +753,9 @@ def test_a_required_base_url_is_supplied_by_the_definition(tmp_path: Path) -> No
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
-        ServiceSettings(_env_file=None),
+        ServiceSettings(_env_file=None, providers={"colibri": True}),
         catalog,
-        environ={"INFERENCE_INTEGRATIONS_COLIBRI__ENABLED": "true"},
+        environ={},
     )
 
     assert config.base_url == "http://127.0.0.1:8000"
@@ -789,9 +773,9 @@ def test_a_required_base_url_is_supplied_by_a_definition_with_a_group(
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
-        ServiceSettings(_env_file=None),
+        ServiceSettings(_env_file=None, providers={"openai": True}),
         catalog,
-        environ={"INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true"},
+        environ={},
     )
 
     # The definition owns all three identity values; nothing falls back to the
@@ -833,9 +817,9 @@ def test_the_advice_points_at_the_variable_the_operator_can_set(
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
-            ServiceSettings(_env_file=None),
+            ServiceSettings(_env_file=None, providers={"probe": True}),
             catalog,
-            environ={"INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true"},
+            environ={},
         )
 
     # One of the two is settable, so the remedy must name that one.
@@ -855,9 +839,9 @@ def test_a_required_auth_field_with_no_channel_names_no_variable(
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
-            ServiceSettings(_env_file=None),
+            ServiceSettings(_env_file=None, providers={"probe": True}),
             catalog,
-            environ={"INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true"},
+            environ={},
         )
 
     # The override block has no such setting, so the message must not suggest it.
@@ -885,9 +869,9 @@ def test_a_config_field_nothing_consumes_stops_registration(tmp_path: Path):
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
-            ServiceSettings(_env_file=None),
+            ServiceSettings(_env_file=None, providers={"regionful": True}),
             catalog,
-            environ={"INFERENCE_INTEGRATIONS_REGIONFUL__ENABLED": "true"},
+            environ={},
         )
 
     # A declaration no route, endpoint or adapter setting reads is dead. The
@@ -941,17 +925,12 @@ def test_the_shipped_colibri_definition_reaches_its_definition_endpoint():
     assert colibri._client.base_url == "http://127.0.0.1:8000"
 
 
-def test_the_generic_block_enables_the_openai_definition():
-    settings = ServiceSettings(_env_file=None)
+def test_the_managed_map_enables_the_openai_definition():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
-    providers = ProviderDiscoveryService(settings).build(
-        catalog,
-        environ={
-            "INFERENCE_INTEGRATIONS_OPENAI__ENABLED": "true",
-            "INFERENCE_INTEGRATIONS_OPENAI__API_KEY": "sk-test",
-        },
-    )
+    providers = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None, providers={"openai": True})
+    ).build(catalog, environ={"INFERENCE_INTEGRATIONS_OPENAI__API_KEY": "sk-test"})
 
     assert [provider.provider_id for provider in providers] == ["openai"]
 
@@ -959,9 +938,9 @@ def test_the_generic_block_enables_the_openai_definition():
 def test_a_definition_id_becomes_the_provider_id(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
-    providers = ProviderDiscoveryService(ServiceSettings(_env_file=None)).build(
-        catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
-    )
+    providers = ProviderDiscoveryService(
+        ServiceSettings(_env_file=None, providers={"lmstudio": True})
+    ).build(catalog, environ={})
 
     assert [provider.provider_id for provider in providers] == ["lmstudio"]
     assert providers[0].display_name == "LM Studio"
@@ -989,7 +968,7 @@ def test_a_stub_factory_registers_the_provider(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
     discovery = ProviderDiscoveryService(
-        ServiceSettings(_env_file=None),
+        ServiceSettings(_env_file=None, providers={"lmstudio": True}),
         adapter_factories={
             "openai-compatible": lambda config, settings: _StubProvider(
                 config.definition_id
@@ -997,9 +976,7 @@ def test_a_stub_factory_registers_the_provider(tmp_path: Path):
         },
     )
 
-    providers = discovery.build(
-        catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
-    )
+    providers = discovery.build(catalog, environ={})
 
     assert [provider.provider_id for provider in providers] == ["lmstudio"]
 
@@ -1008,13 +985,12 @@ def test_an_adapter_without_a_factory_is_a_configuration_error(tmp_path: Path):
     catalog = _catalog(tmp_path, _definition())
 
     discovery = ProviderDiscoveryService(
-        ServiceSettings(_env_file=None), adapter_factories={}
+        ServiceSettings(_env_file=None, providers={"lmstudio": True}),
+        adapter_factories={},
     )
 
     with pytest.raises(ConfigurationError) as caught:
-        discovery.build(
-            catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
-        )
+        discovery.build(catalog, environ={})
 
     assert "'lmstudio'" in str(caught.value)
     assert "'openai-compatible'" in str(caught.value)
@@ -1078,14 +1054,9 @@ def test_a_failing_factory_is_isolated(tmp_path: Path, caplog):
         raise RuntimeError("bad provider")
 
     discovery = ProviderDiscoveryService(
-        ServiceSettings(_env_file=None),
+        ServiceSettings(_env_file=None, providers={"lmstudio": True}),
         adapter_factories={"openai-compatible": factory},
     )
 
-    assert (
-        discovery.build(
-            catalog, environ={"INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED": "true"}
-        )
-        == []
-    )
+    assert discovery.build(catalog, environ={}) == []
     assert "Provider could not be constructed" in caplog.text

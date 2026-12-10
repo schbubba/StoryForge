@@ -425,14 +425,13 @@ class InferenceService:
                     "install <engine> --download-models`, load it explicitly with "
                     f"`POST /v1/providers/{provider.provider_id}/models/"
                     f"{model.model_id}/load`, or set "
-                    "INFERENCE_AUTO_LOAD_MODELS=true to allow loading (and any "
-                    "resulting download) on request."
+                    "auto_load_models in /v1/admin/config to allow loading (and "
+                    "any resulting download) on request."
                 ),
                 provider_id=provider.provider_id,
                 model_id=model.model_id,
                 details={
-                    "setting": "INFERENCE_AUTO_LOAD_MODELS",
-                    "environment_variable": "INFERENCE_AUTO_LOAD_MODELS",
+                    "setting": "auto_load_models",
                     "install": "scripts/engines.py install <engine> --download-models",
                 },
             )

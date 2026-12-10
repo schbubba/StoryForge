@@ -49,23 +49,22 @@ surfaced with its status and message; it is never silently dropped.
 | `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. |
 
 The definition declares no secret or required settings. It supplies the wire
-defaults above. A group-less definition reads `INFERENCE_OPENAI_*` as its
-operator channel, so set a value there to replace a definition default. The
-admin `openai` section is scoped to the OpenAI definition and does not tune this
+defaults above. A group-less definition takes its tuning from the definition;
+the `openai` section is scoped to the OpenAI definition and does not tune this
 one. Enable the provider in the managed configuration:
 
 ```json
 {"providers": {"lmstudio": true}}
 ```
 
-Send that to `PUT /v1/admin/config` and restart. The deprecated
-`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED=true` variable still works for one
-release and logs a warning.
+Send that to `PUT /v1/admin/config` and restart. The environment has no
+enablement variable; a variable such as
+`INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED` stops startup.
 
 The endpoint and locality come from the definition, so no other value is
-needed. Set `INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL` only if the server
-listens elsewhere. A reverse proxy that adds a bearer token can use
-`INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`; the server itself needs none.
+needed. To use another address, add an override definition. A reverse proxy that
+adds a bearer token can use `INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`; the
+server itself needs none.
 
 ## Capabilities and limits
 
@@ -75,19 +74,18 @@ listens elsewhere. A reverse proxy that adds a bearer token can use
 | `list_models` | no | The models the LM Studio server currently serves. |
 | `health` | no | The health probe: the same route as the model list. |
 
-A request stops after 300 s (`INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS`). Model
-listing and the health probe use shorter timeouts. A value set in
-`INFERENCE_OPENAI_*` replaces the definition's tuning. Concurrent requests to this
-server are bounded by configuration, not by one engine slot.
+A request stops after 300 s (`openai.request_timeout_seconds` in
+`/v1/admin/config`). Model listing and the health probe use shorter timeouts.
+Concurrent requests to this server are bounded by configuration, not by one
+engine slot.
 
 ## Behaviour and errors
 
 - LM Studio must be running. Health probes the model list. A server that
   answers is healthy even when no model is loaded, but this service advertises
   no chat capability until one appears, so load a model in the app first.
-- The model list is whatever LM Studio reports. Set
-  `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS` to hide entries that are not chat
-  models.
+- The model list is whatever LM Studio reports. To hide entries that are not
+  chat models, add an override definition with `excluded_model_patterns`.
 - The provider id is `lmstudio`. The adapter's health and error text says
   "OpenAI" because it speaks the OpenAI chat contract; this is adapter-level
   text, not a different provider.

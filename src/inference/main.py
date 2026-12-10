@@ -24,7 +24,7 @@ from .api.limits import BodySizeLimitMiddleware
 from .api.openapi import normalise_openapi
 from .api.routes import router
 from .configuration.runtime import load_runtime_settings
-from .configuration.settings import ServiceSettings
+from .configuration.settings import ServiceSettings, check_environment
 from .contracts.exceptions import ConfigurationError, InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
@@ -267,6 +267,9 @@ def create_app(
         # catalog error. Then validate the catalog once, before any provider is
         # built, so a bad definition stops startup instead of a request later.
         _require_authenticated_bind(effective)
+        # One policy gate for the environment: bootstrap values and credentials
+        # only. It runs even when providers are injected, so no path skips it.
+        check_environment()
         catalog = _load_catalog(effective)
         app.state.catalog = catalog
         auth: AuthService | None = None

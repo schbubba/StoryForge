@@ -2,7 +2,7 @@
 
 The external Colibri (`coli serve`) inference engine, over the shared
 OpenAI-compatible HTTP adapter. Colibri has no adapter of its own; its engine
-facts live in its settings group (`INFERENCE_COLIBRI_*`).
+facts live in the `colibri` section of `/v1/admin/config`.
 
 An older out-of-repo definition that says `adapter: colibri` now stops the load
 with `unknown adapter 'colibri'`; change it to `adapter: openai-compatible` and
@@ -65,7 +65,8 @@ written in this definition.
 | `list_models` | no | The models the Colibri server currently serves. |
 | `health` | no | The engine's own health route, where a restart reports 503. |
 
-A request stops after 300 s (`INFERENCE_COLIBRI_REQUEST_TIMEOUT_SECONDS`).
+A request stops after 300 s (`colibri.request_timeout_seconds` in
+`/v1/admin/config`).
 Health checks stop after 2 s and
 model discovery after 5 s, so neither inherits the inference timeout.
 

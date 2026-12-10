@@ -169,7 +169,7 @@ async def test_an_unconfigured_provider_never_touches_the_network():
     report = await provider.health()
 
     assert report.status is HealthStatus.UNHEALTHY
-    assert report.details["environment_variable"] == "INFERENCE_OPENAI_API_KEY"
+    assert report.details["setting"] == "openai.api_key"
     with pytest.raises(ProviderUnavailableError):
         await provider.discover_models()
 

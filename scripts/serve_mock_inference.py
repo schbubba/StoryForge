@@ -36,17 +36,14 @@ for entry in (ROOT / "src", ROOT):
 
 def build_app() -> FastAPI:
     """Build the harness app with authentication stated, never inherited."""
-    from inference.configuration.settings import ColibriSettings, ServiceSettings
+    from inference.configuration.settings import ServiceSettings
     from inference.main import create_app
     from tests.mocks.providers import MockProvider
 
     # The settings model is the source of truth for how the environment asked
     # for authentication: it parses every spelling of a true boolean and any
     # ``.env`` file too, which a hand-rolled environment check would miss.
-    inherited = ServiceSettings(
-        log_level="WARNING",
-        colibri=ColibriSettings(enabled=False),
-    )
+    inherited = ServiceSettings(log_level="WARNING")
     if inherited.auth_enabled:
         print(
             "note: this environment enables authentication, but this harness has no "

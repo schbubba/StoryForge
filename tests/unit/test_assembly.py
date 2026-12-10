@@ -701,39 +701,16 @@ def test_render_passes_the_timeout_to_ffmpeg_and_ffprobe(tmp_path: Path) -> None
     assert [options["timeout"] for _, options in calls] == [12, 12]
 
 
-def test_render_reads_the_timeout_from_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(assembly.TIMEOUT_ENV, "7.5")
-    timeline = minimal_render_timeline(tmp_path)
-    output = tmp_path / "episode.mp4"
-    timeouts = []
-
-    def run(command: list[str], **options: object):
-        timeouts.append(options["timeout"])
-        if command[0] == "ffprobe":
-            return completed(command, stdout=PROBE_OK)
-        output.write_bytes(b"mp4")
-        return completed(command)
-
-    assembly.render(timeline, tmp_path, output, run=run)
-
-    assert timeouts == [7.5, 7.5]
-
-
-def test_a_malformed_timeout_setting_is_an_assembly_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(assembly.TIMEOUT_ENV, "soon")
+def test_a_non_positive_timeout_is_an_assembly_error(tmp_path: Path) -> None:
     timeline = minimal_render_timeline(tmp_path)
 
-    with pytest.raises(assembly.AssemblyError, match=assembly.TIMEOUT_ENV):
-        assembly.render(
-            timeline, tmp_path, tmp_path / "episode.mp4", run=lambda *a, **k: None
-        )
     with pytest.raises(assembly.AssemblyError, match="positive"):
         assembly.render(
-            timeline, tmp_path, tmp_path / "episode.mp4", run=lambda *a, **k: None, timeout=0
+            timeline,
+            tmp_path,
+            tmp_path / "episode.mp4",
+            run=lambda *a, **k: None,
+            timeout=0,
         )
 
 

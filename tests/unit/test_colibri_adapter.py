@@ -187,9 +187,7 @@ async def test_health_reports_healthy_and_unhealthy_states():
 
     unconfigured = await _provider(_router, base_url=None).health()
     assert unconfigured.status is HealthStatus.UNHEALTHY
-    assert (
-        unconfigured.details["environment_variable"] == "INFERENCE_COLIBRI_BASE_URL"
-    )
+    assert unconfigured.details["setting"] == "colibri.base_url"
 
 
 @pytest.mark.asyncio

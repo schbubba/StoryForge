@@ -236,9 +236,9 @@ def test_an_endpoint_that_already_carries_v1_stops_startup(tmp_path: Path) -> No
 
     with pytest.raises(ConfigurationError) as excinfo:
         resolve_provider_configs(
-            ServiceSettings(_env_file=None),
+            ServiceSettings(_env_file=None, providers={"probe": True}),
             catalog,
-            environ={"INFERENCE_INTEGRATIONS_PROBE__ENABLED": "true"},
+            environ={},
         )
 
     message = str(excinfo.value)
@@ -260,9 +260,9 @@ def test_a_switched_off_provider_is_not_asked_about_its_endpoint(tmp_path: Path)
     catalog = load_catalog(tmp_path, adapters=KNOWN_ADAPTERS)
 
     (config,) = resolve_provider_configs(
-        ServiceSettings(_env_file=None),
+        ServiceSettings(_env_file=None, providers={"probe": False}),
         catalog,
-        environ={"INFERENCE_INTEGRATIONS_PROBE__ENABLED": "false"},
+        environ={},
     )
 
     assert config.enabled is False

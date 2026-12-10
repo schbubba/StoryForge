@@ -64,8 +64,8 @@ weights and real GPU runs, so both contracts have only deterministic fake engine
   Fountain with project credits and destination profiles, and a loopback-only `web`
   UI browses versions, QA evidence and approvals without calling a model.
 - **Model management:** `start all` and the `colibri/` model directory share one
-  `MODELS_ROOT`; the REST API loads and unloads models where the engine owns them; and
-  `/v1/providers` reports explicit local, cloud or unknown locality.
+  `--models-root`; the REST API loads and unloads models where the engine owns them;
+  and `/v1/providers` reports explicit local, cloud or unknown locality.
 - **Cost and policy:** pricing is operator-configurable, missing prices stay unknown
   rather than zero, jobs aggregate tokens and cost across stages, and selection can
   rank by balanced, quality, cost or latency measurements with a hard quality floor.
@@ -218,7 +218,7 @@ defines the gates; the detailed branch workflow is in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
 - Colibri live coverage is limited to the model and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
-- Inference-time model loading is off by default (`INFERENCE_AUTO_LOAD_MODELS=false`),
+- Inference-time model loading is off by default (`auto_load_models` in `/v1/admin/config`),
   and the service never downloads weights for a request. Prefetch the Colibri model
   with `scripts/engines.py install colibri --download-models`, or opt in explicitly.
 - Jobs and batches are file-backed and single-project. There is no multi-tenant queue,

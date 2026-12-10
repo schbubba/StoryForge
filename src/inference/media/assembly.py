@@ -23,7 +23,6 @@ AUDIO_RATE = 48_000
 VIDEO_CODEC_ARGS = ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"]
 AUDIO_CODEC_ARGS = ["-c:a", "aac", "-b:a", "192k", "-ar", str(AUDIO_RATE), "-ac", "2"]
 DEFAULT_TIMEOUT_SECONDS = 1_800.0
-TIMEOUT_ENV = "STORYFORGE_ASSEMBLY_TIMEOUT_SECONDS"
 # The AAC encoder rejects the NaN samples loudnorm leaves in a silent mix.
 DIGITAL_SILENCE_MARKER = "Input contains (near) NaN/+-Inf"
 
@@ -451,17 +450,9 @@ def build_command(
 
 
 def resolve_timeout(value: float | None) -> float:
-    """Return the per-call deadline: the argument, the environment, or the default."""
+    """Return the per-call deadline: the argument, or the default."""
     if value is None:
-        raw = os.environ.get(TIMEOUT_ENV)
-        if raw is None or not raw.strip():
-            return DEFAULT_TIMEOUT_SECONDS
-        try:
-            value = float(raw)
-        except ValueError as error:
-            raise AssemblyError(
-                f"{TIMEOUT_ENV} must be a number of seconds; it is {raw!r}."
-            ) from error
+        return DEFAULT_TIMEOUT_SECONDS
     timeout = _number(value, "timeout")
     if timeout <= 0:
         raise AssemblyError(f"timeout must be positive; it is {timeout}.")
@@ -631,8 +622,8 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout-seconds",
         type=float,
         help=(
-            "Longest a single ffmpeg or ffprobe call may run. Defaults to "
-            f"{TIMEOUT_ENV} or {DEFAULT_TIMEOUT_SECONDS:g}."
+            "Longest a single ffmpeg or ffprobe call may run. "
+            f"Defaults to {DEFAULT_TIMEOUT_SECONDS:g}."
         ),
     )
     arguments = parser.parse_args(argv)

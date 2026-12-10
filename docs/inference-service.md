@@ -118,7 +118,7 @@ content and then close cleanly; whether the engine sent the `[DONE]` terminator 
 reported but not required, matching the Colibri provider's behaviour. Use `--base-url`,
 `--model`, `--api-key`, or `--timeout` to override the defaults; without `--model`, it
 uses the first discovered model. The base URL defaults to
-`INFERENCE_COLIBRI_BASE_URL`, then `http://127.0.0.1:8000`.
+`http://127.0.0.1:8000`; pass `--base-url` for another server.
 
 ### Local engine setup (Colibri)
 
@@ -148,13 +148,13 @@ Fetch weights explicitly after reviewing the source and size:
 The Colibri install puts the pinned release in `--colibri-home`
 (default `C:/tools/colibri`) and verifies its SHA-256. `--download-models` runs
 `coli setup --model inkling2-mini-iq2 --backend vulkan --no-start` into
-`--colibri-models` (default `<models-root>/colibri`, where the root comes from
-`MODELS_ROOT`, `INFERENCE_MODELS_ROOT` or `<project>/models`).
+`--colibri-models` (default `<models-root>/colibri`, where the root is
+`--models-root` or `<project>/models`).
 
 Prefetching is the only download path the default configuration permits, and it
 still requires `--download-models`. `start` never loads weights, and the service
 never downloads weights for a request. On-demand loading stays off unless the
-operator sets `INFERENCE_AUTO_LOAD_MODELS=true`, or issues
+operator sets `auto_load_models` in `/v1/admin/config`, or issues
 `POST /v1/providers/<provider>/models/<model_id>/load` where the engine owns the
 model.
 
@@ -186,18 +186,19 @@ Known traps encoded by the script:
 
 ## Configuration
 
-Configuration has two layers. On first start, every runtime setting is read from
-environment variables (a `.env` file in the working directory is also read) and
-written to a local SQLite database. On later starts the stored document wins;
-environment variables only fill values that are absent. Copy `.env.example` to
-`.env` for the first start, then manage runtime settings through
-`/v1/admin/config` or by recreating the database.
+Configuration has two layers. The environment supplies only bootstrap values
+and credentials: bind address, logging, database path, authentication bootstrap,
+catalog path, and API keys or tokens. On first start the runtime defaults are
+written to a local SQLite database; the environment does not seed them. Copy
+`.env.example` to `.env` for those bootstrap values, then manage every runtime
+setting through `/v1/admin/config`. A runtime setting in `.env` stops startup
+with the variable named, so remove it before you start.
 
 Stored documents carry a `config_version`. A version 1 document was written while
 `auto_load_models` still defaulted to `true`, so that stored value recorded a
 default rather than a decision: it is dropped once on the first read after the
-upgrade, the environment (or the new `false` default) decides the setting, and the
-upgraded document is written back. A value chosen through `/v1/admin/config` is
+upgrade, the new `false` default decides the setting, and the upgraded document is
+written back. A value chosen through `/v1/admin/config` is
 kept from then on. The service logs the one-time re-derivation.
 
 A document written before version 3 can hold an `airllm` section from the removed
@@ -220,69 +221,43 @@ Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes, in a dedicated directory; empty keeps environment-only mode |
+| `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes, in a dedicated directory; empty disables the runtime store, so code defaults apply |
 | `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address; a non-loopback host requires authentication or startup is refused |
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging. `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG` and `NOTSET` are accepted; `NOTSET` logs everything in Python and starts uvicorn at `debug` |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
 | `INFERENCE_INTEGRATIONS_PATH` | `%APPDATA%\StoryForge\integrations` on Windows, `~/.config/storyforge/integrations` elsewhere | Directory read after the shipped catalog, holding definitions an operator added or replaced; empty reads no overrides |
 
-The remaining settings below are persisted in SQLite. Changing one through the API
-requires a restart because providers are constructed during startup.
+The settings below live in SQLite. Read and write them through
+`/v1/admin/config`; a change requires a restart because providers are
+constructed during startup.
 
-| Variable | Default | Meaning |
+| Setting | Default | Meaning |
 |---|---|---|
-| `INFERENCE_SERVICE_NAME` | `python-inference` | Name reported by `/v1/health` |
-| `INFERENCE_MODEL_CACHE_TTL_SECONDS` | `30` | Model-list cache |
-| `INFERENCE_PROVIDER_HEALTH_CACHE_SECONDS` | `2` | Provider health-report cache; concurrent probes share one request |
-| `INFERENCE_AUTO_LOAD_MODELS` | `false` | Opt in to loading a NOT_LOADED model before inference, where the engine owns the model |
-| `INFERENCE_EXPOSE_METRICS` | `true` | Enable `GET /v1/metrics` |
-| `INFERENCE_CORS_ALLOWED_ORIGINS` | `[]` | JSON array of allowed origins; empty leaves CORS disabled |
-| `INFERENCE_ADMISSION_QUEUE_DEPTH` | `2` | Waiters allowed behind a busy engine before `429` |
-| `INFERENCE_ADMISSION_WAIT_SECONDS` | `5` | Longest a waiter stays queued before `429` |
-| `INFERENCE_ADMISSION_RETRY_AFTER_SECONDS` | `5` | `Retry-After` value (seconds) sent with a `429` |
-| `INFERENCE_MAX_REQUEST_BYTES` | `1048576` | Largest accepted request body, checked before parsing |
-| `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
-| `INFERENCE_COLIBRI_ENABLED` | `false` | Seed the Colibri group; the managed `providers` map wins when it has an entry |
-| `INFERENCE_COLIBRI_BASE_URL` | the definition endpoint | `coli serve` root, e.g. `http://127.0.0.1:8000`; set it to override the definition |
-| `INFERENCE_COLIBRI_API_KEY` | unset | Bearer token, if `COLI_API_KEY` is set |
-| `INFERENCE_COLIBRI_DISPLAY_NAME` | the definition `name` | Display name in provider descriptors; set it to override the definition |
-| `INFERENCE_COLIBRI_LOCALITY` | the definition `endpoint.local` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
-| `INFERENCE_COLIBRI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP/stream read timeout |
-| `INFERENCE_COLIBRI_HEALTH_TIMEOUT_SECONDS` | `2` | Short health-probe timeout, independent of inference |
-| `INFERENCE_COLIBRI_DISCOVERY_TIMEOUT_SECONDS` | `5` | Model-list timeout used by discovery and startup |
-| `INFERENCE_COLIBRI_CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect timeout, capped by the shorter probe timeouts |
-| `INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS` | `[]` | fnmatch patterns for tool-capable models |
-| `INFERENCE_COLIBRI_STOP_SEQUENCE_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to honour a stop list |
-| `INFERENCE_COLIBRI_STRUCTURED_OUTPUT_CAPABLE_MODELS` | `[]` | fnmatch patterns for models verified to return a JSON object |
-| `INFERENCE_COLIBRI_MESSAGE_NAME_CAPABLE_MODELS` | `[]` | fnmatch patterns for models whose template uses message `name` |
-| `INFERENCE_COLIBRI_REASONING_CAPABLE_MODELS` | `[]` | fnmatch patterns for models that return separate reasoning content |
-| `INFERENCE_COLIBRI_LOGPROB_CAPABLE_MODELS` | `[]` | fnmatch patterns for models that return token log probabilities |
-| `INFERENCE_COLIBRI_VERIFY_TLS` | `true` | Verify TLS certificates for an `https://` Colibri endpoint |
-| `INFERENCE_OPENAI_ENABLED` | `false` | Register the hosted OpenAI-compatible provider |
-| `INFERENCE_OPENAI_BASE_URL` | the definition endpoint | Base URL including the API version; `https` is required unless the host is loopback (`127.0.0.1`, `::1`, `localhost`) |
-| `INFERENCE_OPENAI_API_KEY` | unset | Bearer token for a remote API; optional for a loopback endpoint, which sends no `Authorization` header |
-| `INFERENCE_OPENAI_DISPLAY_NAME` | the definition `name` | Display name in provider descriptors |
-| `INFERENCE_OPENAI_LOCALITY` | the definition `endpoint.local` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
-| `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP and stream read timeout |
-| `INFERENCE_OPENAI_DISCOVERY_TIMEOUT_SECONDS` | `10` | Model-list timeout used by discovery and startup |
-| `INFERENCE_OPENAI_HEALTH_TIMEOUT_SECONDS` | `10` | Health-probe timeout, independent of inference and discovery |
-| `INFERENCE_OPENAI_CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect timeout, capped by the shorter probe timeout |
-| `INFERENCE_OPENAI_VERIFY_TLS` | `true` | Verify TLS certificates |
-| `INFERENCE_OPENAI_MAX_CONCURRENCY` | `8` | Concurrent requests this service sends to the hosted API |
-| `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS` | non-chat families | fnmatch patterns hidden from the chat catalogue (embeddings, audio, image, moderation and similar); set to `[]` to list everything |
-| `INFERENCE_OPENAI_PER_MODEL_CAPABILITIES` | `false` | Claim the base set plus only the features a model's pattern matches, instead of the whole chat contract |
-| `INFERENCE_OPENAI_MAX_TOKENS_FIELD` | `max_completion_tokens` | The request field that carries the output token cap; set `max_tokens` for an older server |
-| `INFERENCE_OPENAI_JSON_SCHEMA_SUPPORTED` | `true` | Whether a `json_schema` response format is verified; when false the request is refused |
-| `INFERENCE_OPENAI_DEGRADED_ON_503` | `false` | Whether a 503 on the health route means degraded instead of unhealthy |
+| `service_name` | `python-inference` | Name reported by `/v1/health` |
+| `model_cache_ttl_seconds` | `30` | Model-list cache |
+| `provider_health_cache_seconds` | `2` | Provider health-report cache; concurrent probes share one request |
+| `auto_load_models` | `false` | Opt in to loading a NOT_LOADED model before inference, where the engine owns the model |
+| `expose_metrics` | `true` | Enable `GET /v1/metrics` |
+| `cors_allowed_origins` | `[]` | JSON array of allowed origins; empty leaves CORS disabled |
+| `admission_queue_depth` | `2` | Waiters allowed behind a busy engine before `429` |
+| `admission_wait_seconds` | `5` | Longest a waiter stays queued before `429` |
+| `admission_retry_after_seconds` | `5` | `Retry-After` value (seconds) sent with a `429` |
+| `max_request_bytes` | `1048576` | Largest accepted request body, checked before parsing |
+| `pricing.models` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
+| `colibri.*` | definition defaults | Colibri adapter tuning: `base_url`, `display_name`, `locality`, timeouts, TLS, concurrency, capability model lists and wire settings. `enabled` is a fallback for the `providers` map |
+| `openai.*` | definition defaults | OpenAI adapter tuning: the same fields as `colibri.*`, with the hosted defaults |
+
+The only integration values the environment supplies are credentials:
+`INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY`.
 
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
 plain `http` and needs no key, so a local server such as LM Studio can be used:
-set `INFERENCE_OPENAI_ENABLED=true`,
-`INFERENCE_OPENAI_BASE_URL=http://127.0.0.1:1234/v1` and
-`INFERENCE_OPENAI_LOCALITY=local`. A remote endpoint without a key is reported as
-unhealthy and never sends a request. A key sent over plain `http` is not
+enable `providers.openai` and set `openai.base_url` and `openai.locality` in
+`/v1/admin/config`. A remote endpoint without a key is reported as unhealthy and
+never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
 
@@ -291,11 +266,11 @@ come from each definition's `config`: OpenAI and LM Studio use
 `max_completion_tokens`, verify `json_schema`, treat a 503 as unhealthy and hide
 non-chat entries; Colibri uses `max_tokens`, refuses `json_schema`, treats a 503
 as degraded, gates features per model and hides nothing. When a definition
-names a legacy group, a value an operator sets in that group's environment
-replaces the definition value. LM Studio names no group; its adapter
-environment (`INFERENCE_OPENAI_*`) is the operator channel, and the admin
-`openai` section does not tune it. The Colibri group also keeps concurrency 1 and its short health and
-discovery timeouts.
+names a legacy group, a value an operator sets in that group's section of
+`/v1/admin/config` replaces the definition value. LM Studio names no group; its
+definition supplies the tuning, and the `openai` section does not tune it. The
+Colibri section also keeps concurrency 1 and its short health and discovery
+timeouts.
 
 ### Catalog-driven providers
 
@@ -303,36 +278,28 @@ Every enabled `inference` definition in the catalog registers one provider, whos
 id is the definition id. Its endpoint, name and `endpoint.local` flag supply the
 default address, display name and locality for every definition, including the
 legacy ids. A legacy settings group supplies those three values only when the
-operator set them. Runtime values use this block:
+operator set them in `/v1/admin/config`. The environment supplies one credential:
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `INFERENCE_INTEGRATIONS_<ID>__ENABLED` | `false` for a new definition | Deprecated: use the managed `providers` map instead |
-| `INFERENCE_INTEGRATIONS_<ID>__BASE_URL` | the definition endpoint | Endpoint override |
-| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` | unset | Bearer token; optional for a loopback endpoint |
-| `INFERENCE_INTEGRATIONS_<ID>__DISPLAY_NAME` | the definition `name` | Display name in descriptors |
-| `INFERENCE_INTEGRATIONS_<ID>__LOCALITY` | `local` if `endpoint.local`, else `cloud` | Deployment posture, never inferred |
+| Variable | Meaning |
+| --- | --- |
+| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` | Bearer token; optional for a loopback endpoint |
 
 `<ID>` is the definition id in upper case with `-` replaced by `_`, for example
-`INFERENCE_INTEGRATIONS_LMSTUDIO__BASE_URL`. Two underscores separate the id from
-the field, so the ids `a` and `a-b` cannot collide. The block is read from the
-process environment, not from the `.env` file. An unknown field under the prefix
-is a startup error, so a typo cannot be ignored.
+`INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`. Two underscores separate the id from
+the field, so the ids `a` and `a-b` cannot collide. An unknown id, or any other
+field under the prefix, is a startup error.
 
 The `colibri` and `openai` definitions name their settings group with
-`legacySettings`, so they keep their tuning; the generic block overrides the
-values above that the adapter uses. An in-process definition has no endpoint, so
-it rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`. A definition whose adapter
+`legacySettings`, so they keep their tuning in `/v1/admin/config`. An in-process
+definition has no endpoint, so it rejects `__API_KEY`. A definition whose adapter
 has no registered factory stops startup with an error that names the definition
-and the adapter. A factory that fails is logged and skipped. The block is not stored in the runtime configuration store and is not
-part of the configuration API.
+and the adapter. A factory that fails is logged and skipped.
 
 Each definition supplies its default endpoint, display name and locality. For
 those three fields, highest precedence first:
 
-1. the `INFERENCE_INTEGRATIONS_<ID>__*` block;
-2. a legacy settings group value the operator set;
-3. the definition `endpoint`, `name` and `endpoint.local`.
+1. a value in the named settings group in `/v1/admin/config`;
+2. the definition `endpoint`, `name` and `endpoint.local`.
 
 An unset group field is not a value, so it cannot erase the definition default.
 The group still supplies its enablement flag and adapter tuning. A null value in
@@ -351,17 +318,13 @@ writes it:
 
 Precedence, highest first:
 
-1. the managed `providers` entry;
-2. the deprecated `INFERENCE_INTEGRATIONS_<ID>__ENABLED` variable, kept for one
-   release, which logs a warning;
-3. the legacy settings group (`INFERENCE_COLIBRI_ENABLED`,
-   `INFERENCE_OPENAI_ENABLED`), seeded into the store on first start;
-4. the definition default, which is off.
+1. a `providers` entry in the runtime document;
+2. the named settings group's `enabled` value, set in `/v1/admin/config`;
+3. the definition default, which is off.
 
 An entry that names no inference definition is a startup error naming
-`providers.<id>`. A managed entry wins over an environment value, so the map is
-the reliable place to turn a provider off. The deprecated variable is removed in
-the next release.
+`providers.<id>`. The environment has no enablement variable; a variable such as
+`INFERENCE_INTEGRATIONS_<ID>__ENABLED` stops startup with the replacement named.
 
 Every shipped inference definition starts disabled. A fresh installation starts
 with no provider, and startup does not contact, probe, discover models for, or
@@ -370,8 +333,7 @@ definition and the operator's values; enabling it again uses them unchanged.
 
 Registration applies `required` to auth and config fields alike and refuses an
 enabled definition whose required field has no value, naming the definition, the
-field and the environment variable to set when the
-`INFERENCE_INTEGRATIONS_<ID>__*` block carries that field. Section 3 of
+field and the API-key variable to set when the missing field is the credential. Section 3 of
 `docs/design/declarative-integrations.md` states the rule and its exemptions: a
 loopback endpoint supplies a required `api_key`, and a `base_url` or `api_key`
 held by the definition's named settings group also counts as supplied. The loader refuses
@@ -388,8 +350,8 @@ The shipped `lmstudio` definition is ready to enable: set
 `http://127.0.0.1:1234/v1`, its locality is `local`, and it needs no key. The
 definition and its README live in `integrations/inference/lmstudio/`. Its tuning
 defaults come from the definition's `config`; because it names no legacy group,
-`INFERENCE_OPENAI_*` supplies an operator override, while the admin `openai`
-section stays scoped to the OpenAI definition.
+the `openai` section does not tune it. To use another address, add an override
+definition.
 
 At startup the service loads the shipped integration catalog through
 `shipped_catalog()`, then the override directory named by
@@ -488,13 +450,13 @@ remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
 enabled, its base URL, whether a key is set, and its locality. These values come
-from the definition, the managed `providers` map and the environment, so
+from the definition, the managed `providers` map and the runtime document, so
 `PUT /v1/admin/config` does not take them; each entry says `api_key_set`, never
 the key itself.
 
-The integration entries are the values resolved at startup. A changed
-`INFERENCE_INTEGRATIONS_*` variable needs a restart, and neither the entries nor
-`restart_required` notice the change before then. `integrations` is `null` when the
+The integration entries are the values resolved at startup. A changed runtime
+setting needs a restart, and neither the entries nor `restart_required` notice
+the change before then. `integrations` is `null` when the
 process was started with explicit providers instead of the catalog, because no
 definition settings were resolved; an empty list is therefore never a stand-in for
 "not known here".
@@ -508,7 +470,7 @@ returns exactly what took effect and the environment cannot put a cleared settin
 back; sending the placeholder back preserves the stored secret, while `null` clears
 it. Both operations require the `admin` scope; an update reports `restart_required`
 only when the persisted values differ from the running ones. Precedence stays: a
-stored value wins, an absent key comes from the environment (or the field default) at
+stored value wins, and an absent API key comes from its credential variable at
 startup. Concurrent updates are last-write-wins: there is no revision check, so read,
 change and write from one place.
 
@@ -682,8 +644,9 @@ unloads models, and never reimplements generation. Health, models and per-model
 capabilities are discovered from the running service. The engine is only assumed to do
 what every Colibri model does: text generation, chat and streaming. Optional features
 (tool calling, stop sequences, JSON object output, message names) are claimed per model
-only when an operator enables that model with an `INFERENCE_COLIBRI_*_CAPABLE_MODELS`
-pattern, because support depends on the engine build and the model's chat template. An
+only when an operator enables that model with a `colibri.*_capable_models`
+pattern in `/v1/admin/config`, because support depends on the engine build and the
+model's chat template. An
 unverified feature is never advertised.
 
 #### Live engine validation
@@ -876,8 +839,8 @@ one model or pipeline resident):
 
 - Capacity is the provider's or engine's advertised `max_concurrency`, read when its
   gate is created.
-- At most `INFERENCE_ADMISSION_QUEUE_DEPTH` requests wait for a slot, and a waiter
-  gives up after `INFERENCE_ADMISSION_WAIT_SECONDS`.
+- At most `admission_queue_depth` requests wait for a slot, and a waiter gives up
+  after `admission_wait_seconds`; both are in `/v1/admin/config`.
 - A rejected request receives `429` `admission_rejected` with a `Retry-After` header and
   `details.reason` of `queue_full` or `wait_timeout`, instead of timing out behind a
   generation that may run for minutes.
@@ -895,7 +858,7 @@ one model or pipeline resident):
 
 Ingress is bounded before a prompt reaches an engine or a log line:
 
-- Request bodies above `INFERENCE_MAX_REQUEST_BYTES` (default 1 MiB) are rejected with
+- Request bodies above `max_request_bytes` (default 1 MiB) are rejected with
   `413` `request_too_large` before parsing. `Content-Length` is checked first, and a
   receive counter covers chunked uploads that declare no length.
 - A request carries at most 256 messages, and each message `content` is at most 100,000
@@ -988,8 +951,8 @@ which Colibri, OpenAI and LM Studio use), add a definition only:
    (`max_tokens_field`, `json_schema_supported`, `degraded_on_503`,
    `per_model_capabilities`, `excluded_model_patterns`).
 2. Add the README in the shape `scripts/check_integration_docs.py` expects.
-3. Set its values with the `INFERENCE_INTEGRATIONS_<ID>__*` block and enable it
-   with a `providers` entry in `/v1/admin/config`.
+3. Set a credential with `INFERENCE_INTEGRATIONS_<ID>__API_KEY` if it needs one,
+   and enable it with a `providers` entry in `/v1/admin/config`.
 
 No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an
@@ -1002,41 +965,37 @@ The catalog is the only registration path. A provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name a settings
 group with `legacySettings`, which is a compatibility source for enablement and
 adapter tuning. Its address, display name and locality apply only when the
-operator set them; otherwise the definition supplies them. An existing
-`INFERENCE_COLIBRI_ENABLED=true` deployment keeps its enablement and tuning; its
-address now defaults to the definition endpoint, and the
-`INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of those values. The table
+operator set them in `/v1/admin/config`; otherwise the definition supplies them.
+The runtime document is the only source for enablement and tuning. The table
 of groups is keyed by group name in `providers/registration.py`, not by
 definition id, and an override definition may not name one.
 
 ### A value that differs between machines
 
-A definition may point at a deployment value instead of hard-coding it. Two
-reference forms exist:
+A definition may point at a runtime value instead of hard-coding it:
 
 ```yaml
 endpoint:
-  default: https://${REGION}.example.test/v1
+  default: "${settings.colibri.base_url}"
 config:
-  - {name: region}                                             # ${REGION} above
   - {name: timeout, default: "${settings.colibri.request_timeout_seconds}"}
 ```
 
-`${NAME}` reads an environment variable; `${settings.dotted.path}` reads one
-scalar runtime setting. A reference may appear in `endpoint.default`, a
-`config[].default` or a non-secret `auth.fields[].default`, and nowhere else.
+`${settings.dotted.path}` reads one scalar runtime setting. A `${NAME}`
+reference may read the environment only when `NAME` ends in `_API_KEY` or
+`_TOKEN`; any other environment reference stops the load with the rule named. A
+reference may appear in `endpoint.default`, a `config[].default` or a non-secret
+`auth.fields[].default`, and nowhere else.
 
 A reference with no value stops startup and names the definition, the field and
-the reference; an empty environment value counts as unset. A reference may not
-read a secret setting - keys keep their `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
-or legacy settings path.
+the reference. A reference may not read a secret setting - keys keep their
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY` or legacy settings path.
 
 A definition's literal default, or the value its reference supplied, is applied
 over the adapter's settings group only where the operator did not set that
 field. An explicit operator value always wins; a stored null reads as unset. A
-list-valued setting (for example `INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`) can be
-set by a literal list default, but a `${...}` reference still supplies one
-scalar. The full rules are in
+list-valued setting (for example `colibri.tool_capable_models`) can be set by a
+literal list default, but a `${...}` reference still supplies one scalar. The full rules are in
 [`docs/design/declarative-integrations.md`](design/declarative-integrations.md)
 §13.
 
@@ -1056,20 +1015,20 @@ No contract, service or API change is required.
 
 ## Known limitations
 
-- **A definition-added provider shares its adapter's tuning.** The generic block
-  covers enabled, endpoint, key, display name and locality only. The five wire
-  values above come from the definition's `config`; other tuning, such as
-  timeouts, TLS and concurrency, comes from the adapter group
-  (`INFERENCE_OPENAI_*` for `openai-compatible`, `INFERENCE_COLIBRI_*`) and a
-  second provider on the same adapter shares it. An operator value in that group
-  replaces a definition value. A definition can supply a scalar or a list of
-  literal strings; a `${...}` reference still supplies one scalar.
+- **A definition-added provider shares its adapter's tuning.** The environment
+  covers the credential only. The five wire values above come from the
+  definition's `config`; other tuning, such as timeouts, TLS and concurrency,
+  comes from the adapter's settings section in `/v1/admin/config` (`openai` for
+  `openai-compatible`, `colibri`), and a second provider on the same adapter
+  shares it. A definition can supply a scalar or a list of literal strings; a
+  `${...}` reference still supplies one scalar.
 - **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
   A loopback `http` endpoint without a key and with `locality=local`, model
   discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the
   `json_schema` envelope - is checked against the stub transport and the published
   contract only. Non-chat catalogue families are hidden by
-  `INFERENCE_OPENAI_EXCLUDED_MODEL_PATTERNS`; an operator can override the list.
+  `openai.excluded_model_patterns`; an operator can override the list in the
+  `openai` section.
 - **Colibri live coverage is one model on one backend.** The
   [live validation](#live-engine-validation) covers `inkling-2-mini-colibri` on Vulkan
   only; image input, tool calling, stop sequences, structured output, message names,
@@ -1078,7 +1037,8 @@ No contract, service or API change is required.
   automated tests still use a mock HTTP transport that follows the documented API.
   Colibri's `/health` hardware fields can
   contradict the actual backend (see [Live engine validation](#live-engine-validation)).
-- Colibri tool calling is opt-in per model (`INFERENCE_COLIBRI_TOOL_CAPABLE_MODELS`);
+- Colibri tool calling is opt-in per model (`colibri.tool_capable_models` in
+  `/v1/admin/config`);
   streaming tool calls are rejected rather than half-parsed.
 - Authentication is opt-in and there is no request-rate limiter. A non-loopback bind
   is refused without authentication and remote clients are refused while it is off, but

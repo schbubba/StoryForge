@@ -91,22 +91,38 @@ def _settings() -> ServiceSettings:
 # -- resolution -------------------------------------------------------------
 
 
-def test_an_environment_reference_supplies_a_config_value() -> None:
+def test_a_credential_reference_supplies_a_config_value() -> None:
     loaded = _load(
         _document(
-            config=[
-                {"name": "device", "default": "${INFERENCE_TEST_DEVICE}"},
-            ]
+            auth={
+                "schemes": ["none"],
+                "fields": [
+                    {
+                        "name": "credential",
+                        "secret": False,
+                        "default": "${INFERENCE_TEST_API_KEY}",
+                    }
+                ],
+            }
         )
     )
 
     resolved = resolve_integration(
-        loaded, settings=_settings(), environ={"INFERENCE_TEST_DEVICE": "cuda:0"}
+        loaded, settings=_settings(), environ={"INFERENCE_TEST_API_KEY": "sk-test"}
     )
 
-    assert resolved.values["device"].value == "cuda:0"
-    assert resolved.values["device"].from_reference is True
-    assert resolved.reference_values() == {"device": "cuda:0"}
+    assert resolved.values["credential"].value == "sk-test"
+    assert resolved.values["credential"].from_reference is True
+    assert resolved.reference_values() == {"credential": "sk-test"}
+
+
+def test_a_non_credential_environment_reference_is_refused() -> None:
+    document = _document(config=[{"name": "device", "default": "${DEVICE}"}])
+
+    with pytest.raises(IntegrationLoadError) as caught:
+        _load(document)
+
+    assert "only an API key or token" in str(caught.value)
 
 
 def test_a_setting_reference_keeps_the_setting_type() -> None:
@@ -127,22 +143,26 @@ def test_a_setting_reference_keeps_the_setting_type() -> None:
     assert resolved.reference_values() == {"request_timeout_seconds": 300.0}
 
 
-def test_a_reference_inside_the_endpoint_is_filled_in() -> None:
+def test_a_setting_reference_can_fill_the_endpoint() -> None:
     loaded = _load(
         _document(
             endpoint={
-                "default": "https://${REGION}.example.test/v1",
+                "default": "${settings.colibri.base_url}",
                 "configurable": True,
-            },
-            config=[{"name": "region"}],
+                "local": True,
+            }
         )
     )
-
-    resolved = resolve_integration(
-        loaded, settings=_settings(), environ={"REGION": "eu"}
+    settings = ServiceSettings(
+        _env_file=None,
+        colibri=ColibriSettings(
+            _env_file=None, base_url="http://127.0.0.1:8123"
+        ),
     )
 
-    assert resolved.endpoint == "https://eu.example.test/v1"
+    resolved = resolve_integration(loaded, settings=settings, environ={})
+
+    assert resolved.endpoint == "http://127.0.0.1:8123"
 
 
 def test_a_literal_default_is_not_applied_over_an_operator_setting() -> None:
@@ -156,14 +176,18 @@ def test_a_literal_default_is_not_applied_over_an_operator_setting() -> None:
 
 
 def test_the_definition_is_not_mutated() -> None:
-    document = _document(config=[{"name": "device", "default": "${DEVICE}"}])
+    document = _document(
+        config=[{"name": "device", "default": "${DEVICE_API_KEY}"}]
+    )
     loaded = _load(document)
     before = loaded.definition.model_dump()
 
-    resolve_integration(loaded, settings=_settings(), environ={"DEVICE": "cpu"})
+    resolve_integration(
+        loaded, settings=_settings(), environ={"DEVICE_API_KEY": "cpu"}
+    )
 
     assert loaded.definition.model_dump() == before
-    assert loaded.definition.config[0].default == "${DEVICE}"
+    assert loaded.definition.config[0].default == "${DEVICE_API_KEY}"
 
 
 def test_a_secret_auth_field_is_never_a_resolved_value() -> None:
@@ -185,30 +209,38 @@ def test_a_secret_auth_field_is_never_a_resolved_value() -> None:
 
 
 def test_a_missing_environment_value_names_the_reference_and_stops() -> None:
-    loaded = _load(_document(config=[{"name": "device", "default": "${MISSING}"}]))
+    loaded = _load(
+        _document(config=[{"name": "device", "default": "${MISSING_API_KEY}"}])
+    )
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_integration(loaded, settings=_settings(), environ={})
 
     assert "config[0].default" in str(caught.value)
-    assert "MISSING" in str(caught.value)
+    assert "MISSING_API_KEY" in str(caught.value)
     assert caught.value.details == {
         "definition": "colibri",
         "field": "config[0].default",
-        "reference": "${MISSING}",
+        "reference": "${MISSING_API_KEY}",
     }
 
 
 def test_an_empty_environment_value_counts_as_missing() -> None:
-    loaded = _load(_document(config=[{"name": "device", "default": "${EMPTY}"}]))
+    loaded = _load(
+        _document(config=[{"name": "device", "default": "${EMPTY_API_KEY}"}])
+    )
 
     with pytest.raises(ConfigurationError):
-        resolve_integration(loaded, settings=_settings(), environ={"EMPTY": ""})
+        resolve_integration(
+            loaded, settings=_settings(), environ={"EMPTY_API_KEY": ""}
+        )
 
 
 def test_a_reference_must_resolve_even_when_the_field_is_optional() -> None:
     loaded = _load(
-        _document(config=[{"name": "device", "required": False, "default": "${X}"}])
+        _document(
+            config=[{"name": "device", "required": False, "default": "${X_API_KEY}"}]
+        )
     )
 
     with pytest.raises(ConfigurationError):
@@ -281,30 +313,23 @@ def test_a_secret_setting_cannot_be_referenced() -> None:
 
 
 def test_a_resolved_endpoint_must_still_be_usable() -> None:
-    loaded = _load(
-        _document(endpoint={"default": "https://${HOST}/v1"}, config=[{"name": "host"}])
-    )
+    loaded = _load(_document(endpoint={"default": "${settings.integrations_path}"}))
+    settings = ServiceSettings(_env_file=None, integrations_path="not a URL")
 
     with pytest.raises(ConfigurationError) as caught:
-        resolve_integration(loaded, settings=_settings(), environ={"HOST": "not a host"})
+        resolve_integration(loaded, settings=settings, environ={})
 
     assert "endpoint" in str(caught.value)
 
 
-def test_plain_http_to_a_remote_reference_is_refused() -> None:
-    loaded = _load(
-        _document(
-            endpoint={"default": "${ENDPOINT}"},
-            config=[{"name": "endpoint"}],
-        )
+def test_plain_http_from_a_setting_is_refused_for_a_remote_endpoint() -> None:
+    loaded = _load(_document(endpoint={"default": "${settings.integrations_path}"}))
+    settings = ServiceSettings(
+        _env_file=None, integrations_path="http://api.example.test/v1"
     )
 
     with pytest.raises(ConfigurationError):
-        resolve_integration(
-            loaded,
-            settings=_settings(),
-            environ={"ENDPOINT": "http://api.example.test/v1"},
-        )
+        resolve_integration(loaded, settings=settings, environ={})
 
 
 # -- syntax -----------------------------------------------------------------
@@ -332,7 +357,7 @@ def test_a_malformed_reference_is_rejected_at_load(value: str, message: str) -> 
 
 def test_a_referenced_scheme_is_refused_with_a_clear_rule() -> None:
     document = _document(
-        endpoint={"default": "${SCHEME}://${HOST}/v1"},
+        endpoint={"default": "${SCHEME_API_KEY}://${HOST_API_KEY}/v1"},
         config=[{"name": "scheme"}, {"name": "host"}],
     )
 
@@ -345,27 +370,29 @@ def test_a_referenced_scheme_is_refused_with_a_clear_rule() -> None:
 def test_a_resolved_port_must_be_numeric() -> None:
     loaded = _load(
         _document(
-            endpoint={"default": "https://example.test:${PORT}/v1"},
+            endpoint={"default": "https://example.test:${PORT_API_KEY}/v1"},
             config=[{"name": "port"}],
         )
     )
 
     with pytest.raises(ConfigurationError):
-        resolve_integration(loaded, settings=_settings(), environ={"PORT": "abc"})
+        resolve_integration(
+            loaded, settings=_settings(), environ={"PORT_API_KEY": "abc"}
+        )
 
 
 def test_a_whole_reference_endpoint_is_accepted() -> None:
-    loaded = _load(
-        _document(endpoint={"default": "${ENDPOINT}"}, config=[{"name": "endpoint"}])
-    )
+    loaded = _load(_document(endpoint={"default": "${settings.colibri.base_url}"}))
 
-    assert loaded.definition.endpoint.default == "${ENDPOINT}"
+    assert loaded.definition.endpoint.default == "${settings.colibri.base_url}"
 
 
 def test_a_reference_name_need_not_be_a_declared_field() -> None:
-    loaded = _load(_document(endpoint={"default": "https://${REGION}.test/v1"}))
+    loaded = _load(
+        _document(endpoint={"default": "https://${REGION_API_KEY}.test/v1"})
+    )
 
-    assert loaded.definition.endpoint.default == "https://${REGION}.test/v1"
+    assert loaded.definition.endpoint.default == "https://${REGION_API_KEY}.test/v1"
 
 
 def test_a_secret_field_name_cannot_be_declared_as_config() -> None:
@@ -417,17 +444,19 @@ def test_a_reference_is_not_allowed_in_a_capability_path() -> None:
 def test_a_request_placeholder_still_works_beside_a_reference() -> None:
     loaded = _load(
         _document(
-            endpoint={"default": "https://${HOST}/{tenant}/v1"},
+            endpoint={"default": "https://${HOST_API_KEY}/{tenant}/v1"},
             config=[{"name": "host"}, {"name": "tenant"}],
         )
     )
 
-    assert loaded.definition.endpoint.default == "https://${HOST}/{tenant}/v1"
+    assert (
+        loaded.definition.endpoint.default == "https://${HOST_API_KEY}/{tenant}/v1"
+    )
 
 
 def test_an_undeclared_request_placeholder_is_still_rejected() -> None:
     document = _document(
-        endpoint={"default": "https://${HOST}/{tenant}/v1"},
+        endpoint={"default": "https://${HOST_API_KEY}/{tenant}/v1"},
         config=[{"name": "host"}],
     )
 
@@ -456,13 +485,17 @@ def test_the_resolved_endpoint_becomes_the_provider_address(tmp_path: Path) -> N
         tmp_path,
         _document(
             definition_id="engine",
-            endpoint={"default": "https://${HOST}/api", "configurable": True},
+            endpoint={"default": "${settings.colibri.base_url}", "configurable": True},
+        ),
+    )
+    settings = ServiceSettings(
+        _env_file=None,
+        colibri=ColibriSettings(
+            _env_file=None, base_url="https://engine.example.test/api"
         ),
     )
 
-    (config,) = resolve_provider_configs(
-        _settings(), catalog, environ={"HOST": "engine.example.test"}
-    )
+    (config,) = resolve_provider_configs(settings, catalog, environ={})
 
     assert config.base_url == "https://engine.example.test/api"
     assert config.resolved is not None
@@ -474,19 +507,21 @@ def test_a_resolved_value_the_adapter_cannot_use_stops_startup(tmp_path: Path) -
         tmp_path,
         _document(
             definition_id="engine",
-            config=[{"name": "verify_tls", "default": "${TLS}"}],
+            config=[{"name": "verify_tls", "default": "${TLS_API_KEY}"}],
         ),
     )
 
     with pytest.raises(ConfigurationError) as caught:
-        resolve_provider_configs(_settings(), catalog, environ={"TLS": "maybe"})
+        resolve_provider_configs(
+            _settings(), catalog, environ={"TLS_API_KEY": "maybe"}
+        )
 
     assert caught.value.details == {"definition": "engine", "setting": "verify_tls"}
     assert "maybe" not in str(caught.value)
 
     with pytest.raises(ConfigurationError):
         ProviderDiscoveryService(_settings()).build(
-            catalog, environ={"TLS": "maybe"}
+            catalog, environ={"TLS_API_KEY": "maybe"}
         )
 
 
@@ -495,12 +530,14 @@ def test_a_reference_the_adapter_does_not_use_is_an_error(tmp_path: Path) -> Non
         tmp_path,
         _document(
             definition_id="engine",
-            config=[{"name": "devcie", "default": "${DEVICE}"}],
+            config=[{"name": "devcie", "default": "${DEVICE_API_KEY}"}],
         ),
     )
 
     with pytest.raises(ConfigurationError) as caught:
-        resolve_provider_configs(_settings(), catalog, environ={"DEVICE": "cpu"})
+        resolve_provider_configs(
+            _settings(), catalog, environ={"DEVICE_API_KEY": "cpu"}
+        )
 
     assert caught.value.details == {"definition": "engine", "setting": "devcie"}
 
@@ -510,12 +547,14 @@ def test_a_list_setting_cannot_be_supplied_by_a_reference(tmp_path: Path) -> Non
         tmp_path,
         _document(
             definition_id="engine",
-            config=[{"name": "tool_capable_models", "default": "${MODELS}"}],
+            config=[{"name": "tool_capable_models", "default": "${MODELS_API_KEY}"}],
         ),
     )
 
     with pytest.raises(ConfigurationError) as caught:
-        resolve_provider_configs(_settings(), catalog, environ={"MODELS": "a,b"})
+        resolve_provider_configs(
+            _settings(), catalog, environ={"MODELS_API_KEY": "a,b"}
+        )
 
     assert "list" in str(caught.value)
 
@@ -537,14 +576,19 @@ def test_a_reference_value_reaches_the_adapter_settings(
         _document(
             definition_id="engine",
             config=[
-                {"name": "verify_tls", "default": "${VERIFY_TLS}"},
-                {"name": "request_timeout_seconds", "default": "${TIMEOUT}"},
+                {"name": "verify_tls", "default": "${VERIFY_TLS_API_KEY}"},
+                {
+                    "name": "request_timeout_seconds",
+                    "default": "${TIMEOUT_API_KEY}",
+                },
             ],
         ),
     )
 
     (config,) = resolve_provider_configs(
-        _settings(), catalog, environ={"VERIFY_TLS": "false", "TIMEOUT": "12.5"}
+        _settings(),
+        catalog,
+        environ={"VERIFY_TLS_API_KEY": "false", "TIMEOUT_API_KEY": "12.5"},
     )
     build_openai_compatible(config, _settings())
 
@@ -579,7 +623,7 @@ def test_a_literal_definition_default_reaches_adapter_settings(
     assert captured["settings"].verify_tls is False
 
 
-def test_an_environment_value_beats_a_literal_definition_default(
+def test_a_group_value_beats_a_literal_definition_default(
     tmp_path: Path, monkeypatch
 ) -> None:
     captured: dict[str, object] = {}
@@ -591,7 +635,6 @@ def test_an_environment_value_beats_a_literal_definition_default(
     monkeypatch.setattr(
         "inference.providers.registration.OpenAICompatibleProvider", _Capture
     )
-    monkeypatch.setenv("INFERENCE_OPENAI_DEGRADED_ON_503", "true")
     catalog = _catalog(
         tmp_path,
         _document(
@@ -600,7 +643,10 @@ def test_an_environment_value_beats_a_literal_definition_default(
             config=[{"name": "degraded_on_503", "default": False}],
         ),
     )
-    settings = ServiceSettings(_env_file=None)
+    settings = ServiceSettings(
+        _env_file=None,
+        openai=OpenAISettings(_env_file=None, degraded_on_503=True),
+    )
 
     (config,) = resolve_provider_configs(settings, catalog, environ={})
     build_openai_compatible(config, settings)
@@ -694,9 +740,9 @@ def test_an_operator_value_beats_a_literal_definition_default(
 def test_no_resolved_value_is_printable() -> None:
     # A definition may call a secret anything; the repr never shows a value.
     resolved = resolve_integration(
-        _load(_document(config=[{"name": "password", "default": "${PW}"}])),
+        _load(_document(config=[{"name": "password", "default": "${PW_API_KEY}"}])),
         settings=_settings(),
-        environ={"PW": "hunter2"},
+        environ={"PW_API_KEY": "hunter2"},
     )
     config = ProviderConfig(
         definition_id="colibri",
@@ -724,11 +770,11 @@ def test_a_resolved_config_holds_no_secret_value() -> None:
                     "schemes": ["none", "bearer"],
                     "fields": [{"name": "api_key", "secret": True}],
                 },
-                config=[{"name": "device", "default": "${DEVICE}"}],
+                config=[{"name": "device", "default": "${DEVICE_API_KEY}"}],
             )
         ),
         settings=settings,
-        environ={"DEVICE": "cpu", "api_key": "sk-live-123"},
+        environ={"DEVICE_API_KEY": "cpu", "api_key": "sk-live-123"},
     )
     config = ProviderConfig(
         definition_id="colibri",

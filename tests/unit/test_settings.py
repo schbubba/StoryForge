@@ -5,8 +5,10 @@ from inference.configuration.settings import (
     ColibriSettings,
     OpenAISettings,
     ServiceSettings,
+    check_environment,
 )
 from inference.contracts import Locality
+from inference.contracts.exceptions import ConfigurationError
 
 
 def test_integration_identity_defaults_are_unset():
@@ -38,7 +40,7 @@ def test_auto_loading_models_is_opt_in(monkeypatch):
     assert settings.auto_load_models is False
 
 
-def test_environment_variables_are_read(monkeypatch):
+def test_bootstrap_values_are_read_and_runtime_values_are_not(monkeypatch):
     monkeypatch.setenv("INFERENCE_PORT", "9099")
     monkeypatch.setenv("INFERENCE_LOG_LEVEL", "debug")
     monkeypatch.setenv("INFERENCE_COLIBRI_BASE_URL", "http://127.0.0.1:8000/v1")
@@ -51,10 +53,71 @@ def test_environment_variables_are_read(monkeypatch):
 
     assert settings.port == 9099
     assert settings.log_level == "DEBUG"
-    # A trailing /v1 is tolerated because that is what OpenAI clients use.
-    assert settings.colibri.base_url == "http://127.0.0.1:8000/v1"
-    assert settings.max_request_bytes == 2048
-    assert settings.colibri.stop_sequence_capable_models == ["inkling-*"]
+    # Integration behavior is runtime configuration; the environment drops it.
+    assert settings.colibri.base_url is None
+    assert settings.max_request_bytes == 1_048_576
+    assert settings.colibri.stop_sequence_capable_models == []
+
+
+def test_a_runtime_environment_variable_is_refused():
+    with pytest.raises(ConfigurationError) as caught:
+        check_environment({"INFERENCE_AUTO_LOAD_MODELS": "true"})
+
+    assert caught.value.details["setting"] == "INFERENCE_AUTO_LOAD_MODELS"
+    assert "/v1/admin/config" in str(caught.value)
+
+
+def test_bootstrap_and_credential_variables_are_allowed():
+    check_environment(
+        {
+            "INFERENCE_HOST": "127.0.0.1",
+            "INFERENCE_AUTH_BOOTSTRAP_TOKEN": "a-long-bootstrap-token",
+            "INFERENCE_COLIBRI_API_KEY": "key",
+            "INFERENCE_OPENAI_API_KEY": "key",
+            "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "key",
+            "INFERENCE_INTEGRATIONS_LMSTUDIO__TOKEN": "key",
+        }
+    )
+
+
+def test_a_group_token_names_the_key_variable():
+    with pytest.raises(ConfigurationError) as caught:
+        check_environment({"INFERENCE_OPENAI_TOKEN": "sk-test"})
+
+    assert "use INFERENCE_OPENAI_API_KEY" in str(caught.value)
+    assert caught.value.details["setting"] == "INFERENCE_OPENAI_TOKEN"
+
+
+def test_a_runtime_setting_in_the_dotenv_file_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        "INFERENCE_AUTO_LOAD_MODELS=true\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ConfigurationError) as caught:
+        check_environment()
+
+    assert caught.value.details["setting"] == "INFERENCE_AUTO_LOAD_MODELS"
+
+
+def test_a_credential_in_the_dotenv_file_is_allowed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        "INFERENCE_OPENAI_API_KEY=sk-test\n", encoding="utf-8"
+    )
+
+    check_environment()
+
+
+def test_pricing_does_not_read_the_environment(monkeypatch):
+    monkeypatch.setenv(
+        "INFERENCE_PRICING_MODELS",
+        '{"mock:mock-7b": {"input_per_million_tokens": 1}}',
+    )
+
+    settings = ServiceSettings(_env_file=None)
+
+    assert settings.pricing.models == {}
 
 
 
@@ -67,7 +130,7 @@ def test_colibri_base_url_must_be_http():
         ColibriSettings(_env_file=None, base_url="colibri:8000")
 
 
-def test_openai_reads_its_environment_and_key(monkeypatch):
+def test_openai_reads_only_its_key_from_the_environment(monkeypatch):
     settings = OpenAISettings(
         _env_file=None,
         base_url="https://api.openai.com/v1",
@@ -82,10 +145,10 @@ def test_openai_reads_its_environment_and_key(monkeypatch):
     monkeypatch.setenv("INFERENCE_OPENAI_LOCALITY", "local")
     service = ServiceSettings(_env_file=None)
 
-    assert service.openai.enabled is True
+    assert service.openai.enabled is False
     assert service.openai.api_key == "sk-env"
-    assert service.openai.base_url == "https://gateway.test/v1"
-    assert service.openai.locality is Locality.LOCAL
+    assert service.openai.base_url is None
+    assert service.openai.locality is None
 
 
 def test_openai_base_url_must_be_https_off_loopback():
