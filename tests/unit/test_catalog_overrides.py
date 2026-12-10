@@ -50,7 +50,6 @@ FAKE = {
         {"id": "list_models", "method": "GET", "path": "models"},
         {"id": "health", "method": "GET", "path": "models"},
     ],
-    "limits": {"timeoutSeconds": 5},
 }
 
 

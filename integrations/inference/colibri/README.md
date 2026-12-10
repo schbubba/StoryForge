@@ -60,7 +60,8 @@ written in this definition.
 | `list_models` | no | The models the Colibri server currently serves. |
 | `health` | no | The engine's own health route, where a restart reports 503. |
 
-A request stops after 300 s (`timeoutSeconds`). Health checks stop after 2 s and
+A request stops after 300 s (`INFERENCE_COLIBRI_REQUEST_TIMEOUT_SECONDS`).
+Health checks stop after 2 s and
 model discovery after 5 s, so neither inherits the inference timeout.
 
 ## Behaviour and errors

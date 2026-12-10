@@ -214,53 +214,6 @@
       "title": "Endpoint",
       "type": "object"
     },
-    "Limits": {
-      "additionalProperties": false,
-      "description": "Bounds the adapter enforces.",
-      "properties": {
-        "maxPayloadBytes": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Maxpayloadbytes"
-        },
-        "requestsPerMinute": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Requestsperminute"
-        },
-        "timeoutSeconds": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Timeoutseconds"
-        }
-      },
-      "title": "Limits",
-      "type": "object"
-    },
     "UnsupportedFeature": {
       "additionalProperties": false,
       "description": "A real provider feature this integration does not carry.",
@@ -384,17 +337,6 @@
       ],
       "default": null,
       "title": "Legacy settings group"
-    },
-    "limits": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Limits"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
     },
     "name": {
       "minLength": 1,
