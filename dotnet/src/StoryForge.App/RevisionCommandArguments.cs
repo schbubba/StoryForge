@@ -165,7 +165,8 @@ public sealed record RevisionCommandArguments(
                     artifactId = value;
                     break;
                 case "--version":
-                    if (!int.TryParse(value, out var parsedVersion) || parsedVersion < 1)
+                    if (!NumericArguments.TryParseInteger(value, out var parsedVersion)
+                        || parsedVersion < 1)
                     {
                         return Help("Option '--version' needs a positive integer.");
                     }

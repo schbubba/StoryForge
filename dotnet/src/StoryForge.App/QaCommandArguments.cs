@@ -184,14 +184,15 @@ public sealed record QaCommandArguments(
                     modelId = value;
                     break;
                 case "--min-samples":
-                    if (!int.TryParse(value, out minimumSamples) || minimumSamples < 1)
+                    if (!NumericArguments.TryParseInteger(value, out minimumSamples)
+                        || minimumSamples < 1)
                     {
                         return Help("Option '--min-samples' needs a positive integer.");
                     }
 
                     break;
                 case "--score":
-                    if (!int.TryParse(value, out var parsedScore)
+                    if (!NumericArguments.TryParseInteger(value, out var parsedScore)
                         || parsedScore is < 1 or > 5)
                     {
                         return Help("Option '--score' needs an integer from 1 to 5.");

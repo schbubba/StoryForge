@@ -46,11 +46,8 @@ public sealed record WebCommandOptions
                     index++;
                     break;
                 case "--port":
-                    if (!int.TryParse(
-                        RequireValue(argument, value),
-                        System.Globalization.NumberStyles.None,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out var port)
+                    if (!NumericArguments.TryParseInteger(
+                            RequireValue(argument, value), out var port)
                         || port is < 0 or > 65535)
                     {
                         throw new ArgumentException("--port must be between 0 and 65535.");
