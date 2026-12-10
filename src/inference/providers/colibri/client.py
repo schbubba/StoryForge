@@ -48,12 +48,14 @@ class HTTPResult:
 
 
 def _normalise_base_url(base_url: str | None) -> str | None:
+    """Strip a trailing slash only. The definition owns every path.
+
+    A ``/v1`` suffix is refused at registration instead of being removed here,
+    because removing it would change the address the definition declares.
+    """
     if not base_url:
         return None
-    root = base_url.strip().rstrip("/")
-    if root.endswith("/v1"):
-        root = root[: -len("/v1")]
-    return root or None
+    return base_url.strip().rstrip("/") or None
 
 
 def _brief(text: str, limit: int = 300) -> str:
@@ -66,6 +68,9 @@ class ColibriHTTPClient:
         self,
         *,
         base_url: str | None,
+        chat_path: str,
+        models_path: str,
+        health_path: str,
         api_key: str | None = None,
         timeout: float = 300.0,
         connect_timeout: float = 5.0,
@@ -75,6 +80,9 @@ class ColibriHTTPClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = _normalise_base_url(base_url)
+        self._chat_path = chat_path
+        self._models_path = models_path
+        self._health_path = health_path
         self._api_key = api_key
         self._health_timeout = httpx.Timeout(
             health_timeout, connect=min(connect_timeout, health_timeout)
@@ -185,21 +193,21 @@ class ColibriHTTPClient:
         """Never raises for 503: a restarting engine is a reportable state.
 
         This uses its own short timeout instead of the inference timeout, so a
-        hung engine cannot make ``/v1/health`` or provider metadata wait for
-        minutes.
+        hung engine cannot make the declared health route or provider metadata
+        wait for minutes.
         """
-        return await self._get("/health", timeout_override=self._health_timeout)
+        return await self._get(self._health_path, timeout_override=self._health_timeout)
 
     async def list_models(self) -> list[dict[str, Any]]:
         result = await self._get(
-            "/v1/models", timeout_override=self._discovery_timeout
+            self._models_path, timeout_override=self._discovery_timeout
         )
         if result.status_code >= 400:
             self._raise_for_result(result)
         data = result.body.get("data")
         if not isinstance(data, list):
             raise ProviderProtocolError(
-                "Colibri /v1/models did not return a 'data' array",
+                "Colibri returned no 'data' array on its model list",
                 provider_id="colibri",
                 details={"status_code": result.status_code, "keys": sorted(result.body)},
             )
@@ -207,7 +215,7 @@ class ColibriHTTPClient:
 
     async def get_model(self, model_id: str) -> dict[str, Any]:
         result = await self._get(
-            f"/v1/models/{quote(model_id, safe='')}",
+            f"{self._models_path}/{quote(model_id, safe='')}",
             timeout_override=self._discovery_timeout,
         )
         if result.status_code >= 400:
@@ -218,7 +226,7 @@ class ColibriHTTPClient:
         return body
 
     async def chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = await self._post("/v1/chat/completions", payload)
+        result = await self._post(self._chat_path, payload)
         if result.status_code >= 400:
             self._raise_for_result(result)
         if not isinstance(result.body, dict) or not result.body:
@@ -234,7 +242,7 @@ class ColibriHTTPClient:
     ) -> AsyncIterator[dict[str, Any]]:
         client = self._require_client()
         try:
-            async with client.stream("POST", "/v1/chat/completions", json=payload) as response:
+            async with client.stream("POST", self._chat_path, json=payload) as response:
                 if response.status_code >= 400:
                     raw = await response.aread()
                     self._raise_for_result(self._result(response, raw))

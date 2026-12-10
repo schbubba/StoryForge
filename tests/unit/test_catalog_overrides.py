@@ -45,7 +45,11 @@ FAKE = {
         "local": True,
     },
     "auth": {"schemes": ["none"]},
-    "capabilities": [{"id": "chat", "streaming": True}, {"id": "list_models"}],
+    "capabilities": [
+        {"id": "chat", "streaming": True, "method": "POST", "path": "v1/chat/completions"},
+        {"id": "list_models", "method": "GET", "path": "v1/models"},
+        {"id": "health", "method": "GET", "path": "health"},
+    ],
     "limits": {"timeoutSeconds": 5},
 }
 

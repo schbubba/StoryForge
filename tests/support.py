@@ -10,8 +10,22 @@ from contextlib import contextmanager
 from fastapi.testclient import TestClient
 
 from inference.configuration.settings import AirLLMSettings, ColibriSettings, ServiceSettings
+from inference.integrations import KNOWN_ADAPTERS, load_file, shipped_catalog
+from inference.integrations.routes import Routes
 from inference.main import create_app
 from inference.providers.base import InferenceProvider
+
+
+def _shipped_routes(name: str) -> Routes:
+    """The routes a shipped definition declares, read from the file itself."""
+    path = shipped_catalog() / "inference" / name / "integration.yaml"
+    return Routes.from_definition(load_file(path, adapters=KNOWN_ADAPTERS).definition)
+
+
+#: The shipped routes, loaded from the files themselves: a client has no default
+#: path, and a test keeps no second copy of a definition.
+COLIBRI_ROUTES = _shipped_routes("colibri")
+OPENAI_ROUTES = _shipped_routes("openai")
 
 
 def make_settings(**overrides) -> ServiceSettings:

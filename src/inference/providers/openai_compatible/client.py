@@ -67,6 +67,9 @@ class OpenAIHTTPClient:
         *,
         base_url: str,
         api_key: str | None,
+        chat_path: str,
+        models_path: str,
+        health_path: str,
         timeout: float = 300.0,
         connect_timeout: float = 5.0,
         discovery_timeout: float = 10.0,
@@ -74,6 +77,9 @@ class OpenAIHTTPClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
+        self._chat_path = chat_path
+        self._models_path = models_path
+        self._health_path = health_path
         self._discovery_timeout = httpx.Timeout(
             discovery_timeout, connect=min(connect_timeout, discovery_timeout)
         )
@@ -158,11 +164,11 @@ class OpenAIHTTPClient:
 
     # -- endpoints ---------------------------------------------------------
     async def health(self) -> HTTPResult:
-        """Probe the key and the address through the model list."""
-        return await self._get("models")
+        """Probe the key and the address over the declared health route."""
+        return await self._get(self._health_path)
 
     async def list_models(self) -> list[dict[str, Any]]:
-        result = await self._get("models")
+        result = await self._get(self._models_path)
         if result.status_code >= 400:
             self._raise_for_result(result)
         data = result.body.get("data")
@@ -175,7 +181,7 @@ class OpenAIHTTPClient:
         return [entry for entry in data if isinstance(entry, dict)]
 
     async def chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = await self._post("chat/completions", payload)
+        result = await self._post(self._chat_path, payload)
         if result.status_code >= 400:
             self._raise_for_result(result)
         if not result.body:
@@ -191,7 +197,7 @@ class OpenAIHTTPClient:
     ) -> AsyncIterator[dict[str, Any]]:
         try:
             async with self._client.stream(
-                "POST", "chat/completions", json=payload
+                "POST", self._chat_path, json=payload
             ) as response:
                 if response.status_code >= 400:
                     raw = await response.aread()

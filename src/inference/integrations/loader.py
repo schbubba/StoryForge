@@ -29,6 +29,7 @@ from pydantic import ValidationError
 from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
 from .references import ReferenceSyntaxError, contains, find, strip
+from .routes import ROUTE_METHODS
 from .validation import IntegrationLoadError, find_unknown_field, validation_error
 
 #: §2: file names are stable, so the loader reads this name and rejects others.
@@ -48,6 +49,9 @@ class AdapterSpec:
     kind: str
     protocols: frozenset[str]
     quirks: frozenset[str] = frozenset()
+    #: Capability ids the adapter needs a method and path for. A definition that
+    #: omits one cannot start: the adapter would have no route to send.
+    routes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -291,6 +295,7 @@ def _check_rules(
     _check_secret_names(definition, source)
     _check_references(definition, source)
     _check_capabilities(definition, source)
+    _check_routes(definition, source=source, adapters=adapters)
     _check_endpoint(definition, source)
 
 
@@ -386,12 +391,81 @@ def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:
                 "method and path must appear together",
             )
         if capability.path is not None:
+            if capability.path.startswith("/"):
+                raise IntegrationLoadError(
+                    source,
+                    f"capabilities[{index}].path",
+                    "the path is relative to the endpoint; remove the leading '/'",
+                )
+            if "://" in capability.path or ".." in capability.path:
+                raise IntegrationLoadError(
+                    source,
+                    f"capabilities[{index}].path",
+                    (
+                        "the path is relative to the endpoint; it must carry no "
+                        "scheme and no '..'"
+                    ),
+                )
             _check_placeholders(
                 capability.path,
                 f"capabilities[{index}].path",
                 declared,
                 source,
                 allow_references=False,
+            )
+
+
+def _check_routes(
+    definition: IntegrationDefinition,
+    *,
+    source: str,
+    adapters: Mapping[str, AdapterSpec],
+) -> None:
+    """Every route the adapter sends must be declared, with its own method.
+
+    This is the only place the rule is enforced. The adapter reads the paths
+    from the definition, so a missing route or a wrong method would reach the
+    wire as a request to the wrong place.
+    """
+    spec = adapters.get(definition.adapter)
+    if spec is None or not spec.routes:
+        return
+    declared = {
+        capability.id: (index, capability)
+        for index, capability in enumerate(definition.capabilities)
+        if capability.method is not None and capability.path is not None
+    }
+    missing = sorted(set(spec.routes) - set(declared))
+    if missing:
+        names = ", ".join(f"'{name}'" for name in missing)
+        raise IntegrationLoadError(
+            source,
+            "capabilities",
+            (
+                f"adapter '{definition.adapter}' sends {names}; declare each one "
+                "as a capability with a method and a path"
+            ),
+        )
+    for name in sorted(set(spec.routes) & set(declared)):
+        index, capability = declared[name]
+        if capability.path is not None and "{" in capability.path:
+            raise IntegrationLoadError(
+                source,
+                f"capabilities[{index}].path",
+                (
+                    f"'{name}' is a route the adapter sends as written; it "
+                    "cannot carry a '{placeholder}'"
+                ),
+            )
+        expected = ROUTE_METHODS.get(name)
+        if expected is not None and capability.method != expected:
+            raise IntegrationLoadError(
+                source,
+                f"capabilities[{index}].method",
+                (
+                    f"'{name}' is sent with {expected}, not "
+                    f"{capability.method}"
+                ),
             )
 
 

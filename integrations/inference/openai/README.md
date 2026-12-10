@@ -17,7 +17,7 @@ this definition.
   carries the schema object; the adapter supplies the name OpenAI requires.
 - Stop sequences, seed, token penalties and token log probabilities.
 
-Capabilities: `chat` (streaming, tools, structured output), `list_models`.
+Capabilities: `chat` (streaming, tools, structured output), `list_models`, `health`.
 
 ## What it does not support
 
@@ -52,6 +52,7 @@ written in this definition.
 | --- | --- | --- |
 | `chat` | yes | One chat completion. Tools and structured output are not streamed. |
 | `list_models` | no | The models the hosted account can use. |
+| `health` | no | The health probe: the same route as the model list. |
 
 The token limit is sent as `max_completion_tokens`, the current OpenAI chat
 field. A request stops after 300 s (`timeoutSeconds`). Model listing and the
