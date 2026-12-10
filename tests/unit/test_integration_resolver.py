@@ -602,7 +602,7 @@ def test_a_resolved_config_holds_no_secret_value() -> None:
         enabled=True,
         base_url="http://127.0.0.1:8000",
         api_key=None,
-        locality=settings.colibri.locality,
+        locality=Locality.LOCAL,
         resolved=resolved,
     )
 

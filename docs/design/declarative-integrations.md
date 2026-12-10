@@ -129,7 +129,7 @@ Top level:
 | `description` | yes | One sentence. |
 | `version` | yes | Integration version, quoted string. |
 | `adapter` | yes | Registered adapter id. The loader fails on an unknown id. |
-| `legacySettings` | no | Settings group that supplies `enabled`, the address, the key, the display name and the locality. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
+| `legacySettings` | no | Settings group kept for compatibility. Its enablement flag and adapter tuning apply; its address, display name and locality apply only when the operator set them, so the definition stays the default. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
 | `quirks` | no | List of registered quirk ids layered on the adapter. |
 | `protocol` | yes | `rest`, `sse` or `none`. |
 | `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. |
@@ -366,7 +366,9 @@ Each enabled `kind: inference` definition registers one provider at startup:
 
 A shipped definition that names a legacy settings group (`legacySettings:
 colibri`) keeps that group, so existing deployments and adapter tuning behave as
-before; the generic block overrides the values above that the adapter uses. An
+before. The group supplies its enablement flag and tuning; its address, display
+name and locality apply only when the operator set them, because the definition
+is the default owner of those three facts. The generic block overrides them. An
 override definition may not name one, and an unknown name is a startup error
 naming the definition and the field.
 An in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
@@ -377,12 +379,14 @@ release, then the legacy settings group, then the definition default (off).
 
 The catalog is the only registration path: a provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name their
-settings group as a compatibility source for enabled, address, display name and
-locality, so an existing `INFERENCE_COLIBRI_ENABLED=true` deployment behaves as
-before; the `INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of them. Which
-of those values a group supplies is a small table keyed by group name, not by
-definition id, so no Python module switches on an id. Removing the table is a
-deployment migration, not a cleanup.
+settings group as a compatibility source for enablement and adapter tuning. Its
+address, display name and locality apply only when the operator set them;
+otherwise the definition supplies them, so an existing
+`INFERENCE_COLIBRI_ENABLED=true` deployment keeps its enablement. The
+`INFERENCE_INTEGRATIONS_<ID>__*` block overrides all of them. Which values a
+group supplies is a small table keyed by group name, not by definition id, so no
+Python module switches on an id. Removing the table is a deployment migration,
+not a cleanup.
 
 An override that replaces a shipped definition replaces its `legacySettings`
 too, so it no longer reads that settings group. Set values with

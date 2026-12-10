@@ -20,9 +20,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from inference.configuration.settings import ServiceSettings  # noqa: E402
+from inference.contracts.exceptions import InferenceError  # noqa: E402
 from inference.integrations import (  # noqa: E402
     KNOWN_ADAPTERS,
-    load_file,
+    load_catalog,
     shipped_catalog,
 )
 from inference.integrations.routes import Routes  # noqa: E402
@@ -31,6 +32,9 @@ from inference.providers.openai_compatible.client import (  # noqa: E402
 )
 from inference.providers.openai_compatible.verification import (  # noqa: E402
     verify_model,
+)
+from inference.providers.registration import (  # noqa: E402
+    resolve_provider_configs,
 )
 
 
@@ -41,19 +45,24 @@ def _write_report(path: str, text: str) -> None:
 
 async def run(args: argparse.Namespace) -> int:
     settings = ServiceSettings()
-    definition = load_file(
-        shipped_catalog() / "inference" / "colibri" / "integration.yaml",
-        adapters=KNOWN_ADAPTERS,
-    ).definition
-    if not settings.colibri.base_url:
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    definition = catalog.get("inference", "colibri").definition
+    # The definition supplies the endpoint unless the operator set one, so read
+    # the same resolved values the service registers.
+    config = next(
+        config
+        for config in resolve_provider_configs(settings, catalog)
+        if config.definition_id == "colibri"
+    )
+    if not config.base_url:
         print(
-            "INFERENCE_COLIBRI_BASE_URL is not configured; nothing to verify.",
+            "The colibri definition has no endpoint; nothing to verify.",
             file=sys.stderr,
         )
         return 2
     routes = Routes.from_definition(definition)
     client = OpenAIHTTPClient(
-        base_url=settings.colibri.base_url,
+        base_url=config.base_url,
         chat_path=routes.chat,
         models_path=routes.models,
         health_path=routes.health,
@@ -64,7 +73,7 @@ async def run(args: argparse.Namespace) -> int:
         discovery_timeout=settings.colibri.discovery_timeout_seconds,
         verify_tls=settings.colibri.verify_tls,
         provider_id="colibri",
-        provider_name=settings.colibri.display_name,
+        provider_name=config.display_name,
     )
     try:
         health = await client.health()
@@ -80,6 +89,9 @@ async def run(args: argparse.Namespace) -> int:
             ).as_dict()
             for model_id in models
         ]
+    except InferenceError as exc:
+        print(f"Colibri verification failed: {exc}", file=sys.stderr)
+        return 1
     finally:
         await client.aclose()
 

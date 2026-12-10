@@ -59,7 +59,7 @@ namespace InferencePlatform.Generated.Models
         public double? HealthTimeoutSeconds { get; set; }
         /// <summary>The json_schema_supported property</summary>
         public bool? JsonSchemaSupported { get; set; }
-        /// <summary>Where a provider runs. Never inferred from a URL.</summary>
+        /// <summary>The locality property</summary>
         public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
         /// <summary>The logprob_capable_models property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
@@ -125,15 +125,12 @@ namespace InferencePlatform.Generated.Models
         public OpenAISettings()
         {
             AdditionalData = new Dictionary<string, object>();
-            BaseUrl = "https://api.openai.com/v1";
             ConnectTimeoutSeconds = 5.0;
             DegradedOn503 = false;
             DiscoveryTimeoutSeconds = 10.0;
-            DisplayName = "OpenAI";
             Enabled = false;
             HealthTimeoutSeconds = 10.0;
             JsonSchemaSupported = true;
-            Locality = global::InferencePlatform.Generated.Models.Locality.Cloud;
             MaxConcurrency = 8;
             MaxTokensField = global::InferencePlatform.Generated.Models.OpenAISettings_max_tokens_field.Max_completion_tokens;
             PerModelCapabilities = false;

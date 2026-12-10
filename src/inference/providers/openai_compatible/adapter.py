@@ -219,9 +219,11 @@ class OpenAICompatibleProvider(InferenceProvider):
         routes: Routes,
     ) -> None:
         self._settings = settings
-        self.display_name = settings.display_name
         if provider_id:
             self.provider_id = provider_id
+        # The definition supplies the name; a direct construction with no name
+        # still needs one for descriptors and diagnostics.
+        self.display_name = settings.display_name or self.provider_id
         if client is None and settings.base_url and settings.configured:
             client = OpenAIHTTPClient(
                 base_url=settings.base_url,
@@ -251,7 +253,9 @@ class OpenAICompatibleProvider(InferenceProvider):
 
     @property
     def locality(self) -> Locality:
-        return self._settings.locality
+        # Registration always supplies the resolved locality; a direct
+        # construction that states none is unknown, never guessed.
+        return self._settings.locality or Locality.UNKNOWN
 
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(

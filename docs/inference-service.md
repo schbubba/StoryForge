@@ -204,6 +204,12 @@ A document written before version 3 can hold an `airllm` section from the remove
 AirLLM provider. A version 3 read drops that section with a log line, and the
 section is then rejected as unknown if it is sent again.
 
+A document written before version 4 can hold the endpoint, display name or
+locality that the old settings-group defaults seeded. A version 4 read drops
+such a value when it still equals that default, and the integration definition
+supplies it instead. A value the operator chose differently stays. After the
+upgrade, a null identity value in `/v1/admin/config` means "use the definition".
+
 Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
@@ -232,9 +238,10 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_MAX_REQUEST_BYTES` | `1048576` | Largest accepted request body, checked before parsing |
 | `INFERENCE_PRICING_MODELS` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
 | `INFERENCE_COLIBRI_ENABLED` | `true` | Seed the Colibri group; the managed `providers` map wins when it has an entry |
-| `INFERENCE_COLIBRI_BASE_URL` | unset | `coli serve` root, e.g. `http://127.0.0.1:8000` |
+| `INFERENCE_COLIBRI_BASE_URL` | the definition endpoint | `coli serve` root, e.g. `http://127.0.0.1:8000`; set it to override the definition |
 | `INFERENCE_COLIBRI_API_KEY` | unset | Bearer token, if `COLI_API_KEY` is set |
-| `INFERENCE_COLIBRI_DISPLAY_NAME` | `Colibri` | Display name in provider descriptors |
+| `INFERENCE_COLIBRI_DISPLAY_NAME` | the definition `name` | Display name in provider descriptors; set it to override the definition |
+| `INFERENCE_COLIBRI_LOCALITY` | the definition `endpoint.local` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
 | `INFERENCE_COLIBRI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP/stream read timeout |
 | `INFERENCE_COLIBRI_HEALTH_TIMEOUT_SECONDS` | `2` | Short health-probe timeout, independent of inference |
 | `INFERENCE_COLIBRI_DISCOVERY_TIMEOUT_SECONDS` | `5` | Model-list timeout used by discovery and startup |
@@ -247,10 +254,10 @@ requires a restart because providers are constructed during startup.
 | `INFERENCE_COLIBRI_LOGPROB_CAPABLE_MODELS` | `[]` | fnmatch patterns for models that return token log probabilities |
 | `INFERENCE_COLIBRI_VERIFY_TLS` | `true` | Verify TLS certificates for an `https://` Colibri endpoint |
 | `INFERENCE_OPENAI_ENABLED` | `false` | Register the hosted OpenAI-compatible provider |
-| `INFERENCE_OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base URL including the API version; `https` is required unless the host is loopback (`127.0.0.1`, `::1`, `localhost`) |
+| `INFERENCE_OPENAI_BASE_URL` | the definition endpoint | Base URL including the API version; `https` is required unless the host is loopback (`127.0.0.1`, `::1`, `localhost`) |
 | `INFERENCE_OPENAI_API_KEY` | unset | Bearer token for a remote API; optional for a loopback endpoint, which sends no `Authorization` header |
-| `INFERENCE_OPENAI_DISPLAY_NAME` | `OpenAI` | Display name in provider descriptors |
-| `INFERENCE_OPENAI_LOCALITY` | `cloud` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
+| `INFERENCE_OPENAI_DISPLAY_NAME` | the definition `name` | Display name in provider descriptors |
+| `INFERENCE_OPENAI_LOCALITY` | the definition `endpoint.local` | `local` or `cloud`; explicit deployment posture, never inferred from the base URL |
 | `INFERENCE_OPENAI_REQUEST_TIMEOUT_SECONDS` | `300` | HTTP and stream read timeout |
 | `INFERENCE_OPENAI_DISCOVERY_TIMEOUT_SECONDS` | `10` | Model-list timeout used by discovery and startup |
 | `INFERENCE_OPENAI_HEALTH_TIMEOUT_SECONDS` | `10` | Health-probe timeout, independent of inference and discovery |
@@ -282,9 +289,10 @@ settings above exist in the `INFERENCE_COLIBRI_*` group too.
 ### Catalog-driven providers
 
 Every enabled `inference` definition in the catalog registers one provider, whose
-id is the definition id. For a new definition, its endpoint, name and
-`endpoint.local` flag supply the default address, display name and locality; the
-legacy ids keep their existing groups. Runtime values use this block:
+id is the definition id. Its endpoint, name and `endpoint.local` flag supply the
+default address, display name and locality for every definition, including the
+legacy ids. A legacy settings group supplies those three values only when the
+operator set them. Runtime values use this block:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -307,6 +315,18 @@ it rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`. A definition whose adapte
 has no factory is skipped with a warning. A factory that fails is logged and
 skipped. The block is not stored in the runtime configuration store and is not
 part of the configuration API.
+
+Each definition supplies its default endpoint, display name and locality. For
+those three fields, highest precedence first:
+
+1. the `INFERENCE_INTEGRATIONS_<ID>__*` block;
+2. a legacy settings group value the operator set;
+3. the definition `endpoint`, `name` and `endpoint.local`.
+
+An unset group field is not a value, so it cannot erase the definition default.
+The group still supplies its enablement flag and adapter tuning. A null value in
+`/v1/admin/config` therefore means "use the definition"; the `integrations`
+report shows the resolved value.
 
 ### Provider enablement
 
@@ -960,9 +980,11 @@ routes; the shipped Colibri definition shows the shape.
 
 The catalog is the only registration path. A provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name a settings
-group with `legacySettings`, which is a compatibility source for enabled,
-address, display name and locality, so an existing
-`INFERENCE_COLIBRI_ENABLED=true` deployment behaves as before; the
+group with `legacySettings`, which is a compatibility source for enablement and
+adapter tuning. Its address, display name and locality apply only when the
+operator set them; otherwise the definition supplies them. An existing
+`INFERENCE_COLIBRI_ENABLED=true` deployment keeps its enablement and tuning; its
+address now defaults to the definition endpoint, and the
 `INFERENCE_INTEGRATIONS_<ID>__*` block overrides any of those values. The table
 of groups is keyed by group name in `providers/registration.py`, not by
 definition id, and an override definition may not name one.

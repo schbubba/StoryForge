@@ -18,7 +18,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType, UnionType
-from typing import Union, get_args, get_origin
+from typing import TypeVar, Union, get_args, get_origin
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, SecretStr, ValidationError
@@ -76,17 +76,19 @@ class _Defaults:
     enabled: bool
     base_url: str | None
     api_key: SecretStr | None
-    display_name: str
-    locality: Locality
+    display_name: str | None
+    locality: Locality | None
 
 
 def _compatibility_defaults(
     settings: ServiceSettings, definition: IntegrationDefinition
 ) -> _Defaults | None:
-    """The settings group a shipped definition names, if it names one.
+    """The values an operator explicitly set in the named settings group.
 
-    The loader has already refused an unknown name, a name on an override and a
-    name on a media definition, so a catalog member cannot reach here with one.
+    The definition supplies the identity defaults. A group field that is unset
+    is ``None`` and is skipped, so it cannot erase the definition value. The
+    loader has already refused an unknown group name, a name on an override and
+    a name on a media definition, so a catalog member cannot reach here with one.
     """
     name = definition.legacySettings
     if name is None:
@@ -233,34 +235,37 @@ def resolve_provider_configs(
         definition = loaded.definition
         resolved = resolve_integration(loaded, settings=settings, environ=source)
         _check_reference_values(definition, resolved)
-        defaults = _compatibility_defaults(settings, definition)
-        if defaults is None:
-            defaults = _definition_defaults(definition, resolved.endpoint)
+        group = _compatibility_defaults(settings, definition)
+        defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
         config = ProviderConfig(
             definition_id=definition.id,
             adapter=definition.adapter,
+            # Field by field: the block wins, then a value the operator set in
+            # the legacy group, then the definition. An unset group field is
+            # None and cannot erase the definition default.
             display_name=(
-                override.display_name
-                if override.display_name is not None
-                else defaults.display_name
+                _first(override.display_name, group.display_name if group else None)
+                or defaults.display_name
             ),
             enabled=_enabled(
-                definition.id, settings, override, defaults.enabled
+                definition.id,
+                settings,
+                override,
+                group.enabled if group is not None else defaults.enabled,
             ),
-            base_url=(
-                override.base_url
-                if override.base_url is not None
-                else defaults.base_url
+            base_url=_first(
+                override.base_url,
+                group.base_url if group else None,
+                defaults.base_url,
             ),
-            api_key=(
-                override.api_key if override.api_key is not None else defaults.api_key
+            api_key=_first(
+                override.api_key, group.api_key if group else None
             ),
             locality=(
-                override.locality
-                if override.locality is not None
-                else defaults.locality
+                _first(override.locality, group.locality if group else None)
+                or defaults.locality
             ),
             resolved=resolved,
         )
@@ -309,6 +314,14 @@ def _check_required_fields(
         ),
         details={"definition": definition.id, **details},
     )
+
+
+_Value = TypeVar("_Value")
+
+
+def _first(*values: _Value | None) -> _Value | None:
+    """The first value that is not None, or None."""
+    return next((value for value in values if value is not None), None)
 
 
 def _supplied(name: str, config: ProviderConfig) -> bool:

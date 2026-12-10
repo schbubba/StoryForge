@@ -666,7 +666,12 @@ async def test_a_rejected_key_is_not_echoed_in_the_error():
 
 
 def test_a_loopback_url_does_not_make_the_provider_local():
-    provider = _provider(_router, api_key=None, base_url="http://127.0.0.1:1234/v1")
+    provider = _provider(
+        _router,
+        api_key=None,
+        base_url="http://127.0.0.1:1234/v1",
+        locality=Locality.CLOUD,
+    )
 
     assert provider.locality is Locality.CLOUD
 
