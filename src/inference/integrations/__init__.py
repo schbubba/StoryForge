@@ -18,6 +18,8 @@ from .loader import (
     load_text,
 )
 from .paths import ShippedCatalogMissing, shipped_catalog
+from .references import Reference, ReferenceSyntaxError
+from .resolver import ResolvedIntegration, ResolvedValue, resolve_integration
 from .validation import IntegrationLoadError
 
 __all__ = [
@@ -29,10 +31,15 @@ __all__ = [
     "IntegrationDefinition",
     "IntegrationLoadError",
     "LoadedIntegration",
+    "Reference",
+    "ReferenceSyntaxError",
+    "ResolvedIntegration",
+    "ResolvedValue",
     "load_catalog",
     "load_directory",
     "load_file",
     "load_text",
+    "resolve_integration",
     "ShippedCatalogMissing",
     "shipped_catalog",
 ]

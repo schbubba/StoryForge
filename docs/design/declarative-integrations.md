@@ -270,8 +270,10 @@ A definition goes through four checks, in order:
    adapter, the endpoint is present exactly when `protocol` is not `none`, every
    `{field}` has a declared field. The reverse is not required:
    an adapter may consume a field directly without a template.
-3. **Resolve.** The loader joins the definition with runtime configuration
-   (endpoint overrides, secret references). It does not read secret values.
+3. **Resolve.** A separate resolver joins the definition with runtime
+   configuration: an endpoint override, or one `${...}` reference (§13). It
+   does not read secret values. The loader itself never resolves anything, so
+   loading a definition needs no settings.
 4. **Register.** The catalog exposes the definition under `kind` and `id`, with
    its content hash.
 
@@ -588,3 +590,109 @@ catalog does not gain a `protocols` list or a `protocol` union.
 
 Reopen when. The app must show one provider row that spans two APIs, or an
 operator must configure credentials once for both.
+
+## 13. Runtime configuration references
+
+A definition describes an integration, not a machine. A value that differs
+between deployments - a host, a timeout, a device - may be a reference instead
+of a literal, so one shipped definition works on every machine without an
+environment-specific copy.
+
+### 13.1 Syntax
+
+Two forms exist and no third:
+
+| Reference | Reads |
+|---|---|
+| `${NAME}` | the environment variable `NAME` |
+| `${settings.dotted.path}` | one scalar runtime setting |
+
+A reference may be the whole value or part of it:
+
+```yaml
+endpoint:
+  default: https://${REGION}.example.test/v1
+config:
+  - {name: region}
+  - {name: timeout, default: "${settings.colibri.request_timeout_seconds}"}
+```
+
+A `$` that does not start `${` is literal text. There is no default, no
+escaping, no arithmetic and no nesting; `$${NAME}` is not a reference to a
+literal. That is deliberate: a definition is data, and the first expression
+language turns it into a program.
+
+An embedded reference may supply the host, the port or a path segment. The
+scheme stays literal, or the whole address is one reference:
+`${SCHEME}://${HOST}/v1` is refused at load, because a referenced scheme cannot
+be checked before it has a value and an address must not quietly become plain
+`http`.
+
+### 13.2 Where a reference may appear
+
+- `endpoint.default`;
+- a `config[].default`;
+- a non-secret `auth.fields[].default`.
+
+A capability `path` may not hold one. Its `{name}` placeholders are filled per
+request from request fields, and a deployment value there would be a different
+mechanism with a different lifetime.
+
+A secret auth field may not carry any default, reference or literal; the
+loader already refuses one. A reference may not name a secret setting either,
+so `settings.openai.api_key` is refused: a resolved value is never a secret.
+Secrets keep their existing path, the `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
+block or the legacy settings group.
+
+### 13.3 Precedence
+
+For one declared value, the candidate sources are checked once, in this order:
+
+1. the field's declared `default`, with every reference in it resolved;
+2. for `endpoint.default` only, `INFERENCE_INTEGRATIONS_<ID>__BASE_URL`, which
+already overrides the definition in §6.
+
+A literal default and a reference are not mixed: a field has one default, and
+that default either names its source or is the value. The resolver returns the
+literal defaults separately from the values a reference supplied, and only the
+latter are applied over an adapter's settings group. An operator's setting
+therefore always wins over a definition's own opinion. The legacy groups
+(`INFERENCE_AIRLLM_*`, `INFERENCE_COLIBRI_*`, `INFERENCE_OPENAI_*`) stay the
+source for adapter tuning, and a reference fills a name only where the
+definition already declares it.
+
+### 13.4 Failure
+
+A declared reference that has no value stops startup. The error names the
+definition, the field and the reference, and never repeats a value:
+
+```
+Integration 'engine' cannot resolve '${REGION}' in endpoint.default:
+environment variable 'REGION' is not set
+```
+
+An empty environment value counts as unset, because an empty endpoint or device
+is never what an operator meant. The same applies to a setting path that does
+not exist, a setting that is unset or is not a single value, and a resolved
+endpoint that is not a usable absolute `https` address (or `http` with
+`endpoint.local: true`).
+
+A value that resolves but that the adapter rejects is also a startup error, not
+a skipped provider: `{name: verify_tls, default: "${TLS}"}` with `TLS=maybe`
+stops startup and names `verify_tls`, instead of failing inside the provider
+factory where the failure would only be logged.
+
+### 13.5 Boundaries of this first slice
+
+- A reference yields one value. A list-valued setting, such as
+  `colibri.tool_capable_models` or `airllm.models`, cannot be referenced; a list
+  syntax is a separate decision. It is refused at startup, not ignored.
+- Every reference must have an effect. A name the adapter has no scalar setting
+  for - a list, or a misspelling - is a startup error, because a value that
+  resolves and changes nothing is the hardest mistake to notice.
+- Resolution happens at startup, with the settings the process already loaded
+  from the stored runtime document. A later `PUT /v1/admin/config` needs a
+  restart, which the admin response already reports.
+- Nothing writes a resolved value anywhere: not the definition file, not the
+  settings store, not a health payload. The definition on disk keeps its
+  references, and its content hash is unaffected by what they resolved to.
