@@ -4,7 +4,6 @@ No machine paths, GPU indices or API addresses are hardcoded. Everything that
 differs between machines is read from the environment (or a ``.env`` file):
 
     INFERENCE_HOST / INFERENCE_PORT / INFERENCE_LOG_LEVEL
-    INFERENCE_AIRLLM_ENABLED / INFERENCE_AIRLLM_MODELS (JSON array) / ...
     INFERENCE_COLIBRI_ENABLED / INFERENCE_COLIBRI_BASE_URL / INFERENCE_COLIBRI_API_KEY
     INFERENCE_OPENAI_ENABLED / INFERENCE_OPENAI_API_KEY
 """
@@ -24,74 +23,11 @@ from pydantic import (
     SecretStr,
     ValidationError,
     field_validator,
-    model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..contracts.exceptions import ConfigurationError
 from ..contracts.models import Locality
-
-
-class AirLLMModelConfig(BaseModel):
-    """One AirLLM-loadable model.
-
-    AirLLM has no model registry: models are Hugging Face repository ids or
-    local checkpoint paths. The catalogue is therefore explicit configuration,
-    and this service does not pretend to discover models the library cannot
-    enumerate.
-    """
-
-    model_id: str = Field(min_length=1)
-    #: Hugging Face repo id (e.g. ``Qwen/Qwen3-32B``) or a local checkpoint path.
-    reference: str = Field(min_length=1)
-    display_name: str | None = None
-    context_window: int = Field(default=512, ge=1)
-    max_output_tokens: int = Field(default=256, ge=1)
-    parameter_count: int | None = Field(default=None, ge=0)
-    quantization: str | None = None
-    memory_requirement_bytes: int | None = Field(default=None, ge=0)
-    supports_chat: bool = True
-    metadata: dict[str, str] = Field(default_factory=dict)
-
-
-class AirLLMSettings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_prefix="INFERENCE_AIRLLM_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
-
-    enabled: bool = True
-    models: list[AirLLMModelConfig] = Field(default_factory=list)
-    #: Torch device string. Unset lets AirLLM pick the best available device.
-    device: str | None = None
-    #: ``None``, ``4bit`` or ``8bit``.
-    compression: str | None = None
-    #: Directory for layer shards. Unset uses AirLLM's own cache location.
-    layer_shards_path: str | None = None
-    hf_token: str | None = None
-    generation_timeout_seconds: float = Field(default=600.0, gt=0)
-    load_timeout_seconds: float = Field(default=900.0, gt=0)
-
-    @field_validator("compression")
-    @classmethod
-    def _compression(cls, value: str | None) -> str | None:
-        if value is None or value == "":
-            return None
-        normalised = value.strip().lower()
-        if normalised not in {"4bit", "8bit"}:
-            raise ValueError("compression must be '4bit', '8bit' or unset")
-        return normalised
-
-    @model_validator(mode="after")
-    def _unique_models(self) -> AirLLMSettings:
-        seen: set[str] = set()
-        for model in self.models:
-            if model.model_id in seen:
-                raise ValueError(f"duplicate AirLLM model_id: {model.model_id}")
-            seen.add(model.model_id)
-        return self
 
 
 class IntegrationOverride(BaseModel):
@@ -459,11 +395,11 @@ class ServiceSettings(BaseSettings):
     auth_bootstrap_token: SecretStr | None = None
 
     model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
-    #: Loading a NOT_LOADED model can download multi-gigabyte weights: an AirLLM
-    #: model is fetched from Hugging Face when it is first loaded. The service
-    #: therefore never loads on a request's behalf unless the operator opts in.
-    #: Prefetch with ``scripts/engines.py install <engine> --download-models`` or
-    #: warm one model through the explicit load endpoint instead.
+    #: Loading a NOT_LOADED model can download multi-gigabyte weights: a local
+    #: engine may fetch a model from Hugging Face when it is first loaded. The
+    #: service therefore never loads on a request's behalf unless the operator
+    #: opts in. Prefetch it out of band or warm one model through the explicit
+    #: load endpoint instead.
     auto_load_models: bool = False
     #: Cache provider health reports. Concurrent probes share one request; 0
     #: disables caching but not single-flight coalescing.
@@ -481,7 +417,6 @@ class ServiceSettings(BaseSettings):
     #: count and content length are fixed contract limits (see contracts/models).
     max_request_bytes: int = Field(default=1_048_576, ge=1)
 
-    airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)

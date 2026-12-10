@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
-from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -16,10 +14,8 @@ from scripts import engines
 
 def options(tmp_path: Path, **overrides: object) -> engines.Options:
     values: dict[str, object] = {
-        "project_root": tmp_path,
         "colibri_home": tmp_path / "colibri",
         "colibri_models": tmp_path / "models",
-        "airllm_shards": tmp_path / "shards",
         "state_dir": tmp_path / "state",
     }
     values.update(overrides)
@@ -33,41 +29,6 @@ def test_validated_pins_are_fixed() -> None:
     )
     assert engines.COLIBRI_CATALOG_MODEL == "inkling2-mini-iq2"
     assert engines.COLIBRI_MODEL_ID == "inkling-2-mini-colibri"
-    assert engines.PIP_VERSION == "26.3"
-    assert engines.AIRLLM_VERSION == "4.0.1"
-    assert engines.TORCH_VERSION == "2.5.1+cu121"
-    assert engines.TRANSFORMERS_VERSION == "4.49.0"
-    assert engines.ACCELERATE_VERSION == "1.2.1"
-    assert engines.AIRLLM_MODEL_ID == "qwen25-15b-instruct"
-    assert engines.AIRLLM_MODEL_REFERENCE == "Qwen/Qwen2.5-1.5B-Instruct"
-
-
-def test_airllm_install_takes_the_service_dependencies_from_the_hashed_lock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    python = engines.venv_python(tmp_path)
-    python.parent.mkdir(parents=True)
-    python.write_bytes(b"")
-    commands: list[list[str]] = []
-
-    def run(
-        self: engines.Options,
-        command: Sequence[str | os.PathLike[str]],
-        *,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-    ) -> None:
-        commands.append([str(part) for part in command])
-
-    monkeypatch.setattr(engines.Options, "run", run)
-    engines.install_airllm(options(tmp_path))
-
-    flat = [" ".join(command) for command in commands]
-    assert any(
-        "--require-hashes" in line and "requirements-runtime.txt" in line for line in flat
-    ), flat
-    assert any(line.endswith("-e . --no-deps") for line in flat), flat
-    assert not any(line.endswith("install --upgrade pip") for line in flat), flat
 
 
 @pytest.mark.skipif(os.name != "nt", reason="starts a Windows batch launcher")
@@ -169,48 +130,22 @@ def test_colibri_environment_forces_vulkan() -> None:
 def test_models_root_layout_and_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("INFERENCE_MODELS_ROOT", raising=False)
     monkeypatch.delenv("MODELS_ROOT", raising=False)
-    monkeypatch.delenv("HF_HOME", raising=False)
-    monkeypatch.delenv("INFERENCE_AIRLLM_LAYER_SHARDS_PATH", raising=False)
     monkeypatch.delenv("INFERENCE_COLIBRI_MODELS_DIR", raising=False)
     monkeypatch.delenv("COLIBRI_MODELS_DIR", raising=False)
 
     root = tmp_path / "models"
-    assert engines.default_hf_home(root) == root / "hf"
-    assert engines.default_airllm_shards(root) == root / "airllm"
     assert engines.default_colibri_models(root) == root / "colibri"
 
     monkeypatch.setenv("MODELS_ROOT", str(tmp_path / "configured"))
     assert engines.default_models_root() == tmp_path / "configured"
-    assert engines.default_airllm_shards() == tmp_path / "configured" / "airllm"
 
 
-def test_airllm_environment_can_enable_colibri(tmp_path: Path) -> None:
-    env = engines.airllm_environment(
-        tmp_path / "shards",
-        base={},
-        hf_home=tmp_path / "models" / "hf",
-        models_root=tmp_path / "models",
-        colibri_enabled=True,
-        colibri_base_url="http://127.0.0.1:8123",
-    )
-
-    assert env["HF_HOME"].endswith("/models/hf")
-    assert env["INFERENCE_MODELS_ROOT"].endswith("/models")
-    assert env["INFERENCE_COLIBRI_ENABLED"] == "true"
-    assert env["INFERENCE_COLIBRI_BASE_URL"] == "http://127.0.0.1:8123"
-
-
-def test_start_all_starts_colibri_then_airllm_with_both_enabled(
+def test_start_all_starts_colibri(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[tuple[str, object]] = []
     monkeypatch.setattr(
         engines, "start_colibri", lambda opts: calls.append(("colibri", opts))
-    )
-    monkeypatch.setattr(
-        engines,
-        "start_airllm",
-        lambda opts, **kwargs: calls.append(("airllm", kwargs)),
     )
 
     code = engines.main(
@@ -226,30 +161,7 @@ def test_start_all_starts_colibri_then_airllm_with_both_enabled(
     )
 
     assert code == 0
-    assert [name for name, _ in calls] == ["colibri", "airllm"]
-    assert calls[1][1] == {"with_colibri": True}
-
-
-def test_airllm_environment_uses_pinned_catalogue(tmp_path: Path) -> None:
-    env = engines.airllm_environment(tmp_path / "shards", base={})
-    catalogue = json.loads(env["INFERENCE_AIRLLM_MODELS"])
-    assert catalogue == engines.AIRLLM_CATALOG
-    assert catalogue[0]["model_id"] == "qwen25-15b-instruct"
-    assert catalogue[0]["reference"] == "Qwen/Qwen2.5-1.5B-Instruct"
-    assert catalogue[0]["max_output_tokens"] == 4096
-    assert env["INFERENCE_AIRLLM_DEVICE"] == "cuda:0"
-    assert env["INFERENCE_AIRLLM_LAYER_SHARDS_PATH"].endswith("/shards")
-    assert env["INFERENCE_COLIBRI_ENABLED"] == "false"
-    assert env["INFERENCE_DATABASE_PATH"] == ""
-    assert env["HF_HOME"].endswith("/hf")
-    assert env["INFERENCE_MODELS_ROOT"].endswith("/models")
-
-
-def test_airllm_start_never_enables_runtime_downloads(tmp_path: Path) -> None:
-    # The harness passes the operator's environment through untouched: opting in
-    # to inference-time downloads is their decision, never the script's.
-    env = engines.airllm_environment(tmp_path / "shards", base={})
-    assert "INFERENCE_AUTO_LOAD_MODELS" not in env
+    assert [name for name, _ in calls] == ["colibri"]
 
 
 @pytest.mark.parametrize("status", ["restarting", "unhealthy", "degraded"])
@@ -271,19 +183,6 @@ def test_models_are_read_from_openai_list() -> None:
         payload={"data": [{"id": "inkling-2-mini-colibri"}, {"id": "other"}]},
     )
     assert engines.model_ids(probe) == ["inkling-2-mini-colibri", "other"]
-
-
-def test_runtime_pin_check_includes_cuda() -> None:
-    good = {
-        "torch": engines.TORCH_VERSION,
-        "transformers": engines.TRANSFORMERS_VERSION,
-        "accelerate": engines.ACCELERATE_VERSION,
-        "airllm": engines.AIRLLM_VERSION,
-        "cuda": True,
-    }
-    assert engines.runtime_matches_pins(good) is True
-    assert engines.runtime_matches_pins({**good, "cuda": False}) is False
-    assert engines.runtime_matches_pins({**good, "transformers": "5.26.0"}) is False
 
 
 def test_install_without_download_flag_does_not_fetch_weights(
@@ -325,17 +224,6 @@ def test_start_colibri_refuses_to_fetch_a_missing_model(
         engines.start_colibri(opts)
 
     assert started == []
-
-
-def test_start_airllm_dry_run_does_not_create_shards(tmp_path: Path) -> None:
-    python = engines.venv_python(tmp_path)
-    python.parent.mkdir(parents=True)
-    python.write_text("", encoding="utf-8")
-    opts = options(tmp_path, dry_run=True)
-
-    engines.start_airllm(opts)
-
-    assert not opts.airllm_shards.exists()
 
 
 def test_download_dry_run_does_not_touch_the_network(tmp_path: Path) -> None:

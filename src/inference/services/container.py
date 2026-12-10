@@ -1,7 +1,7 @@
 """Composition root: the only place the object graph is wired together.
 
 Tests and embedding applications can pass explicit provider instances, which is
-how the full API is exercised without AirLLM or Colibri.
+how the full API is exercised without a real engine.
 """
 
 from __future__ import annotations

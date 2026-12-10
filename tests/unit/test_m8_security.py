@@ -14,11 +14,7 @@ from inference.configuration.runtime import (
     runtime_settings_from_document,
     with_config_version,
 )
-from inference.configuration.settings import (
-    AirLLMSettings,
-    ColibriSettings,
-    ServiceSettings,
-)
+from inference.configuration.settings import ColibriSettings, ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
 from inference.main import _is_loopback_bind, _is_loopback_peer, create_app
 from inference.storage.config import REDACTED_SECRET, RuntimeConfigStore
@@ -86,9 +82,9 @@ def test_environment_seeds_the_store_and_stored_values_win(tmp_path):
     seeded, document = load_runtime_settings(base, store)
     assert seeded.service_name == "from-environment"
     assert document["service_name"] == "from-environment"
-    assert document["config_version"] == 2
+    assert document["config_version"] == 3
     assert store.load()["service_name"] == "from-environment"
-    assert store.load()["config_version"] == 2
+    assert store.load()["config_version"] == 3
 
     store.save(store.load() | {"service_name": "from-database"})
     effective, _ = load_runtime_settings(base, store)
@@ -131,8 +127,38 @@ def test_legacy_document_cannot_keep_on_demand_model_loading(tmp_path):
     assert effective.auto_load_models is False
     # The upgrade is written back once, so the old value cannot return.
     stored = store.load()
-    assert stored["config_version"] == 2
+    assert stored["config_version"] == 3
     assert "auto_load_models" not in stored
+
+
+@pytest.mark.parametrize("version", [None, 1, 2])
+def test_a_stored_airllm_section_is_dropped_on_read(tmp_path, version):
+    store = RuntimeConfigStore(_database(tmp_path))
+    document = {
+        "service_name": "stored",
+        "airllm": {"enabled": False, "hf_token": "hf-secret"},
+    }
+    if version is not None:
+        document["config_version"] = version
+    store.save(document)
+
+    load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    # The provider is gone, so its stored section must not fail validation.
+    stored = store.load()
+    assert "airllm" not in stored
+    assert stored["config_version"] == 3
+
+
+def test_a_current_document_still_rejects_an_airllm_section(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save({"config_version": 3, "airllm": {"enabled": False}})
+
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    # The version 3 read dropped it once; a later write must not look saved.
+    assert excinfo.value.details["setting"] == "airllm"
 
 
 def test_environment_can_still_opt_in_for_a_legacy_document(tmp_path):
@@ -196,7 +222,7 @@ def test_admin_opt_in_survives_a_restart_and_a_settled_config_is_quiet(tmp_path)
 
     assert updated.status_code == 200
     stored = config.load()
-    assert stored["config_version"] == 2
+    assert stored["config_version"] == 3
     assert stored["auto_load_models"] is True
 
     with TestClient(
@@ -556,7 +582,7 @@ def test_config_read_redacts_secrets(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
     document["colibri"]["api_key"] = "provider-secret"
-    document["airllm"]["hf_token"] = "hf-secret"
+    document["openai"]["api_key"] = "openai-secret"
     config.save(document)
 
     with client:
@@ -565,26 +591,10 @@ def test_config_read_redacts_secrets(tmp_path):
     body = response.json()
     assert response.status_code == 200
     assert body["config"]["colibri"]["api_key"] == REDACTED_SECRET
-    assert body["config"]["airllm"]["hf_token"] == REDACTED_SECRET
-    assert set(body["redacted_fields"]) == {"colibri.api_key", "airllm.hf_token"}
-    assert "provider-secret" not in response.text
-    assert "hf-secret" not in response.text
-
-
-def test_openai_api_key_is_redacted_in_config_reads(tmp_path):
-    client, token, _, config = _admin_client(tmp_path)
-    document = config.load()
-    document["openai"]["api_key"] = "sk-provider-secret"
-    config.save(document)
-
-    with client:
-        response = client.get("/v1/admin/config", headers=_auth(token))
-
-    body = response.json()
-    assert response.status_code == 200
     assert body["config"]["openai"]["api_key"] == REDACTED_SECRET
-    assert "openai.api_key" in body["redacted_fields"]
-    assert "sk-provider-secret" not in response.text
+    assert set(body["redacted_fields"]) == {"colibri.api_key", "openai.api_key"}
+    assert "provider-secret" not in response.text
+    assert "openai-secret" not in response.text
 
 
 def test_config_update_survives_restart_and_preserves_redacted_secrets(tmp_path):
@@ -626,10 +636,7 @@ def test_invalid_config_update_does_not_overwrite_the_store(tmp_path):
 
     with client:
         payload = client.get("/v1/admin/config", headers=_auth(token)).json()["config"]
-        payload["airllm"]["models"] = [
-            {"model_id": "same", "reference": "org/a"},
-            {"model_id": "same", "reference": "org/b"},
-        ]
+        payload["colibri"]["request_timeout_seconds"] = -1
         response = client.put("/v1/admin/config", headers=_auth(token), json=payload)
 
     assert response.status_code == 422
@@ -640,7 +647,7 @@ def test_invalid_config_update_does_not_overwrite_the_store(tmp_path):
 def test_a_partial_config_update_keeps_every_other_setting(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["airllm"]["generation_timeout_seconds"] = 123.0
+    document["colibri"]["request_timeout_seconds"] = 123.0
     config.save(document)
 
     with client:
@@ -652,8 +659,8 @@ def test_a_partial_config_update_keeps_every_other_setting(tmp_path):
     assert updated.status_code == 200
     stored = config.load()
     assert stored["service_name"] == "renamed"
-    assert stored["airllm"]["generation_timeout_seconds"] == 123.0
-    assert after["config"]["airllm"]["generation_timeout_seconds"] == 123.0
+    assert stored["colibri"]["request_timeout_seconds"] == 123.0
+    assert after["config"]["colibri"]["request_timeout_seconds"] == 123.0
 
 
 def test_a_partial_config_update_keeps_a_redacted_secret(tmp_path):
@@ -789,11 +796,9 @@ def test_a_partial_section_update_keeps_the_environment_value_it_never_stored(tm
     keys = ApiKeyStore(database)
     config = RuntimeConfigStore(database)
     _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
-    settings = _secure_settings(
-        tmp_path, airllm=AirLLMSettings(_env_file=None, enabled=False)
-    )
+    settings = _secure_settings(tmp_path)
     stored = runtime_document(settings)
-    del stored["airllm"]
+    del stored["colibri"]
     config.save(with_config_version(stored))
     app = create_app(settings, [MockProvider()], config_store=config, api_keys=keys)
 
@@ -801,30 +806,14 @@ def test_a_partial_section_update_keeps_the_environment_value_it_never_stored(tm
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"airllm": {"device": "cuda:0"}},
+            json={"colibri": {"request_timeout_seconds": 12.5}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     assert updated.status_code == 200
     # The section was never stored, so its other fields still come from the env.
-    assert after["config"]["airllm"]["enabled"] is False
-    assert after["config"]["airllm"]["device"] == "cuda:0"
-
-
-def test_an_unknown_key_in_a_catalogue_entry_is_rejected(tmp_path):
-    client, token, _, config = _admin_client(tmp_path)
-    before = config.load()
-
-    with client:
-        response = client.put(
-            "/v1/admin/config",
-            headers=_auth(token),
-            json={"airllm": {"models": [{"model_id": "m", "reference": "org/m", "typo": 1}]}},
-        )
-
-    assert response.status_code == 422
-    assert "airllm.models[0].typo" in response.text
-    assert config.load() == before
+    assert after["config"]["colibri"]["enabled"] is False
+    assert after["config"]["colibri"]["request_timeout_seconds"] == 12.5
 
 
 def test_an_unknown_nested_setting_is_rejected(tmp_path):
@@ -914,7 +903,6 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__ENABLED", "true")
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__API_KEY", "sk-definition-secret")
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_COLIBRI__ENABLED", "true")
-    monkeypatch.setenv("INFERENCE_INTEGRATIONS_AIRLLM__ENABLED", "false")
     # No providers are injected, so the app registers them from the catalog.
     app = create_app(settings, config_store=config, api_keys=keys)
 
@@ -926,7 +914,7 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
 
     integrations = {entry["definition_id"]: entry for entry in body["integrations"]}
     # Every inference definition is listed, not only the enabled ones.
-    assert {"airllm", "colibri", "openai", "lmstudio"} <= set(integrations)
+    assert {"colibri", "openai", "lmstudio"} <= set(integrations)
     assert integrations["openai"]["enabled"] is True
     assert integrations["openai"]["adapter"] == "openai-compatible"
     assert integrations["openai"]["display_name"] == "OpenAI"
@@ -935,7 +923,7 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
     assert integrations["openai"]["api_key_set"] is True
     assert integrations["colibri"]["enabled"] is True
     # A disabled definition is still part of the report, with its state.
-    assert integrations["airllm"]["enabled"] is False
+    assert integrations["lmstudio"]["enabled"] is False
     # The value is never returned, only the fact that one is set.
     assert "sk-definition-secret" not in str(body)
     # Read-only: the section is not in the writable document.

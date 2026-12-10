@@ -20,6 +20,7 @@ from inference.contracts.exceptions import ConfigurationError
 from inference.contracts.models import Locality, ModelInfo
 from inference.integrations import (
     KNOWN_ADAPTERS,
+    AdapterSpec,
     IntegrationLoadError,
     load_catalog,
     shipped_catalog,
@@ -55,6 +56,14 @@ def _definition(
     }
 
 
+#: A test-only in-process adapter. No shipped definition uses one, but the
+#: registration rules for an endpoint-less definition still need coverage.
+IN_PROCESS_ADAPTERS = {
+    **KNOWN_ADAPTERS,
+    "in-process": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
+}
+
+
 def _in_process_definition(definition_id: str = "local-engine") -> dict:
     return {
         "schemaVersion": 1,
@@ -63,21 +72,21 @@ def _in_process_definition(definition_id: str = "local-engine") -> dict:
         "name": "Local engine",
         "description": "Runs inside the service.",
         "version": "1.0",
-        "adapter": "airllm",
+        "adapter": "in-process",
         "protocol": "none",
         "auth": {"schemes": ["none"]},
         "capabilities": [{"id": "chat", "streaming": True}],
     }
 
 
-def _catalog(tmp_path: Path, *documents: dict):
+def _catalog(tmp_path: Path, *documents: dict, adapters=KNOWN_ADAPTERS):
     for document in documents:
         folder = tmp_path / "inference" / document["id"]
         folder.mkdir(parents=True)
         (folder / "integration.yaml").write_text(
             yaml.safe_dump(document), encoding="utf-8"
         )
-    return load_catalog(tmp_path, adapters=KNOWN_ADAPTERS)
+    return load_catalog(tmp_path, adapters=adapters)
 
 
 class _StubProvider(InferenceProvider):
@@ -188,7 +197,9 @@ def test_an_invalid_override_names_the_definition_and_hides_the_value(tmp_path: 
 def test_an_in_process_definition_rejects_endpoint_key_and_locality(
     tmp_path: Path, name: str, value: str
 ):
-    catalog = _catalog(tmp_path, _in_process_definition())
+    catalog = _catalog(
+        tmp_path, _in_process_definition(), adapters=IN_PROCESS_ADAPTERS
+    )
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_provider_configs(
@@ -245,8 +256,6 @@ def test_existing_definitions_keep_their_settings_group():
         for config in resolve_provider_configs(settings, catalog, environ={})
     }
 
-    assert configs["airllm"].enabled is True
-    assert configs["airllm"].locality is Locality.LOCAL
     assert configs["colibri"].enabled is True
     assert configs["colibri"].base_url is None
     assert configs["colibri"].locality is Locality.LOCAL
@@ -273,22 +282,22 @@ def test_the_shipped_colibri_definition_uses_the_shared_http_adapter():
     assert colibri.definition.adapter == "openai-compatible"
 
 
-def test_the_shipped_catalog_registers_airllm_and_colibri():
+def test_the_shipped_catalog_registers_colibri():
     settings = ServiceSettings(_env_file=None)
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
 
-    assert [provider.provider_id for provider in providers] == ["airllm", "colibri"]
+    assert [provider.provider_id for provider in providers] == ["colibri"]
 
 
 def test_a_disabled_legacy_group_removes_its_provider():
-    settings = ServiceSettings(_env_file=None, airllm={"enabled": False})
+    settings = ServiceSettings(_env_file=None, colibri={"enabled": False})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
 
-    assert [provider.provider_id for provider in providers] == ["colibri"]
+    assert providers == []
 
 
 def test_the_generic_block_can_disable_a_legacy_provider():
@@ -296,10 +305,10 @@ def test_the_generic_block_can_disable_a_legacy_provider():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(
-        catalog, environ={"INFERENCE_INTEGRATIONS_AIRLLM__ENABLED": "false"}
+        catalog, environ={"INFERENCE_INTEGRATIONS_COLIBRI__ENABLED": "false"}
     )
 
-    assert [provider.provider_id for provider in providers] == ["colibri"]
+    assert providers == []
 
 
 def test_an_enabled_provider_without_its_required_key_stops_registration():
@@ -465,31 +474,6 @@ def test_a_disabled_provider_is_not_asked_for_its_key():
     assert configs["openai"].enabled is False
 
 
-def test_the_airllm_definition_starts_with_no_models():
-    settings = ServiceSettings(_env_file=None)
-    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
-    airllm = next(
-        loaded
-        for loaded in catalog.for_kind("inference")
-        if loaded.definition.id == "airllm"
-    )
-
-    configs = {
-        config.definition_id: config
-        for config in resolve_provider_configs(
-            settings,
-            catalog,
-            environ={"INFERENCE_INTEGRATIONS_AIRLLM__ENABLED": "true"},
-        )
-    }
-
-    # The catalogue is optional on purpose: no models starts the service and
-    # reports degraded. The loader would refuse `required` on it, because the
-    # settings group always holds a field.
-    assert [field.name for field in airllm.definition.config if field.required] == []
-    assert configs["airllm"].enabled is True
-
-
 def test_a_required_config_field_nothing_can_supply_stops_registration(tmp_path: Path):
     document = _definition("regionful")
     document["config"] = [{"name": "region", "required": True}]
@@ -524,8 +508,8 @@ def test_a_disabled_definition_is_not_asked_for_a_required_config_field(tmp_path
 
 
 def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path):
-    document = _in_process_definition("emptymodels")
-    document["config"] = [{"name": "models", "required": True}]
+    document = _definition("probe", endpoint="https://example.test/v1", local=False)
+    document["config"] = [{"name": "verify_tls", "required": True}]
 
     # The adapter's settings group always holds the field, so the flag could
     # never fail. The loader refuses it, and registration never sees it.
@@ -533,8 +517,8 @@ def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path)
         _catalog(tmp_path, document)
 
     assert "config[0].required" in str(caught.value)
-    assert "'models'" in str(caught.value)
-    assert "airllm" in str(caught.value)
+    assert "'verify_tls'" in str(caught.value)
+    assert "openai-compatible" in str(caught.value)
 
 
 def test_the_generic_block_enables_the_openai_definition():
@@ -549,11 +533,7 @@ def test_the_generic_block_enables_the_openai_definition():
         },
     )
 
-    assert [provider.provider_id for provider in providers] == [
-        "airllm",
-        "colibri",
-        "openai",
-    ]
+    assert [provider.provider_id for provider in providers] == ["colibri", "openai"]
 
 
 def test_a_definition_id_becomes_the_provider_id(tmp_path: Path):

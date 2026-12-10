@@ -9,11 +9,10 @@ pull request before merge.
 M6 made the inference layer operable as a small model platform rather than a
 single-model sidecar:
 
-- **Engine coexistence and one model root (#55, #56).** `scripts/engines.py` can
-  start Colibri and AirLLM together with `start all`. `--models-root`, `MODELS_ROOT`
-  and `INFERENCE_MODELS_ROOT` give both engines one storage root; `hf/`, `airllm/`
-  and `colibri/` subcommands address each engine, and per-provider overrides remain
-  available.
+- **Engine management and one model root (#55, #56).** `scripts/engines.py` starts
+  Colibri with `start colibri`; `start all` remains accepted. `--models-root`,
+  `MODELS_ROOT` and `INFERENCE_MODELS_ROOT` give the engine one storage root, and the
+  `colibri/` subdirectory holds its models. Per-provider overrides remain available.
 - **Explicit model lifecycle over REST (#57).** `POST
   /v1/providers/{provider}/models/{model}/load` returns refreshed model metadata and
   `POST .../unload` releases a model. Providers that own their process return a clear
@@ -41,8 +40,7 @@ single-model sidecar:
   instead of silently falling back to a cheaper model. CLI commands accept
   `--policy balanced|quality|cost|latency`; a pinned model remains a manual override.
 - **Provider locality (#68, #69).** `Locality` (`local`, `cloud`, `unknown`) is an
-  explicit provider field. Colibri defaults to local and is configurable; AirLLM is
-  always local. Selection supports required and preferred locality; the C# CLI maps
+  explicit provider field. Colibri defaults to local and is configurable. Selection supports required and preferred locality; the C# CLI maps
   `--local-only`, `--prefer-local`, `--cloud-only` and `--prefer-cloud`. A model pin
   combined with a required locality is a usage error, selection reasons record the
   locality decision, and stage provenance records locality and the selection policy.
@@ -64,7 +62,5 @@ so its evidence is not a substitute for a run against the deployed engine.
 - Cost is an estimate from configured per-million-token prices, not billing data.
 - Quality, cost and latency objectives rank only the measurements the caller supplies;
   the service does not invent model benchmarks.
-- AirLLM load/unload is exercised with fakes in this environment. A live AirLLM run
-  remains hardware- and model-dependent.
 - Locality is configuration, never inferred from a URL; an operator must set it
   correctly for a remote Colibri sidecar.

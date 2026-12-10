@@ -4,8 +4,8 @@ One definition registers one provider. The definition's ``id`` is the provider
 id, its ``adapter`` selects the factory, and its endpoint, name and locality are
 the defaults. Runtime values come from the generic
 ``INFERENCE_INTEGRATIONS_<ID>__*`` block. A definition id that already has a
-legacy settings group (``airllm``, ``colibri``, ``openai``) keeps that group and
-its tuning, so existing deployments behave as before.
+legacy settings group (``colibri``, ``openai``) keeps that group and its tuning,
+so existing deployments behave as before.
 
 An enabled definition whose required field has no value stops startup here; a
 missing factory is tolerated and skipped, with a warning. An unknown adapter is a
@@ -26,7 +26,6 @@ from pydantic import BaseModel, SecretStr, ValidationError
 from ..configuration.settings import (
     INTEGRATION_ENV_PREFIX,
     INTEGRATION_PATH_ENV,
-    AirLLMSettings,
     ColibriSettings,
     IntegrationOverride,
     OpenAISettings,
@@ -42,7 +41,6 @@ from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import ENFORCEABLE_REQUIRED_FIELDS, IntegrationCatalog
 from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
-from .airllm import AirLLMProvider
 from .base import InferenceProvider
 from .openai_compatible import OpenAICompatibleProvider
 
@@ -84,9 +82,9 @@ class _Group:
     """Which values a legacy settings group supplies.
 
     ``enabled`` always comes from the group; the other four are named here so a
-    group that has no address (AirLLM) cannot leak one. ``settings`` is the
-    model a shared adapter reads its tuning from, or None for a group that only
-    holds common values.
+    group that has no address cannot leak one. ``settings`` is the model a
+    shared adapter reads its tuning from, or None for a group that only holds
+    common values.
     """
 
     name: str
@@ -102,7 +100,6 @@ class _Group:
 #: it a definition field is a schema change tracked separately.
 _COMPATIBILITY_GROUPS: Mapping[str, _Group] = MappingProxyType(
     {
-        "airllm": _Group("airllm"),
         "colibri": _Group(
             "colibri", True, True, True, True, settings=ColibriSettings
         ),
@@ -116,8 +113,8 @@ def _compatibility_defaults(
 ) -> _Defaults | None:
     """The settings group an existing provider already uses, if it has one.
 
-    The group keeps ``INFERENCE_AIRLLM_ENABLED`` and the Colibri/OpenAI groups
-    working, so an existing deployment behaves as before.
+    The group keeps the Colibri and OpenAI groups working, so an existing
+    deployment behaves as before.
     """
     mapping = _COMPATIBILITY_GROUPS.get(definition.id)
     if mapping is None:
@@ -272,10 +269,9 @@ def _check_required_fields(
     - A field counts as supplied when the definition resolves it or the
       override block sets it, even when the adapter then leaves its value
       empty. A definition that can start without one of its settings marks it
-      optional and reports the gap at work, which is what the shipped AirLLM
-      definition does with its model catalogue. A field the adapter's settings
-      group owns is never required: the loader refuses the flag, because the
-      group always holds a value.
+      optional and reports the gap at work. A field the adapter's settings group
+      owns is never required: the loader refuses the flag, because the group
+      always holds a value.
     """
     if not config.enabled:
         return
@@ -516,23 +512,10 @@ def build_openai_compatible(
     )
 
 
-def build_airllm(config: ProviderConfig, settings: ServiceSettings) -> InferenceProvider:
-    """Build the in-process AirLLM provider with its configured model list."""
-    values = settings.airllm.model_dump()
-    values.update(_reference_values(config, AirLLMSettings))
-    values["enabled"] = True
-    return AirLLMProvider(
-        AirLLMSettings(_env_file=None, **values),
-        provider_id=config.definition_id,
-        display_name=config.display_name,
-    )
-
-
 #: Adapter id -> the code that builds its provider. A new definition that names
 #: one of these adapters needs no Python change.
 ADAPTER_FACTORIES: Mapping[str, AdapterFactory] = MappingProxyType(
     {
-        "airllm": build_airllm,
         "openai-compatible": build_openai_compatible,
     }
 )

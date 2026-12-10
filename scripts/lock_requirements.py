@@ -49,8 +49,8 @@ CI_DESCRIPTION = """\
 
 RUNTIME_DESCRIPTION = """\
 # Exact versions of every third-party package the service itself needs to run,
-# including transitive dependencies. Optional engine extras (airllm, speech) are
-# installed separately."""
+# including transitive dependencies. Optional extras (speech) are installed
+# separately."""
 
 
 def _canonical(name: str) -> str:

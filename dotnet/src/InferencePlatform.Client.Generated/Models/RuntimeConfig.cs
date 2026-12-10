@@ -19,14 +19,6 @@ namespace InferencePlatform.Generated.Models
         public double? AdmissionRetryAfterSeconds { get; set; }
         /// <summary>The admission_wait_seconds property</summary>
         public double? AdmissionWaitSeconds { get; set; }
-        /// <summary>The airllm property</summary>
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-#nullable enable
-        public global::InferencePlatform.Generated.Models.AirLLMSettings? Airllm { get; set; }
-#nullable restore
-#else
-        public global::InferencePlatform.Generated.Models.AirLLMSettings Airllm { get; set; }
-#endif
         /// <summary>The auto_load_models property</summary>
         public bool? AutoLoadModels { get; set; }
         /// <summary>Colibri&apos;s settings group: the shared HTTP adapter tuned for a local engine.</summary>
@@ -113,7 +105,6 @@ namespace InferencePlatform.Generated.Models
                 { "admission_queue_depth", n => { AdmissionQueueDepth = n.GetIntValue(); } },
                 { "admission_retry_after_seconds", n => { AdmissionRetryAfterSeconds = n.GetDoubleValue(); } },
                 { "admission_wait_seconds", n => { AdmissionWaitSeconds = n.GetDoubleValue(); } },
-                { "airllm", n => { Airllm = n.GetObjectValue<global::InferencePlatform.Generated.Models.AirLLMSettings>(global::InferencePlatform.Generated.Models.AirLLMSettings.CreateFromDiscriminatorValue); } },
                 { "auto_load_models", n => { AutoLoadModels = n.GetBoolValue(); } },
                 { "colibri", n => { Colibri = n.GetObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>(global::InferencePlatform.Generated.Models.ColibriSettings.CreateFromDiscriminatorValue); } },
                 { "cors_allowed_origins", n => { CorsAllowedOrigins = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
@@ -136,7 +127,6 @@ namespace InferencePlatform.Generated.Models
             writer.WriteIntValue("admission_queue_depth", AdmissionQueueDepth);
             writer.WriteDoubleValue("admission_retry_after_seconds", AdmissionRetryAfterSeconds);
             writer.WriteDoubleValue("admission_wait_seconds", AdmissionWaitSeconds);
-            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.AirLLMSettings>("airllm", Airllm);
             writer.WriteBoolValue("auto_load_models", AutoLoadModels);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>("colibri", Colibri);
             writer.WriteCollectionOfPrimitiveValues<string>("cors_allowed_origins", CorsAllowedOrigins);

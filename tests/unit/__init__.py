@@ -1,1 +1,1 @@
-"""Unit tests: no GPU, no AirLLM, no Colibri."""
+"""Unit tests: no GPU and no local engine."""

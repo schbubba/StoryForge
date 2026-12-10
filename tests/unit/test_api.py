@@ -338,7 +338,7 @@ def test_upstream_path_stays_in_logs_not_the_public_error(caplog):
     caplog.set_level(logging.WARNING)
     path = "/srv/private/models/weights.bin"
     upstream = ProviderExecutionError(
-        f"AirLLM failed to open {path}",
+        f"The provider failed to open {path}",
         provider_id="mock",
         model_id="mock-7b",
         details={"path": path, "error": "OSError"},

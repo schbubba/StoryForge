@@ -1,7 +1,7 @@
 """A deterministic provider used by the unit and integration suites.
 
 It implements the real provider contract, including capability gating, so tests
-exercise the same code paths as AirLLM and Colibri without either dependency.
+exercise the same code paths as a real provider without the dependency.
 """
 
 from __future__ import annotations

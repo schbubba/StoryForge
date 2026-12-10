@@ -10,7 +10,8 @@ namespace InferencePlatform.Contracts;
 /// Every member maps to one published operation. Nothing here mentions a
 /// provider, an engine, a GPU or a model family: selection and capability
 /// decisions are made by the service from the request, so the C# application
-/// stays independent of AirLLM, Colibri or anything that replaces them.
+/// stays independent of the engine behind the service and of anything that
+/// replaces it.
 /// </para>
 /// <para>
 /// Failures surface as <see cref="InferenceServiceException"/> carrying the

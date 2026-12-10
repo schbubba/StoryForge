@@ -15,19 +15,13 @@ from types import MappingProxyType
 
 from pydantic import BaseModel
 
-from ..configuration.settings import AirLLMSettings, OpenAISettings
+from ..configuration.settings import OpenAISettings
 from .loader import AdapterSpec
 from .routes import HTTP_ROUTES
 
 #: Adapter id -> the kind, protocols, quirks and settings model it accepts.
 KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
     {
-        # In-process: the engine runs inside this service and has no endpoint.
-        "airllm": AdapterSpec(
-            kind="inference",
-            protocols=frozenset({"none"}),
-            settings_group=AirLLMSettings,
-        ),
         # OpenAI-compatible HTTP with server-sent events for streaming. A
         # hosted API and a local engine both use it; the definition names the
         # adapter.

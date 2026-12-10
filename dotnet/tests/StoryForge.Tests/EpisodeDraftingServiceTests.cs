@@ -209,7 +209,7 @@ public sealed class EpisodeDraftingServiceTests
     public async Task Keeps_the_provider_and_model_reported_by_metadata()
     {
         var client = new FakeInferenceClient(
-            SampleData.Metadata(providerId: "airllm", modelId: "qwen3-32b"),
+            SampleData.Metadata(providerId: "colibri", modelId: "qwen3-32b"),
             SampleData.Delta("text"),
             SampleData.Done());
         var service = CreateService(client);
@@ -217,7 +217,7 @@ public sealed class EpisodeDraftingServiceTests
         var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
 
         var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
-        Assert.Equal("airllm", draft.ProviderId);
+        Assert.Equal("colibri", draft.ProviderId);
         Assert.Equal("qwen3-32b", draft.ModelId);
     }
 

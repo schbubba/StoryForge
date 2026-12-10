@@ -12,12 +12,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import Field, field_validator, model_validator
 
 from ..configuration.runtime import INFRASTRUCTURE_FIELDS, unknown_runtime_setting
-from ..configuration.settings import (
-    AirLLMSettings,
-    ColibriSettings,
-    OpenAISettings,
-    PricingSettings,
-)
+from ..configuration.settings import ColibriSettings, OpenAISettings, PricingSettings
 from ..contracts.models import (
     HealthReport,
     HealthStatus,
@@ -80,7 +75,6 @@ class RuntimeConfig(InferenceBaseModel):
     admission_wait_seconds: float = Field(default=5.0, gt=0)
     admission_retry_after_seconds: float = Field(default=5.0, gt=0)
     max_request_bytes: int = Field(default=1_048_576, ge=1)
-    airllm: AirLLMSettings = Field(default_factory=AirLLMSettings)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)

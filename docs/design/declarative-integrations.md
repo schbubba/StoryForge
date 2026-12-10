@@ -73,9 +73,6 @@ keeps the shape and removes that repetition.
 ```
 integrations/
   inference/
-    airllm/
-      integration.yaml
-      README.md
     colibri/
       integration.yaml
       README.md
@@ -291,10 +288,11 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - usage and token counts;
 - reasoning metadata.
 
-The Python service has one in-process adapter (`airllm`) and one HTTP adapter
-(`openai-compatible`), shipped as `colibri`, `openai` and `lmstudio`. Step 4 of
-§11 added the HTTP one. Colibri kept no adapter of its own: its engine facts are
-settings, as §4 describes.
+The Python service ships one HTTP adapter (`openai-compatible`), used by
+`colibri`, `openai` and `lmstudio`. Step 4 of §11 added it. Colibri kept no
+adapter of its own: its engine facts are settings, as §4 describes. The catalog
+loader still accepts in-process (endpoint-less) definitions; no shipped
+definition uses one.
 
 ### Media
 
@@ -364,17 +362,17 @@ Each enabled `kind: inference` definition registers one provider at startup:
   read from the process environment, not from the `.env` file, and are not stored
   in the runtime configuration store. An unset value falls back to the definition.
 
-A definition id that already has a legacy settings group (`airllm`, `colibri`,
-`openai`) keeps that group, so existing deployments and adapter tuning behave as
+A definition id that already has a legacy settings group (`colibri`, `openai`)
+keeps that group, so existing deployments and adapter tuning behave as
 before; the generic block overrides the values above that the adapter uses. An
 in-process definition rejects `__BASE_URL`, `__API_KEY` and `__LOCALITY`, because
 it has no address and no key. A new definition is disabled until its `__ENABLED`
 is true.
 
 The catalog is the only registration path: a provider that no definition names
-is never built. The three shipped ids (`airllm`, `colibri`, `openai`) keep
+is never built. The two shipped ids (`colibri`, `openai`) keep
 their own settings group as a compatibility source for enabled, address,
-display name and locality, so an existing `INFERENCE_AIRLLM_ENABLED=true`
+display name and locality, so an existing `INFERENCE_COLIBRI_ENABLED=true`
 deployment behaves as before; the `INFERENCE_INTEGRATIONS_<ID>__*` block
 overrides any of them. Which of those values a group supplies is a four-row
 data table, not a branch per id, and a definition with a new id does not use
@@ -388,9 +386,8 @@ inference providers in this step.
 Registration enforces `required` as §3 states: for auth and config fields alike,
 with the loopback `api_key` and a `base_url` or `api_key` the group holds as the
 two exemptions. A field the adapter's settings model owns is never asked, because
-the loader refuses `required` on it. The shipped AirLLM definition marks `models`
-optional, so the service starts with no models and reports degraded, which is the
-behaviour it had before this rule.
+the loader refuses `required` on it, for example `verify_tls` on the
+OpenAI-compatible adapter.
 
 Versioning:
 
@@ -729,7 +726,7 @@ that default either names its source or is the value. The resolver returns the
 literal defaults separately from the values a reference supplied, and only the
 latter are applied over an adapter's settings group. An operator's setting
 therefore always wins over a definition's own opinion. The legacy groups
-(`INFERENCE_AIRLLM_*`, `INFERENCE_COLIBRI_*`, `INFERENCE_OPENAI_*`) stay the
+(`INFERENCE_COLIBRI_*`, `INFERENCE_OPENAI_*`) stay the
 source for adapter tuning, and a reference fills a name only where the
 definition already declares it.
 
@@ -757,7 +754,7 @@ factory where the failure would only be logged.
 ### 13.5 Boundaries of this first slice
 
 - A reference yields one value. A list-valued setting, such as
-  `colibri.tool_capable_models` or `airllm.models`, cannot be referenced; a list
+  `colibri.tool_capable_models`, cannot be referenced; a list
   syntax is a separate decision. It is refused at startup, not ignored.
 - Every reference must have an effect. A name the adapter has no scalar setting
   for - a list, or a misspelling - is a startup error, because a value that
