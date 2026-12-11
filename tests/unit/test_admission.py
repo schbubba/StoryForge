@@ -131,7 +131,7 @@ async def test_busy_engine_returns_429_with_retry_after_for_both_endpoints():
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
+            transport=transport, base_url="http://127.0.0.1"
         ) as client:
             first = asyncio.create_task(client.post("/v1/inference", json=payload))
             await asyncio.wait_for(provider.entered.wait(), timeout=2.0)
@@ -223,7 +223,7 @@ async def test_a_busy_media_engine_returns_429_with_retry_after():
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
+            transport=transport, base_url="http://127.0.0.1"
         ) as client:
             first = asyncio.create_task(
                 client.post("/v1/media/generate", json=payload)

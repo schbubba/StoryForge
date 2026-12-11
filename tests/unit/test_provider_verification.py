@@ -17,7 +17,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from inference.configuration.runtime import runtime_document, with_config_version
 from inference.configuration.settings import ColibriSettings, ServiceSettings
@@ -35,6 +34,7 @@ from inference.storage.config import RuntimeConfigStore
 from inference.storage.database import Database
 from inference.storage.keys import ApiKeyStore, ApiScope
 from inference.storage.verification import IntegrationVerificationStore
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 

@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi.testclient import TestClient
 
 from inference.configuration.settings import ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
@@ -27,6 +26,7 @@ from inference.integrations import (
 from inference.integrations.paths import override_catalog_for
 from inference.main import create_app
 from inference.providers.registration import resolve_provider_configs
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 #: A provider that is code already: one definition adds it with no Python change.

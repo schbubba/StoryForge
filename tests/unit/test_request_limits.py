@@ -57,7 +57,7 @@ async def test_small_chunked_body_is_accepted():
 
     try:
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
         ) as client:
             response = await client.post(
                 "/v1/inference",
@@ -74,7 +74,7 @@ async def test_small_chunked_body_is_accepted():
 async def test_chunked_body_is_rejected_without_a_content_length():
     app = create_app(make_settings(max_request_bytes=1024))
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+        transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
     ) as client:
         response = await client.post(
             "/v1/inference",

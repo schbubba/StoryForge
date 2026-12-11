@@ -8,9 +8,9 @@ API-key store" — exactly the shell used to exercise the authenticated path.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
 from scripts import serve_mock_inference
+from tests.support import LoopbackTestClient as TestClient
 
 
 def test_the_mock_harness_starts_inside_an_authenticated_shell(
