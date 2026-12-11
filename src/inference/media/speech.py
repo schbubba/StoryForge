@@ -25,7 +25,7 @@ from ..contracts.media import (
     MediaRequest,
 )
 from .availability import optional_engine_available
-from .base import MediaEngine
+from .base import BlockingMediaEngine
 
 #: Voices Kokoro-82M ships. An unknown id is a request error, not a guess.
 KOKORO_VOICES = frozenset(
@@ -195,7 +195,7 @@ def pitch_shift(samples: Sequence[int], semitones: float) -> list[int]:
     return _resample(samples, 2.0 ** (semitones / 12.0))
 
 
-class KokoroSpeechEngine(MediaEngine):
+class KokoroSpeechEngine(BlockingMediaEngine):
     """Kokoro-82M rendered locally, then normalized and returned as WAV."""
 
     engine_id = "kokoro"
@@ -225,7 +225,7 @@ class KokoroSpeechEngine(MediaEngine):
                 self._pipelines[lang_code] = pipeline
             return pipeline
 
-    async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+    def generate_blocking(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         voice, speed, pitch, loudness = parse_speech_parameters(request)
         text = (request.text or request.prompt).strip()
         if not text:
