@@ -14,6 +14,23 @@ server root: the routes below carry `v1` themselves, so an endpoint that ends in
 local, this definition allows `http`; a remote deployment must override it with
 an `https` URL.
 
+## Enable
+
+Test the endpoint, then enable the provider. A new enable, and a move of an
+enabled provider's endpoint, is refused until a test of the endpoint that would
+take effect passes:
+
+```bash
+curl -s -X POST http://127.0.0.1:8080/v1/admin/integrations/colibri/verify
+```
+
+```json
+{"providers": {"colibri": true}}
+```
+
+Send that to `PUT /v1/admin/config` and restart. The `colibri.enabled` flag in
+that document is gated the same way.
+
 ## What it supports
 
 - Chat completions over `POST /v1/chat/completions`.
@@ -22,7 +39,7 @@ an `https` URL.
 - Optional, per model: `tool_calling`, `structured_output`, `stop_sequences`,
   `message_names`, `reasoning` and `logprobs`.
 
-Capabilities: `chat` (streaming, tools, structured output), `list_models`, `health`.
+Capabilities: `chat` (streaming; tools and JSON object output depend on the model), `list_models`, `health`.
 
 ## What it does not support
 
@@ -32,9 +49,9 @@ Capabilities: `chat` (streaming, tools, structured output), `list_models`, `heal
 - `seed`, `top_k` and `penalties`. Colibri does not honour them, so the service
   rejects them locally instead of dropping them.
 
-The definition declares `tools` and `structured_output` because the shared
-adapter carries them. A given model has one only when it is enabled by
-configuration; a request for a feature the model does not advertise is rejected.
+The shared adapter supports tool calls and structured output. A given model has
+one only when it is enabled by configuration; a request for a feature the model
+does not advertise is rejected.
 
 ## Settings
 
@@ -54,8 +71,9 @@ configuration; a request for a feature the model does not advertise is rejected.
 | `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: true. |
 | `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. Default: none. |
 
-`api_key` is the only secret. It comes from the secret store. It is never
-written in this definition.
+`api_key` is the only secret. It comes from `INFERENCE_COLIBRI_API_KEY` in the
+service environment, or from `colibri.api_key` in `/v1/admin/config`. It is
+never written in this definition.
 
 ## Capabilities and limits
 
@@ -83,9 +101,9 @@ model discovery after 5 s, so neither inherits the inference timeout.
 ## Example
 
 ```bash
-# List the models this Colibri server serves.
-curl -s http://127.0.0.1:8080/providers/colibri/models
+# Inspect the provider descriptor and its health.
+curl -s http://127.0.0.1:8080/v1/providers/colibri
 
-# Inspect one model's advertised capabilities.
-curl -s http://127.0.0.1:8080/providers/colibri/models/<model_id>
+# List the models this Colibri server serves.
+curl -s http://127.0.0.1:8080/v1/providers/colibri/models
 ```

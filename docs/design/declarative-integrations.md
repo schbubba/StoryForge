@@ -1,21 +1,20 @@
 # Declarative integration catalog
 
-Status: the catalog, its check, one hosted adapter with three definitions
-(`openai`, `lmstudio`, `llamacpp`), startup loading and definition-driven provider
-registration are implemented (steps 1-3 of §11, plus the first adapter of step
-4). The service loads the shipped catalog at startup, registers one provider per
-enabled inference definition, and publishes its hash; it does not publish the
-full catalog list yet. A second hosted adapter is not decided. §12 records two
-cases from shipped code and three decisions.
+Status: the catalog, its check, two HTTP adapters (`openai-compatible` and
+`anthropic`) with five inference definitions (`anthropic`, `colibri`,
+`llamacpp`, `lmstudio`, `openai`), startup loading and definition-driven
+provider registration are implemented (steps 1-4 of §11). The service loads the
+shipped catalog at startup, registers one provider per enabled inference
+definition, and publishes its hash; it does not publish the full catalog list
+yet. §12 records two cases from shipped code and three decisions.
 
 Source of the pattern: the StrangeWave Conductor application
 (`schbubba/strangewave-conductor`). That application already runs device
 integrations from YAML definitions. This document records what it does, then
 adapts it to StoryForge.
 
-Scope of this issue: this document only. It adds no adapter, no loader, no
-plugin system and no migrated provider. A follow-up issue implements the first
-step in §11.
+History: when this design was written it added no adapter, no loader, no plugin
+system and no migrated provider. The implementation followed in §11.
 
 ## 1. What StrangeWave proves
 
@@ -104,8 +103,8 @@ Install layout:
 - A user override directory (`%APPDATA%\StoryForge\integrations` on Windows,
   `~/.config/storyforge/integrations` elsewhere) is read after the shipped
   directory. An override replaces a definition with the same `kind`, `id` and
-  `version`. A different `version` is a separate entry and is reported as a
-  conflict until one is removed. `INFERENCE_INTEGRATIONS_PATH` names another
+  `version`. A different `version` is a conflict: loading stops until one of the
+  two definitions is removed. `INFERENCE_INTEGRATIONS_PATH` names another
   directory; unset uses the location above and an empty value reads none. The
   path is startup topology: it is not stored in SQLite or shown by the admin
   API.
@@ -206,9 +205,10 @@ Terms, used only this way:
 
 - **Configuration field**: a value the user sets at runtime. It is declared, and
   it has a name.
-- **Secret reference**: the value of an `auth.fields` entry whose `secret` is
-  true. It is never stored in the definition. It is either `env:NAME` or a key
-  name in the runtime configuration store.
+- **Secret value**: the value of an `auth.fields` entry whose `secret` is true.
+  It is never stored in the definition. Registration reads it from
+  `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the `api_key` of the settings
+  group the definition names.
 
 Substitution rules:
 
@@ -291,9 +291,10 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - usage and token counts;
 - reasoning metadata.
 
-The Python service ships one HTTP adapter (`openai-compatible`), used by
-`colibri`, `openai`, `lmstudio` and `llamacpp`. Step 4 of §11 added it. Colibri kept no
-adapter of its own: its engine facts are settings, as §4 describes. The catalog
+The Python service ships two HTTP adapters: `openai-compatible`, used by
+`colibri`, `openai`, `lmstudio` and `llamacpp`, and `anthropic` for the Messages
+API. Step 4 of §11 added the first; a later issue added the second. Colibri kept
+no adapter of its own: its engine facts are settings, as §4 describes. The catalog
 loader still accepts in-process (endpoint-less) definitions; no shipped
 definition uses one.
 
@@ -386,9 +387,11 @@ without an override file.
 
 A new `providers` entry must pass endpoint verification first. The admin API
 `POST /v1/admin/integrations/{id}/verify` sends the definition's `health` route
-with the adapter's credential and records an HTTP 200, tied to that endpoint and
-route. `PUT /v1/admin/config` refuses to turn a definition on while no matching
-record exists, and an endpoint change clears the record. This check belongs to
+with the adapter's credential and records an HTTP 200, tied to that endpoint,
+method and route. `PUT /v1/admin/config` refuses an enable through either channel
+— a `providers` entry or a legacy group's `enabled` flag — while no matching
+record exists, and an endpoint change makes the record stop matching; the next
+successful `PUT` clears it. This check belongs to
 the admin API, not to startup: a deployment that enabled a provider before the
 rule existed keeps starting, and startup never calls a provider to decide
 whether to start.
@@ -455,8 +458,9 @@ Errors name the file, the field and the rule. For example:
 ## 7. Security
 
 - Definitions describe auth needs. They never hold credentials.
-- A secret field value is a secret reference: `env:NAME` or a key name in the
-  runtime configuration store. The loader resolves it only at call time.
+- A secret field value is never stored in a definition. Registration reads it
+  from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the `api_key` of the
+  settings group the definition names, when the process starts.
 - The app shows the field name and whether it is set. It never prints the value.
 - Logs, error messages and the catalog listing redact secret values. A test
   feeds a known value through each path and asserts it does not appear.
@@ -489,9 +493,16 @@ auth:
   fields:
     - {name: api_key, secret: true, required: true}
     - {name: base_url, secret: false, required: false, default: https://api.openai.com/v1}
+config:
+  - {name: max_tokens_field, default: max_completion_tokens}
+  - {name: json_schema_supported, default: true}
+  - {name: degraded_on_503, default: false}
+  - {name: per_model_capabilities, default: false}
+  - {name: excluded_model_patterns, default: []}
 capabilities:
-  - {id: chat}
-  - {id: list_models}
+  - {id: chat, method: POST, path: chat/completions}
+  - {id: list_models, method: GET, path: models}
+  - {id: health, method: GET, path: models}
 unsupported:
   - feature: video_generation
     reason: The chat contract has no video request.
@@ -673,8 +684,8 @@ capability (`list_models`), and the adapter turns the provider list into
 `ModelInfo`. A `config` default, such as the media example's model, is adapter
 input and not a catalog entry. Each adapter maps only the fields it
 understands: OpenAI maps id, family and context window; Colibri also maps
-display name and max output tokens; both keep unread fields in
-`ModelInfo.metadata.raw`. The non-chat denylist is a `config` default in the
+display name and max output tokens; Anthropic maps id and display name from its
+model list. All keep unread fields in `ModelInfo.metadata.raw`. The non-chat denylist is a `config` default in the
 shipped definition; an operator who sets the group value replaces it.
 
 Consequence. The catalog and its hash do not change when a provider adds or
@@ -711,8 +722,9 @@ Decision.
 
 ### 12.4 Response validation against `returns`
 
-Case. `returns` appears only in the media example (§8), and no media adapter
-is built. The inference adapters validate the fields they read (`choices`,
+Case. `returns` appears only in the media example (§8), and no HTTP media
+adapter is built; the shipped media engines use the in-process
+`built-in-media` adapter. The inference adapters validate the fields they read (`choices`,
 `message`, tool calls, usage) and fail on a shape they cannot map. This is a
 decision for the first media adapter, not a tested case.
 
@@ -808,8 +820,8 @@ that default either names its source or is the value. Both a literal and a
 referenced value are applied over the adapter's settings group, unless the
 operator set that field explicitly; a stored null counts as unset. An operator's
 setting therefore always wins over a definition's own opinion. A group-less
-definition takes its tuning from the definition; the `openai` section does not
-tune it. A group that a definition names (`colibri`, `openai`) is the source for
+definition takes its tuning from the definition and its adapter's settings
+model; the `openai` section does not tune it. A group that a definition names (`colibri`, `openai`) is the source for
 adapter tuning, and a reference fills a name only where the definition already
 declares it.
 

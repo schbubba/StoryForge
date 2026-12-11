@@ -9,9 +9,11 @@ primary application is C#/.NET. This service receives inference requests, execut
 through a selected inference engine, and returns results. It deliberately owns **no**
 production state, story/character data, episode management or workflow orchestration.
 
-**Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
-provider and model discovery, capability advertisement, basic model selection, and an
-automated test suite that needs no GPU and no inference engine. Colibri, OpenAI,
+**Current scope:** the common contracts, a working FastAPI service, provider and
+model discovery, capability advertisement and model selection, endpoint
+verification with a gated enablement, pricing and cost reporting, scoped API keys
+and media generation. The automated test suite needs no GPU and no inference
+engine. Colibri, OpenAI,
 LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter; Anthropic has
 its own Messages API adapter; Colibri's engine facts live in its settings group,
 not in a second adapter. Colibri
@@ -40,16 +42,18 @@ python-inference/
             openai_compatible/ adapter.py, client.py, verification.py
             anthropic/           adapter.py, client.py (Messages API)
         services/
+            admission.py          # per-provider and per-engine concurrency gate
             inference_service.py  # resolve → validate → load → execute → normalize
             model_registry.py     # cached model discovery + reference resolution
             provider_discovery.py # provider construction + descriptor aggregation
             capability_service.py # capability aggregation and enforcement
             model_selection.py    # filter-and-rank selection
+            provider_verification.py # effective endpoint, health route, probe headers
             container.py          # composition root (also the test injection point)
         api/  routes.py, schemas.py, dependencies.py, cors.py, limits.py
         configuration/ settings.py, runtime.py
         security/ __init__.py            # Bearer authentication and scopes
-        storage/ database.py, config.py, keys.py
+        storage/ database.py, config.py, keys.py, verification.py
         monitoring/ logging.py, metrics.py
     tests/
         unit/  integration/  mocks/
@@ -59,15 +63,19 @@ The workspace root is the `python-inference` project root.
 
 ### Deliberate structural additions
 
-Three small additions beyond the requested tree, each with a reason:
+A few small additions beyond the requested tree, each with a reason:
 
 1. `services/model_selection.py` — section 6 asks for a model-selection service; a
    separate module keeps `inference_service.py` focused on execution.
 2. `services/container.py` — one composition root. It is also the injection point that
    lets the whole API be tested with mock providers.
-3. `GET /metrics` — `monitoring/metrics.py` is required, and this is the only way to
+3. `GET /v1/metrics` — `monitoring/metrics.py` is required, and this is the only way to
    consume the counters it records. It is a plain Prometheus exposition endpoint and is
    not part of the inference contract.
+4. `services/admission.py`, `services/provider_verification.py` and
+   `storage/verification.py` — the concurrency gate, the resolved endpoint and probe
+   headers, and the stored verification record. Each owns one rule that `routes.py`
+   would otherwise hold.
 
 No contract, endpoint shape or provider boundary was changed.
 
@@ -102,8 +110,10 @@ Run the tests:
 .venv/Scripts/python -m pytest
 ```
 
-No provider is required: with no configuration, the shipped providers register as
-unavailable and `/v1/providers` explains why. Mock providers are used by the tests.
+No provider is required: with no configuration, no provider is registered, so
+`/v1/providers` is empty. Every shipped definition starts disabled; enable one
+with a `providers` entry after its endpoint test passes. Mock providers are used
+by the tests.
 
 ### Colibri live smoke test
 
@@ -197,7 +207,7 @@ setting through `/v1/admin/config`. A runtime setting in `.env` stops startup
 with the variable named, so remove it before you start.
 
 Stored documents carry a `config_version`. A version 1 document was written while
-`auto_load_models` still defaulted to `true`, so that stored value recorded a
+`auto_load_models` still defaulted to `true`, so a stored `true` recorded a
 default rather than a decision: it is dropped once on the first read after the
 upgrade, the new `false` default decides the setting, and the upgraded document is
 written back. A value chosen through `/v1/admin/config` is
@@ -354,7 +364,8 @@ definition whose named settings group supplies neither can still lack one.
 
 An enabled `openai` definition with no key exits 3 at startup.
 
-The shipped `lmstudio` definition is ready to enable: set
+The shipped `lmstudio` definition is ready to enable: test the endpoint with
+`POST /v1/admin/integrations/lmstudio/verify`, then set
 `"providers": {"lmstudio": true}` in `/v1/admin/config`. Its endpoint defaults to
 `http://127.0.0.1:1234/v1`, its locality is `local`, and it needs no key. The
 definition and its README live in `integrations/inference/lmstudio/`. Its tuning
@@ -362,11 +373,12 @@ defaults come from the definition's `config`; because it names no legacy group,
 the `openai` section does not tune it. To use another address, add an override
 definition.
 
-The shipped `llamacpp` definition is ready to enable: set
+The shipped `llamacpp` definition is ready to enable: test the endpoint with
+`POST /v1/admin/integrations/llamacpp/verify`, then set
 `"providers": {"llamacpp": true}` in `/v1/admin/config`. Its endpoint defaults
 to `http://127.0.0.1:9931/v1`, its locality is `local`, and it needs no key
-unless the server runs with `--api-key`. Current llama.cpp builds listen on port
-9931; older builds use 8080, so set the port or add an override definition. The
+unless the server runs with `--api-key`. The definition defaults to port 9931; if
+your server listens elsewhere, set the port in an override definition. The
 definition and its README live in `integrations/inference/llamacpp/`.
 
 The shipped `anthropic` definition is ready to enable once its key is set. Run a
@@ -405,8 +417,9 @@ read from the override, because nothing else in the service says where a
 definition was read from. The
 directory is environment-only: it is never stored in SQLite and never shown by
 `/v1/admin/config`. A definition there must name an adapter this build knows, so
-adding a provider reuses `colibri` or `openai-compatible`; a new
-adapter is code, not configuration.
+adding a provider reuses a shipped adapter (`openai-compatible` or `anthropic`);
+a new adapter is code, not configuration. `colibri` is a settings-group name, not
+an adapter id.
 
 Provider health reports are cached briefly; concurrent callers still share a single
 in-flight probe when caching is disabled with `0`. Colibri health and model discovery
@@ -726,7 +739,7 @@ and ReDoc at `/v1/redoc`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available; includes the shipped `catalog_hash` |
+| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available; includes the merged catalog `catalog_hash` |
 | GET | `/v1/providers` | Descriptors with capabilities, health, resources |
 | GET | `/v1/providers/{provider_id}` | 404 `provider_not_found` |
 | GET | `/v1/providers/{provider_id}/models` | `?refresh=true` bypasses the cache; concurrent refreshes coalesce unless invalidation supersedes the discovery |
@@ -912,9 +925,10 @@ workflow action is pinned to a commit SHA rather than a movable tag. Running the
 service installs `requirements-runtime.txt`. `scripts/engines.py` installs Colibri
 from its pinned release and does not install Python engine dependencies. To
 reproduce CI's environment, install `requirements-ci.txt`
-instead of the `dev` extra. The OpenAI-compatible adapter is tested against an
-`httpx.MockTransport` stub that follows the documented chat API; the suite makes no
-live call. The live LM Studio run is recorded under Known limitations. Regenerate and
+instead of the `dev` extra. The HTTP adapters (`openai-compatible` and
+`anthropic`) are tested against an `httpx.MockTransport` stub that follows the
+documented API; the suite makes no live call. The live LM Studio run is recorded
+under Known limitations. Regenerate and
 commit both locks after changing dependencies:
 
 ```bash
@@ -1066,9 +1080,13 @@ literal list default, but a `${...}` reference still supplies one scalar. The fu
 
 1. Create `providers/<id>/` with `client.py` (the only engine-specific code) and
    `adapter.py` implementing `InferenceProvider`.
-2. Advertise capabilities truthfully per model; leave unsupported flags `False`.
-3. Add a settings group with an `INFERENCE_<ID>_` prefix for adapter tuning, and
-   name it from the shipped definition with `legacySettings`.
+2. Advertise capability identifiers truthfully per model; advertise nothing the
+   adapter does not honour.
+3. Add the adapter's settings model (the `anthropic` adapter's is
+   `AnthropicSettings`), register it as the spec's `settings_group`, and feed it
+   from the definition's `config`. A shipped definition that must keep operator
+   tuning in `/v1/admin/config` can instead name a legacy group with
+   `legacySettings`, as `colibri` and `openai` do.
 4. Add a factory to `src/inference/providers/registration.py` and bind it to the
    adapter's spec in `ADAPTER_REGISTRY`, keyed by the definition's `adapter`
    id. The import check refuses metadata and factories that do not match.
@@ -1081,10 +1099,11 @@ No contract, service or API change is required.
 - **A definition-added provider shares its adapter's tuning.** The environment
   covers the credential only. The five wire values above come from the
   definition's `config`; other tuning, such as timeouts, TLS and concurrency,
-  comes from the adapter's settings section in `/v1/admin/config` (`openai` for
-  `openai-compatible`, `colibri`), and a second provider on the same adapter
-  shares it. A definition can supply a scalar or a list of literal strings; a
-  `${...}` reference still supplies one scalar.
+  comes from the adapter's settings model. For `openai-compatible` and `colibri`
+  that is the section in `/v1/admin/config` (`openai`, `colibri`); `anthropic`
+  has no section, so its model defaults decide. A second provider on the same
+  adapter shares it. A definition can supply a scalar or a list of literal
+  strings; a `${...}` reference still supplies one scalar.
 - **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
   A loopback `http` endpoint without a key and with `locality=local`, model
   discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the
@@ -1093,9 +1112,14 @@ No contract, service or API change is required.
   `openai.excluded_model_patterns`; an operator can override the list in the
   `openai` section.
 - **llama.cpp is not live-tested.** Its definition follows the documented
-  `llama-server` contract: port 9931, `/v1/health`, `max_tokens`, `json_schema`
+  `llama-server` contract: the definition's port 9931, `/v1/health`, `max_tokens`, `json_schema`
   and OpenAI-shaped errors. The automated tests use a stub transport. A live run
   against a real server and a GGUF model is still to do.
+- **Anthropic is not live-tested.** The Messages API adapter follows the
+  published contract: `v1/messages`, `v1/models`, `x-api-key`,
+  `anthropic-version`, content blocks and SSE event names. The automated tests use
+  `httpx.MockTransport`, so no request has reached a real account yet. Treat the
+  first live run as the check of the request and stream shapes.
 - **Colibri live coverage is one model on one backend.** The
   [live validation](#live-engine-validation) covers `inkling-2-mini-colibri` on Vulkan
   only; image input, tool calling, stop sequences, structured output, message names,

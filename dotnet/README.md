@@ -17,7 +17,7 @@ dotnet/
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
         StoryForge.Core/             # episode brief, prompt builder, drafting service
-        StoryForge.App/              # console host: draft, jobs, batches, QA, projects
+        StoryForge.App/              # console host: draft, episode and media commands, jobs, batches, QA, projects
     tests/
         InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
         InferencePlatform.Client.StubServerTests/ # real loopback HTTP server
@@ -184,7 +184,7 @@ The contract suite reads the committed `openapi.json` and checks:
 - the hand-written `StreamEvent` mirror covers the published schema, and confirms Kiota
   did not generate it.
 
-CI runs all three offline suites; only the live suite needs `INFERENCE_SERVICE_URL`.
+CI runs all four offline suites; only the live suite needs `INFERENCE_SERVICE_URL`.
 
 ## Drafting pipeline
 
@@ -364,7 +364,7 @@ projects/demo/
     drafts/
 ```
 
-`project.db` uses `PRAGMA user_version = 7`; there is no migration-history table yet.
+`project.db` uses `PRAGMA user_version = 8`; there is no migration-history table yet.
 Schema v3 adds optional `series`, `seasons` and `episodes` tables with a 1-based
 contiguous `position` within each sibling scope to the original `projects` table.
 Schema v4 adds `artifact_nodes` and `artifact_edges`: one row per immutable artifact
@@ -374,6 +374,9 @@ Schema v6 adds `locations` and `location_changes`; a location's props, condition
 character ids are JSON lists on its row, and its change history is ordered rows.
 Schema v7 adds `canon_facts`: one ordered row per fact with its statement, subject,
 source, approval state, decision time, optional note and supersede link.
+Schema v8 adds `episode_id` to `location_changes`, so a change records which
+episode it belongs to; entries written before the column existed have no
+provenance and read as prior history.
 Characters, relationships and states carry a 1-based `position`, so the order a story
 bible was saved with is the order it is read back in; locations, their changes and
 canon facts carry a `position` the same way. The story-bible content schema
@@ -385,12 +388,13 @@ or to a season, and an episode with a season must also name its series. Series
 positions are scoped to the project, season positions to their series, and episode
 positions to their season, series or the project when no parent is set.
 Titles are trimmed, non-empty and at most 200 characters. A v1 database is migrated
-through v2, v3, v4, v5 and v6 to v7 when opened for writing; a v2 database migrates
-through v3 to v7. v2 positions are assigned from the existing `created_at, id` order.
+through v2, v3, v4, v5, v6 and v7 to v8 when opened for writing; a v2 database migrates
+through v3 to v8. v2 positions are assigned from the existing `created_at, id` order.
 Read-only opens of v1 report identity only and refuse hierarchy reads; a read-only v2
 open derives positions in memory without migrating, a read-only v3 open has no
 artifact graph tables, a read-only v4 open has no story-bible tables, a read-only
-v5 open has no location tables, and a read-only v6 open has no canon facts.
+v5 open has no location tables, a read-only v6 open has no canon facts, and a
+read-only v7 open refuses story-bible reads until the project is migrated.
 Commands accept `--projects <dir>`; the default is `projects`
 (`StoryForge:Projects:Directory`). Project ids are lowercase slugs. Creation stages a
 temporary directory and renames it into place, so a failed create leaves no

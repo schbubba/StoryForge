@@ -8,9 +8,9 @@ several cached models and loads one on demand. It needs no account and no API
 key. This definition uses the `openai-compatible` adapter, so it runs with no
 provider-specific Python code.
 
-The endpoint defaults to `http://127.0.0.1:9931/v1` and is configurable. Current
-builds listen on port 9931; older builds use 8080, so pass `--port` or change the
-endpoint. The definition is local, so plain `http` is allowed.
+The endpoint defaults to `http://127.0.0.1:9931/v1` and is configurable. If your
+server listens on another port, pass `--port` and change the endpoint. The
+definition is local, so plain `http` is allowed.
 
 ## What it supports
 
@@ -62,8 +62,10 @@ Enable the provider in the managed configuration:
 {"providers": {"llamacpp": true}}
 ```
 
-Send that to `PUT /v1/admin/config` and restart. The environment has no
-enablement variable; a variable such as
+Test the endpoint first with `POST /v1/admin/integrations/llamacpp/verify`, then
+send that to `PUT /v1/admin/config` and restart. A new enable, and a move of an
+enabled provider's endpoint, is refused until the test passes. The environment
+has no enablement variable; a variable such as
 `INFERENCE_INTEGRATIONS_LLAMACPP__ENABLED` stops startup.
 
 The endpoint and locality come from the definition, so no other value is
@@ -95,9 +97,8 @@ bounded by configuration, not by one engine slot.
   hidden by `excluded_model_patterns`. The pattern `*embed*` also hides a chat
   model whose path contains "embed"; replace the list with an override
   definition when that matters.
-- The provider id is `llamacpp`. The adapter's health and error text says
-  "OpenAI" because it speaks the OpenAI chat contract; this is adapter-level
-  text, not a different provider.
+- The provider id is `llamacpp`. Provider health and error text uses the
+  definition's display name, `llama.cpp`.
 - This service does not load or unload models. In router mode the server may
   load a model on demand; that is the server's behaviour, not this service's.
 - Unadvertised capabilities are rejected, never ignored. An error inside a

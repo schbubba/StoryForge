@@ -4,8 +4,26 @@ Hosted adapter for the OpenAI chat-completions API.
 
 The endpoint defaults to `https://api.openai.com/v1` and is configurable. This
 is a remote, metered provider, so the adapter is off until an operator enables
-it and sets a key. The key comes from the secret store and is never written in
-this definition.
+it and sets a key. The key is never written in this definition; it comes from
+`INFERENCE_OPENAI_API_KEY` in the service environment, or from `openai.api_key`
+in `/v1/admin/config`.
+
+## Enable
+
+Test the endpoint, then enable the provider. A new enable, and a move of an
+enabled provider's endpoint, is refused until a test of the endpoint that would
+take effect passes:
+
+```bash
+curl -s -X POST http://127.0.0.1:8080/v1/admin/integrations/openai/verify
+```
+
+```json
+{"providers": {"openai": true}}
+```
+
+Send that to `PUT /v1/admin/config` and restart. The `openai.enabled` flag in
+that document is gated the same way.
 
 ## What it supports
 
@@ -48,8 +66,8 @@ its status and message. It is never silently dropped.
 | `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: false. |
 | `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. |
 
-`api_key` is the only secret. It comes from the secret store. It is never
-written in this definition.
+`api_key` is the only secret. It comes from `INFERENCE_OPENAI_API_KEY`, or from
+`openai.api_key` in `/v1/admin/config`. It is never written in this definition.
 
 ## Capabilities and limits
 
@@ -65,7 +83,7 @@ field. A request stops after 300 s (`openai.request_timeout_seconds` in
 Model listing and the health probe use a shorter timeout, so neither inherits
 the inference timeout.
 Non-chat entries in the account's model list are hidden by default, so the
-service never offers an embedding or audio model as a chat model.
+service does not offer an entry its exclusion patterns match as a chat model.
 
 ## Behaviour and errors
 
@@ -84,8 +102,8 @@ service never offers an embedding or audio model as a chat model.
 
 ```bash
 # List the models this account can use.
-curl -s http://127.0.0.1:8080/providers/openai/models
+curl -s http://127.0.0.1:8080/v1/providers/openai/models
 
 # Inspect the provider descriptor and its health.
-curl -s http://127.0.0.1:8080/providers/openai
+curl -s http://127.0.0.1:8080/v1/providers/openai
 ```

@@ -53,5 +53,5 @@ coverage percentage is claimed.
 
 ## Next milestone
 
-No M6 scope is defined in this repository yet. M5 leaves the job and batch records
-ready to be driven by a future scheduler or UI.
+M6 followed: [Model and provider management](m6-model-and-provider-management-summary.md).
+M5 leaves the job and batch records ready to be driven by a scheduler or UI.
