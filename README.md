@@ -6,7 +6,7 @@ result, and records the quality, lineage and revision history of every artifact.
 
 The application is a C#/.NET console host backed by SQLite project storage. Model
 inference runs through a separate Python service with provider-neutral contracts, so
-the same workflow can use a deterministic mock, Colibri or a hosted
+the same workflow can use a deterministic mock, Colibri, Anthropic or a hosted
 OpenAI-compatible API without changing the story pipeline.
 
 **Status:** M9 (media production) is complete for stills, dialogue, music, effects
@@ -80,7 +80,8 @@ StoryForge.App (CLI / console host)
     ├── StoryForge.Core          briefs, prompts, drafting, lint, QA, revisions
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
-    │                              └── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio, llama.cpp)
+    │                              ├── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio, llama.cpp)
+    │                              └── Anthropic adapter (Messages API)
     └── SQLite project.db        hierarchy, story bible, canon, artifact graph
 ```
 
@@ -88,8 +89,8 @@ StoryForge.App (CLI / console host)
 - `StoryForge.Core` owns story rules and does not depend on an engine.
 - `InferencePlatform.Contracts` is the provider-neutral interface; the generated Kiota
   client stays behind `InferencePlatform.Client`.
-- The Python service owns inference execution only. It has no story or production
-  state.
+- The Python service owns provider communication, inference execution and media
+  generation. It has no story or production state.
 
 Detailed architecture, command reference and storage schemas are in the
 [.NET application README](dotnet/README.md). Provider adapters, the wire contract and
@@ -110,7 +111,7 @@ the inference API are in the [Python inference service README](docs/inference-se
 | Media production | `episode shots`, `voice`, `music`, `sfx` and `episode assemble` into an MP4 |
 | Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
 | Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
-| Inference | Mock provider, plus Colibri, OpenAI, LM Studio and llama.cpp over one OpenAI-compatible adapter, with capability discovery |
+| Inference | Mock provider, plus Colibri, OpenAI, LM Studio and llama.cpp over the OpenAI-compatible adapter, and Anthropic over its own Messages API adapter, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 The CLI reports artifact identity, prompt versions and request provenance for every
@@ -181,6 +182,8 @@ openapi.json            Checked-in inference wire contract
 
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
+- [Integration responsibility model](docs/integration-responsibility-model.md)
+- [Provider acceptance requirements](docs/provider-acceptance-requirements.md)
 - [M9: media production summary](docs/m9-media-production-summary.md)
 - [Tools and distribution summary (milestone #8)](docs/m8-tools-and-distribution-summary.md)
 - [Security and runtime configuration summary (milestone #9)](docs/m8-security-and-runtime-configuration-summary.md)

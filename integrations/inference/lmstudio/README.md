@@ -57,8 +57,10 @@ one. Enable the provider in the managed configuration:
 {"providers": {"lmstudio": true}}
 ```
 
-Send that to `PUT /v1/admin/config` and restart. The environment has no
-enablement variable; a variable such as
+Test the endpoint first with `POST /v1/admin/integrations/lmstudio/verify`, then
+send that to `PUT /v1/admin/config` and restart. A new enable, and a move of an
+enabled provider's endpoint, is refused until the test passes. The environment
+has no enablement variable; a variable such as
 `INFERENCE_INTEGRATIONS_LMSTUDIO__ENABLED` stops startup.
 
 The endpoint and locality come from the definition, so no other value is
@@ -87,9 +89,8 @@ bounded by configuration, not by one engine slot.
   no chat capability until one appears, so load a model in the app first.
 - The model list is whatever LM Studio reports. To hide entries that are not
   chat models, add an override definition with `excluded_model_patterns`.
-- The provider id is `lmstudio`. The adapter's health and error text says
-  "OpenAI" because it speaks the OpenAI chat contract; this is adapter-level
-  text, not a different provider.
+- The provider id is `lmstudio`. Provider health and error text uses the
+  definition's display name, `LM Studio`.
 - This service does not load or unload models. A model is available only after
   it is loaded in LM Studio.
 - Unadvertised capabilities are rejected, never ignored. An error inside a

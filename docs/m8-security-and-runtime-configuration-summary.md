@@ -8,11 +8,14 @@ merge.
 
 ## What M8 delivered
 
-- **SQLite runtime configuration (#131).** Runtime settings are seeded from the
-  existing `INFERENCE_*` environment variables and `.env` on first start, then read
-  from `data/inference.db` (or `INFERENCE_DATABASE_PATH`). Infrastructure values —
-  bind address, logging, database path and authentication bootstrap — always come
-  from the process environment. The database uses WAL, a versioned schema and
+- **SQLite runtime configuration (#131).** Runtime settings are read from
+  `data/inference.db` (or `INFERENCE_DATABASE_PATH`). At M8 they were seeded from
+  the existing `INFERENCE_*` environment variables and `.env` on first start. The
+  environment policy changed later: on an empty database the runtime defaults are
+  now written once, the environment does not seed them, and it refuses any variable
+  that is not a bootstrap value or a credential. Infrastructure values — bind
+  address, logging, database path and authentication bootstrap — always come from
+  the process environment. The database uses WAL, a versioned schema and
   owner-only file permissions where supported. Invalid stored values fail startup
   with the failing setting named.
 - **API-key authentication (#134).** Authentication is opt-in with

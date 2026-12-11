@@ -2,7 +2,7 @@
 
 The hosted [Anthropic Messages API](https://docs.anthropic.com/en/api/messages), through its own adapter. It is not the OpenAI chat contract, so it does not share the OpenAI-compatible adapter: the system prompt is one top-level field, and tool traffic is content blocks.
 
-The provider is off by default. Enable it in `/v1/admin/config` after a successful connection test:
+The provider is off by default. Enable it in `/v1/admin/config` after a successful connection test (`POST /v1/admin/integrations/anthropic/verify`):
 
 ```json
 {"providers": {"anthropic": true}}

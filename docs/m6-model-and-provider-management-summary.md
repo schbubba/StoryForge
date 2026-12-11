@@ -1,8 +1,8 @@
 # M6: Model and Provider Management — Capability and Coverage Summary
 
-**Status:** Implementation complete in the M6 pull request. This summary describes
-the delivered code and local test coverage; required CI checks are confirmed on the
-pull request before merge.
+**Status:** M6 completed; the implementation merged as PR
+[#130](https://github.com/schbubba/StoryForge/pull/130). This summary describes the
+delivered code and local test coverage.
 
 ## What M6 delivered
 
