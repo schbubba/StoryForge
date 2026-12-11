@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import threading
+import time
+import tracemalloc
 
 import pytest
 from pydantic import ValidationError
@@ -36,6 +39,7 @@ from inference.media import (
     MediaService,
     default_media_engines,
 )
+from inference.media.fakes import MAX_FAKE_AUDIO_SECONDS, MAX_FAKE_IMAGE_PIXELS
 from inference.services.admission import AdmissionController
 from tests.mocks.media import BlockingImageEngine
 from tests.support import LoopbackTestClient as TestClient
@@ -269,6 +273,157 @@ def test_service_records_complete_provenance():
     assert response.artifacts[0].artifact_type is MediaArtifactType.AUDIO
 
 
+class GateImageEngine(FakeImageEngine):
+    """A fake still that waits until the test opens its gate."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def generate_blocking(self, request: MediaRequest):
+        self.calls += 1
+        self.started.set()
+        self.release.wait(timeout=5.0)
+        return super().generate_blocking(request)
+
+
+class SlowImageEngine(FakeImageEngine):
+    """A fake still whose synchronous work is deliberately long."""
+
+    def generate_blocking(self, request: MediaRequest):
+        time.sleep(0.4)
+        return super().generate_blocking(request)
+
+
+def test_a_blocking_engine_leaves_the_event_loop_free():
+    service = _service([SlowImageEngine()])
+    ticks = 0
+
+    async def scenario():
+        nonlocal ticks
+
+        async def ticker():
+            nonlocal ticks
+            while True:
+                ticks += 1
+                await asyncio.sleep(0.03)
+
+        task = asyncio.create_task(ticker())
+        await asyncio.sleep(0.01)
+        before = ticks
+        await service.generate(
+            media_request(MediaModality.IMAGE, engine="fake-image", width=320, height=180)
+        )
+        during = ticks - before
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return during
+
+    assert asyncio.run(scenario()) >= 5
+
+
+def test_cancelling_a_blocking_engine_keeps_its_slot_until_it_ends():
+    engine = GateImageEngine()
+    service = _service([engine])
+    request = media_request(
+        MediaModality.IMAGE, engine="fake-image", width=320, height=180
+    )
+
+    async def scenario():
+        first = asyncio.create_task(service.generate(request))
+        for _ in range(100):
+            if engine.started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert engine.started.is_set()
+
+        first.cancel()
+        with pytest.raises(AdmissionRejectedError) as error:
+            await service.generate(request)
+        assert error.value.http_status == 429
+
+        engine.release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = await service.generate(request)
+        assert second.status.value == "succeeded"
+        assert engine.calls == 2
+
+    asyncio.run(scenario())
+
+
+def test_fake_image_rejects_more_than_its_pixel_budget():
+    service = _service(default_media_engines())
+
+    accepted = asyncio.run(
+        service.generate(
+            media_request(MediaModality.IMAGE, engine="fake-image", width=2048, height=2048)
+        )
+    )
+    assert accepted.artifacts[0].width == 2048
+
+    with pytest.raises(InvalidRequestError) as error:
+        asyncio.run(
+            service.generate(
+                media_request(
+                    MediaModality.IMAGE,
+                    engine="fake-image",
+                    width=2048,
+                    height=2049,
+                )
+            )
+        )
+
+    assert error.value.http_status == 400
+    assert error.value.details["max_pixels"] == MAX_FAKE_IMAGE_PIXELS
+
+
+def test_fake_audio_rejects_more_than_its_duration_budget():
+    service = _service(default_media_engines())
+
+    tracemalloc.start()
+    try:
+        accepted = asyncio.run(
+            service.generate(
+                media_request(
+                    MediaModality.SPEECH,
+                    engine="fake-speech",
+                    text="Mara: hello",
+                    duration_seconds=MAX_FAKE_AUDIO_SECONDS,
+                )
+            )
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert accepted.artifacts[0].duration_seconds == MAX_FAKE_AUDIO_SECONDS
+    # The 30 s budget must stay well below the gigabytes the old 600 s path
+    # could allocate. 128 MiB leaves room for the two sample lists and the WAV.
+    assert peak < 128 * 1024 * 1024
+
+    for modality, engine in (
+        (MediaModality.SPEECH, "fake-speech"),
+        (MediaModality.SOUND_EFFECT, "fake-sound-effect"),
+    ):
+        with pytest.raises(InvalidRequestError) as error:
+            asyncio.run(
+                service.generate(
+                    media_request(
+                        modality,
+                        engine=engine,
+                        duration_seconds=MAX_FAKE_AUDIO_SECONDS + 0.1,
+                    )
+                )
+            )
+
+        assert error.value.http_status == 400
+        assert error.value.details["max_duration_seconds"] == MAX_FAKE_AUDIO_SECONDS
+
+
 class FailingImageEngine(MediaEngine):
     engine_id = "failing-image"
     display_name = "Failing image"
@@ -387,6 +542,43 @@ def test_media_route_generates_and_returns_provenance():
     assert content.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(content) == artifact["byte_length"]
     assert response.headers["x-request-id"] == body["request_id"]
+
+
+def test_media_route_rejects_an_oversized_image_with_details():
+    with _client() as client:
+        response = client.post(
+            "/v1/media/generate", json=_payload(width=2048, height=2049)
+        )
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "invalid_request"
+    assert error["details"] == {
+        "width": 2048,
+        "height": 2049,
+        "max_pixels": MAX_FAKE_IMAGE_PIXELS,
+    }
+
+
+def test_media_route_rejects_an_oversized_audio_duration_with_details():
+    payload = _payload(
+        modality="sound_effect",
+        engine="fake-sound-effect",
+        duration_seconds=MAX_FAKE_AUDIO_SECONDS + 0.1,
+    )
+    payload.pop("width")
+    payload.pop("height")
+
+    with _client() as client:
+        response = client.post("/v1/media/generate", json=payload)
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "invalid_request"
+    assert error["details"] == {
+        "duration_seconds": MAX_FAKE_AUDIO_SECONDS + 0.1,
+        "max_duration_seconds": MAX_FAKE_AUDIO_SECONDS,
+    }
 
 
 def test_media_route_reports_unknown_engine_in_the_error_envelope():

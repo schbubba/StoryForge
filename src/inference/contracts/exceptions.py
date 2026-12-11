@@ -23,16 +23,20 @@ _PUBLIC_DETAIL_KEYS = frozenset(
         "configured_models",
         "context_window",
         "criteria",
+        "duration_seconds",
         "environment_variable",
         "engine_id",
         "errors",
         "exclusions",
         "finish_reason_raw",
         "install",
+        "height",
         "json_type",
         "known_providers",
+        "max_duration_seconds",
         "max_new_tokens",
         "max_output_tokens",
+        "max_pixels",
         "max_tokens",
         "media_type",
         "message_index",
@@ -54,6 +58,7 @@ _PUBLIC_DETAIL_KEYS = frozenset(
         "top_k",
         "top_p",
         "unsupported",
+        "width",
     }
 )
 

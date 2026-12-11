@@ -7,6 +7,7 @@ record lineage. The service validates and wraps their output in
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 
@@ -111,3 +112,38 @@ class MediaEngine(ABC):
             description=self.description,
             capabilities=list(self.capabilities),
         )
+
+
+class BlockingMediaEngine(MediaEngine):
+    """A local engine whose pipeline is synchronous CPU or model code.
+
+    ``generate`` runs :meth:`generate_blocking` in a worker thread. The service
+    holds the admission lease across the await, so the engine still owns its
+    slot while the thread runs. A worker thread cannot be stopped, so a
+    cancelled request waits for it to finish before it lets the service release
+    the slot; otherwise a second call could run the one-slot pipeline at once.
+    """
+
+    async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+        worker = asyncio.create_task(
+            asyncio.to_thread(self.generate_blocking, request)
+        )
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            # Keep waiting even if cancellation is delivered again; the thread
+            # is the work the admission slot describes.
+            while not worker.done():
+                try:
+                    await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:  # noqa: BLE001 - the cancellation wins
+                    break
+            raise
+
+    @abstractmethod
+    def generate_blocking(
+        self, request: MediaRequest
+    ) -> Sequence[MediaArtifact]:
+        """Generate artifacts without using the event loop."""

@@ -18,13 +18,14 @@ import struct
 import zlib
 from collections.abc import Sequence
 
+from ..contracts.exceptions import InvalidRequestError
 from ..contracts.media import (
     MediaArtifact,
     MediaArtifactType,
     MediaEngineDescriptor,
     MediaRequest,
 )
-from .base import MediaEngine
+from .base import BlockingMediaEngine, MediaEngine
 from .music import parse_music_parameters, render_cue_wav
 from .speech import (
     DEFAULT_LOUDNESS_DBFS,
@@ -32,6 +33,37 @@ from .speech import (
     parse_speech_parameters,
     rms_dbfs,
 )
+
+#: Largest output the pure-Python fake still encoder accepts. 2048 x 2048 is
+#: 4 Mi pixels; above it the per-pixel loop and zlib buffer grow without bound.
+MAX_FAKE_IMAGE_PIXELS = 4_194_304
+
+#: Longest fake audio the in-Python tone encoder accepts. Above it the sample
+#: lists and the single ``struct.pack`` call grow into hundreds of megabytes.
+MAX_FAKE_AUDIO_SECONDS = 30.0
+
+
+def _check_fake_image(width: int, height: int) -> None:
+    if width * height > MAX_FAKE_IMAGE_PIXELS:
+        raise InvalidRequestError(
+            f"fake-image supports at most {MAX_FAKE_IMAGE_PIXELS} output pixels",
+            details={
+                "width": width,
+                "height": height,
+                "max_pixels": MAX_FAKE_IMAGE_PIXELS,
+            },
+        )
+
+
+def _check_fake_audio(engine_id: str, duration: float) -> None:
+    if duration > MAX_FAKE_AUDIO_SECONDS:
+        raise InvalidRequestError(
+            f"{engine_id} supports at most {MAX_FAKE_AUDIO_SECONDS:g} seconds of audio",
+            details={
+                "duration_seconds": duration,
+                "max_duration_seconds": MAX_FAKE_AUDIO_SECONDS,
+            },
+        )
 
 
 def _artifact(
@@ -129,13 +161,14 @@ def _png_still(prompt: str, width: int, height: int, seed: int) -> bytes:
     )
 
 
-class FakeImageEngine(MediaEngine):
+class FakeImageEngine(BlockingMediaEngine):
     engine_id = "fake-image"
     supported_capabilities = ("fake", "deterministic")
 
-    async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+    def generate_blocking(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         width = request.width or 1024
         height = request.height or 576
+        _check_fake_image(width, height)
         return [
             _artifact(
                 MediaArtifactType.IMAGE,
@@ -148,11 +181,11 @@ class FakeImageEngine(MediaEngine):
         ]
 
 
-class FakeSpeechEngine(MediaEngine):
+class FakeSpeechEngine(BlockingMediaEngine):
     engine_id = "fake-speech"
     supported_capabilities = ("fake", "deterministic")
 
-    async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+    def generate_blocking(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         line = (request.text or request.prompt).strip()
         voice, speed, pitch, loudness = parse_speech_parameters(
             request, allow_fake_voices=True, default_voice="fake-voice"
@@ -163,6 +196,7 @@ class FakeSpeechEngine(MediaEngine):
         duration = request.duration_seconds or max(
             0.5, min(10.0, len(line) / 14.0) / speed
         )
+        _check_fake_audio(self.engine_id, duration)
         return [
             _artifact(
                 MediaArtifactType.AUDIO,
@@ -180,11 +214,11 @@ class FakeSpeechEngine(MediaEngine):
         ]
 
 
-class FakeMusicEngine(MediaEngine):
+class FakeMusicEngine(BlockingMediaEngine):
     engine_id = "fake-music"
     supported_capabilities = ("fake", "deterministic")
 
-    async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+    def generate_blocking(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         mood, duration, level = parse_music_parameters(request)
         return [
             _artifact(
@@ -202,12 +236,13 @@ class FakeMusicEngine(MediaEngine):
         ]
 
 
-class FakeSoundEffectEngine(MediaEngine):
+class FakeSoundEffectEngine(BlockingMediaEngine):
     engine_id = "fake-sound-effect"
     supported_capabilities = ("fake", "deterministic")
 
-    async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+    def generate_blocking(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         duration = request.duration_seconds or 1.0
+        _check_fake_audio(self.engine_id, duration)
         return [
             _artifact(
                 MediaArtifactType.AUDIO,
@@ -247,6 +282,8 @@ class FakeVideoEngine(MediaEngine):
 
 
 __all__ = [
+    "MAX_FAKE_AUDIO_SECONDS",
+    "MAX_FAKE_IMAGE_PIXELS",
     "FakeImageEngine",
     "FakeMusicEngine",
     "FakeSoundEffectEngine",

@@ -22,7 +22,7 @@ from ..contracts.media import (
     MediaRequest,
 )
 from .availability import optional_engine_available
-from .base import MediaEngine
+from .base import BlockingMediaEngine
 from .speech import rms_dbfs
 
 DEFAULT_CUE_DBFS = -18.0
@@ -158,7 +158,7 @@ def render_cue_wav(
     return _pcm16_wav(_normalize_int16(looped, target_dbfs), sample_rate)
 
 
-class AceStepMusicEngine(MediaEngine):
+class AceStepMusicEngine(BlockingMediaEngine):
     """Optional local ACE-Step engine, loaded only when diffusers is present."""
 
     engine_id = "ace-step"
@@ -183,7 +183,7 @@ class AceStepMusicEngine(MediaEngine):
                 self._pipeline = self._load_pipeline()
             return self._pipeline
 
-    async def generate(self, request: MediaRequest) -> list[MediaArtifact]:
+    def generate_blocking(self, request: MediaRequest) -> list[MediaArtifact]:
         mood, duration, level = parse_music_parameters(request)
         try:
             import numpy as np  # noqa: PLC0415
