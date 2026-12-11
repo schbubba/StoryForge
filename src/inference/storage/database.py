@@ -50,6 +50,17 @@ CREATE TABLE IF NOT EXISTS api_keys (
 
 CREATE INDEX IF NOT EXISTS api_keys_created_at
     ON api_keys (created_at);
+
+-- One row per inference definition whose endpoint passed a connection test.
+-- The row holds the endpoint and health route that were tested, so a later
+-- change makes it stop matching instead of being trusted.
+CREATE TABLE IF NOT EXISTS integration_verification (
+    definition_id TEXT PRIMARY KEY,
+    base_url TEXT NOT NULL,
+    health_method TEXT NOT NULL,
+    health_path TEXT NOT NULL,
+    verified_at TEXT NOT NULL
+);
 """
 
 

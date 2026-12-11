@@ -6,6 +6,7 @@ Errors are raised as :class:`InferenceError` and normalised by the handlers in
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -16,10 +17,18 @@ from starlette.types import Receive, Scope, Send
 from .. import __version__
 from ..configuration.runtime import (
     runtime_document,
+    runtime_settings_from_document,
     updated_runtime_document,
     with_config_version,
 )
-from ..contracts.exceptions import ConfigurationError, InferenceError, InvalidRequestError
+from ..configuration.settings import ServiceSettings, normalise_endpoint
+from ..contracts.exceptions import (
+    ConfigurationError,
+    InferenceError,
+    InvalidRequestError,
+    ProviderAuthenticationError,
+    ProviderExecutionError,
+)
 from ..contracts.media import MediaRequest, MediaResponse
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
 from ..contracts.requests import InferenceRequest, LoadModelOptions
@@ -34,11 +43,26 @@ from ..contracts.responses import (
 from ..contracts.version import CONTRACT_VERSION
 from ..integrations import IntegrationCatalog
 from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
+from ..providers.openai_compatible.verification import check_endpoint
+from ..providers.registration import (
+    check_managed_integrations,
+    effective_enabled,
+)
 from ..security import Principal
 from ..services.container import ServiceContainer
 from ..services.inference_service import StreamPreparation
+from ..services.provider_verification import (
+    effective_endpoint,
+    endpoint_state,
+    health_route,
+    probe_timeouts,
+    provider_api_key,
+    routes_for,
+    same_host,
+)
 from ..storage.config import redact_runtime_document, restore_redacted_secrets
 from ..storage.keys import ApiScope
+from ..storage.verification import IntegrationVerificationStore
 from .dependencies import get_catalog, get_container, require_scope
 from .openapi import STREAM_EVENT_REF
 from .schemas import (
@@ -47,6 +71,8 @@ from .schemas import (
     ApiKeyListResponse,
     ApiKeyView,
     IntegrationConfigView,
+    IntegrationVerificationRequest,
+    IntegrationVerificationResponse,
     ModelListResponse,
     PrincipalResponse,
     ProviderHealthEntry,
@@ -525,6 +551,122 @@ def _require_api_keys(container: ServiceContainer):
     return container.api_keys
 
 
+def _require_verifications(container: ServiceContainer) -> IntegrationVerificationStore:
+    if container.verifications is None:
+        raise HTTPException(
+            status_code=503, detail="The configuration database is not available"
+        )
+    return container.verifications
+
+
+def _stored_settings(
+    container: ServiceContainer, stored: dict | None
+) -> ServiceSettings:
+    """The settings a restart would use, from the stored document."""
+    return runtime_settings_from_document(
+        container.settings, _updated_document(container, stored, {})
+    )
+
+
+def _inference_definition(catalog: IntegrationCatalog, integration_id: str):
+    loaded = catalog.get("inference", integration_id)
+    if loaded is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Integration '{integration_id}' is not an inference definition",
+        )
+    return loaded
+
+
+def _integration_views(
+    container: ServiceContainer,
+    catalog: IntegrationCatalog,
+    settings_now: ServiceSettings,
+) -> list[IntegrationConfigView] | None:
+    """Each definition's stored-effective endpoint, route and verification."""
+    configs = container.discovery.configs
+    if configs is None:
+        return None
+    verifications = container.verifications
+    views: list[IntegrationConfigView] = []
+    for config in configs:
+        loaded = catalog.get("inference", config.definition_id)
+        if loaded is None:
+            views.append(IntegrationConfigView.from_config(config))
+            continue
+        definition = loaded.definition
+        try:
+            state = endpoint_state(loaded, settings_now, verifications, os.environ)
+            base_url = state.base_url or config.base_url
+        except ConfigurationError:
+            # A stored reference that cannot resolve must not break the read;
+            # startup will refuse it with the definition and field named.
+            state = None
+            base_url = config.base_url
+        method, path = health_route(definition)
+        views.append(
+            IntegrationConfigView.from_config(
+                config,
+                base_url=base_url,
+                health_route=f"{method} {path}",
+                endpoint_configurable=bool(
+                    definition.endpoint and definition.endpoint.configurable
+                ),
+                verification=None if state is None else state.verification,
+            )
+        )
+    return views
+
+
+def _check_verification(
+    container: ServiceContainer,
+    catalog: IntegrationCatalog,
+    stored: dict | None,
+    supplied: dict,
+    after: ServiceSettings,
+) -> list[str]:
+    """Refuse an enable the endpoint has not passed, and list stale records.
+
+    A provider that a request turns on, or whose endpoint a request moves, needs
+    a successful test of the endpoint that request would leave in place. A
+    record that no longer describes the configuration is returned so the caller
+    clears it after the document is saved.
+    """
+    verifications = container.verifications
+    if verifications is None:
+        return []
+    before = _stored_settings(container, stored)
+    submitted = supplied.get("providers") or {}
+    invalidated: list[str] = []
+    for loaded in catalog.for_kind("inference"):
+        definition = loaded.definition
+        name = definition.id
+        state_before = endpoint_state(loaded, before, None, os.environ)
+        state_after = endpoint_state(loaded, after, verifications, os.environ)
+        # Enablement has two channels: the managed map and a legacy group's own
+        # ``enabled`` flag. Reading the effective value keeps the gate on the
+        # same path registration takes.
+        enabled_before = effective_enabled(definition, before)
+        enabled_after = effective_enabled(definition, after)
+        moved = state_before.base_url != state_after.base_url
+        turned_on = enabled_after and not enabled_before
+        if (
+            enabled_after
+            and state_after.verification is None
+            and (turned_on or submitted.get(name) is True or moved)
+        ):
+            raise InvalidRequestError(
+                (
+                    f"Integration '{name}' has not passed endpoint verification; "
+                    "test the connection before enabling it"
+                ),
+                details={"definition": name, "field": f"providers.{name}"},
+            )
+        if state_after.stale:
+            invalidated.append(name)
+    return invalidated
+
+
 def _key_view(record) -> ApiKeyView:
     return ApiKeyView(
         key_id=record.key_id,
@@ -544,21 +686,18 @@ def _key_view(record) -> ApiKeyView:
 )
 async def get_admin_config(
     container: ServiceContainer = Depends(get_container),
+    catalog: IntegrationCatalog = Depends(get_catalog),
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigResponse:
     store = _require_config_store(container)
     document = _updated_document(container, store.load(), {})
     redacted, redacted_fields = redact_runtime_document(document)
-    configs = container.discovery.configs
+    settings_now = runtime_settings_from_document(container.settings, document)
     return RuntimeConfigResponse(
         config=_config_view(redacted),
         redacted_fields=redacted_fields,
         restart_required=document != runtime_document(container.settings),
-        integrations=(
-            None
-            if configs is None
-            else [IntegrationConfigView.from_config(definition) for definition in configs]
-        ),
+        integrations=_integration_views(container, catalog, settings_now),
     )
 
 
@@ -571,6 +710,7 @@ async def get_admin_config(
 async def put_admin_config(
     config: RuntimeConfig,
     container: ServiceContainer = Depends(get_container),
+    catalog: IntegrationCatalog = Depends(get_catalog),
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigUpdateResponse:
     store = _require_config_store(container)
@@ -585,11 +725,119 @@ async def put_admin_config(
     # Persist the validated, complete document, so GET returns exactly what took
     # effect and a cleared key cannot fall back to the environment on the next read.
     document = _updated_document(container, stored, supplied)
+    candidate = runtime_settings_from_document(container.settings, document)
+    try:
+        check_managed_integrations(candidate, catalog)
+    except ConfigurationError as exc:
+        raise InvalidRequestError(exc.message, details=exc.details) from exc
+    invalidated = _check_verification(container, catalog, stored, supplied, candidate)
     updated_at = store.save(with_config_version(document))
+    for name in invalidated:
+        _require_verifications(container).clear(name)
     logger.info("Runtime configuration updated through the admin API")
     return RuntimeConfigUpdateResponse(
         updated_at=updated_at,
         restart_required=document != runtime_document(container.settings),
+    )
+
+
+@router.post(
+    "/admin/integrations/{integration_id}/verify",
+    response_model=IntegrationVerificationResponse,
+    summary="Test a provider endpoint through its declared health route",
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 502, 503, 504),
+)
+async def verify_integration(
+    integration_id: str,
+    request: IntegrationVerificationRequest | None = None,
+    container: ServiceContainer = Depends(get_container),
+    catalog: IntegrationCatalog = Depends(get_catalog),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> IntegrationVerificationResponse:
+    """Send the declared health route once and record a 200.
+
+    A test may name an endpoint that is not saved yet, so an operator can prove
+    a value before it is stored. A 200 makes the definition verifiable; any
+    other answer is a typed provider error and no record is kept.
+    """
+    verifications = _require_verifications(container)
+    loaded = _inference_definition(catalog, integration_id)
+    definition = loaded.definition
+    if definition.endpoint is None or definition.protocol == "none":
+        raise InvalidRequestError(
+            f"Integration '{integration_id}' runs in this process and has no "
+            "endpoint to test",
+            details={"definition": integration_id},
+        )
+    store = _require_config_store(container)
+    settings_now = _stored_settings(container, store.load())
+
+    candidate = None if request is None else request.base_url
+    if candidate is not None:
+        try:
+            base_url = normalise_endpoint(candidate)
+        except ValueError as exc:
+            raise InvalidRequestError(
+                f"Integration '{integration_id}' has an unusable base_url: {exc}",
+                details={"definition": integration_id, "field": "base_url"},
+            ) from exc
+    else:
+        base_url = effective_endpoint(loaded, settings_now, os.environ)
+    if base_url is None:
+        raise InvalidRequestError(
+            f"Integration '{integration_id}' has no endpoint to test",
+            details={"definition": integration_id, "field": "base_url"},
+        )
+
+    # A test must not turn admin access into a credential probe of another host:
+    # the stored key is sent only to the host the definition is configured for.
+    configured = effective_endpoint(loaded, settings_now, os.environ)
+    api_key = provider_api_key(definition, settings_now, os.environ)
+    if candidate is not None and configured is not None and not same_host(
+        base_url, configured
+    ):
+        api_key = None
+
+    method, path = health_route(definition)
+    check = await check_endpoint(
+        base_url=base_url,
+        api_key=api_key,
+        routes=routes_for(definition),
+        provider_id=definition.id,
+        provider_name=definition.name,
+        **probe_timeouts(loaded, settings_now),
+    )
+    if check.status_code != 200:
+        if check.status_code in (401, 403):
+            raise ProviderAuthenticationError(
+                f"Integration '{integration_id}' rejected this service's credentials",
+                provider_id=integration_id,
+            )
+        raise ProviderExecutionError(
+            (
+                f"Integration '{integration_id}' health check returned HTTP "
+                f"{check.status_code}"
+            ),
+            provider_id=integration_id,
+        )
+    record = verifications.record(
+        integration_id,
+        base_url=base_url,
+        health_method=method,
+        health_path=path,
+    )
+    logger.info(
+        "Integration endpoint verified",
+        extra={"provider_id": integration_id, "health_route": f"{method} {path}"},
+    )
+    return IntegrationVerificationResponse(
+        definition_id=integration_id,
+        base_url=base_url,
+        health_method=method,
+        health_path=path,
+        status_code=check.status_code,
+        latency_ms=check.latency_ms,
+        verified_at=record.verified_at,
     )
 
 

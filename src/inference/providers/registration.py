@@ -185,19 +185,57 @@ def _check_provider_enablement(
             )
 
 
-def _enabled(
-    definition_id: str, settings: ServiceSettings, default: bool
-) -> bool:
-    """Resolve one definition's enabled flag.
+def _check_endpoint_overrides(
+    overrides: Mapping[str, str],
+    catalog: IntegrationCatalog,
+) -> None:
+    """Refuse an endpoint entry that names no inference definition."""
+    known = {loaded.definition.id for loaded in catalog.for_kind("inference")}
+    for name in overrides:
+        if name not in known:
+            raise ConfigurationError(
+                (
+                    f"Endpoint override names unknown integration '{name}'; "
+                    f"known: {', '.join(sorted(known)) or 'none'}"
+                ),
+                details={"setting": f"integration_endpoints.{name}"},
+            )
 
-    The managed ``providers`` map is the only enablement source. An id without
-    an entry falls back to the named settings group, then to the definition
-    default (off).
+
+def check_managed_integrations(
+    settings: ServiceSettings, catalog: IntegrationCatalog
+) -> None:
+    """Refuse a managed entry that names no inference definition.
+
+    The admin API calls this before it saves a provider map or an endpoint
+    entry, so a typo is a client error instead of a provider that silently
+    never starts.
     """
-    managed = settings.providers.get(definition_id)
+    _check_provider_enablement(settings.providers, catalog)
+    _check_endpoint_overrides(settings.integration_endpoints, catalog)
+
+
+def effective_enabled(
+    definition: IntegrationDefinition, settings: ServiceSettings
+) -> bool:
+    """Whether registration will enable this definition.
+
+    The managed ``providers`` map wins, then the named settings group, then the
+    definition default (off). The admin gate reads the same function, so a
+    provider cannot be enabled by a channel the gate does not check.
+    """
+    managed = settings.providers.get(definition.id)
     if managed is not None:
         return managed
-    return default
+    group = _compatibility_defaults(settings, definition)
+    return group.enabled if group is not None else False
+
+
+def choose_endpoint(
+    override: str | None, group_base_url: str | None, definition_endpoint: str | None
+) -> str | None:
+    """The one endpoint precedence rule: operator, group, definition."""
+    return _first(override, group_base_url, definition_endpoint)
 
 
 def resolve_provider_configs(
@@ -215,7 +253,7 @@ def resolve_provider_configs(
         check_environment(environ)
         source = environ
     _check_environment_names(catalog, source)
-    _check_provider_enablement(settings.providers, catalog)
+    check_managed_integrations(settings, catalog)
     configs: list[ProviderConfig] = []
     for loaded in catalog.for_kind("inference"):
         definition = loaded.definition
@@ -226,6 +264,7 @@ def resolve_provider_configs(
         defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
+        endpoint = settings.integration_endpoints.get(definition.id)
         config = ProviderConfig(
             definition_id=definition.id,
             adapter=definition.adapter,
@@ -236,12 +275,9 @@ def resolve_provider_configs(
                 group.display_name if group is not None else None
             )
             or defaults.display_name,
-            enabled=_enabled(
-                definition.id,
-                settings,
-                group.enabled if group is not None else defaults.enabled,
-            ),
-            base_url=_first(
+            enabled=effective_enabled(definition, settings),
+            base_url=choose_endpoint(
+                endpoint,
                 group.base_url if group else None,
                 defaults.base_url,
             ),

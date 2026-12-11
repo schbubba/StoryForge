@@ -1,0 +1,496 @@
+"""Endpoint verification before a provider may be enabled.
+
+The Python service owns the test: it sends the health route the definition
+declares, with the credentials the adapter would send, and records a 200. The
+admin API refuses to enable a definition whose endpoint has not passed, and a
+later endpoint change makes an older pass stop matching.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from inference.configuration.runtime import runtime_document, with_config_version
+from inference.configuration.settings import ColibriSettings, ServiceSettings
+from inference.contracts.exceptions import ConfigurationError
+from inference.integrations import (
+    KNOWN_ADAPTERS,
+    load_catalog,
+    load_text,
+    shipped_catalog,
+)
+from inference.main import create_app
+from inference.providers.registration import resolve_provider_configs
+from inference.services.provider_verification import endpoint_state
+from inference.storage.config import RuntimeConfigStore
+from inference.storage.database import Database
+from inference.storage.keys import ApiKeyStore, ApiScope
+from inference.storage.verification import IntegrationVerificationStore
+from tests.support import make_settings
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """Answer every GET with the status and body the test set on the server."""
+
+    def do_GET(self) -> None:  # noqa: N802 - the base class names it
+        server = self.server
+        server.seen.append(self.path)  # type: ignore[attr-defined]
+        server.auth.append(self.headers.get("Authorization"))  # type: ignore[attr-defined]
+        body = json.dumps({"object": "list", "data": []}).encode()
+        self.send_response(server.status)  # type: ignore[attr-defined]
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        """Keep the test output clean."""
+
+
+@contextmanager
+def _stub_endpoint(
+    status: int = 200,
+) -> Iterator[tuple[str, list[str], list[str | None]]]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    server.status = status  # type: ignore[attr-defined]
+    server.seen = []  # type: ignore[attr-defined]
+    server.auth = []  # type: ignore[attr-defined]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield (
+            f"http://127.0.0.1:{server.server_address[1]}/v1",
+            server.seen,  # type: ignore[attr-defined]
+            server.auth,  # type: ignore[attr-defined]
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _client(
+    tmp_path: Path, **overrides
+) -> tuple[TestClient, str, RuntimeConfigStore, IntegrationVerificationStore]:
+    database = Database(tmp_path / "inference.db")
+    database.initialize()
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    verifications = IntegrationVerificationStore(database)
+    _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
+    settings = make_settings(
+        database_path=str(tmp_path / "inference.db"),
+        auth_enabled=True,
+        **overrides,
+    )
+    config.save(with_config_version(runtime_document(settings)))
+    app = create_app(
+        settings,
+        config_store=config,
+        api_keys=keys,
+        verifications=verifications,
+    )
+    return TestClient(app), token, config, verifications
+
+
+def test_a_200_on_the_declared_health_route_is_recorded(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, seen, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["definition_id"] == "lmstudio"
+    assert body["base_url"] == base_url
+    assert body["health_method"] == "GET"
+    assert body["health_path"] == "models"
+    assert body["status_code"] == 200
+    # The LM Studio definition lists models on the health route.
+    assert seen == ["/v1/models"]
+    record = verifications.get("lmstudio")
+    assert record is not None and record.base_url == base_url
+
+
+def test_a_changed_health_route_makes_an_older_pass_stale(tmp_path):
+    database = Database(tmp_path / "inference.db")
+    database.initialize()
+    verifications = IntegrationVerificationStore(database)
+    verifications.record(
+        "probe",
+        base_url="http://127.0.0.1:1234/v1",
+        health_method="GET",
+        health_path="models",
+    )
+    settings = make_settings(
+        integration_endpoints={"probe": "http://127.0.0.1:1234/v1"}
+    )
+    document = """
+    schemaVersion: 1
+    kind: inference
+    id: probe
+    name: Probe
+    description: A provider whose health route moved.
+    version: \"1.0\"
+    adapter: openai-compatible
+    protocol: sse
+    endpoint: {default: \"https://probe.test/v1\"}
+    auth: {schemes: [none]}
+    capabilities:
+      - {id: chat, method: POST, path: chat/completions}
+      - {id: list_models, method: GET, path: models}
+      - {id: health, method: GET, path: status}
+    """
+    loaded = load_text(document, source="probe.yaml", adapters=KNOWN_ADAPTERS)
+
+    state = endpoint_state(loaded, settings, verifications)
+
+    assert state.verification is None
+    assert state.stale is True
+
+
+def test_a_pass_survives_a_restart_of_the_store(tmp_path):
+    client, token, _, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    reopened = IntegrationVerificationStore(Database(tmp_path / "inference.db"))
+    record = reopened.get("lmstudio")
+    assert record is not None and record.base_url == base_url
+
+
+def test_a_non_200_answer_is_not_a_pass(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(500) as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_error"
+    assert verifications.get("lmstudio") is None
+
+
+def test_a_rejected_key_keeps_its_authentication_mapping(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(401) as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_authentication_failed"
+    assert verifications.get("lmstudio") is None
+
+
+def test_a_loading_engine_is_not_a_pass(tmp_path):
+    """A 503 is a real answer, but it does not prove the endpoint is ready."""
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(503) as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/llamacpp/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 502
+    assert verifications.get("llamacpp") is None
+
+
+def test_an_unreachable_endpoint_is_a_provider_error(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with client:
+        response = client.post(
+            "/v1/admin/integrations/lmstudio/verify",
+            headers=_auth(token),
+            json={"base_url": f"http://127.0.0.1:{_free_port()}/v1"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "provider_unavailable"
+    assert verifications.get("lmstudio") is None
+
+
+def test_an_unknown_or_unsaveable_endpoint_is_refused(tmp_path):
+    client, token, _, _ = _client(tmp_path)
+    with client:
+        unknown = client.post(
+            "/v1/admin/integrations/not-a-provider/verify", headers=_auth(token)
+        )
+        bad_url = client.post(
+            "/v1/admin/integrations/lmstudio/verify",
+            headers=_auth(token),
+            json={"base_url": "ftp://127.0.0.1/models"},
+        )
+
+    assert unknown.status_code == 404
+    assert bad_url.status_code == 400
+    assert bad_url.json()["error"]["code"] == "invalid_request"
+
+
+def test_the_stored_key_reaches_the_configured_host(tmp_path, monkeypatch):
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY", "super-secret")
+    client, token, _, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, auth):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 200
+    assert auth == ["Bearer super-secret"]
+
+
+def test_a_candidate_on_another_host_receives_no_stored_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY", "super-secret")
+    client, token, _, _ = _client(
+        tmp_path, integration_endpoints={"lmstudio": "http://127.0.0.2:1234/v1"}
+    )
+    with _stub_endpoint(200) as (base_url, _, auth):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 200
+    assert auth == [None]
+
+
+def test_enablement_needs_a_pass_on_the_configured_endpoint(tmp_path):
+    client, token, config, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            refused = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"providers": {"lmstudio": True}},
+            )
+            assert refused.status_code == 400
+            assert refused.json()["error"]["code"] == "invalid_request"
+
+            tested = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+            assert tested.status_code == 200
+
+            saved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+            assert saved.status_code == 200
+
+            enabled = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"providers": {"lmstudio": True}},
+            )
+
+    assert enabled.status_code == 200
+    stored = config.load()
+    assert stored["providers"] == {"lmstudio": True}
+    assert stored["integration_endpoints"]["lmstudio"] == base_url
+
+
+def test_a_legacy_group_enable_is_gated_and_an_endpoint_move_after_it_is_refused(
+    tmp_path,
+):
+    with _stub_endpoint(200) as (base_url, _, _):
+        client, token, config, _ = _client(
+            tmp_path, colibri=ColibriSettings(_env_file=None, base_url=base_url)
+        )
+        with client:
+            refused = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"enabled": True}},
+            )
+            assert refused.status_code == 400
+
+            tested = client.post(
+                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+            )
+            assert tested.status_code == 200
+
+            enabled = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"enabled": True}},
+            )
+            assert enabled.status_code == 200
+
+            moved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"base_url": "http://127.0.0.1:4321/v1"}},
+            )
+
+    assert moved.status_code == 400
+    assert config.load()["colibri"]["base_url"] == base_url
+
+
+def test_the_config_view_reports_the_endpoint_and_its_pass(tmp_path):
+    client, token, _, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+            client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+            response = client.get("/v1/admin/config", headers=_auth(token))
+
+    entry = next(
+        item
+        for item in response.json()["integrations"]
+        if item["definition_id"] == "lmstudio"
+    )
+    assert entry["base_url"] == base_url
+    assert entry["endpoint_configurable"] is True
+    assert entry["health_route"] == "GET models"
+    assert entry["verified"] is True
+    assert entry["verified_at"] is not None
+
+
+def test_changing_the_endpoint_of_an_enabled_provider_is_refused(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+            client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+            client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"providers": {"lmstudio": True}},
+            )
+            moved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={
+                    "integration_endpoints": {"lmstudio": "http://127.0.0.1:4321/v1"}
+                },
+            )
+
+    assert moved.status_code == 400
+    assert moved.json()["error"]["code"] == "invalid_request"
+    # The refused request must not erase the pass it could not replace.
+    record = verifications.get("lmstudio")
+    assert record is not None and record.base_url == base_url
+
+
+def test_a_disabled_provider_can_move_and_keeps_no_stale_pass(tmp_path):
+    client, token, config, verifications = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+            client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+            moved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={
+                    "integration_endpoints": {"lmstudio": "http://127.0.0.1:4321/v1"}
+                },
+            )
+
+    assert moved.status_code == 200
+    assert (
+        config.load()["integration_endpoints"]["lmstudio"] == "http://127.0.0.1:4321/v1"
+    )
+    assert verifications.get("lmstudio") is None
+
+
+def test_the_configured_endpoint_reaches_registration(tmp_path):
+    settings = make_settings(
+        providers={"lmstudio": True},
+        integration_endpoints={"lmstudio": "http://127.0.0.1:9999/v1"},
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    configs = resolve_provider_configs(settings, catalog, environ={})
+    config = next(item for item in configs if item.definition_id == "lmstudio")
+
+    assert config.base_url == "http://127.0.0.1:9999/v1"
+
+
+def test_an_endpoint_entry_must_name_a_definition(tmp_path):
+    settings = make_settings(
+        integration_endpoints={"not-a-provider": "http://127.0.0.1:1/v1"}
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_provider_configs(settings, catalog, environ={})
+
+    assert caught.value.details["setting"] == "integration_endpoints.not-a-provider"
+
+
+def test_a_bad_endpoint_is_refused_when_the_document_is_validated(tmp_path):
+    with pytest.raises(Exception) as caught:
+        ServiceSettings(
+            _env_file=None,
+            integration_endpoints={"lmstudio": "ftp://127.0.0.1/v1"},
+        )
+
+    assert "http" in str(caught.value)

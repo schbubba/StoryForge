@@ -65,7 +65,8 @@ weights and real GPU runs, so both contracts have only deterministic fake engine
   UI browses versions, QA evidence and approvals without calling a model.
 - **Model management:** `start all` and the `colibri/` model directory share one
   `--models-root`; the REST API loads and unloads models where the engine owns them;
-  and `/v1/providers` reports explicit local, cloud or unknown locality.
+  `/v1/providers` reports explicit local, cloud or unknown locality; and the admin
+  API enables a provider only after its endpoint passes a connection test.
 - **Cost and policy:** pricing is operator-configurable, missing prices stay unknown
   rather than zero, jobs aggregate tokens and cost across stages, and selection can
   rank by balanced, quality, cost or latency measurements with a hard quality floor.

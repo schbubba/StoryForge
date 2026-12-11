@@ -50,6 +50,7 @@ from .services.container import ServiceContainer, build_container
 from .storage.config import RuntimeConfigStore
 from .storage.database import Database
 from .storage.keys import ApiKeyStore
+from .storage.verification import IntegrationVerificationStore
 
 logger = get_logger(__name__)
 
@@ -225,6 +226,7 @@ def create_app(
     enable_database: bool | None = None,
     config_store: RuntimeConfigStore | None = None,
     api_keys: ApiKeyStore | None = None,
+    verifications: IntegrationVerificationStore | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -246,11 +248,13 @@ def create_app(
         effective = settings
         resolved_config_store = config_store
         resolved_api_keys = api_keys
+        resolved_verifications = verifications
         if enable_database and effective.database_path:
             database = Database(effective.database_path)
             database.initialize()
             resolved_config_store = RuntimeConfigStore(database)
             resolved_api_keys = ApiKeyStore(database)
+            resolved_verifications = IntegrationVerificationStore(database)
             effective, _ = load_runtime_settings(effective, resolved_config_store)
         elif enable_database:
             # An empty path deliberately keeps the service environment-only, as
@@ -303,6 +307,7 @@ def create_app(
             config_store=resolved_config_store,
             api_keys=resolved_api_keys,
             auth=auth,
+            verifications=resolved_verifications,
         )
         app.state.container = container
         logger.info(
