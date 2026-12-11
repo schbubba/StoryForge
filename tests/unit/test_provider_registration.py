@@ -471,9 +471,16 @@ def test_every_shipped_inference_definition_starts_disabled():
     assert {config.definition_id for config in configs} == {
         "anthropic",
         "colibri",
+        "deepseek",
+        "gemini",
+        "groq",
         "llamacpp",
         "lmstudio",
+        "localai",
+        "ollama",
         "openai",
+        "openrouter",
+        "together",
     }
     assert all(config.enabled is False for config in configs)
 

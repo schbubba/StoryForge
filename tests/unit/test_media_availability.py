@@ -217,6 +217,7 @@ def test_the_report_names_what_would_enable_the_hosted_engine(monkeypatch):
 def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
     monkeypatch.setitem(sys.modules, "diffusers", fake_module("diffusers"))
 
     engines, availability = media_catalog_and_availability()
@@ -230,9 +231,13 @@ def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
         "deepgram-aura-2",
         "kokoro",
         "openai-images",
+        "together-images",
     }
     assert rows["openai-images"].reason == (
         "INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY is not set"
+    )
+    assert rows["together-images"].reason == (
+        "INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY is not set"
     )
     assert rows["ace-step"].reason == "'diffusers' does not provide 'AceStepPipeline'"
     assert rows["fake-image"] == MediaEngineAvailability(
@@ -267,6 +272,7 @@ def test_the_report_lists_a_configured_rest_engine(monkeypatch):
 def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
 
     engines, availability = media_catalog_and_availability(
         include_kokoro=False, include_deepgram=False, include_ace_step=False
@@ -282,8 +288,11 @@ def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
     }
     # An excluded engine is not reported at all: neither present nor unavailable.
     # The REST definitions are not part of the include flags, so they still get
-    # one row; openai-images has no key in this test.
-    assert {row.engine_id for row in availability} == catalog_ids | {"openai-images"}
+    # one row; neither hosted image definition has a key in this test.
+    assert {row.engine_id for row in availability} == catalog_ids | {
+        "openai-images",
+        "together-images",
+    }
 
 
 def test_the_capability_report_explains_a_missing_engine(monkeypatch, caplog):

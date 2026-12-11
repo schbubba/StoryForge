@@ -1,0 +1,57 @@
+schemaVersion: 2
+kind: inference
+id: groq
+name: Groq
+description: Hosted Groq chat through the OpenAI-compatible endpoint.
+version: "1.0"
+
+adapter: openai-compatible
+protocol: sse
+
+endpoint:
+  default: https://api.groq.com/openai/v1
+  configurable: true
+
+auth:
+  schemes: [bearer]
+  fields:
+    - name: api_key
+      secret: true
+      required: true
+
+config:
+  - name: max_tokens_field
+    default: max_completion_tokens
+  - name: json_schema_supported
+    default: true
+  - name: degraded_on_503
+    default: false
+  - name: per_model_capabilities
+    default: false
+  - name: excluded_model_patterns
+    default:
+      - "*whisper*"
+      - "*tts*"
+      - "*guard*"
+
+capabilities:
+  - id: chat
+    method: POST
+    path: chat/completions
+  - id: list_models
+    method: GET
+    path: models
+  # The model list is the health probe for this contract.
+  - id: health
+    method: GET
+    path: models
+
+unsupported:
+  - feature: developer_role
+    reason: The shared contract has no developer role; use the system role.
+  - feature: streaming_tool_calls
+    reason: The service refuses stream and tools together.
+  - feature: reasoning
+    reason: The OpenAI-compatible layer returns no reasoning text.
+  - feature: model_loading
+    reason: The hosted provider owns its models; the service cannot load one.

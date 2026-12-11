@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -886,9 +887,16 @@ def test_the_shipped_definitions_load() -> None:
     assert sorted(catalog.entries) == [
         ("inference", "anthropic"),
         ("inference", "colibri"),
+        ("inference", "deepseek"),
+        ("inference", "gemini"),
+        ("inference", "groq"),
         ("inference", "llamacpp"),
         ("inference", "lmstudio"),
+        ("inference", "localai"),
+        ("inference", "ollama"),
         ("inference", "openai"),
+        ("inference", "openrouter"),
+        ("inference", "together"),
         ("media", "ace-step"),
         ("media", "deepgram-aura-2"),
         ("media", "fake-image"),
@@ -898,6 +906,7 @@ def test_the_shipped_definitions_load() -> None:
         ("media", "fake-video"),
         ("media", "kokoro"),
         ("media", "openai-images"),
+        ("media", "together-images"),
     ]
     anthropic = catalog.get("inference", "anthropic")
     colibri = catalog.get("inference", "colibri")
@@ -932,6 +941,93 @@ def test_the_shipped_definitions_load() -> None:
     assert {entry.definition.adapter for entry in catalog.entries.values()} <= set(
         KNOWN_ADAPTERS
     )
+
+
+@pytest.mark.parametrize(
+    (
+        "provider_id",
+        "endpoint",
+        "local",
+        "max_tokens_field",
+        "json_schema_supported",
+    ),
+    [
+        (
+            "gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            False,
+            "max_tokens",
+            True,
+        ),
+        (
+            "groq",
+            "https://api.groq.com/openai/v1",
+            False,
+            "max_completion_tokens",
+            True,
+        ),
+        (
+            "openrouter",
+            "https://openrouter.ai/api/v1",
+            False,
+            "max_tokens",
+            True,
+        ),
+        ("together", "https://api.together.ai/v1", False, "max_tokens", True),
+        ("deepseek", "https://api.deepseek.com", False, "max_tokens", False),
+        ("ollama", "http://127.0.0.1:11434/v1", True, "max_tokens", True),
+        ("localai", "http://127.0.0.1:8080/v1", True, "max_tokens", True),
+    ],
+)
+def test_a_new_text_provider_names_its_endpoint_and_tuning(
+    provider_id: str,
+    endpoint: str,
+    local: bool,
+    max_tokens_field: str,
+    json_schema_supported: bool,
+) -> None:
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    entry = catalog.get("inference", provider_id)
+
+    assert entry is not None
+    assert entry.definition.adapter == "openai-compatible"
+    assert entry.definition.endpoint is not None
+    assert entry.definition.endpoint.default == endpoint
+    assert entry.definition.endpoint.local is local
+    config = {field.name: field.default for field in entry.definition.config}
+    assert config["max_tokens_field"] == max_tokens_field
+    assert config["json_schema_supported"] is json_schema_supported
+
+
+@pytest.mark.parametrize(
+    ("provider_id", "model_id"),
+    [
+        ("gemini", "gemini-2.5-flash-preview-tts"),
+        ("gemini", "gemini-2.5-flash-native-audio-preview"),
+        ("groq", "whisper-large-v3"),
+        ("groq", "llama-guard-4-12b"),
+        ("together", "black-forest-labs/FLUX.1-schnell"),
+        ("together", "stabilityai/stable-diffusion-xl-base-1.0"),
+        ("together", "Wan-AI/Wan2.1-T2V-14B"),
+        ("together", "BAAI/bge-large-en-v1.5"),
+        ("together", "Salesforce/Llama-Rank-V1"),
+        ("ollama", "all-minilm"),
+        ("ollama", "bge-m3"),
+        ("localai", "stablediffusion"),
+        ("localai", "musicgen"),
+        ("localai", "piper"),
+    ],
+)
+def test_a_shipped_exclusion_hides_a_non_chat_model(
+    provider_id: str, model_id: str
+) -> None:
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    entry = catalog.get("inference", provider_id)
+
+    assert entry is not None
+    config = {field.name: field.default for field in entry.definition.config}
+    patterns = config["excluded_model_patterns"]
+    assert any(fnmatchcase(model_id, pattern) for pattern in patterns), patterns
 
 
 def test_the_published_schema_expresses_the_endpoint_rule() -> None:

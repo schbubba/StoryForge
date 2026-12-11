@@ -1,0 +1,37 @@
+schemaVersion: 2
+kind: media
+id: together-images
+name: Together image generation
+description: Image generation over the Together images API.
+version: "1.0"
+
+adapter: rest
+protocol: rest
+
+endpoint:
+  default: https://api.together.ai/v1
+
+auth:
+  schemes: [bearer]
+  fields:
+    - name: api_key
+      secret: true
+      required: true
+
+capabilities:
+  - id: generate
+    method: POST
+    path: images/generations
+    request: openai-image
+    response:
+      kind: image
+      result: "data[*].url"
+      encoding: url
+      media_type: image/jpeg
+
+media:
+  modality: image
+  model: black-forest-labs/FLUX.1-schnell
+  licence: Apache-2.0
+  execution: hosted
+  capabilities: [image, hosted, network]
