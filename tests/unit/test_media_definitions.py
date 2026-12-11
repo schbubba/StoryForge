@@ -47,7 +47,9 @@ DEFINITION = {
 }
 
 
-def test_every_shipped_engine_has_one_definition() -> None:
+def test_every_shipped_engine_has_one_definition(monkeypatch) -> None:
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
     facts = shipped_media_facts()
 
     classes = (
@@ -60,11 +62,14 @@ def test_every_shipped_engine_has_one_definition() -> None:
         AceStepMusicEngine,
         DeepgramSpeechEngine,
     )
-    assert set(facts) == {engine.engine_id for engine in classes} | {"openai-images"}
+    assert set(facts) == {engine.engine_id for engine in classes} | {
+        "openai-images",
+        "together-images",
+    }
     assert {engine.engine_id for engine in default_media_engines()} == {
         engine.engine_id for engine in classes[:5]
     }
-    assert len(facts) == 9
+    assert len(facts) == 10
 
 
 def test_a_descriptor_reads_the_definition() -> None:

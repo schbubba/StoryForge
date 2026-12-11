@@ -17,9 +17,15 @@ from inference.contracts.media import (
     MediaModality,
     MediaRequest,
 )
-from inference.integrations import AdapterSpec, load_text
+from inference.integrations import (
+    KNOWN_ADAPTERS,
+    AdapterSpec,
+    load_file,
+    load_text,
+    shipped_catalog,
+)
 from inference.main import create_app
-from inference.media.facts import MediaEngineFacts
+from inference.media.facts import MediaEngineFacts, shipped_media_facts
 from inference.media.rest import RestMediaEngine
 from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
@@ -324,6 +330,45 @@ async def test_prompt_json_sends_seed_zero() -> None:
     await _engine(handler, document=document).generate(_request(seed=0))
 
     assert seen["seed"] == 0
+
+
+async def test_the_shipped_together_images_definition() -> None:
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            seen["url"] = str(request.url)
+            seen["body"] = json.loads(request.content)
+            return httpx.Response(
+                200,
+                json={"data": [{"url": "https://93.184.216.34/a.jpg"}]},
+            )
+        return httpx.Response(200, content=b"\xff\xd8\xff\xe0jpeg")
+
+    definition = load_file(
+        shipped_catalog() / "media" / "together-images" / "integration.yaml",
+        adapters=KNOWN_ADAPTERS,
+    ).definition
+    facts = shipped_media_facts()["together-images"]
+    engine = RestMediaEngine(
+        facts,
+        definition,
+        api_key="test",
+        transport=httpx.MockTransport(handler),
+    )
+
+    artifacts = await engine.generate(_request())
+
+    assert seen["url"] == "https://api.together.ai/v1/images/generations"
+    assert seen["body"] == {
+        "model": "black-forest-labs/FLUX.1-schnell",
+        "prompt": "A lighthouse at dusk",
+        "n": 1,
+    }
+    assert len(artifacts) == 1
+    assert artifacts[0].media_type == "image/jpeg"
+    assert artifacts[0].file_name == "together-images.jpg"
+    assert base64.b64decode(artifacts[0].content_base64) == b"\xff\xd8\xff\xe0jpeg"
 
 
 async def test_a_none_scheme_sends_no_key() -> None:

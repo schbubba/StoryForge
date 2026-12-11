@@ -1,0 +1,59 @@
+schemaVersion: 2
+kind: inference
+id: localai
+name: LocalAI
+description: Local LocalAI server through its OpenAI-compatible endpoint.
+version: "1.0"
+
+adapter: openai-compatible
+protocol: sse
+
+endpoint:
+  default: http://127.0.0.1:8080/v1
+  configurable: true
+  local: true
+
+auth:
+  schemes: [none]
+
+config:
+  - name: max_tokens_field
+    default: max_tokens
+  - name: json_schema_supported
+    default: true
+  - name: degraded_on_503
+    default: false
+  - name: per_model_capabilities
+    default: false
+  - name: excluded_model_patterns
+    default:
+      - "*embed*"
+      - "*rerank*"
+      - "*tts*"
+      - "*whisper*"
+      - "*image*"
+      - "*diffusion*"
+      - "*music*"
+      - "*piper*"
+
+capabilities:
+  - id: chat
+    method: POST
+    path: chat/completions
+  - id: list_models
+    method: GET
+    path: models
+  # The model list is the health probe for this contract.
+  - id: health
+    method: GET
+    path: models
+
+unsupported:
+  - feature: developer_role
+    reason: The shared contract has no developer role; use the system role.
+  - feature: streaming_tool_calls
+    reason: The service refuses stream and tools together.
+  - feature: reasoning
+    reason: The OpenAI-compatible layer returns no reasoning text.
+  - feature: model_loading
+    reason: LocalAI owns its models; the service cannot load or unload one.

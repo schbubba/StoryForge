@@ -13,10 +13,10 @@ production state, story/character data, episode management or workflow orchestra
 model discovery, capability advertisement and model selection, endpoint
 verification with a gated enablement, pricing and cost reporting, scoped API keys
 and media generation. The automated test suite needs no GPU and no inference
-engine. Colibri, OpenAI,
-LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter; Anthropic has
-its own Messages API adapter; Colibri's engine facts live in its settings group,
-not in a second adapter. Colibri
+engine. Colibri, OpenAI, Gemini, Groq, OpenRouter, Together, DeepSeek, Ollama,
+LocalAI, LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter;
+Anthropic has its own Messages API adapter; Colibri's engine facts live in its
+settings group, not in a second adapter. Colibri
 and the shared adapter have been exercised against live servers (LM Studio for the
 hosted shape), and the automated suite uses stub transports with no key or network.
 See [Live engine validation](#live-engine-validation).
