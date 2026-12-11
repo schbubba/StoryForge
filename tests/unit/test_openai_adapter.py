@@ -529,6 +529,25 @@ async def test_streaming_a_filtered_reply_ends_with_its_reason():
 
 
 @pytest.mark.asyncio
+async def test_streaming_without_done_is_an_error():
+    body = (
+        'data: {"choices":[{"delta":{"content":"Par"}}]}\n\n'
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+    )
+    provider = _provider(
+        _serving(
+            lambda request: httpx.Response(
+                200, text=body, headers={"content-type": "text/event-stream"}
+            )
+        )
+    )
+    model = await _model(provider)
+
+    with pytest.raises(ProviderProtocolError):
+        _ = [chunk async for chunk in provider.stream(_request(), model)]
+
+
+@pytest.mark.asyncio
 async def test_streaming_surfaces_an_error_frame():
     body = 'data: {"error": {"message": "engine exploded", "code": "server_error"}}\n\n'
     provider = _provider(

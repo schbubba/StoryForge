@@ -77,6 +77,34 @@ async def test_unsupported_capability_is_rejected_before_the_provider_runs():
     assert excinfo.value.details["missing"] == [Capability.STRUCTURED_OUTPUT.value]
 
 
+class NoFinishProvider(MockProvider):
+    """A provider whose stream closes after its deltas, with no finish frame."""
+
+    async def stream(self, request, model):
+        async for chunk in super().stream(request, model):
+            if chunk.finish_reason is None:
+                yield chunk
+
+
+@pytest.mark.asyncio
+async def test_a_stream_without_a_finish_reason_is_an_error():
+    container = await _container(NoFinishProvider())
+
+    events = [event async for event in container.inference.stream(_request())]
+
+    assert events[-1].type is StreamEventType.ERROR
+    assert events[-1].error.code == "provider_protocol_error"
+    assert all(event.type is not StreamEventType.DONE for event in events)
+    assert container.metrics.counter(
+        "inference_requests_total",
+        {"provider": "mock", "operation": "stream", "outcome": "error"},
+    ) == 1
+    assert container.metrics.counter(
+        "inference_requests_total",
+        {"provider": "mock", "operation": "stream", "outcome": "success"},
+    ) == 0
+
+
 @pytest.mark.asyncio
 async def test_streaming_requires_streaming_capability():
     container = await _container(
