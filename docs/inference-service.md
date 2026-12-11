@@ -451,6 +451,14 @@ whose address is not loopback are refused with `403 forbidden`, so a launcher th
 binds wide by accident is not silently exposed. Loopback keeps the anonymous
 default.
 
+While authentication is off, a request must also send a `Host` header that names
+this machine (`127.0.0.1`, `[::1]` or `localhost`, with any port); any other name
+is refused with `400 invalid_host`. A browser keeps sending the attacker's name
+when DNS rebinding points it at `127.0.0.1`, so this check keeps such a page out
+of the anonymous admin API. The rule applies to every authentication-off request.
+With authentication on, the key gate protects every sensitive route except the
+public `/v1/health` probe, and a TLS proxy may present its own name.
+
 With `INFERENCE_AUTH_ENABLED=true` and an empty key table,
 set `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) for the first start.
 The token is stored with PBKDF2-HMAC-SHA256 and a per-record salt, so a copied

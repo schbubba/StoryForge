@@ -6,7 +6,6 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.routing import APIRoute
-from fastapi.testclient import TestClient
 
 from inference.configuration.runtime import (
     CONFIG_DOCUMENT_VERSION,
@@ -17,7 +16,12 @@ from inference.configuration.runtime import (
 )
 from inference.configuration.settings import ColibriSettings, ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
-from inference.main import _is_loopback_bind, _is_loopback_peer, create_app
+from inference.main import (
+    _host_header_is_loopback,
+    _is_loopback_bind,
+    _is_loopback_peer,
+    create_app,
+)
 from inference.storage.config import REDACTED_SECRET, RuntimeConfigStore
 from inference.storage.database import Database
 from inference.storage.keys import (
@@ -27,6 +31,7 @@ from inference.storage.keys import (
     key_id_for_hash,
 )
 from tests.mocks.providers import MockProvider
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 
@@ -406,6 +411,93 @@ async def test_a_remote_client_is_refused_while_authentication_is_off():
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "forbidden"
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_host_header_is_refused_for_a_loopback_peer():
+    # DNS rebinding makes the browser a loopback peer; the Host it keeps sending
+    # is the attacker's name, so that name is what has to be refused.
+    app = create_app(make_settings(), [MockProvider()], enable_database=False)
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 4321))
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/v1/providers", headers={"host": "attacker.example:8080"}
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_host"
+
+
+@pytest.mark.asyncio
+async def test_a_loopback_host_header_is_accepted_in_its_forms():
+    app = create_app(make_settings(), [MockProvider()], enable_database=False)
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 4321))
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            statuses = [
+                (
+                    await client.get("/v1/providers", headers={"host": host})
+                ).status_code
+                for host in (
+                    "127.0.0.1:8080",
+                    "localhost:8080",
+                    "[::1]:8080",
+                    "localhost.",
+                )
+            ]
+
+    assert statuses == [200, 200, 200, 200]
+
+
+@pytest.mark.asyncio
+async def test_an_authenticated_service_keeps_a_proxy_host_working(tmp_path):
+    # With authentication on, the key gate protects every sensitive route, and a
+    # TLS proxy may present its own name. The Host rule stays with auth off.
+    settings = _secure_settings(tmp_path, auth_bootstrap_token="bootstrap-token-1234")
+    app = create_app(settings, [MockProvider()], enable_database=True)
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 4321))
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            response = await client.get(
+                "/v1/providers", headers={"host": "proxy.example"}
+            )
+
+    assert response.status_code == 401
+
+
+def test_a_host_header_is_local_only_for_a_loopback_name():
+    assert _host_header_is_loopback("127.0.0.1:8080") is True
+    assert _host_header_is_loopback("localhost") is True
+    assert _host_header_is_loopback("[::1]:9") is True
+    assert _host_header_is_loopback("localhost.") is True
+    assert _host_header_is_loopback("attacker.example:8080") is False
+    assert _host_header_is_loopback("127.0.0.1.attacker.example") is False
+    assert _host_header_is_loopback("user@127.0.0.1") is False
+    assert _host_header_is_loopback("127.0.0.1/anything") is False
+    assert _host_header_is_loopback("127.0.0.1:abc") is False
+    assert _host_header_is_loopback("127.0.0.1:999999") is False
+    assert _host_header_is_loopback("127.0.0.1:") is False
+    assert _host_header_is_loopback("") is False
+    assert _host_header_is_loopback(None) is False
+
+
+def test_the_host_rule_does_not_depend_on_the_peer_address():
+    # A proxy can rewrite the peer address, so a foreign Host is refused even
+    # when the transport reports a name rather than an IP.
+    app = create_app(make_settings(), [MockProvider()], enable_database=False)
+
+    with TestClient(app, base_url="http://attacker.example") as client:
+        response = client.get("/v1/providers")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_host"
 
 
 def test_a_bind_is_only_local_when_it_is_proven_loopback():

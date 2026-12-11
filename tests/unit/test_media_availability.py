@@ -7,7 +7,6 @@ import sys
 import types
 
 import pytest
-from fastapi.testclient import TestClient
 
 from inference.contracts.responses import MediaEngineAvailability
 from inference.main import create_app
@@ -18,6 +17,7 @@ from inference.media import (
     media_catalog_and_availability,
 )
 from inference.media.availability import optional_engine_available, optional_engine_reason
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 LOGGER = "inference.media.availability"

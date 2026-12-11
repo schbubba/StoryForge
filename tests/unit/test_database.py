@@ -14,12 +14,12 @@ import stat
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from inference.main import create_app
 from inference.storage import database as database_module
 from inference.storage.database import Database
 from tests.mocks.providers import MockProvider
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 POSIX_ONLY = pytest.mark.skipif(

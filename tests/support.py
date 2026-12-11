@@ -16,6 +16,18 @@ from inference.main import create_app
 from inference.providers.base import InferenceProvider
 
 
+class LoopbackTestClient(TestClient):
+    """A test client whose default ``Host`` is a loopback name.
+
+    The service refuses a foreign ``Host`` while authentication is off. A test
+    client must present the same name a real local client would.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        kwargs.setdefault("base_url", "http://127.0.0.1")
+        super().__init__(*args, **kwargs)
+
+
 def _shipped_routes(name: str) -> Routes:
     """The routes a shipped definition declares, read from the file itself."""
     path = shipped_catalog() / "inference" / name / "integration.yaml"
@@ -45,8 +57,10 @@ def make_app(providers: Sequence[InferenceProvider], **overrides):
     return create_app(make_settings(**overrides), providers)
 
 
-def make_client(providers: Sequence[InferenceProvider], **overrides) -> TestClient:
-    return TestClient(make_app(providers, **overrides))
+def make_client(
+    providers: Sequence[InferenceProvider], **overrides
+) -> LoopbackTestClient:
+    return LoopbackTestClient(make_app(providers, **overrides))
 
 
 @contextmanager

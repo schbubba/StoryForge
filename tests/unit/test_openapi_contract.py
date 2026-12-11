@@ -10,8 +10,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from inference.contracts.models import (
     MAX_IDENTIFIER_CHARS,
     MAX_MESSAGE_CHARS,
@@ -19,6 +17,7 @@ from inference.contracts.models import (
 )
 from inference.contracts.version import CONTRACT_VERSION
 from inference.main import create_app
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_app
 
 ARTIFACT = Path(__file__).resolve().parents[2] / "openapi.json"

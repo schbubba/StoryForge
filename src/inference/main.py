@@ -12,6 +12,7 @@ import re
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -206,6 +207,32 @@ def _is_loopback_peer(host: str | None) -> bool:
     return _is_loopback_address(host)
 
 
+def _host_header_is_loopback(value: str | None) -> bool:
+    """True when a ``Host`` header names this machine.
+
+    The port is not compared. A browser cannot forge the host name, so the name
+    is the part that blocks DNS rebinding, and the service may listen on any
+    port. A missing or malformed header is refused.
+    """
+    if not value:
+        return False
+    # A Host header is an authority only. Userinfo, a path or a query is not a
+    # name, and urlsplit would otherwise read past the userinfo to the host.
+    if "@" in value or value.endswith(":") or any(
+        character in value for character in "/?#"
+    ):
+        return False
+    try:
+        parsed = urlsplit(f"//{value}")
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return False
+    if not hostname or (port is not None and not 1 <= port <= 65535):
+        return False
+    return hostname.lower().rstrip(".") in _LOOPBACK_HOSTS
+
+
 def _safe_validation_errors(exc: RequestValidationError) -> list[dict[str, object]]:
     """Keep validation locations and reasons, but never the submitted value."""
     return [
@@ -385,6 +412,24 @@ def create_app(
                             "The inference service accepts non-loopback requests "
                             "only with authentication enabled"
                         ),
+                    )
+                ),
+            )
+        # A loopback peer is not enough while authentication is off: a page on
+        # the internet can resolve its own name to 127.0.0.1 (DNS rebinding) and
+        # then reach this service as a same-origin request. The browser keeps
+        # sending its own name in Host, so refuse any Host that is not this
+        # machine. The rule applies to every peer: a proxy can rewrite the peer
+        # address, so it cannot be the thing the decision rests on.
+        if not current.auth_enabled and not _host_header_is_loopback(
+            request.headers.get("host")
+        ):
+            return JSONResponse(
+                status_code=400,
+                content=_error_body(
+                    ErrorDetail(
+                        code="invalid_host",
+                        message="The Host header is not a loopback name",
                     )
                 ),
             )

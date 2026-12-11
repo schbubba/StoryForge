@@ -10,7 +10,6 @@ import asyncio
 import base64
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from inference.contracts.exceptions import (
@@ -39,6 +38,7 @@ from inference.media import (
 )
 from inference.services.admission import AdmissionController
 from tests.mocks.media import BlockingImageEngine
+from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 HASH = "a" * 64
