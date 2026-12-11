@@ -15,7 +15,7 @@ from types import MappingProxyType
 
 from pydantic import BaseModel
 
-from ..configuration.settings import OpenAISettings
+from ..configuration.settings import AnthropicSettings, OpenAISettings
 from .loader import AdapterSpec
 from .routes import HTTP_ROUTES
 
@@ -30,6 +30,14 @@ KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
             protocols=frozenset({"sse"}),
             routes=HTTP_ROUTES,
             settings_group=OpenAISettings,
+        ),
+        # Anthropic's Messages API. Its own adapter keeps the system prompt,
+        # content blocks and tool traffic that this contract shapes differently.
+        "anthropic": AdapterSpec(
+            kind="inference",
+            protocols=frozenset({"sse"}),
+            routes=HTTP_ROUTES,
+            settings_group=AnthropicSettings,
         ),
         # Media engines run in this process. The definition describes the
         # engine; the pipeline stays in ``inference.media``.

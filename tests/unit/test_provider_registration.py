@@ -469,6 +469,7 @@ def test_every_shipped_inference_definition_starts_disabled():
     )
 
     assert {config.definition_id for config in configs} == {
+        "anthropic",
         "colibri",
         "llamacpp",
         "lmstudio",

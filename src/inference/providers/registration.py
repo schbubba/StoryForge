@@ -28,6 +28,7 @@ from ..configuration.settings import (
     DEFINITION_TUNING_FIELDS,
     INTEGRATION_ENV_PREFIX,
     INTEGRATION_PATH_ENV,
+    AnthropicSettings,
     IntegrationOverride,
     OpenAISettings,
     ServiceSettings,
@@ -45,6 +46,8 @@ from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from ..integrations.settings_groups import SETTINGS_GROUPS
 from ..monitoring.logging import get_logger
+from .anthropic import AnthropicProvider
+from .anthropic.client import probe_headers as anthropic_probe_headers
 from .base import InferenceProvider
 from .openai_compatible import OpenAICompatibleProvider
 
@@ -71,6 +74,19 @@ class ProviderConfig:
 
 
 AdapterFactory = Callable[[ProviderConfig, ServiceSettings], InferenceProvider | None]
+
+
+def _settings_model(definition: IntegrationDefinition) -> type[BaseModel]:
+    """The settings model that owns this definition's tuning.
+
+    A named settings group owns its values. A group-less definition is owned by
+    the model its adapter registered, so a new adapter gets its own fields
+    without adding a section to the runtime-configuration document.
+    """
+    name = definition.legacySettings
+    if name is not None:
+        return SETTINGS_GROUPS[name]
+    return ADAPTER_SETTINGS.get(definition.adapter, OpenAISettings)
 
 
 def _secret(value: str | None) -> SecretStr | None:
@@ -508,8 +524,7 @@ def _check_config_names(definition: IntegrationDefinition) -> None:
     """
     if definition.adapter not in ADAPTER_SETTINGS:
         return
-    name = definition.legacySettings
-    model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
+    model = _settings_model(definition)
     for index, entry in enumerate(definition.config):
         if entry.name in model.model_fields:
             continue
@@ -534,8 +549,7 @@ def _check_definition_tuning(
     """
     if config.resolved is None or definition.adapter not in ADAPTER_SETTINGS:
         return None
-    name = definition.legacySettings
-    model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
+    model = _settings_model(definition)
     try:
         merged = model(_env_file=None, **_tuning_values(config, definition, settings, model))
     except ValidationError as exc:
@@ -637,8 +651,7 @@ def build_openai_compatible(
     reports it as unconfigured instead of vanishing from the catalogue.
     """
     definition = config.resolved.definition if config.resolved is not None else None
-    name = definition.legacySettings if definition is not None else None
-    model = SETTINGS_GROUPS.get(name, OpenAISettings) if name else OpenAISettings
+    model = _settings_model(definition) if definition is not None else OpenAISettings
     # A config from the resolver always carries its merged tuning. A caller
     # that builds one by hand gets the environment model, with no second merge.
     settings_values = config.tuning if config.tuning is not None else model(_env_file=None)
@@ -658,6 +671,35 @@ def build_openai_compatible(
     )
 
 
+def build_anthropic(
+    config: ProviderConfig, settings: ServiceSettings
+) -> InferenceProvider:
+    """Build the Messages API provider.
+
+    The definition supplies the tuning; the endpoint and the key come from the
+    runtime configuration and the environment, as for every other definition.
+    """
+    values = (
+        config.tuning
+        if config.tuning is not None
+        else AnthropicSettings(_env_file=None)
+    )
+    values = values.model_copy(
+        update={
+            "enabled": True,
+            "base_url": config.base_url,
+            "api_key": _api_key(config),
+            "display_name": config.display_name,
+            "locality": config.locality,
+        }
+    )
+    return AnthropicProvider(
+        values,
+        provider_id=config.definition_id,
+        routes=_routes(config),
+    )
+
+
 @dataclass(frozen=True)
 class AdapterRegistration:
     """One adapter: the metadata the loader checks and the code that builds it.
@@ -668,6 +710,9 @@ class AdapterRegistration:
 
     spec: AdapterSpec
     factory: AdapterFactory
+    #: The headers an endpoint test sends, when the adapter does not use a
+    #: bearer token. None keeps the shared client's bearer behaviour.
+    probe_headers: Callable[[str | None], Mapping[str, str]] | None = None
 
 
 #: Adapter id -> its registration. A new definition that names one of these
@@ -677,6 +722,11 @@ ADAPTER_REGISTRY: Mapping[str, AdapterRegistration] = MappingProxyType(
         "openai-compatible": AdapterRegistration(
             spec=KNOWN_ADAPTERS["openai-compatible"],
             factory=build_openai_compatible,
+        ),
+        "anthropic": AdapterRegistration(
+            spec=KNOWN_ADAPTERS["anthropic"],
+            factory=build_anthropic,
+            probe_headers=anthropic_probe_headers,
         ),
     }
 )

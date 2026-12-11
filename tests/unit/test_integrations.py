@@ -323,11 +323,11 @@ def test_an_unknown_capability_field_names_the_nested_field() -> None:
 
 def test_an_unknown_adapter_is_rejected() -> None:
     document = copy.deepcopy(INFERENCE)
-    document["adapter"] = "anthropic"
+    document["adapter"] = "cohere"
 
     _rejects(
         document,
-        "adapter: unknown adapter 'anthropic'",
+        "adapter: unknown adapter 'cohere'",
         "registered: colibri, in-process, media-rest, openai-compatible",
     )
 
@@ -839,6 +839,7 @@ def test_the_shipped_definitions_load() -> None:
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     assert sorted(catalog.entries) == [
+        ("inference", "anthropic"),
         ("inference", "colibri"),
         ("inference", "llamacpp"),
         ("inference", "lmstudio"),
@@ -852,16 +853,21 @@ def test_the_shipped_definitions_load() -> None:
         ("media", "fake-video"),
         ("media", "kokoro"),
     ]
+    anthropic = catalog.get("inference", "anthropic")
     colibri = catalog.get("inference", "colibri")
     llamacpp = catalog.get("inference", "llamacpp")
     lmstudio = catalog.get("inference", "lmstudio")
     openai = catalog.get("inference", "openai")
     assert (
-        colibri is not None
+        anthropic is not None
+        and colibri is not None
         and llamacpp is not None
         and lmstudio is not None
         and openai is not None
     )
+    assert anthropic.definition.adapter == "anthropic"
+    assert anthropic.definition.endpoint is not None
+    assert anthropic.definition.endpoint.default == "https://api.anthropic.com"
     assert openai.definition.adapter == "openai-compatible"
     assert llamacpp.definition.adapter == "openai-compatible"
     assert llamacpp.definition.endpoint is not None

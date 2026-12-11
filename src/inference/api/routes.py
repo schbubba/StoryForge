@@ -55,6 +55,7 @@ from ..services.provider_verification import (
     effective_endpoint,
     endpoint_state,
     health_route,
+    probe_headers,
     probe_timeouts,
     provider_api_key,
     routes_for,
@@ -801,7 +802,9 @@ async def verify_integration(
     method, path = health_route(definition)
     check = await check_endpoint(
         base_url=base_url,
-        api_key=api_key,
+        # The adapter's own headers, so a definition is tested the way its
+        # adapter sends: a bearer token for most, a key header for Anthropic.
+        headers=probe_headers(definition, api_key),
         routes=routes_for(definition),
         provider_id=definition.id,
         provider_name=definition.name,
