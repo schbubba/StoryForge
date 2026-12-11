@@ -350,6 +350,14 @@ with no provider, and startup does not contact, probe, discover models for, or
 validate credentials of a disabled provider. Disabling a provider keeps its
 definition and the operator's values; enabling it again uses them unchanged.
 
+A stored key is sent only to the origin the provider is configured for: a test
+of a different scheme, host or port receives no key. A move that keeps the key
+needs a pass that used it. To move a keyed provider, disable it first, then
+remove or replace the key in the same update as the move; an environment-only
+key must be unset and the service restarted instead. Then test the new endpoint,
+set the new key if needed, restart for an environment-only key, test again, and
+enable the provider.
+
 Registration applies `required` to auth and config fields alike and refuses an
 enabled definition whose required field has no value, naming the definition, the
 field and the API-key variable to set when the missing field is the credential. Section 3 of

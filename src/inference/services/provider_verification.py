@@ -111,9 +111,25 @@ def probe_headers(
     return {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
 
-def same_host(left: str, right: str) -> bool:
-    """Whether two endpoints name the same host, ignoring the port and path."""
-    return (urlsplit(left).hostname or "") == (urlsplit(right).hostname or "")
+def _origin(value: str) -> tuple[str, str, int] | None:
+    """The scheme, host and port of one endpoint, with the default port filled in."""
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    return (
+        scheme,
+        (parsed.hostname or "").lower(),
+        port if port is not None else (443 if scheme == "https" else 80),
+    )
+
+
+def same_origin(left: str, right: str) -> bool:
+    """Whether two endpoints name the same scheme, host and port."""
+    left_origin = _origin(left)
+    return left_origin is not None and left_origin == _origin(right)
 
 
 def probe_timeouts(
@@ -163,5 +179,5 @@ __all__ = [
     "probe_timeouts",
     "provider_api_key",
     "routes_for",
-    "same_host",
+    "same_origin",
 ]

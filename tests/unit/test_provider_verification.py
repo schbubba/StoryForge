@@ -2,8 +2,9 @@
 
 The Python service owns the test: it sends the health route the definition
 declares, with the credentials the adapter would send, and records a 200. The
-admin API refuses to enable a definition whose endpoint has not passed, and a
-later endpoint change makes an older pass stop matching.
+admin API refuses to enable a definition whose endpoint has not passed, and it
+refuses to move a keyed definition unless a pass used that key. A later endpoint
+change makes an older pass stop matching.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from inference.integrations import (
 )
 from inference.main import create_app
 from inference.providers.registration import resolve_provider_configs
-from inference.services.provider_verification import endpoint_state
+from inference.services.provider_verification import endpoint_state, same_origin
 from inference.storage.config import RuntimeConfigStore
 from inference.storage.database import Database
 from inference.storage.keys import ApiKeyStore, ApiScope
@@ -112,6 +113,17 @@ def _client(
         verifications=verifications,
     )
     return TestClient(app), token, config, verifications
+
+
+def test_same_origin_compares_scheme_host_and_port():
+    assert same_origin(
+        "https://api.example.com/v1", "https://API.example.com:443/models"
+    )
+    assert not same_origin("https://api.example.com/v1", "http://api.example.com/v1")
+    assert not same_origin(
+        "http://127.0.0.1:1234/v1", "http://127.0.0.1:5678/v1"
+    )
+    assert not same_origin("http://127.0.0.1:bad/v1", "http://127.0.0.1/v1")
 
 
 def test_a_200_on_the_declared_health_route_is_recorded(tmp_path):
@@ -312,9 +324,29 @@ def test_an_unknown_or_unsaveable_endpoint_is_refused(tmp_path):
     assert bad_url.json()["error"]["code"] == "invalid_request"
 
 
-def test_the_stored_key_reaches_the_configured_host(tmp_path, monkeypatch):
+def test_the_stored_key_reaches_the_configured_origin(tmp_path, monkeypatch):
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY", "super-secret")
-    client, token, _, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, auth):
+        client, token, _, _ = _client(
+            tmp_path, integration_endpoints={"lmstudio": base_url}
+        )
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+            )
+
+    assert response.status_code == 200
+    assert auth == ["Bearer super-secret"]
+
+
+def test_a_candidate_on_another_port_receives_no_stored_key(tmp_path, monkeypatch):
+    """A different port is a different origin, so the stored key stays home."""
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY", "super-secret")
+    client, token, _, _ = _client(
+        tmp_path,
+        integration_endpoints={"lmstudio": f"http://127.0.0.1:{_free_port()}/v1"},
+    )
     with _stub_endpoint(200) as (base_url, _, auth):
         with client:
             response = client.post(
@@ -324,7 +356,123 @@ def test_the_stored_key_reaches_the_configured_host(tmp_path, monkeypatch):
             )
 
     assert response.status_code == 200
-    assert auth == ["Bearer super-secret"]
+    assert auth == [None]
+
+
+def test_a_keyed_provider_cannot_move_after_a_keyless_verification(
+    tmp_path, monkeypatch, caplog
+):
+    """The save-then-verify path must not move a key to the tested candidate."""
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY", "super-secret")
+    client, token, config, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, auth):
+        with client:
+            tested = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+            moved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+
+    assert tested.status_code == 200
+    assert auth == [None]
+    assert moved.status_code == 400
+    assert moved.json()["error"]["code"] == "invalid_request"
+    assert "stored credential" in caplog.text
+    assert (
+        config.load().get("integration_endpoints", {}).get("lmstudio") is None
+    )
+
+
+def test_clearing_the_key_allows_a_move_and_a_new_key_is_used_at_the_new_origin(
+    tmp_path,
+):
+    """The supported move: remove the old key, move, then set the new key."""
+    with _stub_endpoint(200) as (target, _, auth):
+        client, token, config, _ = _client(
+            tmp_path,
+            colibri=ColibriSettings(
+                _env_file=None,
+                base_url="http://127.0.0.1:1234/v1",
+                api_key="old-key",
+            ),
+        )
+        with client:
+            refused = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"base_url": target}},
+            )
+            cleared = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"api_key": None}},
+            )
+            moved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"base_url": target}},
+            )
+            keyed = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"api_key": "new-key"}},
+            )
+            tested = client.post(
+                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+            )
+
+    assert refused.status_code == 400
+    assert cleared.status_code == 200
+    assert moved.status_code == 200
+    assert keyed.status_code == 200
+    assert tested.status_code == 200
+    assert auth == ["Bearer new-key"]
+    assert config.load()["colibri"]["base_url"] == target
+
+
+def test_enabling_a_keyed_provider_needs_a_credential_bearing_pass(tmp_path, caplog):
+    """A pass that never sent the key cannot turn a keyed provider on."""
+    with _stub_endpoint(200) as (target, _, auth):
+        client, token, _, verifications = _client(
+            tmp_path,
+            colibri=ColibriSettings(
+                _env_file=None,
+                base_url=target,
+                api_key="secret",
+            ),
+        )
+        verifications.record(
+            "colibri",
+            base_url=target,
+            health_method="GET",
+            health_path="health",
+            credential_sent=False,
+        )
+        with client:
+            refused = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"enabled": True}},
+            )
+            tested = client.post(
+                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+            )
+            enabled = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"enabled": True}},
+            )
+
+    assert refused.status_code == 400
+    assert "stored credential" in caplog.text
+    assert tested.status_code == 200
+    assert enabled.status_code == 200
+    assert auth == ["Bearer secret"]
 
 
 def test_a_candidate_on_another_host_receives_no_stored_key(tmp_path, monkeypatch):

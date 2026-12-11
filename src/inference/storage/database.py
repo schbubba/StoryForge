@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _POSIX = os.name != "nt"
 
@@ -59,9 +59,27 @@ CREATE TABLE IF NOT EXISTS integration_verification (
     base_url TEXT NOT NULL,
     health_method TEXT NOT NULL,
     health_path TEXT NOT NULL,
-    verified_at TEXT NOT NULL
+    verified_at TEXT NOT NULL,
+    credential_sent INTEGER NOT NULL DEFAULT 0
 );
 """
+
+
+def _migrate_schema(connection: sqlite3.Connection, current: int) -> None:
+    """Bring an older database to the current schema."""
+    if current >= 2:
+        return
+    columns = {
+        row[1]
+        for row in connection.execute("PRAGMA table_info(integration_verification)")
+    }
+    if "credential_sent" not in columns:
+        # A record written before this column existed did not track whether the
+        # test used the credential, so it must not authorize a keyed move.
+        connection.execute(
+            "ALTER TABLE integration_verification "
+            "ADD COLUMN credential_sent INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 class Database:
@@ -89,6 +107,8 @@ class Database:
                     f"database schema version {current} is newer than this service "
                     f"supports ({SCHEMA_VERSION})"
                 )
+            if current < SCHEMA_VERSION:
+                _migrate_schema(connection, current)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
         self._restrict_permissions(strict=True)
