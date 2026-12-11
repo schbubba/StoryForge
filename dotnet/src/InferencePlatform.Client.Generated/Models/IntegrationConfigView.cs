@@ -8,7 +8,7 @@ using System;
 namespace InferencePlatform.Generated.Models
 {
     /// <summary>
-    /// One definition&apos;s resolved settings, as the environment supplied them.Read-only: these values come from the environment and the definition, so aPUT cannot change them. A key value is never included, only whether one is set.
+    /// One definition&apos;s settings as a restart will read them.The endpoint follows the runtime document, so a PUT can move it. The rest -the adapter, display name and locality - comes from the definition or thelegacy settings group. A key value is never included, only whether one is set.
     /// </summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class IntegrationConfigView : IParsable
@@ -49,14 +49,30 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The enabled property</summary>
         public bool? Enabled { get; set; }
+        /// <summary>The endpoint_configurable property</summary>
+        public bool? EndpointConfigurable { get; set; }
+        /// <summary>The health_route property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? HealthRoute { get; set; }
+#nullable restore
+#else
+        public string HealthRoute { get; set; }
+#endif
         /// <summary>Where a provider runs. Never inferred from a URL.</summary>
         public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
+        /// <summary>The verified property</summary>
+        public bool? Verified { get; set; }
+        /// <summary>The verified_at property</summary>
+        public DateTimeOffset? VerifiedAt { get; set; }
         /// <summary>
         /// Instantiates a new <see cref="global::InferencePlatform.Generated.Models.IntegrationConfigView"/> and sets the default values.
         /// </summary>
         public IntegrationConfigView()
         {
             ApiKeySet = false;
+            EndpointConfigurable = false;
+            Verified = false;
         }
         /// <summary>
         /// Creates a new instance of the appropriate class based on discriminator value
@@ -82,7 +98,11 @@ namespace InferencePlatform.Generated.Models
                 { "definition_id", n => { DefinitionId = n.GetStringValue(); } },
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
                 { "enabled", n => { Enabled = n.GetBoolValue(); } },
+                { "endpoint_configurable", n => { EndpointConfigurable = n.GetBoolValue(); } },
+                { "health_route", n => { HealthRoute = n.GetStringValue(); } },
                 { "locality", n => { Locality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
+                { "verified", n => { Verified = n.GetBoolValue(); } },
+                { "verified_at", n => { VerifiedAt = n.GetDateTimeOffsetValue(); } },
             };
         }
         /// <summary>
@@ -98,7 +118,11 @@ namespace InferencePlatform.Generated.Models
             writer.WriteStringValue("definition_id", DefinitionId);
             writer.WriteStringValue("display_name", DisplayName);
             writer.WriteBoolValue("enabled", Enabled);
+            writer.WriteBoolValue("endpoint_configurable", EndpointConfigurable);
+            writer.WriteStringValue("health_route", HealthRoute);
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("locality", Locality);
+            writer.WriteBoolValue("verified", Verified);
+            writer.WriteDateTimeOffsetValue("verified_at", VerifiedAt);
         }
     }
 }

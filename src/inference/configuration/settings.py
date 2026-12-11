@@ -193,6 +193,19 @@ def is_loopback_host(host: str | None) -> bool:
         return False
 
 
+def normalise_endpoint(value: str) -> str:
+    """Trim and check one base URL, raising ``ValueError`` with the reason."""
+    value = value.strip().rstrip("/")
+    parsed = urlsplit(value)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("base_url must start with http:// or https://")
+    if not parsed.hostname or "@" in parsed.netloc:
+        raise ValueError("base_url must be an absolute URL with a host")
+    if parsed.scheme == "http" and not is_loopback_host(parsed.hostname):
+        raise ValueError("base_url must use https unless the host is loopback")
+    return value
+
+
 #: Settings the definition's ``config`` must supply. The adapter reads them as
 #: plain values, so an enabled definition that leaves one unset is refused at
 #: startup. The marker lives here, next to the fields that own it.
@@ -280,15 +293,7 @@ class OpenAISettings(BaseSettings):
     def _validate_url(cls, value: str | None) -> str | None:
         if value is None or not value.strip():
             return None
-        value = value.strip().rstrip("/")
-        parsed = urlsplit(value)
-        if parsed.scheme not in ("http", "https"):
-            raise ValueError("base_url must start with http:// or https://")
-        if not parsed.hostname or "@" in parsed.netloc:
-            raise ValueError("base_url must be an absolute URL with a host")
-        if parsed.scheme == "http" and not is_loopback_host(parsed.hostname):
-            raise ValueError("base_url must use https unless the host is loopback")
-        return value
+        return normalise_endpoint(value)
 
     @field_validator("api_key")
     @classmethod
@@ -512,6 +517,16 @@ class ServiceSettings(BaseSettings):
     #: turn a provider on or off. An id without an entry falls back to the
     #: legacy settings group (when one exists) and then to the definition.
     providers: dict[str, bool] = Field(default_factory=dict)
+
+    #: Per-definition endpoint, managed through the runtime configuration:
+    #: definition id -> the operator's base URL. Unset means the definition's
+    #: endpoint, or the base URL the named settings group holds.
+    integration_endpoints: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("integration_endpoints")
+    @classmethod
+    def _validate_endpoints(cls, value: dict[str, str]) -> dict[str, str]:
+        return {name: normalise_endpoint(url) for name, url in value.items()}
 
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)

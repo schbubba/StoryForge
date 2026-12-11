@@ -78,6 +78,9 @@ class RuntimeConfig(InferenceBaseModel):
     #: Definition id -> enabled. The supported way to turn a provider on or off;
     #: an id without an entry falls back to its settings group and definition.
     providers: dict[str, bool] = Field(default_factory=dict)
+    #: Definition id -> the endpoint the operator chose. Unset means the
+    #: definition's endpoint, or the base URL its settings group holds.
+    integration_endpoints: dict[str, str] = Field(default_factory=dict)
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
@@ -101,31 +104,53 @@ class RuntimeConfig(InferenceBaseModel):
 
 
 class IntegrationConfigView(InferenceBaseModel):
-    """One definition's resolved settings, as the environment supplied them.
+    """One definition's settings as a restart will read them.
 
-    Read-only: these values come from the environment and the definition, so a
-    PUT cannot change them. A key value is never included, only whether one is set.
+    The endpoint follows the runtime document, so a PUT can move it. The rest -
+    the adapter, display name and locality - comes from the definition or the
+    legacy settings group. A key value is never included, only whether one is set.
     """
 
     definition_id: str
     adapter: str
     display_name: str
     enabled: bool
+    #: The endpoint a restart will use: the operator's entry, the settings
+    #: group's base URL, or the definition's own endpoint.
     base_url: str | None = None
     api_key_set: bool = False
     locality: Locality
+    #: The declared health probe, as `<method> <path>`.
+    health_route: str = ""
+    #: Whether the definition lets an operator replace its endpoint.
+    endpoint_configurable: bool = False
+    #: True when a successful test describes this endpoint and health route.
+    verified: bool = False
+    verified_at: datetime | None = None
 
     @classmethod
-    def from_config(cls, definition: ProviderConfig) -> IntegrationConfigView:
+    def from_config(
+        cls,
+        definition: ProviderConfig,
+        *,
+        base_url: str | None = None,
+        health_route: str = "",
+        endpoint_configurable: bool = False,
+        verification=None,
+    ) -> IntegrationConfigView:
         """The wire view of one resolved definition. The key value never leaves."""
         return cls(
             definition_id=definition.definition_id,
             adapter=definition.adapter,
             display_name=definition.display_name,
             enabled=definition.enabled,
-            base_url=definition.base_url,
+            base_url=base_url if base_url is not None else definition.base_url,
             api_key_set=definition.api_key is not None,
             locality=definition.locality,
+            health_route=health_route,
+            endpoint_configurable=endpoint_configurable,
+            verified=verification is not None,
+            verified_at=None if verification is None else verification.verified_at,
         )
 
 
@@ -133,15 +158,34 @@ class RuntimeConfigResponse(InferenceBaseModel):
     config: RuntimeConfig
     redacted_fields: list[str] = Field(default_factory=list)
     restart_required: bool = False
-    #: Read-only, environment-only settings of every inference definition, as
-    #: resolved at startup. None when no catalog was resolved, so an empty list
-    #: never stands in for "not known here".
+    #: Settings and endpoint verification of every inference definition, as a
+    #: restart will read them. None when no catalog was resolved, so an empty
+    #: list never stands in for "not known here".
     integrations: list[IntegrationConfigView] | None = None
 
 
 class RuntimeConfigUpdateResponse(InferenceBaseModel):
     restart_required: bool = True
     updated_at: datetime
+
+
+class IntegrationVerificationRequest(InferenceBaseModel):
+    """A connection test, optionally against an endpoint not saved yet."""
+
+    #: Unset tests the endpoint the service would use for this definition.
+    base_url: str | None = None
+
+
+class IntegrationVerificationResponse(InferenceBaseModel):
+    """The result of one successful health request."""
+
+    definition_id: str
+    base_url: str
+    health_method: str
+    health_path: str
+    status_code: int
+    latency_ms: float
+    verified_at: datetime
 
 
 class ApiKeyView(InferenceBaseModel):
@@ -192,6 +236,8 @@ __all__ = [
     "ApiKeyView",
     "CapabilityReport",
     "IntegrationConfigView",
+    "IntegrationVerificationRequest",
+    "IntegrationVerificationResponse",
     "ModelListResponse",
     "PrincipalResponse",
     "ProviderHealthEntry",

@@ -379,6 +379,20 @@ edited through `/v1/admin/config` and wins over everything. The environment has
 no enablement variable; the named settings group is the fallback, then the
 definition default (off).
 
+The runtime document also holds `integration_endpoints`: definition id to an
+operator's `base_url`. It wins over the named settings group's `base_url` and
+the definition's `endpoint.default`, so a local server can move to another port
+without an override file.
+
+A new `providers` entry must pass endpoint verification first. The admin API
+`POST /v1/admin/integrations/{id}/verify` sends the definition's `health` route
+with the adapter's credential and records an HTTP 200, tied to that endpoint and
+route. `PUT /v1/admin/config` refuses to turn a definition on while no matching
+record exists, and an endpoint change clears the record. This check belongs to
+the admin API, not to startup: a deployment that enabled a provider before the
+rule existed keeps starting, and startup never calls a provider to decide
+whether to start.
+
 The catalog is the only registration path: a provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name their
 settings group as a compatibility source for enablement and adapter tuning in

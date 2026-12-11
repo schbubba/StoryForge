@@ -96,6 +96,10 @@ public sealed class OpenApiContractTests
                 new Generated.Models.ApiKeyCreateRequest())),
             ResolvePath(api.V1.Admin.Keys["__key__"].ToDeleteRequestInformation())
                 .Replace("__key__", "{key_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Integrations["__integration__"].Verify
+                    .ToPostRequestInformation(
+                        new Generated.Models.IntegrationVerificationRequest()))
+                .Replace("__integration__", "{integration_id}", StringComparison.Ordinal),
         }.ToHashSet(StringComparer.Ordinal);
 
         var publishedPaths = Document.RootElement.GetProperty("paths").EnumerateObject()
@@ -247,6 +251,7 @@ public sealed class OpenApiContractTests
         {
             "_structured", "_metadata", "_details", "_arguments", "_parameters",
             "_json_schema", "_extra", "_model_scores", "_models", "_providers",
+            "_integration_endpoints",
         };
 
         var extra = ModelTypes().Keys

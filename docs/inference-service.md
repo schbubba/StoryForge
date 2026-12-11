@@ -245,6 +245,8 @@ constructed during startup.
 | `admission_retry_after_seconds` | `5` | `Retry-After` value (seconds) sent with a `429` |
 | `max_request_bytes` | `1048576` | Largest accepted request body, checked before parsing |
 | `pricing.models` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
+| `providers` | `{}` | Definition id → enabled; an id without an entry falls back to its settings group, then the definition (off) |
+| `integration_endpoints.<id>` | definition endpoint | The endpoint an operator chose for one definition; wins over the settings group and the definition |
 | `colibri.*` | definition defaults | Colibri adapter tuning: `base_url`, `display_name`, `locality`, timeouts, TLS, concurrency, capability model lists and wire settings. `enabled` is a fallback for the `providers` map |
 | `openai.*` | definition defaults | OpenAI adapter tuning: the same fields as `colibri.*`, with the hosted defaults |
 
@@ -721,8 +723,9 @@ and ReDoc at `/v1/redoc`.
 | POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
-| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus the read-only settings of every inference definition |
-| PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored |
+| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route and verification |
+| PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification |
+| POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
 | DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |
@@ -927,6 +930,38 @@ Covered without a GPU or any inference engine:
 - the CI dependency lock against `pyproject.toml`'s version ranges, offline
 - two-provider integration flows and a Colibri end-to-end flow
 
+## Endpoint verification
+
+A provider is enabled only after its configured endpoint passes a connection
+test. The test runs in this service, not in the client:
+
+- `POST /v1/admin/integrations/{id}/verify` sends the `health` route the
+  definition declares (`GET`), with the adapter's protocol and credential.
+- An optional `{"base_url": "..."}` body tests an endpoint before it is saved.
+- HTTP 200 records a pass, tied to that endpoint and health route. Any other
+  answer is a typed provider error and records nothing. A `503` while an engine
+  loads is not a pass.
+- `PUT /v1/admin/config` refuses `providers.<id>: true` until a pass describes
+  the endpoint and route the document would leave in place. A legacy settings
+  group's own `enabled` flag and a group `base_url` change follow the same rule.
+- Changing `integration_endpoints.<id>` clears an older pass. A provider that
+  is already enabled must be disabled before its endpoint moves.
+- The pass is stored in SQLite and survives a restart. A restart does not
+  change the endpoint, so the pass still describes it.
+- `GET /v1/admin/config` reports `base_url`, `health_route`, `verified` and
+  `verified_at` for each definition.
+
+The endpoint an operator chooses lives in `integration_endpoints`:
+
+```json
+{"integration_endpoints": {"lmstudio": "http://127.0.0.1:1234/v1"}}
+```
+
+It wins over the named settings group's `base_url`, which wins over the
+definition's `endpoint.default`. Startup does not verify: an existing deployment
+that enabled a provider before this check keeps running, and startup never calls
+a provider to decide whether to start.
+
 ## Branch and pull request workflow
 
 `main` is protected by the ruleset **Protect main**. Every change lands through a pull
@@ -961,7 +996,8 @@ which Colibri, OpenAI, LM Studio and llama.cpp use), add a definition only:
    `per_model_capabilities`, `excluded_model_patterns`).
 2. Add the README in the shape `scripts/check_integration_docs.py` expects.
 3. Set a credential with `INFERENCE_INTEGRATIONS_<ID>__API_KEY` if it needs one,
-   and enable it with a `providers` entry in `/v1/admin/config`.
+   test the endpoint with `POST /v1/admin/integrations/<id>/verify`, and enable
+   it with a `providers` entry in `/v1/admin/config`.
 
 No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an

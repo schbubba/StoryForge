@@ -39,6 +39,14 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The expose_metrics property</summary>
         public bool? ExposeMetrics { get; set; }
+        /// <summary>The integration_endpoints property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints? IntegrationEndpoints { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints IntegrationEndpoints { get; set; }
+#endif
         /// <summary>The max_request_bytes property</summary>
         public int? MaxRequestBytes { get; set; }
         /// <summary>The model_cache_ttl_seconds property</summary>
@@ -117,6 +125,7 @@ namespace InferencePlatform.Generated.Models
                 { "colibri", n => { Colibri = n.GetObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>(global::InferencePlatform.Generated.Models.ColibriSettings.CreateFromDiscriminatorValue); } },
                 { "cors_allowed_origins", n => { CorsAllowedOrigins = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "expose_metrics", n => { ExposeMetrics = n.GetBoolValue(); } },
+                { "integration_endpoints", n => { IntegrationEndpoints = n.GetObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints>(global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints.CreateFromDiscriminatorValue); } },
                 { "max_request_bytes", n => { MaxRequestBytes = n.GetIntValue(); } },
                 { "model_cache_ttl_seconds", n => { ModelCacheTtlSeconds = n.GetDoubleValue(); } },
                 { "openai", n => { Openai = n.GetObjectValue<global::InferencePlatform.Generated.Models.OpenAISettings>(global::InferencePlatform.Generated.Models.OpenAISettings.CreateFromDiscriminatorValue); } },
@@ -140,6 +149,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>("colibri", Colibri);
             writer.WriteCollectionOfPrimitiveValues<string>("cors_allowed_origins", CorsAllowedOrigins);
             writer.WriteBoolValue("expose_metrics", ExposeMetrics);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints>("integration_endpoints", IntegrationEndpoints);
             writer.WriteIntValue("max_request_bytes", MaxRequestBytes);
             writer.WriteDoubleValue("model_cache_ttl_seconds", ModelCacheTtlSeconds);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.OpenAISettings>("openai", Openai);

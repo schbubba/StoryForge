@@ -25,6 +25,7 @@ from ..providers.registry import ProviderRegistry
 from ..security import AuthService
 from ..storage.config import RuntimeConfigStore
 from ..storage.keys import ApiKeyStore
+from ..storage.verification import IntegrationVerificationStore
 from .admission import AdmissionController
 from .capability_service import CapabilityService
 from .inference_service import InferenceService
@@ -47,6 +48,7 @@ class ServiceContainer:
     config_store: RuntimeConfigStore | None = None
     api_keys: ApiKeyStore | None = None
     auth: AuthService | None = None
+    verifications: IntegrationVerificationStore | None = None
 
     async def describe_providers(self) -> list[ProviderInfo]:
         return await self.discovery.describe_all(self.providers.all())
@@ -87,6 +89,7 @@ async def build_container(
     config_store: RuntimeConfigStore | None = None,
     api_keys: ApiKeyStore | None = None,
     auth: AuthService | None = None,
+    verifications: IntegrationVerificationStore | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
     registry = ProviderRegistry()
@@ -145,6 +148,7 @@ async def build_container(
         config_store=config_store,
         api_keys=api_keys,
         auth=auth,
+        verifications=verifications,
     )
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()

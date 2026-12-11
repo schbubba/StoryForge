@@ -9,6 +9,7 @@ enables a capability itself; it only reports what the engine did.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from typing import Any
 
 from ...contracts.capabilities import Capability
 from ...contracts.exceptions import InferenceError
+from ...integrations.routes import Routes
 from .client import OpenAIHTTPClient
 
 _CHECKED = (
@@ -261,3 +263,61 @@ async def verify_model(
         checked_at=datetime.now(UTC).isoformat(),
         results=tuple(results),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class EndpointCheck:
+    """The raw answer to one health request: the status code and its latency."""
+
+    status_code: int
+    latency_ms: float
+
+
+async def check_endpoint(
+    *,
+    base_url: str,
+    api_key: str | None,
+    routes: Routes,
+    provider_id: str,
+    provider_name: str,
+    health_timeout: float = 10.0,
+    connect_timeout: float = 5.0,
+    verify_tls: bool = True,
+) -> EndpointCheck:
+    """Send the definition's health route once and return the raw status.
+
+    This is the adapter's own request path, so a verification test uses the
+    protocol, credentials and route the provider will use at work. It does not
+    map the answer: the caller decides what counts as a pass. A transport
+    failure raises the usual provider timeout or unavailable error.
+    """
+    client = OpenAIHTTPClient(
+        base_url=base_url,
+        api_key=api_key,
+        chat_path=routes.chat,
+        models_path=routes.models,
+        health_path=routes.health,
+        health_timeout=health_timeout,
+        connect_timeout=connect_timeout,
+        verify_tls=verify_tls,
+        provider_id=provider_id,
+        provider_name=provider_name,
+    )
+    started = time.perf_counter()
+    try:
+        result = await client.health()
+    finally:
+        await client.aclose()
+    return EndpointCheck(
+        status_code=result.status_code,
+        latency_ms=round((time.perf_counter() - started) * 1000, 2),
+    )
+
+
+__all__ = [
+    "CapabilityEvidence",
+    "EndpointCheck",
+    "ModelVerification",
+    "check_endpoint",
+    "verify_model",
+]

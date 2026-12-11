@@ -853,7 +853,7 @@
       },
       "IntegrationConfigView": {
         "additionalProperties": false,
-        "description": "One definition's resolved settings, as the environment supplied them.\n\nRead-only: these values come from the environment and the definition, so a\nPUT cannot change them. A key value is never included, only whether one is set.",
+        "description": "One definition's settings as a restart will read them.\n\nThe endpoint follows the runtime document, so a PUT can move it. The rest -\nthe adapter, display name and locality - comes from the definition or the\nlegacy settings group. A key value is never included, only whether one is set.",
         "properties": {
           "adapter": {
             "title": "Adapter",
@@ -883,8 +883,31 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "endpoint_configurable": {
+            "default": false,
+            "title": "Endpoint Configurable",
+            "type": "boolean"
+          },
+          "health_route": {
+            "default": "",
+            "title": "Health Route",
+            "type": "string"
+          },
           "locality": {
             "$ref": "#/components/schemas/Locality"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "title": "Verified At",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -895,6 +918,67 @@
           "locality"
         ],
         "title": "IntegrationConfigView",
+        "type": "object"
+      },
+      "IntegrationVerificationRequest": {
+        "additionalProperties": false,
+        "description": "A connection test, optionally against an endpoint not saved yet.",
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "IntegrationVerificationRequest",
+        "type": "object"
+      },
+      "IntegrationVerificationResponse": {
+        "additionalProperties": false,
+        "description": "The result of one successful health request.",
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "health_method": {
+            "title": "Health Method",
+            "type": "string"
+          },
+          "health_path": {
+            "title": "Health Path",
+            "type": "string"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "title": "Verified At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_id",
+          "base_url",
+          "health_method",
+          "health_path",
+          "status_code",
+          "latency_ms",
+          "verified_at"
+        ],
+        "title": "IntegrationVerificationResponse",
         "type": "object"
       },
       "LoadModelOptions": {
@@ -2301,6 +2385,13 @@
             "title": "Expose Metrics",
             "type": "boolean"
           },
+          "integration_endpoints": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Integration Endpoints",
+            "type": "object"
+          },
           "max_request_bytes": {
             "default": 1048576,
             "minimum": 1.0,
@@ -2908,6 +2999,148 @@
           }
         ],
         "summary": "Update the persisted runtime configuration"
+      }
+    },
+    "/v1/admin/integrations/{integration_id}/verify": {
+      "post": {
+        "description": "Send the declared health route once and record a 200.\n\nA test may name an endpoint that is not saved yet, so an operator can prove\na value before it is stored. A 200 makes the definition verifiable; any\nother answer is a typed provider error and no record is kept.",
+        "operationId": "verify_integration_v1_admin_integrations__integration_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "title": "Integration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IntegrationVerificationRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationVerificationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider timed out"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Test a provider endpoint through its declared health route"
       }
     },
     "/v1/admin/keys": {
