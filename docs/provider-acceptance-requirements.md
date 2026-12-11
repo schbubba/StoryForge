@@ -2,6 +2,8 @@
 
 This document defines the requirements for adding or changing a provider integration in the StoryForge catalog. It is the acceptance policy for supported integrations; the declarative integration design and the inference-service documentation describe the implementation.
 
+The split between what the user owns and what StoryForge owns is in the [integration responsibility model](integration-responsibility-model.md). That model covers installation, service availability, verification and enablement, and it applies beyond inference providers.
+
 The catalog may contain integrations that a user has not configured or enabled. Being present in the catalog does not mean a provider is active, installed, reachable, or ready to use.
 
 ## 1. Provider eligibility
@@ -143,12 +145,15 @@ Live provider validation may supplement these tests, but normal CI must not depe
 | Credentials and local provider installation/lifecycle | User/operator |
 | Story, project, production workflow and artifact state | C# application |
 
+The [integration responsibility model](integration-responsibility-model.md) expands this table into the five states a catalog entry passes through, the operational rules, and the known gaps between the intended model and the current implementation.
+
 A provider integration must preserve these boundaries. In particular, C# orchestrates provider-backed work but does not implement provider communication or media generation, and StoryForge does not take ownership of external provider process lifecycle.
 
 ## 11. Relationship to implementation documentation
 
 This document defines acceptance policy. It does not replace the machine-readable schema, the detailed declarative integration design, or the inference-service implementation guide:
 
+- [Integration responsibility model](integration-responsibility-model.md)
 - [Declarative integration catalog design](design/declarative-integrations.md)
 - [Python inference service and provider layer](inference-service.md)
 
