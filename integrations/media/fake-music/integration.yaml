@@ -1,15 +1,19 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: media
 id: fake-music
 name: Fake music
 description: Deterministic WAV cue standing in for a music engine.
-version: 1.0.0
+version: "1.0.0"
+
 adapter: built-in-media
 protocol: none
+
 auth:
   schemes: [none]
+
 capabilities:
   - id: generate
+
 media:
   modality: music
   model: storyforge-fake-music-v1

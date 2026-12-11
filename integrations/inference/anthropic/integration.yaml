@@ -1,35 +1,67 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: inference
 id: anthropic
 name: Anthropic
 description: Hosted Anthropic Messages API.
 version: "1.0"
+
 adapter: anthropic
 protocol: sse
+
 endpoint:
   default: https://api.anthropic.com
   configurable: true
+
 auth:
   schemes: [api-key-header]
   fields:
-    - {name: api_key, secret: true, required: true}
+    - name: api_key
+      secret: true
+      required: true
+
 capabilities:
   # The Messages API, not the OpenAI chat contract: the system prompt is one
   # top-level field and tool traffic is content blocks.
   - id: chat
     method: POST
     path: v1/messages
-  - {id: list_models, method: GET, path: v1/models}
+  - id: list_models
+    method: GET
+    path: v1/models
   # The model list is the health probe: it needs the key and the version
   # header, so a 200 proves both.
-  - {id: health, method: GET, path: v1/models}
+  - id: health
+    method: GET
+    path: v1/models
+
 unsupported:
-  - {feature: developer_role, reason: The shared contract has no developer role; use the system role.}
-  - {feature: streaming_tool_calls, reason: The service refuses stream and tools together; tool calls work in a non-streaming request.}
-  - {feature: structured_output, reason: The Messages API has no response-format field; a request that asks for JSON output is rejected.}
-  - {feature: seed, reason: The Messages API has no seed parameter; the request is rejected locally.}
-  - {feature: penalties, reason: The Messages API has no presence or frequency penalty; the request is rejected locally.}
-  - {feature: logprobs, reason: The Messages API returns no token log probabilities; the request is rejected locally.}
-  - {feature: reasoning, reason: Extended thinking blocks are not mapped; a request that asks for reasoning text is rejected.}
-  - {feature: message_names, reason: The Messages API has no message name field; the request is rejected locally.}
-  - {feature: model_loading, reason: The hosted provider owns its models; the service cannot load or unload one.}
+  - feature: developer_role
+    reason: The shared contract has no developer role; use the system role.
+  - feature: streaming_tool_calls
+    reason: >-
+      The service refuses stream and tools together; tool calls work in a
+      non-streaming request.
+  - feature: structured_output
+    reason: >-
+      The Messages API has no response-format field; a request that asks for
+      JSON output is rejected.
+  - feature: seed
+    reason: The Messages API has no seed parameter; the request is rejected locally.
+  - feature: penalties
+    reason: >-
+      The Messages API has no presence or frequency penalty; the request is
+      rejected locally.
+  - feature: logprobs
+    reason: >-
+      The Messages API returns no token log probabilities; the request is
+      rejected locally.
+  - feature: reasoning
+    reason: >-
+      Extended thinking blocks are not mapped; a request that asks for
+      reasoning text is rejected.
+  - feature: message_names
+    reason: The Messages API has no message name field; the request is rejected locally.
+  - feature: model_loading
+    reason: >-
+      The hosted provider owns its models; the service cannot load or unload
+      one.

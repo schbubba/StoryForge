@@ -1,15 +1,19 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: media
 id: ace-step
 name: ACE-Step music
 description: Local ACE-Step music generation; requires optional weights.
-version: 1.0.0
+version: "1.0.0"
+
 adapter: built-in-media
 protocol: none
+
 auth:
   schemes: [none]
+
 capabilities:
   - id: generate
+
 media:
   modality: music
   model: ACE-Step/ACE-Step-v1-5

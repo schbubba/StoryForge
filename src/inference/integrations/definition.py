@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 #: The only file format version this build reads.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 #: Path-safe: lower-case, digits and single hyphens. It becomes a folder name.
 INTEGRATION_ID = r"^[a-z0-9][a-z0-9-]*$"
@@ -59,6 +59,9 @@ class Auth(_Strict):
         min_length=1
     )
     fields: tuple[AuthField, ...] = ()
+    #: The header an ``api-key-header`` key goes in, such as ``xi-api-key``.
+    #: Required with that scheme and refused without it.
+    header: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]+$")
 
 
 class ConfigField(_Strict):
@@ -107,6 +110,21 @@ class Endpoint(_Strict):
     local: bool = False
 
 
+class ResponseMapping(_Strict):
+    """Where one result sits in the provider reply, and how to read it.
+
+    A media definition names one closed result kind. ``result`` is one dot
+    path with an optional ``[n]`` or ``[*]``, and no other grammar.
+    """
+
+    kind: Literal["image", "audio", "video", "bytes"]
+    #: One path, e.g. ``data[*].b64_json``. Absent when ``encoding`` is
+    #: ``bytes``, because the whole body is the artifact.
+    result: str | None = None
+    encoding: Literal["base64", "url", "bytes"]
+    media_type: str = Field(min_length=1)
+
+
 class Capability(_Strict):
     """One operation callers can ask for."""
 
@@ -129,7 +147,11 @@ class Capability(_Strict):
             "this path; a leading '/', a scheme and '..' are refused."
         ),
     )
-    returns: tuple[str, ...] = ()
+    #: A closed body builder for the ``rest`` media adapter. Refused on the
+    #: adapters that do not read it.
+    request: Literal["openai-image", "openai-speech", "prompt-json"] | None = None
+    #: The result mapping for the ``rest`` media adapter.
+    response: ResponseMapping | None = None
 
 
 class UnsupportedFeature(_Strict):
@@ -158,7 +180,7 @@ class MediaFacts(_Strict):
 class IntegrationDefinition(_Strict):
     """One ``integration.yaml``."""
 
-    schemaVersion: Literal[1]
+    schemaVersion: Literal[2]
     kind: Literal["inference", "media"]
     id: Annotated[str, Field(pattern=INTEGRATION_ID)]
     name: str = Field(min_length=1)

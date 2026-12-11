@@ -27,7 +27,7 @@ MEDIA_ADAPTERS = {
 }
 
 DEFINITION = {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "kind": "media",
     "id": "probe-engine",
     "name": "Probe engine",
@@ -60,11 +60,11 @@ def test_every_shipped_engine_has_one_definition() -> None:
         AceStepMusicEngine,
         DeepgramSpeechEngine,
     )
-    assert set(facts) == {engine.engine_id for engine in classes}
+    assert set(facts) == {engine.engine_id for engine in classes} | {"openai-images"}
     assert {engine.engine_id for engine in default_media_engines()} == {
         engine.engine_id for engine in classes[:5]
     }
-    assert len(facts) == 8
+    assert len(facts) == 9
 
 
 def test_a_descriptor_reads_the_definition() -> None:
@@ -128,7 +128,7 @@ def test_a_definition_cannot_add_a_capability_the_pipeline_lacks() -> None:
 
 def test_an_inference_definition_cannot_carry_media_facts(tmp_path: Path) -> None:
     document = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "inference",
         "id": "probe",
         "name": "Probe",

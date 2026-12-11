@@ -27,6 +27,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from ..configuration.settings import is_credential_variable
+from ..contracts.media import SUPPORTED_MEDIA_TYPES
 from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
 from .references import ReferenceSyntaxError, contains, find, strip
@@ -38,6 +39,31 @@ from .validation import IntegrationLoadError, find_unknown_field, validation_err
 DEFINITION_FILE_NAME = "integration.yaml"
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+#: One segment of a result path: a key, with an optional index or wildcard.
+_RESULT_SEGMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(?:\[\d+\]|\[\*\])?")
+
+#: The modality a result kind fits, when the kind is not opaque bytes.
+_KIND_MODALITIES = {
+    "image": frozenset({"image"}),
+    "audio": frozenset({"speech", "music", "sound_effect"}),
+    "video": frozenset({"video"}),
+}
+
+#: The media-type family a modality must produce, including opaque bytes.
+_MODALITY_MEDIA_PREFIX = {
+    "image": "image/",
+    "video": "video/",
+    "speech": "audio/",
+    "music": "audio/",
+    "sound_effect": "audio/",
+}
+
+#: Headers the transport owns; a definition may not overwrite one with a key.
+_RESERVED_HEADERS = frozenset(
+    {"host", "content-length", "authorization", "content-type", "accept"}
+)
+
 
 
 @dataclass(frozen=True)
@@ -390,6 +416,55 @@ def _check_auth(definition: IntegrationDefinition, source: str) -> None:
                 ),
             )
 
+    if definition.adapter != "rest":
+        return
+    schemes = set(definition.auth.schemes)
+    if "oauth2" in schemes:
+        raise IntegrationLoadError(
+            source,
+            "auth.schemes",
+            (
+                "the 'rest' adapter has no OAuth handshake; use bearer, "
+                "api-key-header or none"
+            ),
+        )
+    if "api-key-header" in schemes:
+        if not definition.auth.header:
+            raise IntegrationLoadError(
+                source,
+                "auth.header",
+                "the 'api-key-header' scheme needs the header name",
+            )
+    elif definition.auth.header is not None:
+        raise IntegrationLoadError(
+            source,
+            "auth.header",
+            "'auth.header' applies to the 'api-key-header' scheme only",
+        )
+    if (
+        definition.auth.header is not None
+        and definition.auth.header.lower() in _RESERVED_HEADERS
+    ):
+        raise IntegrationLoadError(
+            source,
+            "auth.header",
+            (
+                f"'{definition.auth.header}' is a transport header; choose "
+                "another name"
+            ),
+        )
+    if schemes & {"bearer", "api-key-header"} and not any(
+        field.name == "api_key" and field.secret for field in definition.auth.fields
+    ):
+        raise IntegrationLoadError(
+            source,
+            "auth.fields",
+            (
+                "a keyed 'rest' definition needs an 'api_key' field with "
+                "secret: true; that is the name its environment value uses"
+            ),
+        )
+
 
 def _check_fields(definition: IntegrationDefinition, source: str) -> None:
     seen: dict[str, str] = {}
@@ -435,8 +510,9 @@ def _check_required(
     an id whose settings group holds no address is refused at startup with the
     variable to set, and a remote endpoint with no key stops the definition.
 
-    The built-in media adapter checks none of its required fields, so the flag
-    is refused there until a media adapter enforces it.
+    A built-in media definition checks none of its required fields, so the flag
+    is refused there. A ``rest`` definition may carry it: its engine leaves the
+    catalog when a value is missing, and the unavailable row names the variable.
     """
     spec = adapters.get(definition.adapter)
     group_fields = (
@@ -444,6 +520,9 @@ def _check_required(
         if spec is not None and spec.settings_group is not None
         else frozenset()
     )
+    rest_supplied: set[str] = set()
+    if definition.kind == "media" and definition.adapter == "rest":
+        rest_supplied = _rest_supplied_values(definition)
     for section, fields in (
         ("auth.fields", definition.auth.fields),
         ("config", definition.config),
@@ -453,13 +532,13 @@ def _check_required(
                 continue
             # A media field named `base_url` gets this reason, not the one below:
             # nothing at all checks it, so that is the fact to report.
-            if definition.kind == "media":
+            if definition.kind == "media" and definition.adapter != "rest":
                 raise IntegrationLoadError(
                     source,
                     f"{section}[{index}].required",
                     (
-                        "the built-in media adapter checks no required value; "
-                        "set it to false until a media adapter enforces it"
+                        "this media adapter checks no required value; only "
+                        "'rest' enforces it, so set the flag to false"
                     ),
                 )
             if field.name in _ALWAYS_SUPPLIED:
@@ -485,10 +564,38 @@ def _check_required(
                         "cannot fail; remove it"
                     ),
                 )
+            if (
+                rest_supplied
+                and field.required
+                and field.name != "api_key"
+                and field.name not in rest_supplied
+            ):
+                raise IntegrationLoadError(
+                    source,
+                    f"{section}[{index}].required",
+                    (
+                        f"'{field.name}' is required, but no default supplies "
+                        "it"
+                    ),
+                )
 
 
 def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:
     declared = _declared_names(definition)
+    is_rest = definition.adapter == "rest"
+    if is_rest:
+        # The media contract has one operation, and `media.model` is the one
+        # model fact a path may name.
+        declared = declared | {"model"}
+        if [capability.id for capability in definition.capabilities] != ["generate"]:
+            raise IntegrationLoadError(
+                source,
+                "capabilities",
+                (
+                    "a 'rest' media definition declares one capability, "
+                    "'generate'; the media contract has one operation"
+                ),
+            )
 
     seen: set[str] = set()
     for index, capability in enumerate(definition.capabilities):
@@ -505,6 +612,17 @@ def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:
                 source,
                 f"capabilities[{index}].method",
                 "method and path must appear together",
+            )
+        if is_rest:
+            _check_rest_capability(definition, index, source)
+        elif capability.request is not None or capability.response is not None:
+            raise IntegrationLoadError(
+                source,
+                f"capabilities[{index}].request",
+                (
+                    f"adapter '{definition.adapter}' does not read a request "
+                    "builder or a response block"
+                ),
             )
         if capability.path is not None:
             if capability.path.startswith("/"):
@@ -529,6 +647,212 @@ def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:
                 source,
                 allow_references=False,
             )
+            if is_rest:
+                _check_rest_path_values(
+                    definition,
+                    capability.path,
+                    f"capabilities[{index}].path",
+                    source,
+                )
+
+
+def _check_rest_capability(
+    definition: IntegrationDefinition, index: int, source: str
+) -> None:
+    capability = definition.capabilities[index]
+    field = f"capabilities[{index}]"
+    if capability.method is None or capability.path is None:
+        raise IntegrationLoadError(
+            source,
+            f"{field}.path",
+            "a 'rest' capability needs a method and a path",
+        )
+    if capability.request is None:
+        raise IntegrationLoadError(
+            source,
+            f"{field}.request",
+            "a 'rest' capability needs a request builder",
+        )
+    if capability.response is None:
+        raise IntegrationLoadError(
+            source,
+            f"{field}.response",
+            "a 'rest' capability needs a response block",
+        )
+    modality = definition.media.modality if definition.media is not None else None
+    if (
+        modality is not None
+        and capability.request == "openai-image"
+        and modality != "image"
+    ):
+        raise IntegrationLoadError(
+            source,
+            f"{field}.request",
+            (
+                "'openai-image' builds an image body; the modality is "
+                f"'{modality}'"
+            ),
+        )
+    if (
+        modality is not None
+        and capability.request == "openai-speech"
+        and modality != "speech"
+    ):
+        raise IntegrationLoadError(
+            source,
+            f"{field}.request",
+            (
+                "'openai-speech' builds a speech body; the modality is "
+                f"'{modality}'"
+            ),
+        )
+    if modality == "speech" and capability.request == "prompt-json":
+        raise IntegrationLoadError(
+            source,
+            f"{field}.request",
+            (
+                "a speech definition needs the 'openai-speech' builder, which "
+                "sends text and a voice"
+            ),
+        )
+    _check_response(definition, index, source)
+
+
+def _rest_supplied_values(definition: IntegrationDefinition) -> set[str]:
+    """Every name a ``rest`` engine holds a value for at startup."""
+    supplied = {"model"}
+    supplied.update(
+        field.name for field in definition.config if field.default is not None
+    )
+    supplied.update(
+        field.name
+        for field in definition.auth.fields
+        if not field.secret and field.default is not None
+    )
+    return supplied
+
+
+def _check_rest_path_values(
+    definition: IntegrationDefinition, path: str, field: str, source: str
+) -> None:
+    """Every ``rest`` path placeholder must have a value at startup."""
+    supplied = _rest_supplied_values(definition)
+    for name in _PLACEHOLDER.findall(path):
+        if name not in supplied:
+            raise IntegrationLoadError(
+                source,
+                field,
+                (
+                    f"placeholder '{{{name}}}' has no value; give the field a "
+                    "default"
+                ),
+            )
+
+
+def _check_response(
+    definition: IntegrationDefinition, index: int, source: str
+) -> None:
+    response = definition.capabilities[index].response
+    if response is None:  # the caller checked; this keeps the type honest
+        return
+    field = f"capabilities[{index}].response"
+    if response.encoding == "bytes":
+        if response.result is not None:
+            raise IntegrationLoadError(
+                source,
+                f"{field}.result",
+                "encoding 'bytes' reads the whole body; remove 'result'",
+            )
+    else:
+        if not response.result:
+            raise IntegrationLoadError(
+                source,
+                f"{field}.result",
+                f"encoding '{response.encoding}' needs a result path",
+            )
+        _check_result_path(response.result, f"{field}.result", source)
+
+    if (
+        response.encoding == "url"
+        and definition.endpoint is not None
+        and definition.endpoint.local
+    ):
+        raise IntegrationLoadError(
+            source,
+            f"{field}.encoding",
+            "a local endpoint cannot fetch a result URL; use base64 or bytes",
+        )
+
+    if response.media_type not in SUPPORTED_MEDIA_TYPES:
+        supported = ", ".join(sorted(SUPPORTED_MEDIA_TYPES))
+        raise IntegrationLoadError(
+            source,
+            f"{field}.media_type",
+            f"unsupported media type '{response.media_type}'; supported: {supported}",
+        )
+
+    if definition.media is None:
+        return
+    modality = definition.media.modality
+    prefix = _MODALITY_MEDIA_PREFIX[modality]
+    if not response.media_type.startswith(prefix):
+        raise IntegrationLoadError(
+            source,
+            f"{field}.media_type",
+            (
+                f"modality '{modality}' needs a '{prefix}...' media type, "
+                f"not '{response.media_type}'"
+            ),
+        )
+    if response.kind == "bytes":
+        return
+    allowed = _KIND_MODALITIES[response.kind]
+    if modality not in allowed:
+        raise IntegrationLoadError(
+            source,
+            f"{field}.kind",
+            (
+                f"'{response.kind}' results do not fit modality "
+                f"'{modality}'; use {sorted(allowed)} or 'bytes'"
+            ),
+        )
+
+
+def _check_result_path(path: str, field: str, source: str) -> None:
+    """One dot path, with an optional ``[n]`` or ``[*]``, and no other grammar."""
+    if path.startswith(".") or path.endswith(".") or ".." in path:
+        raise IntegrationLoadError(
+            source,
+            field,
+            "a result path is keys separated by '.', with no empty key",
+        )
+    wildcards = 0
+    after_wildcard = False
+    for part in path.split("."):
+        if not _RESULT_SEGMENT.fullmatch(part):
+            raise IntegrationLoadError(
+                source,
+                field,
+                (
+                    f"'{part}' is not a key with an optional [n] or [*]; "
+                    "the path has no other grammar"
+                ),
+            )
+        if part.endswith("[*]"):
+            wildcards += 1
+            after_wildcard = True
+        elif after_wildcard and part.endswith("]"):
+            raise IntegrationLoadError(
+                source,
+                field,
+                "no index may follow [*] in a result path",
+            )
+    if wildcards > 1:
+        raise IntegrationLoadError(
+            source,
+            field,
+            "a result path holds at most one [*]",
+        )
 
 
 def _check_routes(
@@ -590,14 +914,59 @@ def _check_media(definition: IntegrationDefinition, source: str) -> None:
 
     A media definition without the block still loads, because it may describe an
     engine this build does not ship. A registered engine needs the block; its
-    loader reports the definition that lacks one.
+    loader reports the definition that lacks one. A ``rest`` definition always
+    describes a real engine, so it needs the block here.
     """
+    if definition.adapter == "rest" and definition.media is None:
+        raise IntegrationLoadError(
+            source,
+            "media",
+            "a 'rest' media definition must declare the media block",
+        )
+    if definition.adapter == "rest":
+        if any(field.name == "model" for field in definition.config):
+            raise IntegrationLoadError(
+                source,
+                "config",
+                (
+                    "a 'rest' definition takes its model from the media block; "
+                    "remove 'config.model'"
+                ),
+            )
+        _check_rest_settings(definition, source)
     if definition.kind != "media" and definition.media is not None:
         raise IntegrationLoadError(
             source,
             "media",
             f"'{definition.id}' is kind '{definition.kind}', so it cannot carry media facts",
         )
+
+
+def _check_rest_settings(definition: IntegrationDefinition, source: str) -> None:
+    """The two adapter settings a definition may declare, checked at load."""
+    for index, field in enumerate(definition.config):
+        if field.name == "request_timeout_seconds" and field.default is not None:
+            value = field.default
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or value <= 0
+            ):
+                raise IntegrationLoadError(
+                    source,
+                    f"config[{index}].default",
+                    "'request_timeout_seconds' must be a positive number",
+                )
+        if (
+            field.name == "verify_tls"
+            and field.default is not None
+            and not isinstance(field.default, bool)
+        ):
+            raise IntegrationLoadError(
+                source,
+                f"config[{index}].default",
+                "'verify_tls' must be true or false",
+            )
 
 
 def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:
@@ -617,6 +986,15 @@ def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:
             source,
             "endpoint",
             f"endpoint is required when protocol is '{definition.protocol}'",
+        )
+    if definition.adapter == "rest" and definition.endpoint.configurable:
+        raise IntegrationLoadError(
+            source,
+            "endpoint.configurable",
+            (
+                "the 'rest' adapter has no runtime endpoint override; set "
+                "configurable: false"
+            ),
         )
     endpoint = definition.endpoint.default
     if endpoint != endpoint.strip():

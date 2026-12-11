@@ -1,19 +1,27 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: media
 id: deepgram-aura-2
 name: Deepgram Aura-2 (hosted)
-description: Opt-in hosted quality pass. Requires DEEPGRAM_API_KEY and sends the dialogue text to Deepgram; never selected implicitly.
-version: 1.0.0
+description: >-
+  Opt-in hosted quality pass. Requires DEEPGRAM_API_KEY and sends the dialogue
+  text to Deepgram; never selected implicitly.
+version: "1.0.0"
+
 adapter: built-in-media
 protocol: none
+
 auth:
   schemes: [none]
+
 capabilities:
   - id: generate
+
 media:
   modality: speech
   model: aura-2
-  licence: Deepgram Aura-2 terms of service (hosted; dialogue text leaves this machine and is processed by Deepgram)
+  licence: >-
+    Deepgram Aura-2 terms of service (hosted; dialogue text leaves this machine
+    and is processed by Deepgram)
   attribution: Speech synthesized by Deepgram Aura-2
   execution: hosted
   capabilities: [speech, hosted, network]

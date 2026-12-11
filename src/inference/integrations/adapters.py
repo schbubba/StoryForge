@@ -45,6 +45,12 @@ KNOWN_ADAPTERS: Mapping[str, AdapterSpec] = MappingProxyType(
             kind="media",
             protocols=frozenset({"none"}),
         ),
+        # Synchronous hosted media. The definition names one closed request
+        # builder and one result mapping; the adapter holds no provider facts.
+        "rest": AdapterSpec(
+            kind="media",
+            protocols=frozenset({"rest"}),
+        ),
     }
 )
 

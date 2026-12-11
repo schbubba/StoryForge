@@ -25,7 +25,7 @@ ADAPTERS = {
 }
 
 DEFINITION = {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "kind": "inference",
     "id": "openai-compatible",
     "name": "OpenAI-compatible API",

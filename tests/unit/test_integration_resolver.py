@@ -49,7 +49,7 @@ _TUNING = [
 
 def _document(definition_id: str = "colibri", **changes) -> dict:
     document = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "inference",
         "id": definition_id,
         "name": "Colibri",

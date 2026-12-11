@@ -210,7 +210,7 @@ def test_a_changed_health_route_makes_an_older_pass_stale(tmp_path):
         integration_endpoints={"probe": "http://127.0.0.1:1234/v1"}
     )
     document = """
-    schemaVersion: 1
+    schemaVersion: 2
     kind: inference
     id: probe
     name: Probe

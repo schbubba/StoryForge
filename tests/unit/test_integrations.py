@@ -33,14 +33,15 @@ SOURCE = "integrations/inference/openai-compatible/integration.yaml"
 
 ADAPTERS = {
     "openai-compatible": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
-    "media-rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
+    "rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
+    "built-in-media": AdapterSpec(kind="media", protocols=frozenset({"none"})),
     "in-process": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
     "colibri": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
 }
 
 #: An in-process engine: no endpoint, and no network protocol.
 IN_PROCESS = {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "kind": "inference",
     "id": "in-process",
     "name": "In-process engine",
@@ -53,7 +54,7 @@ IN_PROCESS = {
 }
 
 INFERENCE = {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "kind": "inference",
     "id": "openai-compatible",
     "name": "OpenAI-compatible API",
@@ -84,30 +85,64 @@ INFERENCE = {
 }
 
 MEDIA = {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "kind": "media",
     "id": "openai-images",
     "name": "OpenAI image generation",
     "description": "Image generation over the images API.",
     "version": "1.0",
-    "adapter": "media-rest",
+    "adapter": "rest",
     "protocol": "rest",
-    "endpoint": {"default": "https://api.openai.com/v1", "configurable": True},
+    "endpoint": {"default": "https://api.openai.com/v1"},
     "auth": {
         "schemes": ["bearer"],
-        # The built-in media adapter checks no required value, so the loader
-        # refuses the flag.
-        "fields": [{"name": "api_key", "secret": True, "required": False}],
+        "fields": [{"name": "api_key", "secret": True, "required": True}],
     },
-    "config": [{"name": "model", "required": False, "default": "gpt-image-1"}],
+    "config": [{"name": "size", "default": "1024x1024"}],
     "capabilities": [
         {
-            "id": "generate_image",
+            "id": "generate",
             "method": "POST",
             "path": "images/generations",
-            "returns": ["data"],
+            "request": "openai-image",
+            "response": {
+                "kind": "image",
+                "result": "data[*].b64_json",
+                "encoding": "base64",
+                "media_type": "image/png",
+            },
         }
     ],
+    "media": {
+        "modality": "image",
+        "model": "gpt-image-1",
+        "licence": "Proprietary, OpenAI terms",
+        "execution": "hosted",
+        "capabilities": ["image", "hosted", "network"],
+    },
+}
+
+BUILT_IN = {
+    "schemaVersion": 2,
+    "kind": "media",
+    "id": "built-in-probe",
+    "name": "Built-in probe",
+    "description": "A probe.",
+    "version": "1.0",
+    "adapter": "built-in-media",
+    "protocol": "none",
+    "auth": {
+        "schemes": ["none"],
+        "fields": [{"name": "api_key", "secret": True}],
+    },
+    "config": [{"name": "size", "default": "1024x1024"}],
+    "capabilities": [{"id": "generate"}],
+    "media": {
+        "modality": "image",
+        "model": "probe-v1",
+        "licence": "CC0-1.0",
+        "execution": "local",
+    },
 }
 
 
@@ -160,8 +195,12 @@ def test_the_non_inference_example_loads() -> None:
     )
 
     assert loaded.definition.kind == "media"
-    assert loaded.definition.capabilities[0].returns == ("data",)
-    assert loaded.definition.config[0].default == "gpt-image-1"
+    response = loaded.definition.capabilities[0].response
+    assert response is not None
+    assert response.kind == "image"
+    assert response.result == "data[*].b64_json"
+    assert loaded.definition.media is not None
+    assert loaded.definition.media.model == "gpt-image-1"
 
 
 # -- parsing ---------------------------------------------------------------
@@ -239,19 +278,19 @@ def test_a_file_that_is_not_utf8_names_the_file(tmp_path: Path) -> None:
 
 def test_an_unsupported_schema_version_needs_a_newer_build() -> None:
     document = copy.deepcopy(INFERENCE)
-    document["schemaVersion"] = 2
+    document["schemaVersion"] = 3
 
     _rejects(document, SOURCE, "schemaVersion", "needs a newer build")
 
 
-@pytest.mark.parametrize("declared", [True, 1.0, "1", 0])
-def test_a_schema_version_that_is_not_the_integer_one_is_rejected(
+@pytest.mark.parametrize("declared", [True, 1.0, "1", 0, 1])
+def test_a_schema_version_that_is_not_the_integer_two_is_rejected(
     declared: object,
 ) -> None:
     document = copy.deepcopy(INFERENCE)
     document["schemaVersion"] = declared
 
-    _rejects(document, "schemaVersion", "must be the integer 1")
+    _rejects(document, "schemaVersion", "must be the integer 2")
 
 
 def test_a_missing_required_field_is_named() -> None:
@@ -328,7 +367,7 @@ def test_an_unknown_adapter_is_rejected() -> None:
     _rejects(
         document,
         "adapter: unknown adapter 'cohere'",
-        "registered: colibri, in-process, media-rest, openai-compatible",
+        "registered: built-in-media, colibri, in-process, openai-compatible, rest",
     )
 
 
@@ -348,7 +387,7 @@ def test_a_media_definition_may_not_name_a_settings_group() -> None:
 
 def test_a_kind_that_disagrees_with_the_adapter_is_rejected() -> None:
     document = copy.deepcopy(INFERENCE)
-    document["adapter"] = "media-rest"
+    document["adapter"] = "rest"
 
     _rejects(document, "kind", "handles kind 'media', not 'inference'")
 
@@ -564,15 +603,21 @@ def test_a_media_definition_refuses_required_until_it_is_enforced(
     section: str,
 ) -> None:
     # The built-in media adapter checks no required value, so nothing would.
-    document = copy.deepcopy(MEDIA)
+    document = copy.deepcopy(BUILT_IN)
     if section == "auth.fields":
         document["auth"]["fields"][0]["required"] = True
         field = "auth.fields[0].required"
     else:
-        document["config"] = [{"name": "model", "required": True}]
+        document["config"][0]["required"] = True
         field = "config[0].required"
 
     _rejects(document, field, "media", "checks no required value")
+
+
+def test_a_rest_media_definition_accepts_required() -> None:
+    loaded = _load(MEDIA, source="integrations/media/openai-images/integration.yaml")
+
+    assert loaded.definition.auth.fields[0].required is True
 
 
 # -- endpoints -------------------------------------------------------------
@@ -852,6 +897,7 @@ def test_the_shipped_definitions_load() -> None:
         ("media", "fake-speech"),
         ("media", "fake-video"),
         ("media", "kokoro"),
+        ("media", "openai-images"),
     ]
     anthropic = catalog.get("inference", "anthropic")
     colibri = catalog.get("inference", "colibri")

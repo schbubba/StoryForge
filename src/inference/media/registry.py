@@ -18,7 +18,12 @@ from ..contracts.exceptions import ConfigurationError
 from ..contracts.responses import MediaEngineAvailability
 from .availability import optional_engine_reason
 from .base import MediaEngine
-from .facts import MediaEngineFacts, media_facts_from_catalog, shipped_media_facts
+from .facts import (
+    MediaEngineFacts,
+    media_facts_from_catalog,
+    rest_media_definitions,
+    shipped_media_catalog,
+)
 from .fakes import (
     FakeImageEngine,
     FakeMusicEngine,
@@ -26,6 +31,7 @@ from .fakes import (
     FakeSpeechEngine,
     FakeVideoEngine,
 )
+from .rest import RestMediaEngine, api_key_variable, needs_api_key, rest_api_key
 
 
 def _create_kokoro(facts: MediaEngineFacts) -> MediaEngine:
@@ -95,6 +101,10 @@ def media_catalog_and_availability(
     explicit ``include_*`` states an operator or test decision and bypasses the
     check.
 
+    A ``rest`` media definition joins as one hosted engine, or is reported
+    unavailable when its key is missing. That is the path a new provider takes
+    without Python changes.
+
     The rows are sorted by engine id, so the report does not depend on the order
     in which engines join the catalog.
     """
@@ -103,11 +113,8 @@ def media_catalog_and_availability(
         "deepgram-aura-2": include_deepgram,
         "ace-step": include_ace_step,
     }
-    facts = (
-        media_facts_from_catalog(catalog)
-        if catalog is not None
-        else shipped_media_facts()
-    )
+    source = catalog if catalog is not None else shipped_media_catalog()
+    facts = media_facts_from_catalog(source)
     engines: list[MediaEngine] = []
     availability: list[MediaEngineAvailability] = []
 
@@ -163,6 +170,32 @@ def media_catalog_and_availability(
             availability.append(
                 MediaEngineAvailability(
                     engine_id=spec.engine_id, available=False, reason=reason
+                )
+            )
+
+    for definition, row in rest_media_definitions(source):
+        if (
+            needs_api_key(definition)
+            and rest_api_key(definition) is None
+            and "none" not in definition.auth.schemes
+        ):
+            availability.append(
+                MediaEngineAvailability(
+                    engine_id=row.engine_id,
+                    available=False,
+                    reason=f"{api_key_variable(definition)} is not set",
+                )
+            )
+            continue
+        try:
+            engines.append(RestMediaEngine(row, definition))
+            availability.append(
+                MediaEngineAvailability(engine_id=row.engine_id, available=True)
+            )
+        except ConfigurationError as exc:
+            availability.append(
+                MediaEngineAvailability(
+                    engine_id=row.engine_id, available=False, reason=str(exc)
                 )
             )
 

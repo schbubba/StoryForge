@@ -12,6 +12,19 @@
           "title": "Fields",
           "type": "array"
         },
+        "header": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Header"
+        },
         "schemes": {
           "items": {
             "enum": [
@@ -115,13 +128,33 @@
           "description": "The wire path, relative to endpoint.default. The adapter sends this path; a leading '/', a scheme and '..' are refused.",
           "title": "Path"
         },
-        "returns": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Returns",
-          "type": "array"
+        "request": {
+          "anyOf": [
+            {
+              "enum": [
+                "openai-image",
+                "openai-speech",
+                "prompt-json"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request"
+        },
+        "response": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseMapping"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -266,6 +299,55 @@
         "execution"
       ],
       "title": "MediaFacts",
+      "type": "object"
+    },
+    "ResponseMapping": {
+      "additionalProperties": false,
+      "description": "Where one result sits in the provider reply, and how to read it.\n\nA media definition names one closed result kind. ``result`` is one dot\npath with an optional ``[n]`` or ``[*]``, and no other grammar.",
+      "properties": {
+        "encoding": {
+          "enum": [
+            "base64",
+            "url",
+            "bytes"
+          ],
+          "title": "Encoding",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "video",
+            "bytes"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "media_type": {
+          "minLength": 1,
+          "title": "Media Type",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Result"
+        }
+      },
+      "required": [
+        "kind",
+        "encoding",
+        "media_type"
+      ],
+      "title": "ResponseMapping",
       "type": "object"
     },
     "UnsupportedFeature": {
@@ -418,7 +500,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 1,
+      "const": 2,
       "title": "Schemaversion",
       "type": "integer"
     },
