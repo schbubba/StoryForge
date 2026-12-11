@@ -402,6 +402,100 @@ class ColibriSettings(OpenAISettings):
         return None
 
 
+class AnthropicSettings(BaseSettings):
+    """Anthropic Messages API tuning.
+
+    This is not a legacy settings group: it has no section in
+    ``/v1/admin/config``. The shipped definition supplies these values, the
+    endpoint comes from ``integration_endpoints``, and the key comes from
+    ``INFERENCE_INTEGRATIONS_ANTHROPIC__API_KEY``. The model reads no
+    environment value of its own, so runtime configuration cannot arrive here
+    by a second path.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="INFERENCE_ANTHROPIC_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enabled: bool = False
+    #: Where the provider runs, when the definition states it. Never inferred
+    #: from a URL.
+    locality: Locality | None = None
+    base_url: str | None = None
+    #: Marked secret because the runtime store redacts marked fields. The
+    #: adapter sends a plain string, so it is not ``SecretStr`` here.
+    api_key: Annotated[str | None, "secret"] = None
+    display_name: str | None = None
+    #: The Messages API version header. The client keeps the same value; a test
+    #: holds the two together.
+    api_version: str = "2023-06-01"
+    #: Anthropic requires an output cap on every request. This one applies when
+    #: the caller sets none.
+    default_max_tokens: int = Field(default=4096, ge=1)
+    request_timeout_seconds: float = Field(default=300.0, gt=0)
+    connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    health_timeout_seconds: float = Field(default=10.0, gt=0)
+    discovery_timeout_seconds: float = Field(default=10.0, gt=0)
+    verify_tls: bool = True
+    #: A hosted API, not one engine process, so the single-engine admission
+    #: rule would throttle batches.
+    max_concurrency: int = Field(default=8, ge=1)
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return normalise_endpoint(value)
+
+    @field_validator("api_key")
+    @classmethod
+    def _normalise_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Read only explicit values.
+
+        The endpoint and the key reach this model through registration, not
+        through a variable. A runtime setting in the environment would be a
+        second source, which the environment policy refuses.
+        """
+        return (init_settings, file_secret_settings)
+
+    @property
+    def loopback(self) -> bool:
+        """True when the endpoint is a loopback address."""
+        hostname = urlsplit(self.base_url).hostname if self.base_url else None
+        return is_loopback_host(hostname)
+
+    def configuration_problem(self) -> tuple[str, str] | None:
+        """What stops this adapter from working, and the setting that fixes it."""
+        if not self.base_url:
+            return ("endpoint is not configured", "integration_endpoints")
+        if not self.api_key and not self.loopback:
+            return ("API key is not configured", "api_key")
+        return None
+
+    @property
+    def configured(self) -> bool:
+        """A remote endpoint needs a key; a loopback endpoint does not."""
+        return self.configuration_problem() is None
+
+
 class ModelPricing(BaseModel):
     """Per-million-token prices in US dollars for one model entry."""
 
@@ -621,6 +715,13 @@ def check_environment(environ: Mapping[str, str] | None = None) -> None:
                     f"use {prefix}API_KEY for the group credential.",
                     details={"setting": name},
                 )
+        if name.endswith(INTEGRATION_CREDENTIAL_SUFFIXES):
+            raise ConfigurationError(
+                f"Environment variable '{name}' is not a credential this build "
+                "reads; use INFERENCE_INTEGRATIONS_<ID>__API_KEY for a "
+                "definition's key.",
+                details={"setting": name},
+            )
         raise ConfigurationError(
             f"Environment variable '{name}' is not a bootstrap value or a "
             "credential. Set it in /v1/admin/config instead.",

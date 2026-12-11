@@ -45,6 +45,7 @@ class _Handler(BaseHTTPRequestHandler):
         server = self.server
         server.seen.append(self.path)  # type: ignore[attr-defined]
         server.auth.append(self.headers.get("Authorization"))  # type: ignore[attr-defined]
+        server.keys.append(self.headers.get("x-api-key"))  # type: ignore[attr-defined]
         body = json.dumps({"object": "list", "data": []}).encode()
         self.send_response(server.status)  # type: ignore[attr-defined]
         self.send_header("Content-Type", "application/json")
@@ -58,12 +59,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def _stub_endpoint(
-    status: int = 200,
+    status: int = 200, *, keys: list[str | None] | None = None
 ) -> Iterator[tuple[str, list[str], list[str | None]]]:
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.status = status  # type: ignore[attr-defined]
     server.seen = []  # type: ignore[attr-defined]
     server.auth = []  # type: ignore[attr-defined]
+    server.keys = keys if keys is not None else []  # type: ignore[attr-defined]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -133,6 +135,53 @@ def test_a_200_on_the_declared_health_route_is_recorded(tmp_path):
     assert seen == ["/v1/models"]
     record = verifications.get("lmstudio")
     assert record is not None and record.base_url == base_url
+
+
+def test_an_anthropic_test_sends_its_key_header(tmp_path, monkeypatch):
+    """The test sends the headers the adapter sends, not a bearer token."""
+    client, token, config, verifications = _client(tmp_path)
+    keys: list[str | None] = []
+    with _stub_endpoint(200, keys=keys) as (base_url, seen, _):
+        root = base_url.removesuffix("/v1")
+        document = config.load()
+        document["integration_endpoints"] = {"anthropic": root}
+        config.save(with_config_version(document))
+        monkeypatch.setenv(
+            "INFERENCE_INTEGRATIONS_ANTHROPIC__API_KEY", "sk-ant-test"
+        )
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/anthropic/verify",
+                headers=_auth(token),
+            )
+
+    assert response.status_code == 200
+    assert seen == ["/v1/models"]
+    assert keys == ["sk-ant-test"]
+    record = verifications.get("anthropic")
+    assert record is not None and record.base_url == root
+
+
+def test_an_anthropic_key_is_not_sent_to_another_host(tmp_path, monkeypatch):
+    """A candidate on another host must not receive the stored key."""
+    client, token, _, verifications = _client(tmp_path)
+    keys: list[str | None] = []
+    with _stub_endpoint(200, keys=keys) as (base_url, _, _):
+        root = base_url.removesuffix("/v1")
+        monkeypatch.setenv(
+            "INFERENCE_INTEGRATIONS_ANTHROPIC__API_KEY", "sk-ant-test"
+        )
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/anthropic/verify",
+                headers=_auth(token),
+                json={"base_url": root},
+            )
+
+    assert response.status_code == 200
+    # The configured endpoint is api.anthropic.com, so this host gets no key.
+    assert keys == [None]
+    assert verifications.get("anthropic") is not None
 
 
 def test_a_changed_health_route_makes_an_older_pass_stale(tmp_path):

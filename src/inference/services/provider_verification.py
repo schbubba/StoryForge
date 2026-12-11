@@ -21,7 +21,7 @@ from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import LoadedIntegration
 from ..integrations.resolver import resolve_integration
 from ..integrations.routes import HEALTH, Routes
-from ..providers.registration import choose_endpoint
+from ..providers.registration import ADAPTER_REGISTRY, choose_endpoint
 from ..storage.verification import IntegrationVerificationStore, VerificationRecord
 
 
@@ -96,6 +96,21 @@ def provider_api_key(
     return None
 
 
+def probe_headers(
+    definition: IntegrationDefinition, api_key: str | None
+) -> dict[str, str]:
+    """The headers an endpoint test sends for this definition's adapter.
+
+    An adapter that registers a header builder supplies its own credential
+    header; every other adapter keeps the bearer token the shared client sends.
+    """
+    registration = ADAPTER_REGISTRY.get(definition.adapter)
+    builder = registration.probe_headers if registration is not None else None
+    if builder is not None:
+        return dict(builder(api_key))
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
 def same_host(left: str, right: str) -> bool:
     """Whether two endpoints name the same host, ignoring the port and path."""
     return (urlsplit(left).hostname or "") == (urlsplit(right).hostname or "")
@@ -144,6 +159,7 @@ __all__ = [
     "effective_endpoint",
     "endpoint_state",
     "health_route",
+    "probe_headers",
     "probe_timeouts",
     "provider_api_key",
     "routes_for",

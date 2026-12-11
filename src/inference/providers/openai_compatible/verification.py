@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+
+import httpx
 
 from ...contracts.capabilities import Capability
 from ...contracts.exceptions import InferenceError
@@ -276,13 +278,15 @@ class EndpointCheck:
 async def check_endpoint(
     *,
     base_url: str,
-    api_key: str | None,
+    api_key: str | None = None,
+    headers: Mapping[str, str] | None = None,
     routes: Routes,
     provider_id: str,
     provider_name: str,
     health_timeout: float = 10.0,
     connect_timeout: float = 5.0,
     verify_tls: bool = True,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> EndpointCheck:
     """Send the definition's health route once and return the raw status.
 
@@ -293,7 +297,10 @@ async def check_endpoint(
     """
     client = OpenAIHTTPClient(
         base_url=base_url,
-        api_key=api_key,
+        # Headers supplied by the adapter carry their own credential, so the
+        # shared client must not add a bearer token beside them.
+        api_key=None if headers is not None else api_key,
+        extra_headers=headers,
         chat_path=routes.chat,
         models_path=routes.models,
         health_path=routes.health,
@@ -302,6 +309,7 @@ async def check_endpoint(
         verify_tls=verify_tls,
         provider_id=provider_id,
         provider_name=provider_name,
+        transport=transport,
     )
     started = time.perf_counter()
     try:

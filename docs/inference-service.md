@@ -12,8 +12,9 @@ production state, story/character data, episode management or workflow orchestra
 **Milestone 1 (this codebase):** complete common contracts, a working FastAPI service,
 provider and model discovery, capability advertisement, basic model selection, and an
 automated test suite that needs no GPU and no inference engine. Colibri, OpenAI,
-LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter;
-Colibri's engine facts live in its settings group, not in a second adapter. Colibri
+LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter; Anthropic has
+its own Messages API adapter; Colibri's engine facts live in its settings group,
+not in a second adapter. Colibri
 and the shared adapter have been exercised against live servers (LM Studio for the
 hosted shape), and the automated suite uses stub transports with no key or network.
 See [Live engine validation](#live-engine-validation).
@@ -37,6 +38,7 @@ python-inference/
             base.py              # InferenceProvider ABC + parameter/capability checks
             registry.py           # provider lookup and lifecycle
             openai_compatible/ adapter.py, client.py, verification.py
+            anthropic/           adapter.py, client.py (Messages API)
         services/
             inference_service.py  # resolve → validate → load → execute → normalize
             model_registry.py     # cached model discovery + reference resolution
@@ -252,7 +254,8 @@ constructed during startup.
 
 The only integration values the environment supplies are credentials:
 `INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY`.
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY`. Anthropic has no settings group, so its
+key comes only from the last form.
 
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
@@ -286,7 +289,7 @@ operator set them in `/v1/admin/config`. The environment supplies one credential
 
 | Variable | Meaning |
 | --- | --- |
-| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` | Bearer token; optional for a loopback endpoint |
+| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` | API key; sent as a bearer token, or in the adapter's own header for Anthropic. Optional for a loopback endpoint |
 
 `<ID>` is the definition id in upper case with `-` replaced by `_`, for example
 `INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`. Two underscores separate the id from
@@ -294,7 +297,9 @@ the field, so the ids `a` and `a-b` cannot collide. An unknown id, or any other
 field under the prefix, is a startup error.
 
 The `colibri` and `openai` definitions name their settings group with
-`legacySettings`, so they keep their tuning in `/v1/admin/config`. An in-process
+`legacySettings`, so they keep their tuning in `/v1/admin/config`. The `anthropic`
+definition names none: its adapter owns the tuning, and no runtime section tunes it.
+An in-process
 definition has no endpoint, so it rejects `__API_KEY`. A definition whose adapter
 has no registered factory stops startup with an error that names the definition
 and the adapter. A factory that fails is logged and skipped.
@@ -363,6 +368,17 @@ to `http://127.0.0.1:9931/v1`, its locality is `local`, and it needs no key
 unless the server runs with `--api-key`. Current llama.cpp builds listen on port
 9931; older builds use 8080, so set the port or add an override definition. The
 definition and its README live in `integrations/inference/llamacpp/`.
+
+The shipped `anthropic` definition is ready to enable once its key is set. Run a
+connection test, then set `"providers": {"anthropic": true}` in
+`/v1/admin/config`. Its endpoint defaults to `https://api.anthropic.com`; use
+`integration_endpoints.anthropic` to point it elsewhere. The key comes from
+`INFERENCE_INTEGRATIONS_ANTHROPIC__API_KEY`, and the adapter sends it in
+`x-api-key` with the `anthropic-version` header. The definition and its README
+live in `integrations/inference/anthropic/`. The adapter maps the system prompt
+to one top-level field and tool traffic to content blocks. It does not advertise
+structured output, seed, token penalties, log probabilities, message names or
+reasoning, so a request that needs one is rejected.
 
 At startup the service loads the shipped integration catalog through
 `shipped_catalog()`, then the override directory named by
@@ -532,7 +548,8 @@ and message names are rejected unless the model advertises `tool_calling` /
 `message_names`; streaming rejects tools and structured output. Colibri raises a protocol error when a `json_object` request
 comes back as non-JSON instead of returning text labelled as structured output. The
 hosted adapter wraps a bare `json_schema` in the named envelope OpenAI requires, and
-rejects `reasoning`, `top_k` and message names locally.
+rejects `reasoning`, `top_k` and message names locally. Anthropic has its own
+adapter and a smaller set; see `integrations/inference/anthropic/README.md`.
 
 | Capability | Colibri | OpenAI-compatible |
 |---|---|---|
@@ -988,7 +1005,8 @@ other account must use a pull request.
 ### A definition for an existing adapter
 
 If the provider speaks an adapter this build already has (`openai-compatible`,
-which Colibri, OpenAI, LM Studio and llama.cpp use), add a definition only:
+which Colibri, OpenAI, LM Studio and llama.cpp use, or `anthropic` for the
+Messages API), add a definition only:
 
 1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
    auth, capabilities and the five tuning values in `config`

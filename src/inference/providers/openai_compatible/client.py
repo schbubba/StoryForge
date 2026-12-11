@@ -14,7 +14,7 @@ error, never to an empty success.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -78,6 +78,7 @@ class OpenAIHTTPClient:
         provider_id: str = "openai",
         provider_name: str = "OpenAI",
         transport: httpx.AsyncBaseTransport | None = None,
+        extra_headers: Mapping[str, str] | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._chat_path = chat_path
@@ -97,6 +98,10 @@ class OpenAIHTTPClient:
         }
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
+        # The endpoint test sends the headers its own adapter uses, so this
+        # client can carry a credential header that is not a bearer token.
+        if extra_headers:
+            headers.update(extra_headers)
         self._client = httpx.AsyncClient(
             base_url=f"{self._base_url}/",
             headers=headers,
