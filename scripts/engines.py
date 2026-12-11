@@ -57,8 +57,9 @@ import urllib.request
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -72,6 +73,44 @@ COLIBRI_MODEL_ID = "inkling-2-mini-colibri"
 COLIBRI_MODEL_SIZE = "9.1 GB"
 
 UNHEALTHY_STATES = {"degraded", "down", "error", "failed", "restarting", "unhealthy"}
+
+# The state file records the time after Popen returns, so the live creation
+# time is normally under a second earlier. Two seconds covers clock rounding
+# without accepting a different process that reused the PID much later.
+_PROCESS_START_TOLERANCE_SECONDS = 2.0
+
+# The engine is a third-party process and needs no provider credentials. Copy
+# only the platform variables a child process needs to start and find its
+# runtime; everything else, especially INFERENCE_* keys, stays with the parent.
+_COLIBRI_ENV_ALLOWLIST = frozenset(
+    {
+        "APPDATA",
+        "COMSPEC",
+        "HOME",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOCALAPPDATA",
+        "LOGONSERVER",
+        "NUMBER_OF_PROCESSORS",
+        "PATH",
+        "PATHEXT",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROCESSOR_ARCHITECTURE",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "VK_ADD_DRIVER_FILES",
+        "VK_ICD_FILENAMES",
+        "VK_LAYER_PATH",
+        "WINDIR",
+    }
+)
 
 
 class EngineError(RuntimeError):
@@ -100,11 +139,14 @@ class Options:
         print(f"+ {_display(printable)}", flush=True)
         if self.dry_run:
             return
+        child_env = (
+            env if env is not None else colibri_environment(self.colibri_home)
+        )
         try:
             subprocess.run(
                 _start_argv(printable),
                 cwd=str(cwd) if cwd else None,
-                env=env,
+                env=child_env,
                 check=True,
             )
         except FileNotFoundError as exc:
@@ -194,7 +236,12 @@ def _display(argv: Sequence[str]) -> str:
 
 
 def colibri_environment(home: Path, base: dict[str, str] | None = None) -> dict[str, str]:
-    env = dict(base if base is not None else os.environ)
+    source = base if base is not None else os.environ
+    env = {
+        key: value
+        for key, value in source.items()
+        if key.upper() in _COLIBRI_ENV_ALLOWLIST
+    }
     # These two variables are not optional on this machine. Without the first,
     # coli serve silently uses the CPU. Without the second, Vulkan shaders are
     # not found. The prebuilt CUDA DLL needs compute 8.0+; the validated RTX
@@ -224,14 +271,49 @@ def read_state(path: Path) -> ProcessState | None:
         return None
 
 
+def _ensure_private_dir(path: Path) -> None:
+    """Create the state directory private, and repair an existing loose mode.
+
+    Modes apply on POSIX only. On Windows, the directory inherits the ACL of
+    its parent, so file modes do not restrict other local accounts.
+    """
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        path.chmod(0o700)
+
+
+def _secure_write_text(path: Path, text: str) -> None:
+    _ensure_private_dir(path.parent)
+    if os.name == "nt":
+        path.write_text(text, encoding="utf-8")
+        return
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    path.chmod(0o600)
+
+
+def _open_log(path: Path) -> IO[bytes]:
+    _ensure_private_dir(path.parent)
+    if os.name == "nt":
+        return path.open("wb")
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    handle = os.fdopen(descriptor, "wb")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        handle.close()
+        raise
+    return handle
+
+
 def write_state(path: Path, pid: int, command: Sequence[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     state = {
         "pid": pid,
         "command": [str(part) for part in command],
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    _secure_write_text(path, json.dumps(state, indent=2) + "\n")
 
 
 def pid_alive(pid: int) -> bool:
@@ -259,6 +341,68 @@ def pid_alive(pid: int) -> bool:
         return exit_code.value == still_active
     finally:
         kernel32.CloseHandle(handle)
+
+
+def _recorded_epoch(started_at: str) -> float | None:
+    try:
+        return (
+            datetime.strptime(started_at, "%Y-%m-%dT%H:%M:%SZ")
+            .replace(tzinfo=UTC)
+            .timestamp()
+        )
+    except ValueError:
+        return None
+
+
+def _process_start_time(pid: int) -> float | None:
+    """Return the live process creation time in seconds since the epoch."""
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        process_query_limited_information = 0x1000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            return None
+        try:
+            created = ctypes.c_ulonglong()
+            exited = ctypes.c_ulonglong()
+            kernel = ctypes.c_ulonglong()
+            user = ctypes.c_ulonglong()
+            if not kernel32.GetProcessTimes(
+                handle,
+                ctypes.byref(created),
+                ctypes.byref(exited),
+                ctypes.byref(kernel),
+                ctypes.byref(user),
+            ):
+                return None
+            # FILETIME counts 100 ns intervals since 1601-01-01 UTC.
+            return created.value / 10_000_000 - 11_644_473_600
+        finally:
+            kernel32.CloseHandle(handle)
+
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(
+            ")", 1
+        )[1].split()
+        start_ticks = int(fields[19])
+        boot_time = next(
+            int(line.split()[1])
+            for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines()
+            if line.startswith("btime ")
+        )
+        return boot_time + start_ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def _state_matches_process(state: ProcessState) -> bool:
+    recorded = _recorded_epoch(state.started_at)
+    live = _process_start_time(state.pid)
+    if recorded is None or live is None:
+        return False
+    return abs(live - recorded) <= _PROCESS_START_TOLERANCE_SECONDS
 
 
 def tail_log(path: Path, lines: int = 20) -> str:
@@ -455,6 +599,7 @@ def install_colibri(options: Options) -> None:
                     "--no-start",
                 ],
                 cwd=command.parent,
+                env=colibri_environment(options.colibri_home),
             )
             if not options.dry_run and not model_dir.is_dir():
                 raise EngineError(f"model setup finished but {model_dir} does not exist")
@@ -475,14 +620,13 @@ def _spawn(
     env: dict[str, str],
 ) -> ProcessState:
     log = log_path(options, engine)
-    log.parent.mkdir(parents=True, exist_ok=True)
     kwargs: dict[str, Any] = {}
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
     try:
-        with log.open("wb") as handle:
+        with _open_log(log) as handle:
             process = subprocess.Popen(
                 _start_argv([str(part) for part in command]),
                 cwd=str(cwd),
@@ -647,6 +791,14 @@ def stop_engine(options: Options, engine: str) -> None:
         return
     if not pid_alive(state.pid):
         print(f"{engine}: stale state for pid {state.pid}; removing it", flush=True)
+        path.unlink(missing_ok=True)
+        return
+    if not _state_matches_process(state):
+        print(
+            f"{engine}: stale state for pid {state.pid}; the process does not "
+            "match the recorded start time, removing it",
+            flush=True,
+        )
         path.unlink(missing_ok=True)
         return
     if options.dry_run:

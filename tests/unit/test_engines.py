@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
+import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -127,6 +130,27 @@ def test_colibri_environment_forces_vulkan() -> None:
     assert env["COLI_VK_SHADERS"].endswith("/shaders")
 
 
+def test_colibri_environment_drops_unrelated_credentials() -> None:
+    env = engines.colibri_environment(
+        Path("C:/tools/colibri"),
+        base={
+            "PATH": "C:/Windows/System32",
+            "TEMP": "C:/Temp",
+            "INFERENCE_OPENAI_API_KEY": "secret",
+            "INFERENCE_INTEGRATIONS_GROQ__API_KEY": "secret",
+            "UNRELATED": "value",
+        },
+    )
+
+    assert env["PATH"] == "C:/Windows/System32"
+    assert env["TEMP"] == "C:/Temp"
+    assert env["COLI_VULKAN"] == "1"
+    assert env["COLI_VK_SHADERS"].endswith("/shaders")
+    assert "INFERENCE_OPENAI_API_KEY" not in env
+    assert "INFERENCE_INTEGRATIONS_GROQ__API_KEY" not in env
+    assert "UNRELATED" not in env
+
+
 def test_models_root_layout_comes_from_the_flags(tmp_path: Path) -> None:
     root = tmp_path / "models"
     assert engines.default_colibri_models(root) == root / "colibri"
@@ -228,6 +252,55 @@ def test_download_dry_run_does_not_touch_the_network(tmp_path: Path) -> None:
     assert not destination.exists()
 
 
+def test_options_run_uses_the_filtered_environment_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opts = options(tmp_path)
+    seen: list[dict[str, str] | None] = []
+
+    def fake_run(command: object, **kwargs: object) -> None:
+        seen.append(kwargs.get("env"))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(engines.subprocess, "run", fake_run)
+    monkeypatch.setenv("INFERENCE_OPENAI_API_KEY", "secret")
+
+    opts.run([sys.executable, "-c", "pass"])
+
+    assert seen and seen[0] is not None
+    assert "INFERENCE_OPENAI_API_KEY" not in seen[0]
+    assert seen[0]["COLI_VULKAN"] == "1"
+
+
+def test_install_setup_uses_the_filtered_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "colibri"
+    home.mkdir()
+    (home / "coli.cmd").write_text("@echo off\n", encoding="utf-8")
+    opts = options(
+        tmp_path, colibri_home=home, download_models=True, dry_run=True
+    )
+    captured: list[dict[str, str] | None] = []
+
+    def fake_run(
+        self: engines.Options,
+        command: object,
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        captured.append(env)
+
+    monkeypatch.setattr(engines.Options, "run", fake_run)
+    monkeypatch.setenv("INFERENCE_OPENAI_API_KEY", "secret")
+
+    engines.install_colibri(opts)
+
+    assert captured and captured[0] is not None
+    assert "INFERENCE_OPENAI_API_KEY" not in captured[0]
+    assert captured[0]["COLI_VULKAN"] == "1"
+
+
 def test_download_confirmation_is_skipped_in_dry_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -237,9 +310,131 @@ def test_download_confirmation_is_skipped_in_dry_run(
     engines._confirm_download(opts, "a model", "9 GB", "https://example.invalid")
 
 
+def test_process_start_time_of_a_fresh_child_is_close() -> None:
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        started = engines._process_start_time(process.pid)
+
+        assert started is not None
+        assert abs(started - time.time()) < 10
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
 def test_stop_without_state_is_a_noop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     opts = options(tmp_path)
 
     engines.stop_engine(opts, "colibri")
 
     assert "not running" in capsys.readouterr().out
+
+
+def test_stop_refuses_a_reused_pid(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    opts = options(tmp_path)
+    path = engines.state_path(opts, "colibri")
+    engines.write_state(path, 4242, ["/opt/coli", "serve"])
+    monkeypatch.setattr(engines, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(engines, "_process_start_time", lambda pid: 0.0)
+    terminated: list[int] = []
+    monkeypatch.setattr(engines, "_terminate", lambda pid: terminated.append(pid))
+
+    engines.stop_engine(opts, "colibri")
+
+    assert terminated == []
+    assert not path.exists()
+    assert "does not match" in capsys.readouterr().out
+
+
+def test_stop_does_not_kill_a_real_process_with_a_stale_pid(tmp_path: Path) -> None:
+    kwargs = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"], **kwargs
+    )
+    try:
+        opts = options(tmp_path)
+        path = engines.state_path(opts, "colibri")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "pid": process.pid,
+                    "command": ["/opt/coli", "serve"],
+                    "started_at": "2000-01-01T00:00:00Z",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        engines.stop_engine(opts, "colibri")
+
+        assert process.poll() is None
+        assert not path.exists()
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def test_stop_kills_a_real_matching_process(tmp_path: Path) -> None:
+    kwargs = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"], **kwargs
+    )
+    try:
+        opts = options(tmp_path)
+        path = engines.state_path(opts, "colibri")
+        engines.write_state(path, process.pid, [sys.executable, "-c", "sleep"])
+
+        engines.stop_engine(opts, "colibri")
+        process.wait(timeout=10)
+
+        assert process.poll() is not None
+        assert not path.exists()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_spawn_creates_private_state_and_log(tmp_path: Path) -> None:
+    opts = options(tmp_path)
+
+    engines._spawn(
+        opts,
+        "colibri",
+        [sys.executable, "-c", "pass"],
+        cwd=tmp_path,
+        env={"PATH": os.environ.get("PATH", "")},
+    )
+
+    assert stat.S_IMODE(opts.state_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(engines.state_path(opts, "colibri").stat().st_mode) == 0o600
+    assert stat.S_IMODE(engines.log_path(opts, "colibri").stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_state_and_log_files_are_private(tmp_path: Path) -> None:
+    opts = options(tmp_path)
+    opts.state_dir.mkdir(mode=0o755)
+    state = engines.state_path(opts, "colibri")
+    engines.write_state(state, 4242, ["/opt/coli", "serve"])
+    log = engines.log_path(opts, "colibri")
+    with engines._open_log(log) as handle:
+        handle.write(b"engine output\n")
+
+    assert stat.S_IMODE(opts.state_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(state.stat().st_mode) == 0o600
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
