@@ -24,6 +24,8 @@ class VerificationRecord:
     health_method: str
     health_path: str
     verified_at: datetime
+    #: True when the test sent the credential the adapter would send.
+    credential_sent: bool = False
 
     def matches(self, *, base_url: str, health_method: str, health_path: str) -> bool:
         """Whether this record still describes the configured endpoint."""
@@ -44,7 +46,8 @@ class IntegrationVerificationStore:
         with self._database.connect() as connection:
             row = connection.execute(
                 """
-                SELECT definition_id, base_url, health_method, health_path, verified_at
+                SELECT definition_id, base_url, health_method, health_path, verified_at,
+                       credential_sent
                 FROM integration_verification
                 WHERE definition_id = ?
                 """,
@@ -58,6 +61,7 @@ class IntegrationVerificationStore:
             health_method=row["health_method"],
             health_path=row["health_path"],
             verified_at=datetime.fromisoformat(row["verified_at"]),
+            credential_sent=bool(row["credential_sent"]),
         )
 
     def record(
@@ -68,6 +72,7 @@ class IntegrationVerificationStore:
         health_method: str,
         health_path: str,
         verified_at: datetime | None = None,
+        credential_sent: bool = False,
     ) -> VerificationRecord:
         """Store a successful test, replacing any earlier one."""
         moment = verified_at or datetime.now(UTC)
@@ -75,14 +80,16 @@ class IntegrationVerificationStore:
             connection.execute(
                 """
                 INSERT INTO integration_verification (
-                    definition_id, base_url, health_method, health_path, verified_at
+                    definition_id, base_url, health_method, health_path, verified_at,
+                    credential_sent
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT (definition_id) DO UPDATE SET
                     base_url = excluded.base_url,
                     health_method = excluded.health_method,
                     health_path = excluded.health_path,
-                    verified_at = excluded.verified_at
+                    verified_at = excluded.verified_at,
+                    credential_sent = excluded.credential_sent
                 """,
                 (
                     definition_id,
@@ -90,6 +97,7 @@ class IntegrationVerificationStore:
                     health_method,
                     health_path,
                     moment.isoformat(),
+                    int(credential_sent),
                 ),
             )
             connection.commit()
@@ -99,6 +107,7 @@ class IntegrationVerificationStore:
             health_method=health_method,
             health_path=health_path,
             verified_at=moment,
+            credential_sent=credential_sent,
         )
 
     def clear(self, definition_id: str) -> None:

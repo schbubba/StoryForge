@@ -57,7 +57,7 @@ For providers that require endpoint verification:
 
 Verification is tied to the exact endpoint and relevant connection configuration that was tested. Changing the base URL, health-check route/method, or credentials is intended to invalidate the prior verification and require another test. Verification state must not be treated as proof of current availability indefinitely; its persistence and revalidation policy must be defined by the implementation.
 
-Current implementation, which departs from that intent: a pass records the endpoint, method and path only, so an endpoint or health-route change makes it stop matching while a credential change does not. The test treats HTTP 200 as success without validating the response body, and a pass has no expiry. The running service reports current provider health separately. The [integration responsibility model](integration-responsibility-model.md) section 8 records these gaps.
+Current implementation, which departs from that intent: a pass records the endpoint, method, path and whether the credential was sent. An endpoint or health-route change makes it stop matching, and moving a provider that keeps its stored key needs a pass that used the key. A credential change does not invalidate a pass. The test treats HTTP 200 as success without validating the response body, and a pass has no expiry. The running service reports current provider health separately. The [integration responsibility model](integration-responsibility-model.md) section 8 records these gaps.
 
 A successful test proves that the configured service endpoint responded to the declared check. It does not prove that software was installed through StoryForge, nor should StoryForge attempt to inspect or manage external processes.
 

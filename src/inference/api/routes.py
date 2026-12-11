@@ -59,7 +59,7 @@ from ..services.provider_verification import (
     probe_timeouts,
     provider_api_key,
     routes_for,
-    same_host,
+    same_origin,
 )
 from ..storage.config import redact_runtime_document, restore_redacted_secrets
 from ..storage.keys import ApiScope
@@ -651,18 +651,51 @@ def _check_verification(
         enabled_after = effective_enabled(definition, after)
         moved = state_before.base_url != state_after.base_url
         turned_on = enabled_after and not enabled_before
-        if (
-            enabled_after
-            and state_after.verification is None
-            and (turned_on or submitted.get(name) is True or moved)
-        ):
+        # A key the request leaves unchanged would follow the endpoint. A key it
+        # supplies, replaces or removes does not carry the old secret away.
+        key_before = provider_api_key(definition, before, os.environ)
+        key_after = provider_api_key(definition, after, os.environ)
+        key_carried = key_after is not None and key_after == key_before
+        verification = state_after.verification
+        needs_pass = enabled_after and (
+            turned_on or submitted.get(name) is True or moved
+        )
+        if needs_pass and verification is None:
             raise InvalidRequestError(
                 (
                     f"Integration '{name}' has not passed endpoint verification; "
-                    "test the connection before enabling it"
+                    "test the connection before enabling or moving it"
                 ),
-                details={"definition": name, "field": f"providers.{name}"},
-            )
+                    details={
+                        "definition": name,
+                        "field": (
+                            f"integration_endpoints.{name}"
+                            if moved
+                            else f"providers.{name}"
+                        ),
+                    },
+                )
+        if key_carried and (needs_pass or moved):
+            if verification is None or not verification.credential_sent:
+                raise InvalidRequestError(
+                    (
+                        f"Integration '{name}' has not passed a verification that "
+                        "used its stored credential; "
+                        + (
+                            "remove or replace the key before moving its endpoint"
+                            if moved
+                            else "test the endpoint with its credential before enabling it"
+                        )
+                    ),
+                    details={
+                        "definition": name,
+                        "field": (
+                            f"integration_endpoints.{name}"
+                            if moved
+                            else f"providers.{name}"
+                        ),
+                    },
+                )
         if state_after.stale:
             invalidated.append(name)
     return invalidated
@@ -794,9 +827,10 @@ async def verify_integration(
     # the stored key is sent only to the host the definition is configured for.
     configured = effective_endpoint(loaded, settings_now, os.environ)
     api_key = provider_api_key(definition, settings_now, os.environ)
-    if candidate is not None and configured is not None and not same_host(
-        base_url, configured
+    if candidate is not None and (
+        configured is None or not same_origin(base_url, configured)
     ):
+        # A different scheme, host or port must not receive the stored secret.
         api_key = None
 
     method, path = health_route(definition)
@@ -828,6 +862,7 @@ async def verify_integration(
         base_url=base_url,
         health_method=method,
         health_path=path,
+        credential_sent=api_key is not None,
     )
     logger.info(
         "Integration endpoint verified",

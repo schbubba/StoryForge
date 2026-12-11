@@ -61,7 +61,8 @@ A catalog entry passes through five states. Each one is decided by a different p
 - An inference definition reads its key from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the key of the legacy settings group the definition names, managed in `/v1/admin/config`.
 - The endpoint is an operator value, in order of precedence: `integration_endpoints.<id>` in `/v1/admin/config`, then a legacy group's `base_url`, then the definition's `endpoint.default`.
 - A remote endpoint must use HTTPS. The operator endpoint in `integration_endpoints` and the `openai` settings group enforce this: plain HTTP is accepted only for a loopback host. The `colibri` settings group is the exception, recorded in section 8.
-- A connection test uses the adapter, the configured credentials and the declared route. The stored key is sent only to the host the definition is configured for, so a test of a different host cannot carry the credential away.
+- A connection test uses the adapter, the configured credentials and the declared route. The stored key is sent only to the origin (scheme, host and port) the definition is configured for, so a test of a different origin cannot carry the credential away.
+- A move that keeps the stored key needs a pass that used that key. Disable an enabled provider first, then remove or replace the key in the same update as the move; an environment-only key must be unset and the service restarted instead.
 
 ## 6. Scope and extensibility
 
@@ -91,7 +92,7 @@ This document defines ownership and operational responsibility only. Protocol-sp
 
 The rules above are the intended model. These points differ in the current implementation. They are recorded here rather than changed silently in this documentation-only issue.
 
-1. **A credential change does not invalidate a pass.** A pass records the endpoint, method and path. Changing a key leaves it matching, so an already-enabled provider needs no new test. The next request with a bad key still fails with the provider's own error.
+1. **A credential change does not invalidate a pass.** A pass records the endpoint, method, path and whether the credential was sent. Changing a key leaves a credential-bearing pass matching, so an already-enabled provider needs no new test. The next request with a bad key still fails with the provider's own error.
 2. **A pass checks the HTTP status only.** The verification route treats HTTP 200 as success and does not validate the response body. Per-model capability checks validate responses separately.
 3. **Startup is not gated.** A stored document that enabled a provider before this rule, or one edited outside the admin API, starts without a pass. The gate is on `PUT /v1/admin/config`.
 4. **There is no provider configuration screen.** The endpoint field, the Test connection action and the gated Enable control are served by the admin API and the generated client, but no application screen uses them yet.

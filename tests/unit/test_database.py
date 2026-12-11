@@ -18,6 +18,7 @@ import pytest
 from inference.main import create_app
 from inference.storage import database as database_module
 from inference.storage.database import Database
+from inference.storage.verification import IntegrationVerificationStore
 from tests.mocks.providers import MockProvider
 from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
@@ -166,6 +167,51 @@ def test_every_database_path_is_restricted(
     assert (database.path, 0o600) in tightened
     for sidecar in _wal_sidecars(database):
         assert (sidecar, 0o600) in tightened
+
+
+def test_initialize_upgrades_a_version_one_verification_table(tmp_path: Path) -> None:
+    """An old pass has no credential flag, so it must not authorize a keyed move."""
+    path = tmp_path / "state" / "inference.db"
+    path.parent.mkdir()
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(
+            """
+            CREATE TABLE integration_verification (
+                definition_id TEXT PRIMARY KEY,
+                base_url TEXT NOT NULL,
+                health_method TEXT NOT NULL,
+                health_path TEXT NOT NULL,
+                verified_at TEXT NOT NULL
+            );
+            """
+        )
+        connection.execute(
+            "INSERT INTO integration_verification VALUES (?, ?, ?, ?, ?)",
+            (
+                "old",
+                "http://127.0.0.1:1/v1",
+                "GET",
+                "models",
+                "2026-01-01T00:00:00+00:00",
+            ),
+        )
+        connection.execute("PRAGMA user_version = 1")
+        connection.commit()
+    finally:
+        connection.close()
+
+    database = Database(path)
+    database.initialize()
+
+    record = IntegrationVerificationStore(database).get("old")
+    assert record is not None
+    assert record.credential_sent is False
+    with database.connect() as connection:
+        assert (
+            connection.execute("PRAGMA user_version").fetchone()[0]
+            == database_module.SCHEMA_VERSION
+        )
 
 
 def test_a_shared_directory_is_reported_and_left_alone(
