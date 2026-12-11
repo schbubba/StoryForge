@@ -20,7 +20,11 @@ from pathlib import Path
 import pytest
 
 from inference.configuration.runtime import runtime_document, with_config_version
-from inference.configuration.settings import ColibriSettings, ServiceSettings
+from inference.configuration.settings import (
+    ColibriSettings,
+    OpenAISettings,
+    ServiceSettings,
+)
 from inference.contracts.exceptions import ConfigurationError
 from inference.integrations import (
     KNOWN_ADAPTERS,
@@ -30,7 +34,11 @@ from inference.integrations import (
 )
 from inference.main import create_app
 from inference.providers.registration import resolve_provider_configs
-from inference.services.provider_verification import endpoint_state, same_origin
+from inference.services.provider_verification import (
+    endpoint_state,
+    probe_timeouts,
+    same_origin,
+)
 from inference.storage.config import RuntimeConfigStore
 from inference.storage.database import Database
 from inference.storage.keys import ApiKeyStore, ApiScope
@@ -593,6 +601,81 @@ def test_the_config_view_reports_the_endpoint_and_its_pass(tmp_path):
     assert entry["health_route"] == "GET models"
     assert entry["verified"] is True
     assert entry["verified_at"] is not None
+
+
+def test_the_config_view_follows_a_saved_enable_and_key(tmp_path):
+    client, token, _, _ = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+            client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+            enabled = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"providers": {"lmstudio": True}},
+            )
+            keyed = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"openai": {"api_key": "sk-test"}},
+            )
+            response = client.get("/v1/admin/config", headers=_auth(token))
+
+    assert enabled.status_code == 200
+    assert keyed.status_code == 200
+    entries = {
+        item["definition_id"]: item for item in response.json()["integrations"]
+    }
+    assert entries["lmstudio"]["enabled"] is True
+    assert entries["openai"]["api_key_set"] is True
+
+
+def test_a_group_less_definition_resolves_its_timeout_reference():
+    document = """
+    schemaVersion: 2
+    kind: inference
+    id: probe
+    name: Probe
+    description: A provider whose timeout is a reference.
+    version: '1.0'
+    adapter: openai-compatible
+    protocol: sse
+    endpoint: {default: 'https://probe.test/v1'}
+    auth: {schemes: [none]}
+    config:
+      - {name: health_timeout_seconds, default: '${settings.openai.health_timeout_seconds}'}
+      - {name: connect_timeout_seconds, default: '${settings.openai.connect_timeout_seconds}'}
+      - {name: verify_tls, default: '${settings.openai.verify_tls}'}
+    capabilities:
+      - {id: chat, method: POST, path: chat/completions}
+      - {id: list_models, method: GET, path: models}
+      - {id: health, method: GET, path: status}
+    """
+    loaded = load_text(document, source="probe.yaml", adapters=KNOWN_ADAPTERS)
+    settings = make_settings(
+        openai=OpenAISettings(
+            _env_file=None,
+            health_timeout_seconds=12.5,
+            connect_timeout_seconds=7.5,
+            verify_tls=False,
+        )
+    )
+
+    timeouts = probe_timeouts(loaded, settings, {})
+
+    assert timeouts == {
+        "health_timeout": 12.5,
+        "connect_timeout": 7.5,
+        "verify_tls": False,
+    }
 
 
 def test_changing_the_endpoint_of_an_enabled_provider_is_refused(tmp_path):

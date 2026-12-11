@@ -9,6 +9,7 @@ the service does not change the endpoint it will use.
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -110,14 +111,30 @@ class IntegrationVerificationStore:
             credential_sent=credential_sent,
         )
 
-    def clear(self, definition_id: str) -> None:
-        """Forget a test that no longer describes the configuration."""
-        with self._database.connect() as connection:
+    def clear(
+        self,
+        definition_id: str,
+        *,
+        connection: sqlite3.Connection | None = None,
+    ) -> None:
+        """Forget a test that no longer describes the configuration.
+
+        A caller that already holds a write transaction passes its connection,
+        so the delete joins that transaction. Otherwise this method opens its
+        own connection and commits.
+        """
+        if connection is not None:
             connection.execute(
                 "DELETE FROM integration_verification WHERE definition_id = ?",
                 (definition_id,),
             )
-            connection.commit()
+            return
+        with self._database.connect() as own:
+            own.execute(
+                "DELETE FROM integration_verification WHERE definition_id = ?",
+                (definition_id,),
+            )
+            own.commit()
 
 
 __all__ = ["IntegrationVerificationStore", "VerificationRecord"]

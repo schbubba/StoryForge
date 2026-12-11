@@ -133,19 +133,29 @@ class IntegrationConfigView(InferenceBaseModel):
         cls,
         definition: ProviderConfig,
         *,
+        enabled: bool | None = None,
+        api_key_set: bool | None = None,
         base_url: str | None = None,
         health_route: str = "",
         endpoint_configurable: bool = False,
         verification=None,
     ) -> IntegrationConfigView:
-        """The wire view of one resolved definition. The key value never leaves."""
+        """The wire view of one resolved definition. The key value never leaves.
+
+        ``enabled`` and ``api_key_set`` follow the stored document when the
+        caller supplies them; otherwise they keep the startup snapshot.
+        """
         return cls(
             definition_id=definition.definition_id,
             adapter=definition.adapter,
             display_name=definition.display_name,
-            enabled=definition.enabled,
+            enabled=definition.enabled if enabled is None else enabled,
             base_url=base_url if base_url is not None else definition.base_url,
-            api_key_set=definition.api_key is not None,
+            api_key_set=(
+                definition.api_key is not None
+                if api_key_set is None
+                else api_key_set
+            ),
             locality=definition.locality,
             health_route=health_route,
             endpoint_configurable=endpoint_configurable,

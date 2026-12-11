@@ -8,13 +8,42 @@ path and authentication bootstrap) are deliberately excluded.
 from __future__ import annotations
 
 import json
+import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import TypeVar
 
 from ..configuration.settings import SECRET_PATHS, derive_secret_paths
 from ..contracts.exceptions import ConfigurationError
 from .database import Database
 
 REDACTED_SECRET = "********"
+
+_Result = TypeVar("_Result")
+
+
+def _decode_document(row: sqlite3.Row | None) -> dict | None:
+    """Read one stored document, refusing a row that is not a JSON object."""
+    if row is None:
+        return None
+    try:
+        document = json.loads(row["document"])
+    except json.JSONDecodeError as exc:
+        raise ConfigurationError(
+            "Stored runtime configuration is not valid JSON",
+            details={"setting": "runtime_config.document"},
+            cause=exc,
+        ) from exc
+    if not isinstance(document, dict):
+        raise ConfigurationError(
+            "Stored runtime configuration must be a JSON object",
+            details={"setting": "runtime_config.document"},
+        )
+    return document
+
+
+def _encode_document(document: dict) -> str:
+    return json.dumps(document, separators=(",", ":"), sort_keys=True)
 
 
 class RuntimeConfigStore:
@@ -28,26 +57,10 @@ class RuntimeConfigStore:
             row = connection.execute(
                 "SELECT document, updated_at FROM runtime_config WHERE id = 1"
             ).fetchone()
-        if row is None:
-            return None
-        try:
-            document = json.loads(row["document"])
-        except json.JSONDecodeError as exc:
-            raise ConfigurationError(
-                "Stored runtime configuration is not valid JSON",
-                details={"setting": "runtime_config.document"},
-                cause=exc,
-            ) from exc
-        if not isinstance(document, dict):
-            raise ConfigurationError(
-                "Stored runtime configuration must be a JSON object",
-                details={"setting": "runtime_config.document"},
-            )
-        return document
+        return _decode_document(row)
 
     def save(self, document: dict) -> datetime:
         updated_at = datetime.now(UTC)
-        payload = json.dumps(document, separators=(",", ":"), sort_keys=True)
         with self._database.connect() as connection:
             connection.execute(
                 """
@@ -57,10 +70,52 @@ class RuntimeConfigStore:
                     document = excluded.document,
                     updated_at = excluded.updated_at
                 """,
-                (payload, updated_at.isoformat()),
+                (_encode_document(document), updated_at.isoformat()),
             )
             connection.commit()
         return updated_at
+
+    def update(
+        self,
+        change: Callable[[dict | None], tuple[dict, _Result]],
+        *,
+        after_save: Callable[[sqlite3.Connection, _Result], None] | None = None,
+    ) -> tuple[datetime, _Result]:
+        """Read, change and replace the document in one write transaction.
+
+        ``BEGIN IMMEDIATE`` takes the write lock before the read. Two processes
+        cannot both read the same document and overwrite each other: the second
+        waits for the first to commit, then reads its result. The callback may
+        raise; the transaction rolls back and the stored document stays as it
+        was. ``after_save`` runs inside the same transaction, so a related
+        delete cannot land between the write and the change it describes.
+        """
+        with self._database.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT document FROM runtime_config WHERE id = 1"
+                ).fetchone()
+                stored = _decode_document(row)
+                document, result = change(stored)
+                updated_at = datetime.now(UTC)
+                connection.execute(
+                    """
+                    INSERT INTO runtime_config (id, document, updated_at)
+                    VALUES (1, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET
+                        document = excluded.document,
+                        updated_at = excluded.updated_at
+                    """,
+                    (_encode_document(document), updated_at.isoformat()),
+                )
+                if after_save is not None:
+                    after_save(connection, result)
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+        return updated_at, result
 
     def updated_at(self) -> datetime | None:
         with self._database.connect() as connection:

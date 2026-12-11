@@ -133,25 +133,33 @@ def same_origin(left: str, right: str) -> bool:
 
 
 def probe_timeouts(
-    loaded: LoadedIntegration, settings: ServiceSettings
+    loaded: LoadedIntegration,
+    settings: ServiceSettings,
+    environ: Mapping[str, str] | None = None,
 ) -> dict:
     """The timeout and TLS values a health request uses for this definition.
 
     A definition that names a settings group takes them from that group, which
     the operator can set. A group-less definition has no operator section, so its
-    own ``config`` values decide, then the adapter defaults.
+    own ``config`` values decide, then the adapter defaults. A ``${...}``
+    reference resolves through the same resolver registration uses, so the test
+    sends the value the started provider would.
     """
     definition = loaded.definition
     group = _settings_group(definition, settings)
     values = (group or OpenAISettings(_env_file=None)).model_dump()
     if group is None:
-        for field in definition.config:
-            if field.name in values and field.default is not None:
-                values[field.name] = field.default
+        resolved = resolve_integration(
+            loaded, settings=settings, environ=environ
+        )
+        for name, value in resolved.values.items():
+            if name in values:
+                values[name] = value.value
+    typed = OpenAISettings.model_validate(values)
     return {
-        "health_timeout": values["health_timeout_seconds"],
-        "connect_timeout": values["connect_timeout_seconds"],
-        "verify_tls": values["verify_tls"],
+        "health_timeout": typed.health_timeout_seconds,
+        "connect_timeout": typed.connect_timeout_seconds,
+        "verify_tls": typed.verify_tls,
     }
 
 
