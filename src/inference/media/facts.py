@@ -14,7 +14,7 @@ from functools import lru_cache
 from ..contracts.media import MediaExecution, MediaModality
 from ..integrations.adapters import KNOWN_ADAPTERS
 from ..integrations.definition import IntegrationDefinition
-from ..integrations.loader import load_catalog
+from ..integrations.loader import IntegrationCatalog, load_catalog
 from ..integrations.paths import shipped_catalog
 
 
@@ -72,10 +72,27 @@ def media_facts_from_catalog(catalog) -> dict[str, MediaEngineFacts]:
 
 
 @lru_cache(maxsize=1)
+def shipped_media_catalog() -> IntegrationCatalog:
+    """The shipped catalog, loaded once per process."""
+    return load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+
+@lru_cache(maxsize=1)
 def shipped_media_facts() -> dict[str, MediaEngineFacts]:
     """The shipped media definitions, loaded once per process."""
-    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
-    return media_facts_from_catalog(catalog)
+    return media_facts_from_catalog(shipped_media_catalog())
+
+
+def rest_media_definitions(
+    catalog: IntegrationCatalog,
+) -> list[tuple[IntegrationDefinition, MediaEngineFacts]]:
+    """Every ``rest`` media definition, with the facts its engine reports."""
+    rows: list[tuple[IntegrationDefinition, MediaEngineFacts]] = []
+    for entry in catalog.for_kind("media"):
+        if entry.definition.adapter != "rest" or entry.definition.media is None:
+            continue
+        rows.append((entry.definition, _facts(entry.definition)))
+    return rows
 
 
 def facts_for(engine_id: str) -> MediaEngineFacts:
@@ -94,5 +111,7 @@ __all__ = [
     "MediaEngineFacts",
     "facts_for",
     "media_facts_from_catalog",
+    "rest_media_definitions",
+    "shipped_media_catalog",
     "shipped_media_facts",
 ]

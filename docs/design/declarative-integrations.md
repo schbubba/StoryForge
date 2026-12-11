@@ -1,12 +1,11 @@
 # Declarative integration catalog
 
-Status: the catalog, its check, two HTTP adapters (`openai-compatible` and
-`anthropic`) with five inference definitions (`anthropic`, `colibri`,
-`llamacpp`, `lmstudio`, `openai`), startup loading and definition-driven
-provider registration are implemented (steps 1-4 of §11). The service loads the
-shipped catalog at startup, registers one provider per enabled inference
-definition, and publishes its hash; it does not publish the full catalog list
-yet. §12 records two cases from shipped code and three decisions.
+Status: schema version 2 is implemented. The catalog has three network adapters
+(`openai-compatible`, `anthropic`, `rest`) plus `built-in-media` for in-process
+engines, with five inference definitions and nine media definitions.
+`openai-images` is the first `rest` definition. Startup loading and
+definition-driven provider registration are unchanged. §12 records two cases
+from shipped code and three decisions; §14 records the version 2 change.
 
 Source of the pattern: the StrangeWave Conductor application
 (`schbubba/strangewave-conductor`). That application already runs device
@@ -78,7 +77,7 @@ integrations/
     openai/
       integration.yaml
       README.md
-  media/            # one definition per built-in media engine
+  media/            # one definition per media engine
     openai-images/
       integration.yaml
       README.md
@@ -121,7 +120,7 @@ Top level:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `schemaVersion` | yes | Format version. This design defines `1`. |
+| `schemaVersion` | yes | Format version. This design defines `2`. |
 | `kind` | yes | `inference` or `media`. |
 | `id` | yes | Stable, path-safe, unique within `kind`. |
 | `name` | yes | Human name. |
@@ -130,8 +129,8 @@ Top level:
 | `adapter` | yes | Registered adapter id. The loader fails on an unknown id. |
 | `legacySettings` | no | Settings group kept for compatibility. Its enablement flag and adapter tuning apply; its address, display name and locality apply only when the operator set them, so the definition stays the default. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
 | `protocol` | yes | `rest`, `sse` or `none`. |
-| `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. |
-| `auth` | yes | `schemes` (closed list) and `fields`. |
+| `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. `configurable` is refused on `rest`: media has no runtime endpoint override. |
+| `auth` | yes | `schemes` (closed list), `fields`, and optional `header` for `api-key-header`. |
 | `capabilities` | yes | List of capability objects. |
 | `config` | no | Extra configuration fields. |
 | `unsupported` | no | List of `{feature, reason}` objects. |
@@ -141,12 +140,15 @@ Capability object:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Stable name used by callers. |
-| `method` | no | HTTP method the adapter sends. It appears with `path`. |
-| `path` | no | Wire path, relative to `endpoint.default`. A leading `/`, a scheme and `..` are refused. |
-| `returns` | no | Provider fields the adapter maps into the contract. |
+| `method` | for `rest` | HTTP method the adapter sends. It appears with `path`. |
+| `path` | for `rest` | Wire path, relative to `endpoint.default`. A leading `/`, a scheme and `..` are refused. A `rest` path may name `{model}` or a declared config field. |
+| `request` | for `rest` | Closed body builder: `openai-image`, `openai-speech` or `prompt-json`. Refused on the other adapters. A speech definition uses `openai-speech`. |
+| `response` | for `rest` | `kind` (`image`, `audio`, `video`, `bytes`), `result` (one dot path with `[n]` or `[*]`), `encoding` (`base64`, `url`, `bytes`) and `media_type`. `url` needs a public HTTPS host, so a local endpoint cannot use it. Every encoding, including `bytes`, must fit the modality's media-type family. |
 
 Auth field: `name`, `secret` (bool), `required` (bool), and optional `default`.
-A single value form is `{name: api_key, secret: true, required: true}`.
+`auth.header` names the header an `api-key-header` key goes in; it is required
+with that scheme and refused without it. A single value form is
+`{name: api_key, secret: true, required: true}`.
 
 `config` field: `name`, `required` (bool), and optional `default`. No `secret`
 key; a secret belongs under `auth.fields`. A default is a scalar or a list of
@@ -181,9 +183,11 @@ the flag could never fail there either. `base_url` and `api_key` keep the flag,
 because a definition whose named settings group supplies neither can still lack
 one: such an id is refused at startup with the variable to set, and a remote
 endpoint with no key stops its definition. A group that always supplies one
-makes the flag inert. The loader also rejects `required: true` on a `kind: media`
-definition, because the built-in media adapter checks no required value; an
-adapter that enforces the flag can lift that rule. A media file that already
+makes the flag inert. The loader rejects `required: true` on a `kind: media` definition that names
+`built-in-media`, because that adapter checks no required value. A `rest` definition may carry the flag. A missing `api_key` leaves its engine out of the
+catalog, with an unavailable row that names the variable. Any other required value needs a default;
+the path placeholder reads that default, so it is not a second source. The
+loader stops when no default exists. A built-in media file that already
 carries the flag must set it to false, because the loader stops on the first bad
 definition and with it the whole start.
 
@@ -309,8 +313,15 @@ A provider with a queued job API is adapter work: the adapter polls and returns
 one response. Do not add a job model to the contract until two providers need
 it.
 
+The service ships one hosted media adapter, `rest`. It owns the HTTP call and a
+closed set of request builders (`openai-image`, `openai-speech`, `prompt-json`)
+and result kinds (`image`, `audio`, `video`, `bytes`). The definition names one
+builder and one result path; the adapter holds no provider id. `openai-images`
+is the first shipped definition.
+
 Do not shape media as chat. A provider that makes images and audio gets one
-media definition with two capabilities, not two inference definitions.
+media definition, not two inference definitions. The media contract has one
+operation, `generate`.
 
 ### Tools
 
@@ -421,21 +432,28 @@ Registration enforces `required` as §3 states: for auth and config fields alike
 with the loopback `api_key` and a `base_url` or `api_key` the group holds as the
 two exemptions. A field the adapter's settings model owns is never asked, because
 the loader refuses `required` on it, for example `verify_tls` on the
-OpenAI-compatible adapter.
+OpenAI-compatible adapter. A `rest` media definition enforces a required value in one of two ways. A
+missing `api_key` leaves its engine out, with an unavailable row that names the
+variable. Any other required field needs a default; the loader
+stops when it has none. A path placeholder reads that default. A field with a default satisfies `required`: the
+value is always present, so the flag never fails.
 
 Versioning:
 
 - `schemaVersion` covers the file format. The loader reads supported versions
   only, and names the file that needs a newer schema.
-- `schemaVersion` stays `1` after `limits` was removed. The field was accepted
+- `schemaVersion` stayed `1` when `limits` was removed. The field was accepted
   but never applied, so no working definition relied on it. A definition that
   still carries `limits` now fails at load with the file and field named; delete
   the section. Timeouts are adapter tuning in the runtime configuration, such as
   `openai.request_timeout_seconds`.
-- `schemaVersion` also stays `1` after the capability flags `streaming`, `tools`
+- `schemaVersion` also stayed `1` when the capability flags `streaming`, `tools`
   and `structured_output`, and the `quirks` list, were removed. No runtime code
   read them, so no working definition relied on them. An override that still
   carries one fails at load with the file and field named; delete the field.
+- `schemaVersion` is `2` after `request` and `response` replaced `returns` and
+  the `rest` adapter was added. A version 1 file fails with `must be the
+  integer 2`; §14 lists the migration.
 - An enabled definition for the `openai-compatible` adapter must now carry the
   five tuning values in `config`: `max_tokens_field`, `json_schema_supported`,
   `degraded_on_503`, `per_model_capabilities` and `excluded_model_patterns`.
@@ -472,37 +490,59 @@ Errors name the file, the field and the rule. For example:
 
 ## 8. Worked examples
 
-Both examples use only fields declared in §3.
+Both examples use only fields declared in §3, in the block style every shipped
+file uses.
 
 ### Inference: OpenAI-compatible
 
 ```yaml
-schemaVersion: 1
+schemaVersion: 2
 kind: inference
 id: openai-compatible
 name: OpenAI-compatible API
 description: One chat contract for providers that implement the OpenAI API.
 version: "1.0"
+
 adapter: openai-compatible
 protocol: sse
+
 endpoint:
   default: https://api.openai.com/v1
   configurable: true
+
 auth:
   schemes: [bearer]
   fields:
-    - {name: api_key, secret: true, required: true}
-    - {name: base_url, secret: false, required: false, default: https://api.openai.com/v1}
+    - name: api_key
+      secret: true
+      required: true
+    - name: base_url
+      secret: false
+      default: https://api.openai.com/v1
+
 config:
-  - {name: max_tokens_field, default: max_completion_tokens}
-  - {name: json_schema_supported, default: true}
-  - {name: degraded_on_503, default: false}
-  - {name: per_model_capabilities, default: false}
-  - {name: excluded_model_patterns, default: []}
+  - name: max_tokens_field
+    default: max_completion_tokens
+  - name: json_schema_supported
+    default: true
+  - name: degraded_on_503
+    default: false
+  - name: per_model_capabilities
+    default: false
+  - name: excluded_model_patterns
+    default: []
+
 capabilities:
-  - {id: chat, method: POST, path: chat/completions}
-  - {id: list_models, method: GET, path: models}
-  - {id: health, method: GET, path: models}
+  - id: chat
+    method: POST
+    path: chat/completions
+  - id: list_models
+    method: GET
+    path: models
+  - id: health
+    method: GET
+    path: models
+
 unsupported:
   - feature: video_generation
     reason: The chat contract has no video request.
@@ -515,52 +555,89 @@ id and unsupported list.
 ### Media: image generation over REST
 
 ```yaml
-schemaVersion: 1
+schemaVersion: 2
 kind: media
 id: openai-images
 name: OpenAI image generation
-description: Image generation over the images API.
+description: Image generation over the OpenAI images API.
 version: "1.0"
-adapter: media-rest
+
+adapter: rest
 protocol: rest
+
 endpoint:
   default: https://api.openai.com/v1
-  configurable: true
+
 auth:
   schemes: [bearer]
   fields:
-    # The built-in media adapter checks no required value, so the loader
-    # refuses `required: true`. Set it to false for a media definition.
-    - {name: api_key, secret: true, required: false}
+    - name: api_key
+      secret: true
+      required: true
+
 config:
-  - {name: model, required: false, default: gpt-image-1}
+  - name: size
+    default: 1024x1024
+  - name: quality
+    default: high
+
 capabilities:
-  - id: generate_image
+  - id: generate
     method: POST
     path: images/generations
-    returns: [data]
+    request: openai-image
+    response:
+      kind: image
+      result: "data[*].b64_json"
+      encoding: base64
+      media_type: image/png
+
+media:
+  modality: image
+  model: gpt-image-1
+  licence: Proprietary, OpenAI terms
+  execution: hosted
+  capabilities: [image, hosted, network]
 ```
 
 This is the case the acceptance criteria ask for: a non-inference integration
-that fits the same catalog. `returns: [data]` names the provider field; the
-adapter maps it into the media contract's assets. The `media-rest` adapter
-would be new code; the definition alone is not enough, and the design says so.
+that fits the same catalog. `request` names one closed body builder. `response`
+names the result path and how to read it. `kind` picks the result builder in the
+media adapter's factory. The media service stays one service for every
+modality.
 
-The engines this build ships use the `built-in-media` adapter. Their pipeline
-stays in `inference.media`; the definition supplies everything the capability
-report and the provenance record state:
+`media.model` is the only model fact. It fills the request body and the
+provenance record. The loader refuses a second model under `config`.
+
+Media has no runtime endpoint override, so the loader refuses
+`endpoint.configurable: true` on a `rest` definition. Copy the definition to
+change the endpoint.
+
+Provenance records the request, including `seed`, width and height. A builder
+sends only the fields its provider accepts, so a record can name a field the
+wire body omits.
+
+The built-in engines use the `built-in-media` adapter. Their pipeline stays in
+`inference.media`; the definition supplies everything the capability report and
+the provenance record state:
 
 ```yaml
-schemaVersion: 1
+schemaVersion: 2
 kind: media
 id: kokoro
 name: Kokoro speech
 description: Kokoro-82M rendered locally, then normalized and returned as WAV.
-version: 1.0.0
+version: "1.0.0"
+
 adapter: built-in-media
 protocol: none
-auth: {schemes: [none]}
-capabilities: [{id: generate}]
+
+auth:
+  schemes: [none]
+
+capabilities:
+  - id: generate
+
 media:
   modality: speech
   model: kokoro-82m
@@ -681,8 +758,7 @@ default; an operator who sets the group value replaces that list.
 
 Decision. A definition never enumerates models. It names the discovery
 capability (`list_models`), and the adapter turns the provider list into
-`ModelInfo`. A `config` default, such as the media example's model, is adapter
-input and not a catalog entry. Each adapter maps only the fields it
+`ModelInfo`. A `config` default is adapter input and not a catalog entry. Each adapter maps only the fields it
 understands: OpenAI maps id, family and context window; Colibri also maps
 display name and max output tokens; Anthropic maps id and display name from its
 model list. All keep unread fields in `ModelInfo.metadata.raw`. The non-chat denylist is a `config` default in the
@@ -720,22 +796,22 @@ Decision.
 - A refusal is a real answer and is surfaced as an error, because the shared
   contract has no refusal field.
 
-### 12.4 Response validation against `returns`
+### 12.4 Response validation against `response`
 
-Case. `returns` appears only in the media example (§8), and no HTTP media
-adapter is built; the shipped media engines use the in-process
-`built-in-media` adapter. The inference adapters validate the fields they read (`choices`,
-`message`, tool calls, usage) and fail on a shape they cannot map. This is a
-decision for the first media adapter, not a tested case.
+Case. `response` appears only in `rest` media definitions. The shipped
+`openai-images` definition names `data[*].b64_json`. The inference adapters
+validate the fields they read (`choices`, `message`, tool calls, usage) and fail
+on a shape they cannot map.
 
-Decision. `returns` names the provider fields an adapter maps into the
-contract. It is a mapping declaration, not a JSON Schema, and it does not make
-the adapter validate every field the provider sends. The adapter validates the
-fields it reads and fails on a shape it cannot map. An unreadable required
-field is an error; an extra field is not.
+Decision. `response` names the result path and how to read it. It is a closed
+mapping, not a JSON Schema, and it does not make the adapter validate every
+field the provider sends. The loader checks the path grammar, the kind, the
+encoding and the media type. The adapter validates the value it reads and fails
+on a shape it cannot map. An unreadable required value is an error; an extra
+field is not.
 
-Reopen when. A media adapter exists and two providers return the same asset in
-different envelopes, so `returns` needs a shape, not only a name.
+Reopen when. A provider returns the same asset in an envelope the one path
+cannot reach, so the mapping needs a second path or a new result kind.
 
 ### 12.5 One provider, more than one protocol or API version
 
@@ -858,3 +934,27 @@ inside the provider factory where the failure would only be logged.
 - Nothing writes a resolved value anywhere: not the definition file, not the
   settings store, not a health payload. The definition on disk keeps its
   references, and its content hash is unaffected by what they resolved to.
+
+## 14. Schema version 2
+
+Version 2 changes the capability and auth shape. The loader reads version 2
+only; a version 1 file fails with `must be the integer 2`.
+
+- `returns` is removed. A `rest` capability declares `request` and `response`.
+- `response.result` is one dot path, with an optional `[n]` or `[*]`. There is
+  no other grammar.
+- `auth.header` names the header for `api-key-header`.
+- `rest` is a media adapter. It serves one `generate` capability, and its
+  engine is built from the definition. `openai-images` is the shipped example.
+- `required: true` is allowed on a `rest` media definition. A missing
+  `api_key` keeps the engine out of the catalog and appears as an unavailable
+  row. Any other required value needs a default; the loader stops when it has
+  none.
+- All shipped definitions use block style: one field per line, blank lines
+  between sections, quoted `version`, and long prose folded.
+- The chat adapters gain no field. Their definitions change only in version and
+  style.
+
+Why `result` and not `from`: `from` is a Python keyword, and the schema exporter
+publishes `model_json_schema()` without aliases, so the editor schema would show
+`from_` instead of the field an author writes.

@@ -21,6 +21,7 @@ from .music import (
     render_cue_wav,
 )
 from .registry import default_media_engines, media_catalog_and_availability
+from .rest import RestMediaEngine
 from .service import MediaService
 from .speech import (
     KOKORO_VOICES,
@@ -44,6 +45,7 @@ __all__ = [
     "MediaEngine",
     "MediaEngineCatalog",
     "MediaService",
+    "RestMediaEngine",
     "acestep_available",
     "deepgram_available",
     "default_media_engines",

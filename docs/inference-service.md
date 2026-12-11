@@ -808,6 +808,13 @@ unnamed speech request stays ambiguous rather than falling back to a paid servic
 It needs an explicit `voice_id` such as `aura-2-thalia-en`. The orchestrator must
 name the engine to use it.
 
+A hosted media provider can join the catalog from a definition alone. The
+`rest` adapter sends one synchronous POST, builds the body from a closed
+builder and reads the result with one path. `openai-images` is the first such
+definition. It joins only when
+`INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY` is set; a missing key is an
+unavailable row in `GET /v1/capabilities`, not a startup failure.
+
 The optional `ace-step` music engine joins the catalog only when `diffusers`
 provides `AceStepPipeline`. A `diffusers` install without that pipeline class does
 not advertise the engine, so it is never offered as a choice that can only fail.

@@ -43,7 +43,7 @@ CUSTOM = {"chat": "api/chat", "models": "api/models", "health": "api/status"}
 def _document(**paths: str) -> str:
     """A definition whose three routes are named by the caller."""
     document = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "inference",
         "id": "probe",
         "name": "Probe",
@@ -125,7 +125,7 @@ def test_each_http_definition_declares_the_three_routes(name: str) -> None:
 
 def test_a_definition_without_the_health_route_is_refused() -> None:
     document = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "inference",
         "id": "probe",
         "name": "Probe",
@@ -271,7 +271,7 @@ def test_a_switched_off_provider_is_not_asked_about_its_endpoint(tmp_path: Path)
 
 def test_routes_refuse_a_definition_the_loader_would_have_stopped() -> None:
     definition = IntegrationDefinition(
-        schemaVersion=1,
+        schemaVersion=2,
         kind="inference",
         id="probe",
         name="Probe",

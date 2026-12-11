@@ -50,7 +50,7 @@ def _definition(
     local: bool = True,
 ) -> dict:
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "inference",
         "id": definition_id,
         "name": "LM Studio",
@@ -85,7 +85,7 @@ IN_PROCESS_ADAPTERS = {
 
 def _in_process_definition(definition_id: str = "local-engine") -> dict:
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": "inference",
         "id": definition_id,
         "name": "Local engine",

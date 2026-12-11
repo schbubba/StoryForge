@@ -1,42 +1,78 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: inference
 id: colibri
 name: Colibri
-description: The external Colibri (coli serve) inference engine, over the shared HTTP adapter.
+description: >-
+  The external Colibri (coli serve) inference engine, over the shared HTTP
+  adapter.
 version: "1.0"
+
 adapter: openai-compatible
 legacySettings: colibri
 protocol: sse
+
 endpoint:
   default: http://127.0.0.1:8000
   configurable: true
   local: true
+
 auth:
   schemes: [none, bearer]
   fields:
-    - {name: api_key, secret: true, required: false}
+    - name: api_key
+      secret: true
+      required: false
+
 config:
-  - {name: verify_tls, required: false, default: true}
-  - {name: tool_capable_models, required: false}
-  - {name: structured_output_capable_models, required: false}
-  - {name: stop_sequence_capable_models, required: false}
-  - {name: message_name_capable_models, required: false}
-  - {name: reasoning_capable_models, required: false}
-  - {name: logprob_capable_models, required: false}
-  - {name: max_tokens_field, default: max_tokens}
-  - {name: json_schema_supported, default: false}
-  - {name: degraded_on_503, default: true}
-  - {name: per_model_capabilities, default: true}
-  - {name: excluded_model_patterns, default: []}
+  - name: verify_tls
+    required: false
+    default: true
+  - name: tool_capable_models
+    required: false
+  - name: structured_output_capable_models
+    required: false
+  - name: stop_sequence_capable_models
+    required: false
+  - name: message_name_capable_models
+    required: false
+  - name: reasoning_capable_models
+    required: false
+  - name: logprob_capable_models
+    required: false
+  - name: max_tokens_field
+    default: max_tokens
+  - name: json_schema_supported
+    default: false
+  - name: degraded_on_503
+    default: true
+  - name: per_model_capabilities
+    default: true
+  - name: excluded_model_patterns
+    default: []
+
 capabilities:
   - id: chat
     method: POST
     path: v1/chat/completions
-  - {id: list_models, method: GET, path: v1/models}
-  - {id: health, method: GET, path: health}
+  - id: list_models
+    method: GET
+    path: v1/models
+  - id: health
+    method: GET
+    path: health
+
 unsupported:
-  - {feature: model_loading, reason: Colibri owns its model process; the service cannot load or unload a model.}
-  - {feature: json_schema, reason: Only json_object responses are verified; json_schema is rejected.}
-  - {feature: seed, reason: Colibri does not honour a seed; the request is rejected locally.}
-  - {feature: top_k, reason: Colibri does not honour top_k; the request is rejected locally.}
-  - {feature: penalties, reason: Colibri refuses token penalties; the request is rejected locally.}
+  - feature: model_loading
+    reason: >-
+      Colibri owns its model process; the service cannot load or unload a
+      model.
+  - feature: json_schema
+    reason: >-
+      Only json_object responses are verified; json_schema is rejected.
+  - feature: seed
+    reason: Colibri does not honour a seed; the request is rejected locally.
+  - feature: top_k
+    reason: Colibri does not honour top_k; the request is rejected locally.
+  - feature: penalties
+    reason: >-
+      Colibri refuses token penalties; the request is rejected locally.

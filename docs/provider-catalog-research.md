@@ -58,6 +58,9 @@ Twenty candidates. "Definition only" means the existing adapter can run it.
 `openai-compatible`, `anthropic` and `built-in-media` exist today.
 `openai-images`, `media-rest` and `comfyui` are proposed adapters in this report.
 
+> The design that landed in #389 replaces `openai-images` and `media-rest` with
+> one `rest` adapter. Read the adapter split below with that change.
+
 Each free-access cell links to the vendor page read on 11 December 2026.
 
 ### 3.1 Text and chat
@@ -69,21 +72,21 @@ Each free-access cell links to the vendor page read on 11 December 2026.
 | 3 | **Google Gemini** | Hosted | Native Gemini; OpenAI-compatible host at `/v1beta/openai` | Existing `openai-compatible`; definition only | Free tier on selected models. Free-tier input and output can be used to improve Google products. Quotas are per project in AI Studio. The free tier may not serve API clients in the EEA, Switzerland or the UK ([rate limits](https://ai.google.dev/gemini-api/docs/rate-limits), [terms](https://ai.google.dev/gemini-api/terms)). |
 | 4 | **Groq** | Hosted | OpenAI-compatible at `/openai/v1` | Existing `openai-compatible`; definition only | Free plan with per-model RPM/RPD caps, for example 30 RPM and 1,000 RPD on larger models ([rate limits](https://console.groq.com/docs/rate-limits)). |
 | 5 | **OpenRouter** | Hosted | OpenAI-compatible at `/api/v1` | Existing `openai-compatible`; definition only | `:free` model variants; 20 RPM; 50 RPD below 10 purchased credits, 1,000 RPD above ([limits](https://openrouter.ai/docs/api_reference/limits)). |
-| 6 | **Together AI** | Hosted | OpenAI-compatible chat; OpenAI-shaped images | Existing chat adapter; proposed `openai-images` adapter for images | No free trial. Prepaid, minimum credit purchase ([credits](https://docs.together.ai/docs/billing)). |
+| 6 | **Together AI** | Hosted | OpenAI-compatible chat; OpenAI-shaped images | Existing chat adapter; `rest` media adapter for images | No free trial. Prepaid, minimum credit purchase ([credits](https://docs.together.ai/docs/billing)). |
 | 7 | **DeepSeek** | Hosted | OpenAI-compatible | Existing `openai-compatible`; definition only | No published free tier. Low paid rates, with off-peak pricing ([pricing](https://api-docs.deepseek.com/quick_start/pricing)). |
 | 8 | **Ollama** | Local | OpenAI-compatible at `:11434/v1`, native `/api` | Existing `openai-compatible`; definition only | Free, MIT ([repo](https://github.com/ollama/ollama)). |
 | 9 | **LM Studio** | Local | OpenAI-compatible at `:1234/v1` | Existing `openai-compatible`; shipped | Free for internal use; proprietary licence; no redistribution as a service ([free for work](https://lmstudio.ai/blog/free-for-work), [terms](https://lmstudio.ai/terms)). |
 | 10 | **llama.cpp server** | Local | OpenAI-compatible at `:9931/v1` | Existing `openai-compatible`; shipped | Free, MIT ([repo](https://github.com/ggml-org/llama.cpp)). |
-| 11 | **LocalAI** | Local | OpenAI-compatible chat; OpenAI-shaped images and speech | Existing chat adapter; proposed `openai-images` for images; audio adapter work | Free, MIT ([repo](https://github.com/mudler/LocalAI)). |
+| 11 | **LocalAI** | Local | OpenAI-compatible chat; OpenAI-shaped images and speech | Existing chat adapter; `rest` adapter for images; audio adapter work | Free, MIT ([repo](https://github.com/mudler/LocalAI)). |
 
 ### 3.2 Image and video
 
 | # | Provider | Modalities | Access | API flow | Adapter fit | Free access (Dec 2026) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 12 | **Cloudflare Workers AI** | Image (FLUX family) | Hosted | Synchronous; account id in the path; base64 image | New `media-rest` adapter | 10,000 Neurons/day free; text-to-image limit 720 requests/min. Over the quota needs Workers Paid ([pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [limits](https://developers.cloudflare.com/workers-ai/platform/limits/)). |
-| 13 | **OpenAI Images** | Image | Hosted | Synchronous, OpenAI-shaped `/images/generations`; base64 | New `openai-images` adapter | No free API tier. Billed per image token ([pricing](https://developers.openai.com/api/docs/pricing)). |
+| 12 | **Cloudflare Workers AI** | Image (FLUX family) | Hosted | Synchronous; account id in the path; base64 image | `rest` media adapter | 10,000 Neurons/day free; text-to-image limit 720 requests/min. Over the quota needs Workers Paid ([pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [limits](https://developers.cloudflare.com/workers-ai/platform/limits/)). |
+| 13 | **OpenAI Images** | Image | Hosted | Synchronous, OpenAI-shaped `/images/generations`; base64 | `rest` media adapter | No free API tier. Billed per image token ([pricing](https://developers.openai.com/api/docs/pricing)). |
 | 14 | **ComfyUI** | Image, video, some audio through workflows | Local | Workflow JSON + WebSocket/history; not prompt-shaped | New `comfyui` adapter | Free, GPL-3.0. Models carry their own licences ([licence](https://github.com/Comfy-Org/ComfyUI)). |
-| 15 | **fal.ai** | Image, video, audio | Hosted | Queue: submit, poll, fetch result; model id in the path | New `media-rest` adapter with async polling | No standing free tier. Promotional credits expire; no published signup amount ([pricing](https://fal.ai/docs/documentation/model-apis/pricing)). |
+| 15 | **fal.ai** | Image, video, audio | Hosted | Queue: submit, poll, fetch result; model id in the path | `rest` adapter with async polling | No standing free tier. Promotional credits expire; no published signup amount ([pricing](https://fal.ai/docs/documentation/model-apis/pricing)). |
 
 ### 3.3 Speech, music and sound
 
@@ -92,7 +95,7 @@ Each free-access cell links to the vendor page read on 11 December 2026.
 | 16 | **Kokoro** | Speech | Local | In-process pipeline, 24 kHz WAV | Existing `built-in-media`; shipped | Free, Apache-2.0. CPU-viable ([model card](https://huggingface.co/hexgrad/Kokoro-82M)). |
 | 17 | **Deepgram Aura-2** | Speech | Hosted | Synchronous REST; WAV/MP3 and other formats | Existing `built-in-media` engine; shipped | $200 free credit, no card, no expiry ([pricing](https://deepgram.com/pricing)). |
 | 18 | **ACE-Step** | Music | Local | In-process pipeline | Existing `built-in-media`; shipped | Free. v1.5 code is MIT and the model card permits commercial output ([repo](https://github.com/ace-step/ACE-Step-1.5), [model card](https://huggingface.co/ACE-Step/Ace-Step1.5)). |
-| 19 | **ElevenLabs** | Speech, music, sound effects | Hosted | Synchronous REST and streaming; `xi-api-key` header | New hosted media engine or `media-rest` adapter | 10,000 credits/month free. The Free plan has **no commercial licence** and needs attribution ([pricing](https://elevenlabs.io/pricing), [licence](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)). |
+| 19 | **ElevenLabs** | Speech, music, sound effects | Hosted | Synchronous REST and streaming; `xi-api-key` header | New hosted media engine or `rest` adapter | 10,000 credits/month free. The Free plan has **no commercial licence** and needs attribution ([pricing](https://elevenlabs.io/pricing), [licence](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)). |
 | 20 | **Piper** | Speech | Local | HTTP `/synthesize`, WAV; or CLI | New local REST adapter, separate process | Free, GPL-3.0 engine. Each voice has its own licence; use the project's commercial-use list ([licensing](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md)). |
 
 ### 3.4 Connection facts
@@ -146,7 +149,7 @@ The Operations column names the capabilities. Text rows use `chat`,
 | Overlap | Providers | Recommendation |
 | --- | --- | --- |
 | Text aggregators | OpenRouter, Together, DeepSeek | Keep OpenRouter for free model access. Together and DeepSeek are direct providers with their own billing and image coverage. |
-| Hosted images | OpenAI Images, Together Images, Cloudflare, fal | OpenAI and Together share the `openai-images` adapter. Cloudflare is the free option. fal adds models and video. Start with Cloudflare and OpenAI Images. |
+| Hosted images | OpenAI Images, Together Images, Cloudflare, fal | OpenAI and Together share the `rest` adapter. Cloudflare is the free option. fal adds models and video. Start with Cloudflare and OpenAI Images. |
 | Local chat | Ollama, LM Studio, llama.cpp, LocalAI | LM Studio and llama.cpp already ship. Ollama is the easiest extra install; LocalAI adds local media. Do not add all four at once. |
 | Speech | Kokoro, Piper, Deepgram, ElevenLabs | Kokoro is the free local default. Piper is a second free local voice. Deepgram uses a free credit. ElevenLabs is paid quality with a non-commercial free tier. |
 | Music | ACE-Step, ElevenLabs, Stable Audio | ACE-Step is the free local path. The hosted options are later. |
@@ -180,6 +183,10 @@ Watch-outs:
 - LocalAI, llama.cpp and Ollama defaults collide with other software; keep the
   endpoint configurable.
 - Model ids change. Prefer `/models` discovery over a shipped list.
+
+> Superseded by #389. One `rest` adapter serves the shapes in this section. It
+> uses three closed request builders and four result kinds, not the mapping
+> block described below.
 
 ### New `openai-images` adapter
 
@@ -237,7 +244,7 @@ this gives users hosted free options and the main desktop local engines.
 
 ### Wave 2 — free media
 
-- **Cloudflare Workers AI** image generation, through `media-rest`. It is the
+- **Cloudflare Workers AI** image generation, through `rest`. It is the
   best free hosted image option found: a recurring daily quota and a simple
   synchronous API.
 - **ComfyUI**, through a local adapter. It is the most practical free path found
@@ -273,6 +280,9 @@ path on each modality; and limits new adapter work to Cloudflare, ComfyUI and
 Piper.
 
 ## 7. Proposed definition and configuration approach
+
+> Superseded by #389: schema version 2, block style, and one `rest` adapter for
+> media. The examples below show the earlier proposal.
 
 ### Text example: Gemini
 
@@ -448,18 +458,16 @@ No UI work is part of this issue.
 
 ## 9. Suggested follow-up issues
 
-1. Add the `media-rest` adapter with sync and async modes and declarative
-   request/response mapping.
-2. Add the `openai-images` adapter (OpenAI, Together, LocalAI, Pollinations).
-3. Add the ComfyUI local adapter for image and video workflows.
-4. Add text definitions for Gemini, Groq, OpenRouter, Together, DeepSeek,
+1. Add media definitions on the `rest` adapter: OpenAI Images, Together,
+   Cloudflare, fal.ai and ElevenLabs. Use closed request builders and result
+   paths; async jobs stay a later change.
+2. Add the ComfyUI local adapter for image and video workflows.
+3. Add text definitions for Gemini, Groq, OpenRouter, Together, DeepSeek,
    Ollama and LocalAI.
-5. Add definitions for Cloudflare Workers AI, OpenAI Images, fal.ai and
-   ElevenLabs after the adapters in items 1 and 2.
-6. Add a Piper local server adapter (separate process).
-7. Add provider-catalog UI: configuration, test, enable, free-tier note.
-8. Define a free-tier metadata policy and a review date.
-9. Add media output download and retention so provider URLs are not the record.
+4. Add a Piper local server adapter (separate process).
+5. Add provider-catalog UI: configuration, test, enable, free-tier note.
+6. Define a free-tier metadata policy and a review date.
+7. Add media output download and retention so provider URLs are not the record.
 10. Re-check the hosted video market before adding a paid video provider.
 
 ## 10. Sources

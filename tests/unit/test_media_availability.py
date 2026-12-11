@@ -216,6 +216,7 @@ def test_the_report_names_what_would_enable_the_hosted_engine(monkeypatch):
 
 def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
     monkeypatch.setitem(sys.modules, "diffusers", fake_module("diffusers"))
 
     engines, availability = media_catalog_and_availability()
@@ -228,15 +229,44 @@ def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
         "ace-step",
         "deepgram-aura-2",
         "kokoro",
+        "openai-images",
     }
+    assert rows["openai-images"].reason == (
+        "INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY is not set"
+    )
     assert rows["ace-step"].reason == "'diffusers' does not provide 'AceStepPipeline'"
     assert rows["fake-image"] == MediaEngineAvailability(
         engine_id="fake-image", available=True
     )
 
 
+def test_a_configured_rest_engine_has_an_available_row(monkeypatch):
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", "sk-test")
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+
+    engines, availability = media_catalog_and_availability()
+
+    rows = {row.engine_id: row for row in availability}
+    assert rows["openai-images"].available is True
+    assert rows["openai-images"].reason is None
+    assert "openai-images" in {engine.engine_id for engine in engines}
+
+
+def test_the_report_lists_a_configured_rest_engine(monkeypatch):
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", "sk-test")
+    client = TestClient(create_app(make_settings(), []))
+
+    with client:
+        report = client.get("/v1/capabilities").json()
+
+    entries = {entry["engine_id"]: entry for entry in report["media_engines"]}
+    assert entries["openai-images"]["available"] is True
+    assert entries["openai-images"]["reason"] is None
+
+
 def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
 
     engines, availability = media_catalog_and_availability(
         include_kokoro=False, include_deepgram=False, include_ace_step=False
@@ -251,7 +281,9 @@ def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
         "fake-video",
     }
     # An excluded engine is not reported at all: neither present nor unavailable.
-    assert {row.engine_id for row in availability} == catalog_ids
+    # The REST definitions are not part of the include flags, so they still get
+    # one row; openai-images has no key in this test.
+    assert {row.engine_id for row in availability} == catalog_ids | {"openai-images"}
 
 
 def test_the_capability_report_explains_a_missing_engine(monkeypatch, caplog):
