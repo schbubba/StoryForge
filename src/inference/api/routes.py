@@ -596,6 +596,10 @@ def _integration_views(
             views.append(IntegrationConfigView.from_config(config))
             continue
         definition = loaded.definition
+        enabled = effective_enabled(definition, settings_now)
+        api_key_set = (
+            provider_api_key(definition, settings_now, os.environ) is not None
+        )
         try:
             state = endpoint_state(loaded, settings_now, verifications, os.environ)
             base_url = state.base_url or config.base_url
@@ -608,6 +612,8 @@ def _integration_views(
         views.append(
             IntegrationConfigView.from_config(
                 config,
+                enabled=enabled,
+                api_key_set=api_key_set,
                 base_url=base_url,
                 health_route=f"{method} {path}",
                 endpoint_configurable=bool(
@@ -748,26 +754,37 @@ async def put_admin_config(
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigUpdateResponse:
     store = _require_config_store(container)
-    stored = store.load()
-    # Only the supplied fields are serialised, so a client can send the one setting
-    # it changes; the rest of the stored document is kept, field by field, including
-    # inside a provider section. ``null`` is how a setting is cleared outright.
-    supplied = restore_redacted_secrets(
-        config.model_dump(mode="json", exclude_unset=True),
-        _updated_document(container, stored, {}),
-    )
-    # Persist the validated, complete document, so GET returns exactly what took
-    # effect and a cleared key cannot fall back to the environment on the next read.
-    document = _updated_document(container, stored, supplied)
-    candidate = runtime_settings_from_document(container.settings, document)
-    try:
-        check_managed_integrations(candidate, catalog)
-    except ConfigurationError as exc:
-        raise InvalidRequestError(exc.message, details=exc.details) from exc
-    invalidated = _check_verification(container, catalog, stored, supplied, candidate)
-    updated_at = store.save(with_config_version(document))
-    for name in invalidated:
-        _require_verifications(container).clear(name)
+    invalidated: list[str] = []
+
+    def apply(stored: dict | None) -> tuple[dict, dict]:
+        # Only the supplied fields are serialised, so a client can send the one
+        # setting it changes; the rest of the stored document is kept, field by
+        # field, including inside a provider section. ``null`` clears a setting.
+        supplied = restore_redacted_secrets(
+            config.model_dump(mode="json", exclude_unset=True),
+            _updated_document(container, stored, {}),
+        )
+        # Persist the validated, complete document, so GET returns exactly what
+        # took effect and a cleared key cannot fall back to the environment.
+        document = _updated_document(container, stored, supplied)
+        candidate = runtime_settings_from_document(container.settings, document)
+        try:
+            check_managed_integrations(candidate, catalog)
+        except ConfigurationError as exc:
+            raise InvalidRequestError(exc.message, details=exc.details) from exc
+        invalidated.extend(
+            _check_verification(container, catalog, stored, supplied, candidate)
+        )
+        return with_config_version(document), document
+
+    def clear(connection, _document: dict) -> None:
+        verifications = container.verifications
+        if verifications is None:
+            return
+        for name in invalidated:
+            verifications.clear(name, connection=connection)
+
+    updated_at, document = store.update(apply, after_save=clear)
     logger.info("Runtime configuration updated through the admin API")
     return RuntimeConfigUpdateResponse(
         updated_at=updated_at,
@@ -842,7 +859,7 @@ async def verify_integration(
         routes=routes_for(definition),
         provider_id=definition.id,
         provider_name=definition.name,
-        **probe_timeouts(loaded, settings_now),
+        **probe_timeouts(loaded, settings_now, os.environ),
     )
     if check.status_code != 200:
         if check.status_code in (401, 403):

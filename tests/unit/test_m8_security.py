@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 
 import httpx
@@ -79,6 +80,74 @@ def test_config_store_round_trips_a_document(tmp_path):
 
     assert store.load() == {"service_name": "stored"}
     assert store.updated_at() == updated_at
+
+
+def test_two_updates_on_one_store_keep_both_changes(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save({"providers": {}})
+    barrier = threading.Barrier(2)
+
+    def apply(name: str):
+        def change(document):
+            result = dict(document or {})
+            providers = dict(result.get("providers") or {})
+            providers[name] = True
+            result["providers"] = providers
+            return result, None
+
+        return change
+
+    def run(name: str) -> None:
+        barrier.wait(timeout=5)
+        store.update(apply(name))
+
+    threads = [
+        threading.Thread(target=run, args=(name,)) for name in ("one", "two")
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not any(thread.is_alive() for thread in threads)
+    assert store.load()["providers"] == {"one": True, "two": True}
+
+
+def test_a_failed_after_save_rolls_back_the_document(tmp_path):
+    store = RuntimeConfigStore(_database(tmp_path))
+    store.save({"service_name": "before"})
+
+    def fail(connection, result) -> None:
+        raise RuntimeError("after-save failure")
+
+    with pytest.raises(RuntimeError):
+        store.update(
+            lambda document: ({"service_name": "after"}, None),
+            after_save=fail,
+        )
+
+    assert store.load()["service_name"] == "before"
+
+
+def test_the_admin_put_uses_the_transactional_update(tmp_path, monkeypatch):
+    client, token, _, config = _admin_client(tmp_path)
+    calls: list[bool] = []
+    original = config.update
+
+    def update(change, **kwargs):
+        calls.append(True)
+        return original(change, **kwargs)
+
+    monkeypatch.setattr(config, "update", update)
+    with client:
+        response = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"service_name": "transactional"},
+        )
+
+    assert response.status_code == 200
+    assert calls == [True]
 
 
 def test_environment_seeds_the_store_and_stored_values_win(tmp_path):
