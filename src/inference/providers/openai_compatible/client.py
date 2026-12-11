@@ -240,6 +240,11 @@ class OpenAIHTTPClient:
                         ) from exc
                     if isinstance(frame, dict):
                         yield frame
+                raise ProviderProtocolError(
+                    f"{self._name} stream ended without {_SSE_DONE}",
+                    provider_id=self._provider_id,
+                    details={"expected": _SSE_DONE},
+                )
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(
                 f"{self._name} stream timed out",

@@ -84,6 +84,21 @@ def test_runtime_lock_satisfies_every_runtime_requirement():
     )
 
 
+def test_the_runtime_install_declares_numpy_for_the_default_music_engine():
+    declared = {
+        canonicalize_name(requirement.name)
+        for requirement in _declared(())
+    }
+    assert "numpy" in declared, (
+        "the default fake-music engine imports numpy at request time; it must be "
+        "a runtime dependency, not only a dev or speech extra"
+    )
+    assert "numpy" in _pins(RUNTIME_LOCK), (
+        "requirements-runtime.txt must pin numpy; regenerate it with "
+        "`python scripts/lock_requirements.py`"
+    )
+
+
 def test_locks_pin_exactly_one_version_per_package():
     for lock in (CI_LOCK, RUNTIME_LOCK):
         pins = _pins(lock)

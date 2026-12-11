@@ -373,6 +373,30 @@ async def test_an_in_stream_error_frame_fails_loudly() -> None:
     assert "Overloaded" in str(caught.value)
 
 
+@pytest.mark.asyncio
+async def test_a_stream_without_message_stop_is_an_error() -> None:
+    frames = [
+        {"type": "message_start", "message": {"usage": {"input_tokens": 1}}},
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": "Pa"},
+        },
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {"output_tokens": 1},
+        },
+    ]
+    provider = _provider(lambda request: httpx.Response(200, content=_sse(frames)))
+
+    with pytest.raises(ProviderProtocolError):
+        async for _ in provider.stream(
+            _request(ChatMessage(role=MessageRole.USER, content="Go")), _model()
+        ):
+            pass
+
+
 # -- headers and errors ----------------------------------------------------
 
 

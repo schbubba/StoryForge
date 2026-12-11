@@ -19,6 +19,7 @@ from ..contracts.exceptions import (
     InferenceError,
     ModelLoadError,
     ProviderExecutionError,
+    ProviderProtocolError,
 )
 from ..contracts.models import FinishReason, MessageRole, ModelInfo, ModelState, Usage
 from ..contracts.requests import InferenceRequest, ModelSelectionCriteria
@@ -310,6 +311,15 @@ class InferenceService:
                         logprobs=chunk.logprobs,
                     )
                     index += 1
+            if finish_reason is None:
+                raise ProviderProtocolError(
+                    (
+                        f"Provider '{provider.provider_id}' stream ended without a "
+                        "finish reason"
+                    ),
+                    provider_id=provider.provider_id,
+                    model_id=model.model_id,
+                )
         except InferenceError as exc:
             self._record(provider.provider_id, "stream", "error", started)
             logger.warning(

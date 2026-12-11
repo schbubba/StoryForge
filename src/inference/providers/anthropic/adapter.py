@@ -443,6 +443,13 @@ class AnthropicProvider(InferenceProvider):
                 details={"frame_type": event, "frame_keys": _bounded_keys(frame)},
             )
 
+        raise ProviderProtocolError(
+            f"{self.display_name} stream ended without message_stop",
+            provider_id=self.provider_id,
+            model_id=model.model_id,
+            details={"expected": "message_stop"},
+        )
+
     def _check_request_supported(
         self, model: ModelInfo, request: InferenceRequest, *, streaming: bool
     ) -> None:
