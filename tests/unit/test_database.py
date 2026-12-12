@@ -7,9 +7,9 @@ file, and SQLite creates its WAL and SHM files with the process umask.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
+import re
 import sqlite3
 import stat
 import subprocess
@@ -44,16 +44,11 @@ def _wal_sidecars(database: Database) -> list[Path]:
     ]
 
 
-def _acl_entries(path: Path) -> list[dict[str, object]]:
+def _dacl_aces(path: Path) -> list[list[str]]:
+    """Return each DACL ACE as its SDDL fields, without name resolution."""
     script = r"""
 $acl = Get-Acl -LiteralPath $env:SF_TEST_ACL_PATH
-$acl.Access | ForEach-Object {
-  [pscustomobject]@{
-    Identity = $_.IdentityReference.Value
-    Allow = $_.AccessControlType -eq 'Allow'
-    Inherited = $_.IsInherited
-  }
-} | ConvertTo-Json -Compress
+$acl.Sddl
 """
     env = os.environ.copy()
     env["SF_TEST_ACL_PATH"] = str(path)
@@ -64,15 +59,19 @@ $acl.Access | ForEach-Object {
         check=True,
         env=env,
     )
-    parsed = json.loads(completed.stdout or "[]")
-    return [parsed] if isinstance(parsed, dict) else parsed
+    sddl = completed.stdout.strip()
+    dacl = sddl.rsplit("D:", 1)[1].split("S:", 1)[0]
+    return [ace.split(";") for ace in re.findall(r"\(([^()]*)\)", dacl)]
 
 
-def _current_windows_user() -> str:
+def _current_windows_sid() -> str:
     completed = subprocess.run(
-        ["whoami"], capture_output=True, text=True, check=True
+        ["whoami", "/user", "/fo", "csv", "/nh"],
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    return completed.stdout.strip()
+    return completed.stdout.strip().rsplit(",", 1)[-1].strip().strip('"')
 
 
 @POSIX_ONLY
@@ -211,7 +210,7 @@ def test_windows_dacl_is_owner_only_for_the_database_and_sidecars(
 ) -> None:
     database = Database(tmp_path / "state" / "inference.db")
     database.initialize()
-    current = _current_windows_user()
+    current_sid = _current_windows_sid()
 
     with database.connect() as connection:
         connection.execute("SELECT 1")
@@ -221,11 +220,12 @@ def test_windows_dacl_is_owner_only_for_the_database_and_sidecars(
         ]
         assert len(paths) >= 2
         for path in paths:
-            entries = _acl_entries(path)
-            assert len(entries) == 1, (path, entries)
-            assert str(entries[0]["Identity"]).casefold() == current.casefold()
-            assert entries[0]["Allow"] is True
-            assert entries[0]["Inherited"] is False
+            aces = _dacl_aces(path)
+            assert len(aces) == 1, (path, aces)
+            ace_type, flags, _rights, _object, _inherit_object, sid = aces[0]
+            assert ace_type == "A", (path, aces)
+            assert "ID" not in flags, (path, aces)
+            assert sid == current_sid, (path, aces)
 
 
 @WINDOWS_ONLY
@@ -237,14 +237,17 @@ def test_windows_dacl_is_reapplied_when_the_database_is_opened(tmp_path: Path) -
         capture_output=True,
         check=True,
     )
-    assert len(_acl_entries(database.path)) > 1
+    assert len(_dacl_aces(database.path)) > 1
 
     with database.connect() as connection:
         connection.execute("SELECT 1")
 
-    entries = _acl_entries(database.path)
-    assert len(entries) == 1
-    assert entries[0]["Identity"].casefold() == _current_windows_user().casefold()
+    aces = _dacl_aces(database.path)
+    assert len(aces) == 1, aces
+    ace_type, flags, _rights, _object, _inherit_object, sid = aces[0]
+    assert ace_type == "A", aces
+    assert "ID" not in flags, aces
+    assert sid == _current_windows_sid(), aces
 
 
 def test_initialize_upgrades_a_version_one_verification_table(tmp_path: Path) -> None:
