@@ -110,6 +110,11 @@ public sealed class WorkflowApiService
         package.Metadata,
         package.RuntimeContract,
         package.RequiredCapabilities,
+        package.Inputs.Select(input => new WorkflowInputDto(
+            input.Name,
+            input.ModelPath,
+            input.Required,
+            input.Description)).ToArray(),
         package.Models.Select(Model).ToArray(),
         package.Steps.Select(Step).ToArray());
 
@@ -126,6 +131,11 @@ public sealed class WorkflowApiService
             field.Required,
             field.Description,
             field.Reference,
+            field.Items is null
+                ? null
+                : new WorkflowModelArrayItemDto(
+                    field.Items.Type.ToString().ToLowerInvariant(),
+                    field.Items.Reference),
             field.Constraints)).ToArray());
 
     private static WorkflowStepDto Step(WorkflowStepDefinition step) => new(

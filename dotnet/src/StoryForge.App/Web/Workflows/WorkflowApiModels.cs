@@ -20,8 +20,16 @@ public sealed record WorkflowPackageDetailDto(
     IReadOnlyDictionary<string, string> Metadata,
     string RuntimeContract,
     IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<WorkflowInputDto> Inputs,
     IReadOnlyList<WorkflowModelDto> Models,
     IReadOnlyList<WorkflowStepDto> Steps);
+
+/// <summary>One named input supplied when a run starts.</summary>
+public sealed record WorkflowInputDto(
+    string Name,
+    string Model,
+    bool Required,
+    string? Description);
 
 /// <summary>One declarative data model in a package.</summary>
 public sealed record WorkflowModelDto(
@@ -40,7 +48,13 @@ public sealed record WorkflowModelFieldDto(
     bool Required,
     string? Description,
     string? Model,
+    WorkflowModelArrayItemDto? Items,
     IReadOnlyDictionary<string, string> Constraints);
+
+/// <summary>The declared shape of one array item.</summary>
+public sealed record WorkflowModelArrayItemDto(
+    string Type,
+    string? Model);
 
 /// <summary>One configured step in a workflow package.</summary>
 public sealed record WorkflowStepDto(

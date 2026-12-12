@@ -1,0 +1,69 @@
+using System.Text.Json;
+
+namespace StoryForge.App.Web.Workflows;
+
+/// <summary>Starts one run from a package id, version and inputs.</summary>
+public sealed record WorkflowRunStartRequestDto(
+    string WorkflowId,
+    string Version,
+    JsonElement? Inputs,
+    string? Provider,
+    string? Model);
+
+/// <summary>The run that was queued.</summary>
+public sealed record WorkflowRunStartResponseDto(string RunId, string Status);
+
+/// <summary>One run in a list.</summary>
+public sealed record WorkflowRunSummaryDto(
+    string RunId,
+    string WorkflowId,
+    string WorkflowVersion,
+    string Status,
+    string? Error,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>One step attempt in a run.</summary>
+public sealed record WorkflowRunStepDto(
+    string StepId,
+    int Attempt,
+    string Status,
+    IReadOnlyList<string> Outputs,
+    IReadOnlyList<string> Diagnostics,
+    string? Provider,
+    string? Model,
+    string? RequestId);
+
+/// <summary>One recorded approval decision.</summary>
+public sealed record WorkflowApprovalDto(
+    string StepId,
+    string Decision,
+    string Actor,
+    string? Note,
+    DateTimeOffset DecidedAt);
+
+/// <summary>A run with its steps and approvals.</summary>
+public sealed record WorkflowRunDetailDto(
+    string RunId,
+    string WorkflowId,
+    string WorkflowVersion,
+    string Status,
+    string? Error,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<WorkflowRunStepDto> Steps,
+    IReadOnlyList<WorkflowApprovalDto> Approvals,
+    string? PendingStepId);
+
+/// <summary>One ordered event in a run.</summary>
+public sealed record WorkflowRunEventDto(
+    long Sequence,
+    string Type,
+    string Payload,
+    DateTimeOffset CreatedAt);
+
+/// <summary>Approves or rejects a waiting step.</summary>
+public sealed record WorkflowDecisionRequestDto(
+    string Decision,
+    string? Actor,
+    string? Note);

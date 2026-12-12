@@ -1,0 +1,65 @@
+schema: storyforge.data-model/v1
+id: media-asset
+name: Media asset
+version: 1.0.0
+kind: object
+description: One stored media artifact and the id that requested it.
+fields:
+  - name: id
+    type: string
+    required: true
+    description: Request item id this asset answers.
+    constraints:
+      min-length: 1
+      max-length: 100
+  - name: artifactId
+    type: string
+    required: true
+    description: Artifact store id.
+    constraints:
+      min-length: 1
+      max-length: 100
+  - name: sha256
+    type: string
+    required: true
+    description: Content hash.
+    constraints:
+      pattern: ^[0-9a-f]{64}$
+  - name: mediaType
+    type: string
+    required: true
+    description: Media type of the file.
+    constraints:
+      min-length: 1
+      max-length: 128
+  - name: path
+    type: string
+    required: true
+    description: Path relative to the artifact root.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: byteLength
+    type: integer
+    required: true
+    description: File size in bytes.
+    constraints:
+      minimum: 1
+  - name: durationSeconds
+    type: number
+    required: false
+    description: Duration reported by the engine.
+    constraints:
+      minimum: 0
+  - name: width
+    type: integer
+    required: false
+    description: Width reported by the engine.
+    constraints:
+      minimum: 1
+  - name: height
+    type: integer
+    required: false
+    description: Height reported by the engine.
+    constraints:
+      minimum: 1

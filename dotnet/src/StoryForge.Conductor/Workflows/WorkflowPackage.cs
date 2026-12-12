@@ -10,6 +10,7 @@ public sealed record WorkflowPackage(
     string Description,
     string RuntimeContract,
     IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<WorkflowInputDefinition> Inputs,
     IReadOnlyList<WorkflowModelDefinition> Models,
     IReadOnlyList<WorkflowStepDefinition> Steps,
     IReadOnlyDictionary<string, string> Metadata);

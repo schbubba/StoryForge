@@ -1,0 +1,151 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using StoryForge.Core.Workflows;
+
+namespace StoryForge.App.Workflows;
+
+/// <summary>
+/// Sends one resolved step to the Python workflow runtime. The runtime owns
+/// prompt rendering, media calls and rendering; this client only transports the
+/// request and maps the result.
+/// </summary>
+public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposable
+{
+    private readonly HttpClient _http;
+    private readonly bool _ownsClient;
+
+    public WorkflowStepRuntimeClient(
+        Uri baseAddress,
+        string? bearerToken = null,
+        TimeSpan? timeout = null,
+        HttpClient? httpClient = null)
+    {
+        ArgumentNullException.ThrowIfNull(baseAddress);
+
+        _http = httpClient ?? new HttpClient();
+        _ownsClient = httpClient is null;
+        _http.BaseAddress = baseAddress;
+        _http.Timeout = timeout ?? TimeSpan.FromMinutes(20);
+        if (!string.IsNullOrWhiteSpace(bearerToken))
+        {
+            _http.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", bearerToken);
+        }
+    }
+
+    public async Task<WorkflowStepResponse> ExecuteAsync(
+        WorkflowStepRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var body = new JsonObject
+        {
+            ["run_id"] = request.RunId,
+            ["workflow_id"] = request.WorkflowId,
+            ["workflow_version"] = request.WorkflowVersion,
+            ["step_id"] = request.StepId,
+            ["type_id"] = request.TypeId,
+            ["type_version"] = request.TypeVersion,
+            ["configuration"] = new JsonObject(
+                request.Configuration.Select(pair =>
+                    KeyValuePair.Create<string, JsonNode?>(pair.Key, JsonValue.Create(pair.Value)))),
+            ["inputs"] = new JsonObject(
+                request.Inputs.Select(pair =>
+                    KeyValuePair.Create(pair.Key, pair.Value?.DeepClone()))),
+            ["output_name"] = request.OutputName,
+        };
+        if (request.Provider is not null)
+        {
+            body["provider"] = request.Provider;
+        }
+
+        if (request.Model is not null)
+        {
+            body["model"] = request.Model;
+        }
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http
+                .PostAsJsonAsync("/v1/workflow/steps/execute", body, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or TaskCanceledException)
+        {
+            return Failed($"The workflow runtime could not be reached: {exception.Message}");
+        }
+
+        using (response)
+        {
+            var content = await response.Content
+                .ReadAsStringAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return Failed(
+                    $"The workflow runtime returned HTTP {(int)response.StatusCode}: "
+                    + Shorten(content));
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(content);
+                var root = document.RootElement;
+                var status = root.TryGetProperty("status", out var statusElement)
+                    ? statusElement.GetString() ?? "failed"
+                    : "failed";
+                var outputs = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+                if (root.TryGetProperty("outputs", out var outputsElement)
+                    && outputsElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var property in outputsElement.EnumerateObject())
+                    {
+                        outputs[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+                    }
+                }
+
+                var diagnostics = root.TryGetProperty("diagnostics", out var diagnosticElement)
+                    && diagnosticElement.ValueKind == JsonValueKind.Array
+                    ? diagnosticElement.EnumerateArray()
+                        .Select(item => item.GetString() ?? string.Empty)
+                        .Where(item => item.Length > 0)
+                        .ToArray()
+                    : [];
+
+                return new WorkflowStepResponse(
+                    status,
+                    outputs,
+                    diagnostics,
+                    root.TryGetProperty("provider", out var provider) ? provider.GetString() : null,
+                    root.TryGetProperty("model", out var model) ? model.GetString() : null,
+                    root.TryGetProperty("request_id", out var requestId) ? requestId.GetString() : null);
+            }
+            catch (JsonException exception)
+            {
+                return Failed($"The workflow runtime returned invalid JSON: {exception.Message}");
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_ownsClient)
+        {
+            _http.Dispose();
+        }
+    }
+
+    private static WorkflowStepResponse Failed(string diagnostic) =>
+        new(
+            "failed",
+            new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
+            [diagnostic]);
+
+    private static string Shorten(string content) =>
+        content.Length <= 300 ? content : content[..300] + "...";
+}

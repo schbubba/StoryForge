@@ -1,0 +1,134 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using StoryForge.Conductor.Workflows.Runs;
+
+namespace StoryForge.App.Web.Workflows;
+
+/// <summary>JSON and SSE endpoints for durable runs and approvals.</summary>
+internal static class WorkflowRunEndpoints
+{
+    public static void Map(WebApplication app, WorkflowRunApi runs, string workflowsDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(runs);
+
+        app.MapGet("/api/runs", (int? limit) => Results.Ok(runs.List(limit ?? 50)));
+
+        app.MapPost(
+            "/api/runs",
+            (WorkflowRunStartRequestDto request) =>
+            {
+                if (request.Inputs is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null })
+                {
+                    return Results.BadRequest(new WorkflowErrorResponseDto(
+                        "Workflow inputs must be a JSON object.",
+                        []));
+                }
+
+                var (response, error) = runs.Start(workflowsDirectory, request);
+                return response is null
+                    ? Results.NotFound(new WorkflowErrorResponseDto(error!, []))
+                    : Results.Accepted($"/api/runs/{response.RunId}", response);
+            });
+
+        app.MapGet(
+            "/api/runs/{runId}",
+            (string runId) =>
+            {
+                var run = runs.Get(runId);
+                return run is null
+                    ? Results.NotFound(new WorkflowErrorResponseDto(
+                        $"Run '{runId}' was not found.",
+                        []))
+                    : Results.Ok(run);
+            });
+
+        app.MapPost(
+            "/api/runs/{runId}/cancel",
+            (string runId) =>
+                runs.Cancel(runId)
+                    ? Results.Ok(runs.Get(runId))
+                    : Results.NotFound(new WorkflowErrorResponseDto(
+                        $"Run '{runId}' was not found or has finished.",
+                        [])));
+
+        app.MapPost(
+            "/api/runs/{runId}/steps/{stepId}/decision",
+            (string runId, string stepId, WorkflowDecisionRequestDto request) =>
+            {
+                try
+                {
+                    return Results.Ok(runs.Decide(runId, stepId, request));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(exception.Message, []));
+                }
+                catch (Exception exception) when (
+                    exception is InvalidOperationException or ArgumentException)
+                {
+                    return Results.BadRequest(new WorkflowErrorResponseDto(exception.Message, []));
+                }
+            });
+
+        app.MapGet(
+            "/api/runs/{runId}/events",
+            async (string runId, HttpContext context, long? after, CancellationToken cancellationToken) =>
+            {
+                if (runs.Get(runId) is null)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    await context.Response.WriteAsJsonAsync(
+                            new WorkflowErrorResponseDto(
+                                $"Run '{runId}' was not found.",
+                                []),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                context.Response.ContentType = "text/event-stream";
+                context.Response.Headers.CacheControl = "no-cache";
+                var cursor = after ?? 0;
+                var idle = 0;
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    var events = runs.Events(runId, cursor);
+                    if (events.Count == 0)
+                    {
+                        idle++;
+                        if (idle > 600)
+                        {
+                            break;
+                        }
+
+                        await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken)
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+
+                    idle = 0;
+                    foreach (var item in events)
+                    {
+                        cursor = item.Sequence;
+                        var payload = new StringBuilder()
+                            .Append("event: ").Append(item.Type).Append('\n')
+                            .Append("data: ").Append(item.Payload).Append("\n\n")
+                            .ToString();
+                        await context.Response.WriteAsync(payload, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
+                    await context.Response.Body.FlushAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    if (runs.Get(runId) is { } current
+                        && WorkflowRunStatuses.IsTerminal(current.Status))
+                    {
+                        break;
+                    }
+                }
+            });
+    }
+}

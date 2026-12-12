@@ -1,0 +1,50 @@
+schema: storyforge.data-model/v1
+id: timeline
+name: Timeline
+version: 1.0.0
+kind: object
+description: A frame-quantised timeline over stored artifacts.
+fields:
+  - name: fps
+    type: integer
+    required: true
+    description: Frames per second.
+    constraints:
+      minimum: 1
+      maximum: 120
+  - name: width
+    type: integer
+    required: true
+    description: Frame width.
+    constraints:
+      minimum: 16
+      maximum: 8192
+  - name: height
+    type: integer
+    required: true
+    description: Frame height.
+    constraints:
+      minimum: 16
+      maximum: 8192
+  - name: sampleRateHz
+    type: integer
+    required: true
+    description: Audio sample rate.
+    constraints:
+      minimum: 8000
+      maximum: 192000
+  - name: durationFrames
+    type: integer
+    required: true
+    description: Total frame count.
+    constraints:
+      minimum: 1
+  - name: tracks
+    type: array
+    required: true
+    description: Video and audio tracks.
+    constraints:
+      min-items: 1
+      max-items: 8
+    items:
+      model: models/timeline-track.yaml

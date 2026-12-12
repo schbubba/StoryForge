@@ -1,0 +1,419 @@
+schema: storyforge.workflow/v2
+id: short-drama-production
+name: Short-drama production
+version: 1.0.0
+description: Plans, drafts, reviews and approves one short-drama episode, then produces stills, voice, music, effects, a timeline and a rendered video.
+metadata:
+  domain: short-drama
+  purpose: Produce one short-drama episode end to end.
+  classification: example
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+    - deterministic-transform@1.0.0
+    - media-generation@1.0.0
+    - media-render@1.0.0
+    - approval@1.0.0
+inputs:
+  - name: brief
+    model: models/episode-brief.yaml
+    required: true
+    description: The episode brief.
+  - name: context
+    model: models/story-context.yaml
+    required: true
+    description: The story-bible context for the episode.
+models:
+  - path: models/episode-brief.yaml
+  - path: models/cast-member.yaml
+  - path: models/story-context.yaml
+  - path: models/story-character.yaml
+  - path: models/story-location.yaml
+  - path: models/canon-fact.yaml
+  - path: models/prior-event.yaml
+  - path: models/episode-outline.yaml
+  - path: models/episode-act.yaml
+  - path: models/episode-scene.yaml
+  - path: models/episode-draft.yaml
+  - path: models/qa-review.yaml
+  - path: models/shot-plan.yaml
+  - path: models/shot.yaml
+  - path: models/voice-lines.yaml
+  - path: models/voice-line.yaml
+  - path: models/media-assets.yaml
+  - path: models/media-asset.yaml
+  - path: models/cue-sheet.yaml
+  - path: models/music-cue.yaml
+  - path: models/effect-cue.yaml
+  - path: models/timeline.yaml
+  - path: models/timeline-track.yaml
+  - path: models/timeline-clip.yaml
+  - path: models/approval-decision.yaml
+  - path: models/video-asset.yaml
+steps:
+  - id: outline
+    uses: plan.generate@1.0.0
+    description: Plan the episode outline from the brief and the story context.
+    metadata:
+      role: planning
+    config:
+      instruction: Build an episode outline with one scene per story beat.
+      format: json
+      system: You plan a short-drama episode. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Story context:
+        {{context}}
+
+        Return one JSON object with title, logline, acts and continuity.
+        Each act has id, summary and scenes. Each scene has id, objective,
+        beats, characterIds, locationIds, props and continuity.
+        Every id is a lowercase slug string, for example "act-01",
+        "scene-01" or "mara-vance". characterIds and locationIds are arrays
+        of slug strings. continuity is an array of strings. Return compact
+        JSON only, with no markdown.
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/story-context.yaml
+        from: inputs.context
+    outputs:
+      - name: plan
+        model: models/episode-outline.yaml
+
+  - id: outline-approval
+    uses: human.approval@1.0.0
+    description: Pause the run so a person can approve the outline.
+    metadata:
+      role: approval
+    depends-on:
+      - outline
+    config:
+      prompt: Approve the outline before drafting?
+      allowReject: "true"
+      noteRequired: "false"
+    inputs:
+      - name: subject
+        model: models/episode-outline.yaml
+        from: outline.plan
+    outputs:
+      - name: decision
+        model: models/approval-decision.yaml
+
+  - id: draft
+    uses: text.generate@1.0.0
+    description: Draft the episode from its outline and the story context.
+    metadata:
+      role: generation
+    depends-on:
+      - outline
+      - outline-approval
+    config:
+      instruction: Write the episode from the outline and the story context, and keep the scene order.
+      format: text
+      system: You write a short-drama episode. Return prose only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Outline:
+        {{plan}}
+
+        Story context:
+        {{structuredContext}}
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: plan
+        model: models/episode-outline.yaml
+        from: outline.plan
+      - name: structuredContext
+        model: models/story-context.yaml
+        from: inputs.context
+    outputs:
+      - name: text
+        model: models/episode-draft.yaml
+
+  - id: review
+    uses: text.review@1.0.0
+    description: Review the draft against the brief, story context and a short-drama rubric.
+    metadata:
+      role: evaluation
+    depends-on:
+      - draft
+    config:
+      rubric: Check clarity, character voice, continuity, pacing and adherence to the brief and context.
+      format: json
+      system: You review a short-drama episode. Return JSON only.
+      template: |
+        {{rubric}}
+
+        Draft:
+        {{text}}
+
+        Brief:
+        {{brief}}
+
+        Story context:
+        {{context}}
+
+        Return one JSON object with score (1-5), notes and continuity.
+        continuity is an array of strings. Return compact JSON only.
+    inputs:
+      - name: text
+        model: models/episode-draft.yaml
+        from: draft.text
+      - name: brief
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/story-context.yaml
+        from: inputs.context
+    outputs:
+      - name: result
+        model: models/qa-review.yaml
+
+  - id: draft-approval
+    uses: human.approval@1.0.0
+    description: Pause the run so a person can approve the reviewed draft before media.
+    metadata:
+      role: approval
+    depends-on:
+      - review
+    config:
+      prompt: Approve the reviewed draft before media production?
+      allowReject: "true"
+      noteRequired: "false"
+    inputs:
+      - name: subject
+        model: models/qa-review.yaml
+        from: review.result
+    outputs:
+      - name: decision
+        model: models/approval-decision.yaml
+
+  - id: shots
+    uses: shots.plan@1.0.0
+    description: Turn the approved outline into a six-shot plan.
+    metadata:
+      role: planning
+    depends-on:
+      - outline
+      - draft-approval
+    config:
+      shotSeconds: "6"
+      maxShots: "6"
+      aspect: 16:9
+    inputs:
+      - name: outline
+        model: models/episode-outline.yaml
+        from: outline.plan
+    outputs:
+      - name: shots
+        model: models/shot-plan.yaml
+
+  - id: voice-lines
+    uses: plan.generate@1.0.0
+    description: Write one spoken line per shot.
+    metadata:
+      role: writing
+    depends-on:
+      - shots
+    config:
+      instruction: Write one short spoken line for every shot id in the shot plan.
+      format: json
+      system: You write dialogue for a short-drama episode. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Shot plan:
+        {{context}}
+
+        Return one JSON object with a lines array. Each line has shotId,
+        speaker, text and an optional voiceId. Use each shot id exactly once.
+        Return compact JSON only, with no markdown.
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/shot-plan.yaml
+        from: shots.shots
+    outputs:
+      - name: plan
+        model: models/voice-lines.yaml
+
+  - id: stills
+    uses: media.generate@1.0.0
+    description: Generate one still image for each shot.
+    metadata:
+      role: media
+    depends-on:
+      - shots
+    config:
+      modality: image
+      width: "512"
+      height: "512"
+      seed: "7"
+    inputs:
+      - name: items
+        model: models/shot-plan.yaml
+        from: shots.shots
+    outputs:
+      - name: assets
+        model: models/media-assets.yaml
+
+  - id: voice
+    uses: media.generate@1.0.0
+    description: Generate speech for each voice line.
+    metadata:
+      role: media
+    depends-on:
+      - voice-lines
+    config:
+      modality: speech
+    inputs:
+      - name: items
+        model: models/voice-lines.yaml
+        from: voice-lines.plan
+    outputs:
+      - name: assets
+        model: models/media-assets.yaml
+
+  - id: sound-plan
+    uses: plan.generate@1.0.0
+    description: Plan one music bed and an effect cue per shot.
+    metadata:
+      role: planning
+    depends-on:
+      - shots
+      - draft-approval
+    config:
+      instruction: Plan one music bed and one sound effect per shot.
+      format: json
+      system: You plan sound for a short-drama episode. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Shot plan:
+        {{context}}
+
+        Return one JSON object with music and effects. music has prompt and
+        seconds. effects is an array of objects with shotId, prompt and
+        seconds. Use shot ids from the shot plan. Return compact JSON only.
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/shot-plan.yaml
+        from: shots.shots
+    outputs:
+      - name: plan
+        model: models/cue-sheet.yaml
+
+  - id: music
+    uses: media.generate@1.0.0
+    description: Generate the music bed.
+    metadata:
+      role: media
+    depends-on:
+      - sound-plan
+    config:
+      modality: music
+    inputs:
+      - name: items
+        model: models/cue-sheet.yaml
+        from: sound-plan.plan
+    outputs:
+      - name: assets
+        model: models/media-assets.yaml
+
+  - id: effects
+    uses: media.generate@1.0.0
+    description: Generate the effect cues.
+    metadata:
+      role: media
+    depends-on:
+      - sound-plan
+    config:
+      modality: sound_effect
+    inputs:
+      - name: items
+        model: models/cue-sheet.yaml
+        from: sound-plan.plan
+    outputs:
+      - name: assets
+        model: models/media-assets.yaml
+
+  - id: timeline
+    uses: timeline.build@1.0.0
+    description: Lay the stills, voice, music and effects on a frame-quantised timeline.
+    metadata:
+      role: assembly
+    depends-on:
+      - shots
+      - stills
+      - voice
+      - music
+      - effects
+    config:
+      fps: "24"
+      width: "512"
+      height: "512"
+      sampleRateHz: "48000"
+    inputs:
+      - name: shots
+        model: models/shot-plan.yaml
+        from: shots.shots
+      - name: stills
+        model: models/media-assets.yaml
+        from: stills.assets
+      - name: voice
+        model: models/media-assets.yaml
+        from: voice.assets
+      - name: music
+        model: models/media-assets.yaml
+        from: music.assets
+      - name: effects
+        model: models/media-assets.yaml
+        from: effects.assets
+    outputs:
+      - name: timeline
+        model: models/timeline.yaml
+
+  - id: render
+    uses: timeline.render@1.0.0
+    description: Render the timeline to one MP4.
+    metadata:
+      role: assembly
+    depends-on:
+      - timeline
+    config:
+      codec: h264
+      crf: "20"
+      audioBitrate: 192k
+    inputs:
+      - name: timeline
+        model: models/timeline.yaml
+        from: timeline.timeline
+    outputs:
+      - name: video
+        model: models/video-asset.yaml

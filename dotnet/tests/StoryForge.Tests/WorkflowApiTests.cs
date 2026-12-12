@@ -2,8 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
-using StoryForge.App.Storage;
-using StoryForge.App.Storage.Projects;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Workflows;
 
@@ -28,7 +26,7 @@ public sealed class WorkflowApiTests
         var list = service.List();
 
         Assert.Empty(list.Diagnostics);
-        Assert.Equal(2, list.Packages.Count);
+        Assert.Equal(3, list.Packages.Count);
         Assert.Contains(list.Packages, package => package.Id == "example-story");
         var summary = list.Packages.Single(package => package.Id == "short-drama-episode");
         Assert.Equal("short-drama-episode", summary.Path);
@@ -43,6 +41,11 @@ public sealed class WorkflowApiTests
         Assert.Equal("short-drama-episode", detail.Path);
         Assert.False(string.IsNullOrWhiteSpace(detail.Schema));
         Assert.Equal(3, detail.Steps.Count);
+        Assert.Equal(2, detail.Inputs.Count);
+        Assert.Equal(
+            new[] { "brief", "context" },
+            detail.Inputs.Select(input => input.Name));
+        Assert.All(detail.Inputs, input => Assert.True(input.Required));
         Assert.All(detail.Models, model => Assert.False(Path.IsPathRooted(model.Path)));
         var plan = detail.Steps
             .Single(step => step.Id == "draft")
@@ -50,6 +53,12 @@ public sealed class WorkflowApiTests
             .Single(input => input.Name == "plan");
         Assert.Equal("models/episode-outline.yaml", plan.Model);
         Assert.Equal("outline.plan", plan.From);
+        var cast = detail.Models
+            .Single(model => model.Id == "episode-brief")
+            .Fields
+            .Single(field => field.Name == "cast");
+        Assert.Equal("reference", cast.Items?.Type);
+        Assert.Equal("models/cast-member.yaml", cast.Items?.Model);
         Assert.Null(service.Find("missing", "1.0.0").Package);
     }
 
@@ -143,6 +152,7 @@ public sealed class WorkflowApiTests
         Assert.Contains(contracts.StepTypes, type => type.Id == "plan.generate");
         var generate = contracts.StepTypes.Single(type => type.Id == "text.generate");
         Assert.Contains(generate.Inputs, port => port.Name == "plan");
+        Assert.Contains(generate.Inputs, port => port.Name == "structuredContext");
         Assert.Contains(
             contracts.Capabilities,
             capability => capability.Id == "text-generation" && capability.Version == "1.0.0");
@@ -160,6 +170,11 @@ public sealed class WorkflowApiTests
             "/api/workflows/{id}/{version}",
             "/api/workflows/validate",
             "/api/workflow-contracts",
+            "/api/runs",
+            "/api/runs/{runId}",
+            "/api/runs/{runId}/cancel",
+            "/api/runs/{runId}/steps/{stepId}/decision",
+            "/api/runs/{runId}/events",
             "/openapi.app.json",
         })
         {
@@ -212,23 +227,20 @@ public sealed class WorkflowApiTests
     [Fact]
     public async Task Host_serves_the_workflow_api()
     {
-        var projects = TemporaryDirectory();
+        var data = TemporaryDirectory();
         try
         {
-            await using var server = await new WebCommand(
-                    new SqliteProjectStore(
-                        new ProjectStoreOptions { Directory = projects },
-                        TimeProvider.System),
-                    TimeProvider.System)
+            await using var server = await new WebCommand()
                 .StartAsync(new WebCommandOptions
                 {
                     Port = 0,
                     WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
                 });
             using var client = server.CreateClient();
 
             using var list = await GetJsonAsync(client, "/api/workflows");
-            Assert.Equal(2, list.RootElement.GetProperty("packages").GetArrayLength());
+            Assert.Equal(3, list.RootElement.GetProperty("packages").GetArrayLength());
             Assert.Equal(0, list.RootElement.GetProperty("diagnostics").GetArrayLength());
             var summary = list.RootElement.GetProperty("packages")
                 .EnumerateArray()
@@ -283,29 +295,42 @@ public sealed class WorkflowApiTests
 
             using var missing = await client.GetAsync("/api/workflows/missing/1.0.0");
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+            using var runs = await GetJsonAsync(client, "/api/runs");
+            Assert.Equal(0, runs.RootElement.GetArrayLength());
+
+            using var missingRun = await client.GetAsync("/api/runs/run_missing");
+            Assert.Equal(HttpStatusCode.NotFound, missingRun.StatusCode);
+
+            using var badInputs = await client.PostAsJsonAsync(
+                "/api/runs",
+                new { workflowId = "short-drama-episode", version = "1.0.0", inputs = "text" });
+            Assert.Equal(HttpStatusCode.BadRequest, badInputs.StatusCode);
+
+            using var unknownWorkflow = await client.PostAsJsonAsync(
+                "/api/runs",
+                new { workflowId = "missing", version = "1.0.0" });
+            Assert.Equal(HttpStatusCode.NotFound, unknownWorkflow.StatusCode);
         }
         finally
         {
-            Delete(projects);
+            Delete(data);
         }
     }
 
     [Fact]
     public async Task Host_reports_a_missing_workflow_root_without_an_absolute_path()
     {
-        var projects = TemporaryDirectory();
+        var parent = TemporaryDirectory();
         try
         {
-            var root = Path.Combine(projects, "missing");
-            await using var server = await new WebCommand(
-                    new SqliteProjectStore(
-                        new ProjectStoreOptions { Directory = projects },
-                        TimeProvider.System),
-                    TimeProvider.System)
+            var root = Path.Combine(parent, "missing");
+            await using var server = await new WebCommand()
                 .StartAsync(new WebCommandOptions
                 {
                     Port = 0,
                     WorkflowsDirectory = root,
+                    DataDirectory = Path.Combine(parent, "data"),
                 });
             using var client = server.CreateClient();
 
@@ -318,7 +343,7 @@ public sealed class WorkflowApiTests
         }
         finally
         {
-            Delete(projects);
+            Delete(parent);
         }
     }
 
@@ -326,8 +351,10 @@ public sealed class WorkflowApiTests
     [
         (typeof(WorkflowPackageSummaryDto), "WorkflowPackageSummary"),
         (typeof(WorkflowPackageDetailDto), "WorkflowPackageDetail"),
+        (typeof(WorkflowInputDto), "WorkflowInput"),
         (typeof(WorkflowModelDto), "WorkflowModel"),
         (typeof(WorkflowModelFieldDto), "WorkflowModelField"),
+        (typeof(WorkflowModelArrayItemDto), "WorkflowModelArrayItem"),
         (typeof(WorkflowStepDto), "WorkflowStep"),
         (typeof(WorkflowStepInputDto), "WorkflowStepInput"),
         (typeof(WorkflowStepOutputDto), "WorkflowStepOutput"),
@@ -343,6 +370,14 @@ public sealed class WorkflowApiTests
         (typeof(WorkflowExecutionDto), "WorkflowExecution"),
         (typeof(WorkflowValidationRequirementDto), "WorkflowValidationRequirement"),
         (typeof(WorkflowCapabilityDto), "WorkflowCapability"),
+        (typeof(WorkflowRunStartRequestDto), "WorkflowRunStartRequest"),
+        (typeof(WorkflowRunStartResponseDto), "WorkflowRunStartResponse"),
+        (typeof(WorkflowRunSummaryDto), "WorkflowRunSummary"),
+        (typeof(WorkflowRunStepDto), "WorkflowRunStep"),
+        (typeof(WorkflowApprovalDto), "WorkflowApproval"),
+        (typeof(WorkflowRunDetailDto), "WorkflowRunDetail"),
+        (typeof(WorkflowRunEventDto), "WorkflowRunEvent"),
+        (typeof(WorkflowDecisionRequestDto), "WorkflowDecisionRequest"),
     ];
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)

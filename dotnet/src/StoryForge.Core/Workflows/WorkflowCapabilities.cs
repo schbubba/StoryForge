@@ -13,5 +13,21 @@ public static class WorkflowCapabilities
             "text-generation",
             "1.0.0",
             "Turn a structured request into text or a structured plan."),
+        new(
+            "deterministic-transform",
+            "1.0.0",
+            "Run a deterministic transform in process with no provider."),
+        new(
+            "media-generation",
+            "1.0.0",
+            "Call a media engine for an image, speech, music, effect or video."),
+        new(
+            "media-render",
+            "1.0.0",
+            "Render a timeline to a video file with ffmpeg."),
+        new(
+            "approval",
+            "1.0.0",
+            "Pause a run for a person to approve or reject."),
     ];
 }

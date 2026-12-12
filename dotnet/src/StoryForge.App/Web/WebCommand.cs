@@ -1,4 +1,3 @@
-using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -6,27 +5,39 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using StoryForge.App.Storage;
-using StoryForge.App.Storage.Projects;
 using StoryForge.App.Web.Workflows;
+using StoryForge.App.Workflows;
+using StoryForge.Conductor.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Workflows;
 
 namespace StoryForge.App.Web;
 
-/// <summary>Where the local review UI listens and which projects it reads.</summary>
+/// <summary>Where the local workflow API listens and which packages it reads.</summary>
 public sealed record WebCommandOptions
 {
-    public string ProjectsDirectory { get; init; } = ProjectStoreOptions.DefaultDirectory;
-
     /// <summary>Workflow package directory; relative paths resolve from the process directory.</summary>
     public string WorkflowsDirectory { get; init; } = "workflows";
 
-    /// <summary>Loopback interface only; the UI has no authentication.</summary>
+    /// <summary>Loopback interface only; the API has no authentication.</summary>
     public string Host { get; init; } = "127.0.0.1";
 
     /// <summary>Port to bind; zero asks the operating system for a free port.</summary>
     public int Port { get; init; } = 5180;
 
-    /// <summary>Parses <c>web [--projects &lt;dir&gt;] [--workflows &lt;dir&gt;] [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.</summary>
+    /// <summary>Directory that holds the run database.</summary>
+    public string DataDirectory { get; init; } = "data";
+
+    /// <summary>Base address of the Python workflow runtime.</summary>
+    public Uri InferenceBaseAddress { get; init; } = new("http://127.0.0.1:8080");
+
+    /// <summary>Bearer token for the runtime, when the service requires one.</summary>
+    public string? BearerToken { get; init; }
+
+    /// <summary>Upper bound for one step execution.</summary>
+    public TimeSpan InferenceTimeout { get; init; } = TimeSpan.FromMinutes(20);
+
+    /// <summary>Parses <c>web [--workflows &lt;dir&gt;] [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.</summary>
     public static WebCommandOptions Parse(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -38,13 +49,6 @@ public sealed record WebCommandOptions
             var value = index + 1 < args.Count ? args[index + 1] : null;
             switch (argument)
             {
-                case "--projects":
-                    options = options with
-                    {
-                        ProjectsDirectory = RequireValue(argument, value),
-                    };
-                    index++;
-                    break;
                 case "--workflows":
                     options = options with
                     {
@@ -65,6 +69,13 @@ public sealed record WebCommandOptions
                     }
 
                     options = options with { Port = port };
+                    index++;
+                    break;
+                case "--data":
+                    options = options with
+                    {
+                        DataDirectory = RequireValue(argument, value),
+                    };
                     index++;
                     break;
                 default:
@@ -109,29 +120,11 @@ public sealed class WebServerHandle : IAsyncDisposable
 }
 
 /// <summary>
-/// Serves a local review page, the workflow API and their JSON endpoints. The
-/// UI reads the same project database, artifact graph, draft records, QA
-/// reports and job records as the CLI; it never calls an inference provider.
+/// Serves the workflow API on a loopback address. It reads workflow packages
+/// and never calls an inference provider.
 /// </summary>
 public sealed class WebCommand
 {
-    private readonly SqliteProjectStore _projects;
-    private readonly TimeProvider _clock;
-    private readonly IWebArtifactContent _content;
-
-    public WebCommand(
-        SqliteProjectStore projects,
-        TimeProvider clock,
-        IWebArtifactContent? content = null)
-    {
-        ArgumentNullException.ThrowIfNull(projects);
-        ArgumentNullException.ThrowIfNull(clock);
-
-        _projects = projects;
-        _clock = clock;
-        _content = content ?? new ProjectArtifactContentView(clock);
-    }
-
     /// <summary>Starts the server and blocks until cancellation or shutdown.</summary>
     public async Task<int> RunAsync(
         WebCommandOptions options,
@@ -145,8 +138,8 @@ public sealed class WebCommand
             .ConfigureAwait(false);
         await output
             .WriteLineAsync(
-                $"web: {server.BaseAddress} (projects: {_projects.Directory}, "
-                + $"workflows: {options.WorkflowsDirectory})")
+                $"web: {server.BaseAddress} (workflows: {options.WorkflowsDirectory}, "
+                + $"data: {options.DataDirectory})")
             .ConfigureAwait(false);
         await output.WriteLineAsync("Press Ctrl+C to stop.").ConfigureAwait(false);
 
@@ -164,8 +157,8 @@ public sealed class WebCommand
     }
 
     /// <summary>
-    /// Starts a server. Tests pass port zero and a fixture content reader; the
-    /// returned handle exposes the actual loopback address.
+    /// Starts a server. Tests pass port zero; the returned handle exposes the
+    /// actual loopback address.
     /// </summary>
     public async Task<WebServerHandle> StartAsync(
         WebCommandOptions options,
@@ -175,7 +168,7 @@ public sealed class WebCommand
         if (!IsLoopback(options.Host))
         {
             throw new ArgumentException(
-                "The review UI has no authentication and must bind to a loopback host.",
+                "The workflow API has no authentication and must bind to a loopback host.",
                 nameof(options));
         }
 
@@ -183,6 +176,9 @@ public sealed class WebCommand
         {
             Args = Array.Empty<string>(),
             ApplicationName = typeof(WebCommand).Assembly.GetName().Name,
+            // The working directory is not a trusted content root: a package
+            // directory can contain its own appsettings.json.
+            ContentRootPath = AppContext.BaseDirectory,
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://{FormatHost(options.Host)}:{options.Port}");
@@ -195,7 +191,7 @@ public sealed class WebCommand
             {
                 await RejectAsync(
                         context,
-                        "The request Host is not this review server.")
+                        "The request Host is not this workflow server.")
                     .ConfigureAwait(false);
                 return;
             }
@@ -214,8 +210,31 @@ public sealed class WebCommand
             await next(context).ConfigureAwait(false);
         });
 
-        WebEndpoints.Map(app, _projects, _clock, _content);
-        WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory));
+        var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+        var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
+        var runtime = new WorkflowStepRuntimeClient(
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            options.InferenceTimeout);
+        var runs = new WorkflowRunService(store, loader, runtime);
+        app.Lifetime.ApplicationStopped.Register(runtime.Dispose);
+
+        WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
+        WorkflowRunEndpoints.Map(
+            app,
+            new WorkflowRunApi(runs, loader),
+            options.WorkflowsDirectory);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await runs.ResumeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // A resumed run records its own failure in the store.
+            }
+        });
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         var addresses = app.Services
@@ -227,7 +246,7 @@ public sealed class WebCommand
         if (string.IsNullOrWhiteSpace(address))
         {
             await app.DisposeAsync().ConfigureAwait(false);
-            throw new InvalidOperationException("The review UI did not report a listening address.");
+            throw new InvalidOperationException("The workflow API did not report a listening address.");
         }
 
         return new WebServerHandle(app, new Uri(address));

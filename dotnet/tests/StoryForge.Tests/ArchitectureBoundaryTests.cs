@@ -3,60 +3,33 @@ using System.Runtime.CompilerServices;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Workflows;
-using StoryForge.ShortDrama.Artifacts;
-using StoryForge.ShortDrama.Episodes;
-using StoryForge.ShortDrama.Story;
 
 namespace StoryForge.Tests;
 
 /// <summary>
-/// The platform assembly must stay independent of the short-drama domain.
+/// The platform assemblies must stay independent of any domain package.
 /// </summary>
 public sealed class ArchitectureBoundaryTests
 {
     [Fact]
-    public void Core_does_not_reference_the_short_drama_assembly()
+    public void Core_does_not_reference_the_conductor()
     {
         var references = typeof(ArtifactGraph).Assembly
             .GetReferencedAssemblies()
             .Select(reference => reference.Name);
 
-        Assert.DoesNotContain("StoryForge.ShortDrama", references);
         Assert.DoesNotContain("StoryForge.Conductor", references);
     }
 
     [Fact]
-    public void Core_does_not_grant_internals_to_the_short_drama_assembly()
+    public void Core_does_not_grant_internals_to_another_storyforge_assembly()
     {
         var friends = typeof(ArtifactGraph).Assembly
             .GetCustomAttributes<InternalsVisibleToAttribute>()
             .Select(attribute => attribute.AssemblyName);
 
-        Assert.DoesNotContain("StoryForge.ShortDrama", friends);
-    }
-
-    [Fact]
-    public void Short_drama_references_the_core_assembly()
-    {
-        var references = typeof(EpisodeBrief).Assembly
-            .GetReferencedAssemblies()
-            .Select(reference => reference.Name);
-
-        Assert.Contains("StoryForge.Core", references);
-    }
-
-    [Fact]
-    public void Domain_types_are_owned_by_the_short_drama_assembly()
-    {
-        Assert.Equal(
-            "StoryForge.ShortDrama",
-            typeof(EpisodeBrief).Assembly.GetName().Name);
-        Assert.Equal(
-            "StoryForge.ShortDrama",
-            typeof(StoryBible).Assembly.GetName().Name);
-        Assert.Equal(
-            "StoryForge.ShortDrama",
-            typeof(ArtifactTypes).Assembly.GetName().Name);
+        Assert.DoesNotContain("StoryForge.Conductor", friends);
+        Assert.DoesNotContain("StoryForge.App", friends);
     }
 
     [Fact]

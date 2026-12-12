@@ -42,6 +42,7 @@ surfaced with its status and message; it is never silently dropped.
 
 | Setting | Required | Secret | Meaning |
 | --- | --- | --- | --- |
+| `request_timeout_seconds` | no | no | Longest request wait. This definition uses 900 s. |
 | `max_tokens_field` | no | no | Request field for the output token cap: `max_completion_tokens`. |
 | `json_schema_supported` | no | no | Verify `json_schema` responses. Default: true. |
 | `degraded_on_503` | no | no | Treat a 503 from the health route as degraded. Default: false. |
@@ -76,11 +77,12 @@ server itself needs none.
 | `list_models` | no | The models the LM Studio server currently serves. |
 | `health` | no | The health probe: the same route as the model list. |
 
-A request stops after 300 s, the adapter default. This definition names no
-settings group, so the `openai` section does not change it; an override
-definition can set `request_timeout_seconds` in `config`. Model listing and the
-health probe use shorter timeouts. Concurrent requests to this server are
-bounded by configuration, not by one engine slot.
+A request stops after 900 s. The adapter default is 300 s; this definition sets
+`request_timeout_seconds` to 900 because a large local model can take several
+minutes to answer. This definition names no settings group, so the `openai`
+section does not change it; an override definition can set another value. Model
+listing and the health probe use shorter timeouts. Concurrent requests to this
+server are bounded by configuration, not by one engine slot.
 
 ## Behaviour and errors
 

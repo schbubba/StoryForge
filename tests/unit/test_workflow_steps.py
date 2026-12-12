@@ -1,0 +1,518 @@
+"""Workflow step runtime: handlers, artifacts and the execute route."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import shutil
+from datetime import UTC, datetime
+
+import pytest
+
+from inference.contracts.media import (
+    MediaArtifact,
+    MediaExecution,
+    MediaModality,
+    MediaProvenance,
+    MediaResponse,
+)
+from inference.contracts.models import FinishReason, Usage
+from inference.contracts.responses import InferenceOutput, InferenceResponse
+from inference.workflow import (
+    ArtifactError,
+    WorkflowArtifactStore,
+    WorkflowStepRequest,
+    WorkflowStepService,
+)
+from inference.workflow.handlers import HANDLERS
+from tests.support import LoopbackTestClient, make_app
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQ"
+    "DwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def _response(text: str = "hello", *, finish=FinishReason.STOP, structured=None):
+    return InferenceResponse(
+        request_id="req_test",
+        provider_id="fake",
+        model_id="fake-1",
+        output=InferenceOutput(text=text, structured=structured),
+        finish_reason=finish,
+        usage=Usage(),
+    )
+
+
+class FakeInference:
+    def __init__(self, response: InferenceResponse) -> None:
+        self.response = response
+        self.requests = []
+
+    async def infer(self, request):
+        self.requests.append(request)
+        return self.response
+
+
+class FakeMedia:
+    def __init__(self) -> None:
+        self.requests = []
+
+    async def generate(self, request):
+        self.requests.append(request)
+        artifact = MediaArtifact(
+            artifact_type=request.modality.artifact_type,
+            media_type="image/png"
+            if request.modality is MediaModality.IMAGE
+            else "audio/wav",
+            file_name="asset.png"
+            if request.modality is MediaModality.IMAGE
+            else "asset.wav",
+            content_base64=base64.b64encode(PNG).decode("ascii"),
+            byte_length=len(PNG),
+            width=1 if request.modality is MediaModality.IMAGE else None,
+            height=1 if request.modality is MediaModality.IMAGE else None,
+            duration_seconds=request.duration_seconds,
+        )
+        now = datetime.now(UTC)
+        return MediaResponse(
+            request_id=request.request_id,
+            modality=request.modality,
+            artifacts=[artifact],
+            provenance=MediaProvenance(
+                engine_id="fake-image",
+                engine_version="1.0.0",
+                model_id="fake-v1",
+                licence="none",
+                execution=MediaExecution.LOCAL,
+                seed=request.seed,
+                parameters=request.parameter_map(),
+                inputs=request.inputs,
+                started_at=now,
+                completed_at=now,
+            ),
+        )
+
+
+def _request(type_id: str, **overrides) -> WorkflowStepRequest:
+    values = {
+        "run_id": "run_1",
+        "workflow_id": "test",
+        "workflow_version": "1.0.0",
+        "step_id": "step",
+        "type_id": type_id,
+        "type_version": "1.0.0",
+        "output_name": "result",
+    }
+    values.update(overrides)
+    return WorkflowStepRequest(**values)
+
+
+def _service(tmp_path, *, inference=None, media=None) -> WorkflowStepService:
+    return WorkflowStepService(
+        inference=inference or FakeInference(_response()),
+        media=media or FakeMedia(),
+        artifacts=WorkflowArtifactStore(tmp_path),
+    )
+
+
+def _run(service, request):
+    return asyncio.run(service.execute(request))
+
+
+def test_every_declared_step_type_has_a_handler():
+    assert set(HANDLERS) == {
+        "text.generate@1.0.0",
+        "plan.generate@1.0.0",
+        "text.review@1.0.0",
+        "shots.plan@1.0.0",
+        "media.generate@1.0.0",
+        "timeline.build@1.0.0",
+        "timeline.render@1.0.0",
+        "human.approval@1.0.0",
+    }
+
+
+def test_text_returns_prose_and_renders_inputs(tmp_path):
+    inference = FakeInference(_response("The draft."))
+    service = _service(tmp_path, inference=inference)
+    result = _run(
+        service,
+        _request(
+            "text.generate",
+            configuration={"template": "Write {{request}}", "format": "text"},
+            inputs={"request": {"brief": "a"}},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs == {"result": "The draft."}
+    assert "a" in inference.requests[0].messages[-1].content
+
+
+def test_text_parses_json_and_strips_a_fence(tmp_path):
+    service = _service(
+        tmp_path, inference=FakeInference(_response('```json\n{"score": 4}\n```'))
+    )
+    result = _run(
+        service,
+        _request(
+            "text.review",
+            configuration={"template": "{{text}}", "format": "json"},
+            inputs={"text": "draft"},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs == {"result": {"score": 4}}
+
+
+def test_text_fails_when_the_model_hits_the_limit(tmp_path):
+    service = _service(
+        tmp_path, inference=FakeInference(_response(finish=FinishReason.LENGTH))
+    )
+    result = _run(
+        service,
+        _request(
+            "plan.generate",
+            configuration={"template": "x", "format": "json"},
+            inputs={},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "token limit" in result.diagnostics[0]
+
+
+def test_shots_split_scenes_and_respect_the_cap(tmp_path):
+    service = _service(tmp_path)
+    outline = {
+        "acts": [
+            {
+                "scenes": [
+                    {"id": "s1", "objective": "open", "seconds": 12},
+                    {"id": "s2", "objective": "close", "seconds": 6},
+                ]
+            }
+        ]
+    }
+    result = _run(
+        service,
+        _request(
+            "shots.plan",
+            configuration={"shotSeconds": "6", "maxShots": "2"},
+            inputs={"outline": outline},
+            output_name="shots",
+        ),
+    )
+
+    assert result.status == "succeeded"
+    shots = result.outputs["shots"]["shots"]
+    assert len(shots) == 2
+    assert shots[0]["id"] == "shot-01"
+    assert shots[0]["sceneId"] == "s1"
+    assert shots[0]["seconds"] == 6
+    assert "open" in shots[0]["prompt"]
+
+
+def test_shots_fail_without_scenes(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request("shots.plan", inputs={"outline": {}}, output_name="shots"),
+    )
+
+    assert result.status == "failed"
+
+
+def test_media_generates_and_stores_an_artifact(tmp_path):
+    media = FakeMedia()
+    service = _service(tmp_path, media=media)
+    result = _run(
+        service,
+        _request(
+            "media.generate",
+            configuration={"modality": "image"},
+            inputs={
+                "items": {
+                    "shots": [
+                        {"id": "shot-01", "prompt": "a street"},
+                        {"id": "shot-02", "prompt": "a room"},
+                    ]
+                }
+            },
+            output_name="assets",
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assets = result.outputs["assets"]["assets"]
+    assert [asset["id"] for asset in assets] == ["shot-01", "shot-02"]
+    assert assets[0]["mediaType"] == "image/png"
+    assert assets[0]["byteLength"] == len(PNG)
+    stored = tmp_path / assets[0]["path"]
+    assert stored.read_bytes() == PNG
+    assert media.requests[0].inputs[0].artifact_type == "text"
+
+
+def test_media_rejects_an_unknown_modality(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "media.generate",
+            configuration={"modality": "hologram"},
+            inputs={"items": {"items": [{"prompt": "x"}]}},
+            output_name="assets",
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "modality" in result.diagnostics[0]
+
+
+def test_media_speech_requires_text(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "media.generate",
+            configuration={"modality": "speech"},
+            inputs={"items": {"lines": [{"id": "l1", "prompt": "hello"}]}},
+            output_name="assets",
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "text" in result.diagnostics[0]
+
+
+def _asset(shot_id: str, artifact_id: str) -> dict:
+    return {
+        "id": shot_id,
+        "artifactId": artifact_id,
+        "sha256": "a" * 64,
+        "mediaType": "image/png",
+        "path": f"{artifact_id}.png",
+        "byteLength": 1,
+    }
+
+
+def test_timeline_builds_frame_quantised_clips(tmp_path):
+    service = _service(tmp_path)
+    shots = {
+        "shots": [
+            {"id": "shot-01", "seconds": 1},
+            {"id": "shot-02", "seconds": 1},
+        ]
+    }
+    stills = {"assets": [_asset("shot-01", "a" * 64), _asset("shot-02", "b" * 64)]}
+    result = _run(
+        service,
+        _request(
+            "timeline.build",
+            configuration={"fps": "24"},
+            inputs={"shots": shots, "stills": stills},
+            output_name="timeline",
+        ),
+    )
+
+    assert result.status == "succeeded"
+    timeline = result.outputs["timeline"]
+    assert timeline["durationFrames"] == 48
+    assert timeline["tracks"][0]["clips"][0] == {
+        "artifactId": "a" * 64,
+        "startFrame": 0,
+        "endFrame": 24,
+    }
+    assert timeline["tracks"][0]["clips"][1]["startFrame"] == 24
+
+
+def test_timeline_refuses_a_cue_after_the_end(tmp_path):
+    service = _service(tmp_path)
+    shots = {"shots": [{"id": "shot-01", "seconds": 1}]}
+    result = _run(
+        service,
+        _request(
+            "timeline.build",
+            configuration={"fps": "24"},
+            inputs={
+                "shots": shots,
+                "stills": {"assets": [_asset("shot-01", "a" * 64)]},
+                "voice": {"assets": [{"artifactId": "c" * 64, "durationSeconds": 3}]},
+            },
+            output_name="timeline",
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "longer than its shot" in result.diagnostics[0]
+
+
+def test_approval_waits_for_a_person(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "human.approval",
+            configuration={"prompt": "Approve?"},
+            inputs={"subject": {"id": "x"}},
+        ),
+    )
+
+    assert result.status == "waiting_for_approval"
+    assert result.outputs == {}
+
+
+def test_an_unknown_step_type_fails(tmp_path):
+    result = _run(_service(tmp_path), _request("unknown.step"))
+
+    assert result.status == "failed"
+    assert "Unsupported step type" in result.diagnostics[0]
+
+
+def test_artifact_store_refuses_bad_ids(tmp_path):
+    store = WorkflowArtifactStore(tmp_path)
+
+    with pytest.raises(ArtifactError):
+        store.get("../escape")
+    with pytest.raises(ArtifactError):
+        store.get("f" * 64)
+
+
+def test_the_execute_route_returns_step_outputs_and_failures():
+    body = {
+        "run_id": "run_1",
+        "workflow_id": "test",
+        "workflow_version": "1.0.0",
+        "step_id": "shots",
+        "type_id": "shots.plan",
+        "type_version": "1.0.0",
+        "configuration": {},
+        "inputs": {"outline": {"scenes": [{"id": "s1", "objective": "open"}]}},
+        "output_name": "shots",
+    }
+    with LoopbackTestClient(make_app([])) as client:
+        response = client.post("/v1/workflow/steps/execute", json=body)
+        unknown = client.post(
+            "/v1/workflow/steps/execute",
+            json={**body, "type_id": "missing.type"},
+        )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["status"] == "succeeded"
+    assert payload["outputs"]["shots"]["shots"][0]["sceneId"] == "s1"
+    assert unknown.status_code == 200
+    assert unknown.json()["status"] == "failed"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_render_writes_an_mp4(tmp_path):
+    store = WorkflowArtifactStore(tmp_path)
+    first = store.put_bytes(PNG, "image/png")
+    second = store.put_bytes(PNG + b"", "image/png")
+    timeline = {
+        "fps": 24,
+        "width": 64,
+        "height": 36,
+        "sampleRateHz": 48000,
+        "durationFrames": 48,
+        "tracks": [
+            {
+                "kind": "video",
+                "clips": [
+                    {"artifactId": first.artifact_id, "startFrame": 0, "endFrame": 24},
+                    {
+                        "artifactId": second.artifact_id,
+                        "startFrame": 24,
+                        "endFrame": 48,
+                    },
+                ],
+            }
+        ],
+    }
+    service = WorkflowStepService(
+        inference=FakeInference(_response()),
+        media=FakeMedia(),
+        artifacts=store,
+    )
+    result = _run(
+        service,
+        _request(
+            "timeline.render",
+            inputs={"timeline": timeline},
+            output_name="video",
+        ),
+    )
+
+    assert result.status == "succeeded", result.diagnostics
+    video = result.outputs["video"]
+    assert video["mediaType"] == "video/mp4"
+    assert video["byteLength"] > 0
+    assert (tmp_path / video["path"]).is_file()
+
+
+def test_voice_starts_with_its_shot(tmp_path):
+    shots = {"shots": [{"id": "shot-01", "seconds": 1}, {"id": "shot-02", "seconds": 1}]}
+    stills = {"assets": [_asset("shot-01", "a" * 64), _asset("shot-02", "b" * 64)]}
+    voice = {
+        "assets": [
+            {"artifactId": "c" * 64, "durationSeconds": 0.25},
+            {"artifactId": "d" * 64, "durationSeconds": 0.25},
+        ]
+    }
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "timeline.build",
+            configuration={"fps": "24"},
+            inputs={"shots": shots, "stills": stills, "voice": voice},
+            output_name="timeline",
+        ),
+    )
+
+    assert result.status == "succeeded"
+    tracks = {track["kind"]: track for track in result.outputs["timeline"]["tracks"]}
+    assert [clip["startFrame"] for clip in tracks["voice"]["clips"]] == [0, 24]
+    assert [clip["endFrame"] for clip in tracks["voice"]["clips"]] == [6, 30]
+
+
+def test_an_effect_starts_with_its_shot(tmp_path):
+    shots = {"shots": [{"id": "shot-01", "seconds": 1}, {"id": "shot-02", "seconds": 1}]}
+    stills = {"assets": [_asset("shot-01", "a" * 64), _asset("shot-02", "b" * 64)]}
+    effects = {
+        "assets": [
+            {"artifactId": "e" * 64, "durationSeconds": 0.5, "shotId": "shot-02"}
+        ]
+    }
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "timeline.build",
+            configuration={"fps": "24"},
+            inputs={"shots": shots, "stills": stills, "effects": effects},
+            output_name="timeline",
+        ),
+    )
+
+    assert result.status == "succeeded"
+    tracks = {track["kind"]: track for track in result.outputs["timeline"]["tracks"]}
+    assert tracks["effects"]["clips"][0]["startFrame"] == 24
+
+
+def test_an_empty_text_result_reports_the_provider(tmp_path):
+    service = _service(tmp_path, inference=FakeInference(_response(text="")))
+    result = _run(
+        service,
+        _request(
+            "text.generate",
+            configuration={
+                "instruction": "Write.",
+                "template": "{{instruction}}",
+                "format": "text",
+            },
+            inputs={"request": {"title": "The Quiet Part"}},
+            output_name="text",
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "empty text" in result.diagnostics[0]
+    assert result.provider == "fake"

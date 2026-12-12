@@ -1,0 +1,451 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using StoryForge.Core.Workflows;
+
+namespace StoryForge.Conductor.Workflows.Runs;
+
+/// <summary>
+/// Runs packages step by step and records every transition. One run executes
+/// at a time; a run that waits for approval releases the gate.
+/// </summary>
+public sealed class WorkflowRunService
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    private readonly WorkflowRunStore _store;
+    private readonly WorkflowPackageLoader _loader;
+    private readonly IWorkflowStepRuntime _runtime;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public WorkflowRunService(
+        WorkflowRunStore store,
+        WorkflowPackageLoader loader,
+        IWorkflowStepRuntime runtime)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(loader);
+        ArgumentNullException.ThrowIfNull(runtime);
+
+        _store = store;
+        _loader = loader;
+        _runtime = runtime;
+    }
+
+    /// <summary>The durable store this service writes.</summary>
+    public WorkflowRunStore Store => _store;
+
+    /// <summary>Creates a queued run and returns its id.</summary>
+    public string Start(
+        WorkflowPackage package,
+        IReadOnlyDictionary<string, JsonNode?> inputs,
+        string? provider = null,
+        string? model = null)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(inputs);
+
+        var runId = $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
+        _store.CreateRun(
+            runId,
+            package,
+            JsonSerializer.Serialize(inputs, Json),
+            provider,
+            model);
+        return runId;
+    }
+
+    /// <summary>Executes one run until it pauses, fails or succeeds.</summary>
+    public async Task ExecuteAsync(string runId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ExecuteCoreAsync(runId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Records a decision and moves the run on.</summary>
+    public WorkflowRunRecord Decide(
+        string runId,
+        string stepId,
+        string decision,
+        string actor,
+        string? note)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+
+        if (decision is not ("approved" or "rejected"))
+        {
+            throw new ArgumentException("decision must be 'approved' or 'rejected'.", nameof(decision));
+        }
+
+        var run = _store.GetRun(runId)
+            ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
+        if (run.Status != WorkflowRunStatuses.WaitingForApproval)
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is {run.Status}, so it has no approval to record.");
+        }
+
+        var pending = PendingApprovalStep(run);
+        if (pending is null || !string.Equals(pending.Id, stepId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is not waiting for step '{stepId}'.");
+        }
+
+        var noteRequired = pending.Configuration.TryGetValue("noteRequired", out var required)
+            && bool.TryParse(required, out var mustNote)
+            && mustNote;
+        if (decision == "rejected" && noteRequired && string.IsNullOrWhiteSpace(note))
+        {
+            throw new ArgumentException("A rejection needs a note.", nameof(note));
+        }
+
+        if (!_store.RecordApproval(runId, stepId, decision, actor, note))
+        {
+            throw new InvalidOperationException(
+                $"Step '{stepId}' of run '{runId}' already has a decision.");
+        }
+
+        if (decision == "approved")
+        {
+            _store.Transition(runId, WorkflowRunStatuses.Running, null, "run.resumed", new { stepId });
+        }
+        else
+        {
+            _store.Transition(
+                runId,
+                WorkflowRunStatuses.Cancelled,
+                "approval.rejected",
+                "run.cancelled",
+                new { stepId, reason = "approval.rejected" });
+        }
+
+        return _store.GetRun(runId)!;
+    }
+
+    /// <summary>Cancels a queued, running or waiting run.</summary>
+    public bool Cancel(string runId)
+    {
+        var run = _store.GetRun(runId);
+        if (run is null || WorkflowRunStatuses.IsTerminal(run.Status))
+        {
+            return false;
+        }
+
+        _store.Transition(runId, WorkflowRunStatuses.Cancelled, "cancelled", "run.cancelled", new { });
+        return true;
+    }
+
+    /// <summary>Runs every queued or interrupted run. Waiting runs stay paused.</summary>
+    public async Task ResumeAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var run in _store.ListRuns(500))
+        {
+            if (run.Status is WorkflowRunStatuses.Queued or WorkflowRunStatuses.Running)
+            {
+                await ExecuteAsync(run.RunId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ExecuteCoreAsync(string runId, CancellationToken cancellationToken)
+    {
+        var run = _store.GetRun(runId)
+            ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
+        if (WorkflowRunStatuses.IsTerminal(run.Status))
+        {
+            return;
+        }
+
+        if (run.Status == WorkflowRunStatuses.WaitingForApproval)
+        {
+            return;
+        }
+
+        _store.Transition(runId, WorkflowRunStatuses.Running, null, "run.started");
+
+        var loaded = _loader.Load(run.PackagePath);
+        if (!loaded.IsValid || loaded.Package is null)
+        {
+            Fail(runId, loaded.Diagnostics.Select(diagnostic => diagnostic.Message).ToArray());
+            return;
+        }
+
+        var package = loaded.Package;
+        var inputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(run.InputsJson, Json)
+            ?? [];
+        var session = new WorkflowRunSession(package, inputs);
+        if (session.Diagnostics.Count > 0)
+        {
+            Fail(runId, session.Diagnostics, invalidInput: true);
+            return;
+        }
+
+        try
+        {
+            foreach (var step in session.Steps)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+            // A cancel can arrive while an earlier step runs. Re-read the run at
+            // every step boundary so a cancelled run never reports success.
+            var current = _store.GetRun(runId);
+            if (current is null || WorkflowRunStatuses.IsTerminal(current.Status))
+            {
+                return;
+            }
+
+            var completed = _store.GetStep(runId, step.Id);
+            if (completed is not null && completed.Status == WorkflowRunStatuses.Succeeded)
+            {
+                var restored = ReadOutputs(completed.OutputsJson);
+                var restoredDiagnostics = session.Accept(
+                    step,
+                    new WorkflowStepResponse(
+                        WorkflowRunStatuses.Succeeded,
+                        restored,
+                        []));
+                if (restoredDiagnostics.Count > 0)
+                {
+                    Fail(runId, restoredDiagnostics);
+                    return;
+                }
+
+                continue;
+            }
+
+            if (step.TypeId == "human.approval" && step.TypeVersion == "1.0.0")
+            {
+                var approval = _store.GetApproval(runId, step.Id);
+                if (approval is null)
+                {
+                    _store.Transition(
+                        runId,
+                        WorkflowRunStatuses.WaitingForApproval,
+                        null,
+                        "run.waiting_for_approval",
+                        new { stepId = step.Id });
+                    return;
+                }
+
+                if (approval.Decision == "rejected")
+                {
+                    _store.Transition(
+                        runId,
+                        WorkflowRunStatuses.Cancelled,
+                        "approval.rejected",
+                        "run.cancelled",
+                        new { stepId = step.Id, reason = "approval.rejected" });
+                    return;
+                }
+
+                var attempt = _store.NextAttempt(runId, step.Id);
+                _store.StartStep(runId, step.Id, attempt);
+                var decision = new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
+                {
+                    [step.Outputs.FirstOrDefault()?.Name ?? "decision"] = new JsonObject
+                    {
+                        ["decision"] = approval.Decision,
+                        ["actor"] = approval.Actor,
+                        ["note"] = approval.Note,
+                        ["decidedAt"] = approval.DecidedAt.ToString("O"),
+                    },
+                };
+                var decisionDiagnostics = session.Accept(
+                    step,
+                    new WorkflowStepResponse(WorkflowRunStatuses.Succeeded, decision, []));
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    attempt,
+                    decisionDiagnostics.Count == 0
+                        ? WorkflowRunStatuses.Succeeded
+                        : WorkflowRunStatuses.Failed,
+                    decision,
+                    decisionDiagnostics,
+                    null,
+                    null,
+                    null);
+                if (decisionDiagnostics.Count > 0)
+                {
+                    Fail(runId, decisionDiagnostics);
+                    return;
+                }
+
+                continue;
+            }
+
+            var request = session.CreateRequest(step, runId, run.Provider, run.Model);
+            var missing = request.Inputs
+                .Where(pair => pair.Value is null)
+                .Select(pair => pair.Key)
+                .ToArray();
+            if (missing.Length > 0)
+            {
+                Fail(
+                    runId,
+                    missing.Select(name =>
+                        $"Step '{step.Id}' input '{name}' has no value.").ToArray(),
+                    invalidInput: true);
+                return;
+            }
+
+            var nextAttempt = _store.NextAttempt(runId, step.Id);
+            _store.StartStep(runId, step.Id, nextAttempt);
+            WorkflowStepResponse response;
+            try
+            {
+                response = await _runtime.ExecuteAsync(request, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Cancelled,
+                    null,
+                    ["The run was cancelled."],
+                    null,
+                    null,
+                    null);
+                _store.Transition(
+                    runId,
+                    WorkflowRunStatuses.Cancelled,
+                    "cancelled",
+                    "run.cancelled",
+                    new { stepId = step.Id });
+                throw;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                response = new WorkflowStepResponse(
+                    WorkflowRunStatuses.Failed,
+                    new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
+                    [exception.Message]);
+            }
+
+            if (!response.Succeeded)
+            {
+                var failure = response.Diagnostics.Count == 0
+                    ? [$"Step '{step.Id}' failed."]
+                    : response.Diagnostics;
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Failed,
+                    response.Outputs,
+                    failure,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId);
+                Fail(runId, failure);
+                return;
+            }
+
+            var diagnostics = session.Accept(step, response);
+            _store.FinishStep(
+                runId,
+                step.Id,
+                nextAttempt,
+                diagnostics.Count == 0
+                    ? WorkflowRunStatuses.Succeeded
+                    : WorkflowRunStatuses.Failed,
+                response.Outputs,
+                diagnostics,
+                response.Provider,
+                response.Model,
+                response.RequestId);
+            if (diagnostics.Count > 0)
+            {
+                Fail(runId, diagnostics);
+                return;
+            }
+        }
+
+            var last = _store.GetRun(runId);
+            if (last is null || WorkflowRunStatuses.IsTerminal(last.Status))
+            {
+                return;
+            }
+
+            _store.Transition(runId, WorkflowRunStatuses.Succeeded, null, "run.succeeded", new { });
+        }
+        catch (OperationCanceledException)
+        {
+            // The token can fire between steps. Record the cancellation so the
+            // store never disagrees with the exit code.
+            var cancelled = _store.GetRun(runId);
+            if (cancelled is not null && !WorkflowRunStatuses.IsTerminal(cancelled.Status))
+            {
+                _store.Transition(
+                    runId,
+                    WorkflowRunStatuses.Cancelled,
+                    "cancelled",
+                    "run.cancelled",
+                    new { });
+            }
+
+            throw;
+        }
+    }
+
+    private WorkflowStepDefinition? PendingApprovalStep(WorkflowRunRecord run)
+    {
+        var loaded = _loader.Load(run.PackagePath);
+        if (!loaded.IsValid || loaded.Package is null)
+        {
+            return null;
+        }
+
+        var inputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(run.InputsJson, Json)
+            ?? [];
+        var session = new WorkflowRunSession(loaded.Package, inputs);
+        foreach (var step in session.Steps.Where(step =>
+                     step.TypeId == "human.approval" && step.TypeVersion == "1.0.0"))
+        {
+            if (_store.GetApproval(run.RunId, step.Id) is null)
+            {
+                return step;
+            }
+        }
+
+        return null;
+    }
+
+    private void Fail(string runId, IReadOnlyList<string> diagnostics, bool invalidInput = false)
+    {
+        _store.Transition(
+            runId,
+            WorkflowRunStatuses.Failed,
+            diagnostics.Count == 0 ? "failed" : diagnostics[0],
+            "run.failed",
+            new { diagnostics, invalidInput });
+    }
+
+    private static IReadOnlyDictionary<string, JsonNode?> ReadOutputs(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+        }
+
+        return JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(json, Json)
+            ?? new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+    }
+}

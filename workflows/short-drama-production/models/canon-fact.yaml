@@ -1,0 +1,26 @@
+schema: storyforge.data-model/v1
+id: canon-fact
+name: Canon fact
+version: 1.0.0
+kind: object
+description: One approved canon fact in effect for the episode.
+fields:
+  - name: statement
+    type: string
+    required: true
+    description: The approved fact.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: subject
+    type: string
+    required: false
+    description: Subject of the fact.
+    constraints:
+      max-length: 200
+  - name: reason
+    type: string
+    required: false
+    description: Why the context includes this fact.
+    constraints:
+      max-length: 500

@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: video-asset
+name: Video asset
+version: 1.0.0
+kind: binary
+description: One rendered video file in the artifact store.
+fields: []

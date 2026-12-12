@@ -55,9 +55,9 @@ The facts below come from the repository at this design.
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` holds most commands. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
 | Review UI | Loopback Kestrel serves embedded HTML, CSS and JavaScript. It reads projects, artifacts, QA and jobs. | There is no UI project, no component model and no generated client. |
-| App API | Workflow list, detail, validate, contracts and the OpenAPI document exist. Review endpoints return anonymous objects. | Review endpoints have no stable DTOs or contract. There is no run API. |
-| Conductor | Discovers and validates packages. | It does not plan, schedule, checkpoint or execute runs. |
-| Python | FastAPI service for inference, media, providers, auth and admin settings. It has an OpenAPI document and a generated C# client. | It has no workflow step endpoint and no step handler registry. |
+| App API | Workflow list, detail, validate, contracts, durable runs, approvals and the OpenAPI document exist. | There is no review endpoint. |
+| Conductor | Discovers and validates packages, stores runs, executes steps and pauses for approval. | It runs one package at a time; there is no parallel scheduler. |
+| Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The workflow handlers are new code with fake-engine coverage only. |
 | Storage | SQLite per project, artifact files, draft/job/batch stores. | Runs and step attempts have no shared model. There is no app-wide database. |
 | Security | Loopback only. Host and Origin checks exist. The Python service has optional Bearer keys and TLS rules. | No app login, session, device pairing, TLS, CORS policy or LAN mode. |
 | Packaging | Source checkout with .NET and Python prerequisites. | No bundled runtime, installer, code signing or update path. |
@@ -135,7 +135,7 @@ The dependency direction stays as it is today:
 
 ```text
 StoryForge.App -> StoryForge.Conductor -> StoryForge.Core
-StoryForge.App -> StoryForge.ShortDrama -> StoryForge.Core
+StoryForge.App -> StoryForge.Core
 StoryForge.App -> InferencePlatform.Client -> InferencePlatform.Contracts
 ```
 
@@ -963,7 +963,7 @@ A batch is a parent run with child runs.
 
 Approval is a step type, not a special run flag:
 
-- `human.approval@1.0.0` has inputs `subject` and `prompt`, and output
+- `human.approval@1.0.0` has input `subject`, configuration `prompt`, and output
   `decision`.
 - When the step runs, the run enters `waiting_for_approval`.
 - The UI lists it in the review inbox.
@@ -1309,7 +1309,6 @@ dotnet/src/
     Web/                     # static UI, middleware, host startup
   StoryForge.Conductor/      # planner, scheduler, package validation
   StoryForge.Core/           # contracts, artifact graph, interfaces
-  StoryForge.ShortDrama/     # transitional domain code
 ```
 
 Dependency direction:
@@ -1483,7 +1482,7 @@ Each slice is one issue and one pull request. The order matters.
 | 3 | Python workflow step runtime | 2 | A real package run produces an artifact and waits for approval. |
 | 4 | React and Capacitor UI with host hosting | 3 | A browser can run and review a project end to end. |
 | 5 | Network security mode | 4 | A paired tablet runs and reviews over LAN; non-loopback is refused otherwise. |
-| 6 | Migrate the ShortDrama production path | 3, 4 | The CLI and the UI use the same run for that path. |
+| 6 | Migrate the remaining short-drama stages | 3, 4 | The CLI and the UI use the same run for those stages. |
 | 7 | Media, batch and export runs | 6 | A full episode can be produced from a package. |
 | 8 | Runtime packaging and diagnostics | 7 | A clean machine can install and run without Python or .NET preinstalled. |
 

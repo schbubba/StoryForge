@@ -1,139 +1,99 @@
 # StoryForge
 
-StoryForge is a local-first story-production application. It turns an episode brief into
-a reviewable outline and scene plan, drafts the episode scene by scene, assembles the
-result, and records the quality, lineage and revision history of every artifact.
+StoryForge runs declarative workflow packages. A package describes a process as
+steps, data models and prompts. The C# host discovers, validates and runs the
+package, and the Python inference service calls the model.
 
-The application is a C#/.NET console host backed by SQLite project storage. Model
-inference runs through a separate Python service with provider-neutral contracts, so
-the same workflow can use a deterministic mock, Colibri, Anthropic or a hosted
-OpenAI-compatible API without changing the story pipeline.
+The repository contains three packages. `workflows/short-drama-episode` plans
+one short-drama episode from a brief and story context, drafts it and reviews
+the draft. `workflows/short-drama-production` adds approval gates, shots,
+stills, voice, music, effects, a timeline and a rendered video.
+`workflows/example-story` is the minimal reference.
 
-**Status:** M9 (media production) is complete for stills, dialogue, music, effects
-and episode assembly; generated video and a real image engine are not built. The
-earlier milestone work is complete and unchanged: model and provider management
-(M6), packaging and review UI (M7), tools and distribution (milestone #8, closed),
-and the later security and runtime configuration milestone (milestone #9, closed; it reused
-the M8 label at the time). The Python service can require scoped Bearer API keys
-and keeps its runtime configuration in local SQLite with admin endpoints. It owns
-every media contract and engine selection, with deterministic fakes for stills,
-speech, music, effects and video, and StoryForge stores each returned asset with
-provenance. An episode now runs end to end: deterministic shot list, generated
-stills, voice-rendered dialogue, planned and rendered music cues, licence-checked
-sound effects, and a frame-quantised timeline that the Python service renders and
-encodes to MP4 with ffmpeg. Generated video and a real image engine need model
-weights and real GPU runs, so both contracts have only deterministic fake engines.
+Model inference runs through a separate Python service with provider-neutral
+contracts, so the same workflow can use a deterministic mock, Colibri, Anthropic
+or a hosted OpenAI-compatible API without changing the package.
+
+**Status:** the text workflow path runs end to end through the Python runtime.
+A real run of `short-drama-episode` produced an outline, a draft and a review
+against a local LM Studio model. Runs are durable and can pause for approval.
+The production package validates, but a full media run needs an image, speech,
+music and effect engine; that run is not yet verified. The review page, exports
+and the old short-drama CLI are not part of the current host. The milestone
+summaries record the earlier work: model and provider management (M6),
+packaging and review UI (M7), tools and distribution (milestone #8, closed),
+and security and runtime configuration (milestone #9, closed).
 
 ## What it does
 
-- **Brief to episode:** validates a brief, builds the planning prompt, generates an
-  outline and scene beats, then drafts and assembles the episode. A plan cut off by
-  the model's output limit gets one compact retry before the stage fails.
-- **Reviewable stages:** the outline-first workflow supports outline approval,
-  deterministic scene planning, per-scene generation and assembly without rewriting
-  approved content.
-- **Project memory:** per-project SQLite storage holds the series/season/episode
-  hierarchy, story bible, locations, canon facts and artifact lineage.
-- **Quality checks:** deterministic lint and QA reports, rubric-based model judgment,
-  human ratings, calibration, review decisions and continuity checks.
-- **Versioning and revisions:** every artifact version is preserved in a graph;
-  revision requests create linked versions, and accept, reject and rollback decisions
-  are recorded without deleting history.
-- **Deterministic comparison:** run-level `compare` reports and artifact `diff` show
-  prose or field-level changes with QA and length deltas, without calling a model.
-- **Explicit tools:** a small compile-time tool contract stores results with
-  provenance and graph links. Project drafts run deterministic character extraction,
-  and `tool run` can process any recorded artifact; the media seam has a
-  deterministic SVG/WAV placeholder.
-- **Media production:** the pipeline's stills, dialogue, music and effects are
-  generated only in the Python service, which owns the contracts, engine selection
-  and fake engines (the `tool run` media fixture is a local placeholder, not an
-  engine);
-  StoryForge requests one item at a time and records each returned asset with
-  provenance and linked `image`, `audio` or `video` graph nodes; the on-disk
-  layout is in the [.NET application README](dotnet/README.md#media-production).
-  Shots are planned deterministically, dialogue is cast and rendered line by line
-  from a pronunciation lexicon, music is planned per scene and ducked under
-  speech, effects are licence-checked and placed, and `episode assemble`
-  builds a frame-accurate timeline that Python renders and returns a receipt for.
-- **Durable production:** `job` commands checkpoint plan, draft and QA stages, resume
-  interrupted work and allow cancellation from another process; `batch` runs a season
-  of briefs with bounded concurrency, a durable per-item report, resume and optional
-  reproducible QA sampling.
-- **Packaging and review:** approved episodes and seasons export to Markdown or
-  Fountain with project credits and destination profiles, and a loopback-only `web`
-  UI browses versions, QA evidence and approvals without calling a model.
-- **Model management:** `start all` and the `colibri/` model directory share one
-  `--models-root`; the REST API loads and unloads models where the engine owns them;
-  `/v1/providers` reports explicit local, cloud or unknown locality; and the admin
-  API enables a provider only after its endpoint passes a connection test.
-- **Cost and policy:** pricing is operator-configurable, missing prices stay unknown
-  rather than zero, jobs aggregate tokens and cost across stages, and selection can
-  rank by balanced, quality, cost or latency measurements with a hard quality floor.
-- **Verified optional features:** reasoning content and token log probabilities are
-  opt-in, capability-gated and verified per model against a live Colibri engine.
+- **Declarative packages:** a package holds the process, the data models and the
+  prompts. It contains no executable code and no provider choice.
+- **Validation before a run:** the conductor checks step types, ports, models,
+  connections, configuration, capabilities and prompt placeholders.
+- **Step types:** text steps (`plan.generate`, `text.generate`, `text.review`),
+  deterministic steps (`shots.plan`, `timeline.build`), media steps
+  (`media.generate`, `timeline.render`) and `human.approval`.
+- **Durable runs:** a run, its steps, events and approvals live in
+  `<data>/runs.db`. A run can pause for approval, resume after a restart and be
+  cancelled.
+- **Run records:** `workflow run` writes each step output and a `run.json` with
+  the provider, model and request id of every step.
+- **Workflow API:** a loopback-only `web` host serves package discovery,
+  inspection, validation, run start, run events and approval decisions.
+- **Provider management:** the Python service discovers models, reports
+  capability and locality, and enables a provider only after its endpoint passes
+  a connection test.
 
 ## Architecture
 
 ```text
 StoryForge.App (CLI / console host)
-    ├── StoryForge.Conductor     workflow package discovery and validation
-    │       └── StoryForge.Core  workflow contracts
-    ├── StoryForge.ShortDrama    episodes, story bible, drafting, QA, media, timelines
-    │       └── StoryForge.Core  artifact graph, diff, workflow contracts
+    ├── StoryForge.Conductor     package discovery, validation, run order
+    │       └── StoryForge.Core  workflow contracts, artifact graph, diff
     ├── StoryForge.Core          reusable platform primitives
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
     │                              ├── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio, llama.cpp)
     │                              └── Anthropic adapter (Messages API)
-    └── SQLite project.db        hierarchy, story bible, canon, artifact graph
+    └── workflows/               portable declarative packages
 ```
 
-- `StoryForge.App` is the console host and owns the command line, file layout and
+- `StoryForge.App` is the console host and owns the command line and
   composition.
-- `StoryForge.ShortDrama` owns short-drama rules and depends on `StoryForge.Core`.
-- `StoryForge.Core` owns reusable platform primitives, including generic workflow
-  step-type contracts, and does not depend on the domain or an engine.
-- `StoryForge.Conductor` is the reusable C# conductor: it discovers and validates
-  workflow packages and will coordinate their steps with the Python runtime.
-- `workflows/` holds portable declarative packages. They describe process and data
+- `StoryForge.Conductor` discovers and validates packages and orders their
+  steps.
+- `StoryForge.Core` owns reusable platform primitives, including the workflow
+  step-type contracts, and does not depend on a domain or an engine.
+- `workflows/` holds portable packages. They describe process and data
   contracts, contain no executable code and are not tied to a provider. See the
   [package specification](docs/design/declarative-workflows.md).
-- `InferencePlatform.Contracts` is the provider-neutral interface; the generated Kiota
-  client stays behind `InferencePlatform.Client`.
-- The Python service owns provider communication, inference execution and media
-  generation. It has no story or production state.
+- `InferencePlatform.Contracts` is the provider-neutral interface; the generated
+  Kiota client stays behind `InferencePlatform.Client`.
+- The Python service owns provider communication and inference execution. It has
+  no story or production state.
 
-Detailed architecture, command reference and storage schemas are in the
-[.NET application README](dotnet/README.md). Provider adapters, the wire contract and
-the inference API are in the [Python inference service README](docs/inference-service.md).
+Detailed command and storage documentation is in the
+[.NET application README](dotnet/README.md). Provider adapters, the wire contract
+and the inference API are in the
+[Python inference service README](docs/inference-service.md).
 
 ## Current capabilities
 
 | Area | What is available |
 |---|---|
-| Drafting | `draft`, offline `validate`, service/model preflight with `doctor`, and `compare` |
-| Projects | `project` lifecycle, hierarchy, story bible, locations, canon facts and context assembly |
-| Outline-first | `episode outline`, `show`, `approve`, `reject`, `plan`, `generate`, `assemble` |
-| QA | `qa report`, `judge`, `rate`, `calibrate`, `review`, `status`, `gate` and `continuity` |
-| Versions | `graph` lineage queries, `revision` request/accept/reject/rollback and `diff` |
-| Jobs | Durable checkpoints, `job` start/list/status/cancel/resume and per-stage progress |
-| Batches | Manifest-driven season production with bounded concurrency, durable reports and resume |
-| QA sampling | `first:N`, `quarters` and seeded `rate:R` plans for expensive judge review |
-| Media production | `episode shots`, `voice`, `music`, `sfx` and `episode assemble` into an MP4 |
-| Packaging | Approved Markdown/Fountain episode and season `export`, credits and named profiles |
-| Review UI | Loopback `web` page for artifacts, diffs, QA evidence and approvals |
+| Packages | `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `season` |
+| Step types | Text, shots, media generation, timeline build, timeline render and approval |
+| Prompts | Package `system`, `template` and `format` configuration |
+| Runs | Durable SQLite store, ordered steps, events, approval pause and resume |
+| Run records | Per-step outputs and `run.json` with provenance |
+| Workflow API | Loopback `web` host for discovery, inspection, validation, runs and decisions |
 | Inference | Mock provider, plus Colibri, OpenAI, LM Studio and llama.cpp over the OpenAI-compatible adapter, and Anthropic over its own Messages API adapter, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
-The CLI reports artifact identity, prompt versions and request provenance for every
-stage. Exit codes distinguish usage errors, unusable inputs, service failures and
-cancellation; the complete table is in the [.NET application README](dotnet/README.md).
-
 ## Getting started
 
-Prerequisites: .NET SDK 8.0.1xx, Python 3.11+ and Git. A GPU, model or inference engine
-is not required for the test suites or the mock workflow.
+Prerequisites: .NET SDK 8.0.1xx, Python 3.11+ and Git. A GPU, model or inference
+engine is not required for the test suites or `workflow validate`.
 
 ```bash
 git clone https://github.com/schbubba/StoryForge.git
@@ -161,31 +121,43 @@ Run both test suites:
 dotnet test dotnet/InferencePlatform.sln
 ```
 
-Run the no-GPU drafting walkthrough with the deterministic mock provider:
+List the packages and their contracts:
 
 ```bash
-# Terminal 1, from the repository root
-PYTHONPATH=src .venv/Scripts/python scripts/serve_mock_inference.py --port 8099
-
-# Terminal 2
-cd dotnet
-STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099 \
-  dotnet run --project src/StoryForge.App -- \
-  draft --brief src/StoryForge.App/briefs/example.json
+dotnet run --project dotnet/src/StoryForge.App -- workflow types
+dotnet run --project dotnet/src/StoryForge.App -- workflow list --workflows workflows
 ```
 
-For project-scoped work, create a project first and add `--project <slug>` to the
-draft command. The full project, outline, QA and revision walkthroughs are in the
-[.NET application README](dotnet/README.md).
+Validate the packages without a model:
+
+```bash
+dotnet run --project dotnet/src/StoryForge.App -- workflow validate --workflows workflows
+```
+
+A real run needs a model whose output limit fits the step. The mock provider
+advertises a 128-token output limit, so it cannot complete the outline step.
+Use a local model with a larger limit, as the run evidence in
+`.experiments/workflow-run-e2e-runtime/` does.
+
+Start a run, list it and approve a waiting step:
+
+```bash
+dotnet run --project dotnet/src/StoryForge.App -- workflow run \
+  --id short-drama-production --version 1.0.0 --inputs inputs.json --data data
+dotnet run --project dotnet/src/StoryForge.App -- workflow runs --data data
+dotnet run --project dotnet/src/StoryForge.App -- workflow approve <runId> <stepId> \
+  --decision approved --data data
+```
 
 ## Repository layout
 
 ```text
-dotnet/                 C# application, client, contracts and tests
+dotnet/                 C# host, conductor, core, client, contracts and tests
 src/inference/          Python inference service
 scripts/                OpenAPI export, mock service, engine and CI helpers
 tests/                  Python unit, integration and mock tests
-docs/                   Detailed milestone and service documentation
+workflows/              Declarative workflow packages
+docs/                   Design, service and milestone documentation
 openapi.json            Checked-in inference wire contract
 .github/workflows/ci.yml Required checks for every pull request
 ```
@@ -193,7 +165,8 @@ openapi.json            Checked-in inference wire contract
 ## Documentation
 
 - [StorivaraOS target architecture](docs/design/storivaraos-architecture.md)
-- [.NET application, CLI and storage](dotnet/README.md)
+- [Declarative workflow packages](docs/design/declarative-workflows.md)
+- [.NET application and CLI](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
 - [Integration responsibility model](docs/integration-responsibility-model.md)
 - [Provider acceptance requirements](docs/provider-acceptance-requirements.md)
@@ -210,45 +183,43 @@ openapi.json            Checked-in inference wire contract
 
 ## Contributing
 
-`main` is protected. Every change lands through a pull request, and these checks must
-pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also executes
-`Ruff` (over `src`, `tests` and `scripts`), `Python tests (Windows)` and
+`main` is protected. Every change lands through a pull request, and these checks
+must pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also
+executes `Ruff` (over `src`, `tests` and `scripts`), `Python tests (Windows)` and
 `Package build` (which builds the sdist and wheel and installs the wheel into a
-clean environment); they are not required checks, but a red one is a regression. The
-[CI workflow](.github/workflows/ci.yml)
-defines the gates; the detailed branch workflow is in the
+clean environment); they are not required checks, but a red one is a regression.
+The [CI workflow](.github/workflows/ci.yml) defines the gates; the detailed
+branch workflow is in the
 [inference service README](docs/inference-service.md#branch-and-pull-request-workflow).
 
 ## Known limitations
 
 - The service is intended as an internal sidecar. Authentication is opt-in: set
   `INFERENCE_AUTH_ENABLED=true` and, while the key table is empty, a one-time
-  `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) to seed the first admin
-  key; create further scoped keys through `POST /v1/admin/keys`. `/v1/health` stays
-  public; startup refuses a non-loopback bind without authentication, and while
-  authentication is off a non-loopback client is refused. There is no rate limiting,
-  so keep it behind the .NET application or a trusted network rather than exposing it
-  directly. The .NET client sends a configured
-  `StoryForge:Inference:BearerToken` on every request. The review UI
-  (`StoryForge.App web`) remains a single-user local tool: it does not authenticate
+  `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) to seed the first
+  admin key; create further scoped keys through `POST /v1/admin/keys`.
+  `/v1/health` stays public; startup refuses a non-loopback bind without authentication,
+  and while authentication is off a non-loopback client is refused. There is no rate limiting, so keep it behind a trusted network rather
+  than exposing it directly. The .NET client sends a configured
+  `StoryForge:Inference:BearerToken` on every request. The workflow API
+  (`StoryForge.App web`) is a single-user local tool: it does not authenticate
   visitors and refuses to bind beyond loopback. Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
+- Runs execute one at a time from the durable store. A run that waits for
+  approval releases the worker; there is no parallel scheduler.
+- The production package needs an image, speech, music and effect engine. Only
+  deterministic fake engines exist for image and video generation, and ffmpeg
+  assembles the timeline from stills.
+- Schema compliance is prompt-only. The runtime does not send a `json_schema`
+  response format.
 - Colibri live coverage is limited to the model and hardware documented in
   the [inference service README](docs/inference-service.md#known-limitations).
-- Inference-time model loading is off by default (`auto_load_models` in `/v1/admin/config`),
-  and the service never downloads weights for a request. Prefetch the Colibri model
-  with `scripts/engines.py install colibri --download-models`, or opt in explicitly.
-- Jobs and batches are file-backed and single-project. There is no multi-tenant queue,
-  remote worker handoff or retry scheduler yet.
-- Batch concurrency is capped by the provider's advertised `max_concurrency` only when
-  `--provider` is explicit; otherwise the service chooses the provider and the locally
-  configured limit is the only cap. Batch resume is manual; batches do not retry in the
-  background.
-- Sampled QA review runs after the deterministic job completes. A judge failure is
-  reported by the batch and leaves the deterministic report and completed draft intact.
-- Generated video is not implemented, and there is no image engine either: both
-  contracts have deterministic fake engines only. Episode assembly composes stills
-  with approximate moves rather than true camera parallax, and music ducking is
-  speech-keyed gain automation rather than a mix decision.
+- Inference-time model loading is off by default (`auto_load_models` in
+  `/v1/admin/config`), and the service never downloads weights for a request.
+  Prefetch the Colibri model with
+  `scripts/engines.py install colibri --download-models`, or opt in explicitly.
+- There is no generative video engine. `timeline.render` assembles the stills
+  and audio tracks into an MP4 with ffmpeg. Image generation has a
+  deterministic fake engine only.
 - Real Kokoro and ACE-Step runs are unverified. The test suites exercise the
   deterministic fake engines and the media contracts they implement.

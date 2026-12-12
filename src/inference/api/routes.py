@@ -64,6 +64,7 @@ from ..services.provider_verification import (
 from ..storage.config import redact_runtime_document, restore_redacted_secrets
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
+from ..workflow import WorkflowStepRequest, WorkflowStepResult
 from .dependencies import get_catalog, get_container, require_scope
 from .openapi import STREAM_EVENT_REF
 from .schemas import (
@@ -357,6 +358,21 @@ async def generate_media(
             }
         )
     return await container.media.generate(request)
+
+
+@router.post(
+    "/workflow/steps/execute",
+    response_model=WorkflowStepResult,
+    summary="Execute one resolved workflow step",
+    responses=_error_responses(400, 401, 403, 422, 500),
+)
+async def execute_workflow_step(
+    request: WorkflowStepRequest,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
+) -> WorkflowStepResult:
+    """Run one declarative step and return its outputs or a typed failure."""
+    return await container.workflow.execute(request)
 
 
 def _encode_event(event: StreamEvent) -> str:

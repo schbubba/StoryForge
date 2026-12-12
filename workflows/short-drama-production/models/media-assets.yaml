@@ -1,0 +1,16 @@
+schema: storyforge.data-model/v1
+id: media-assets
+name: Media assets
+version: 1.0.0
+kind: object
+description: Generated media assets in request order.
+fields:
+  - name: assets
+    type: array
+    required: true
+    description: Generated assets in item order.
+    constraints:
+      min-items: 1
+      max-items: 60
+    items:
+      model: models/media-asset.yaml

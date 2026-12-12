@@ -38,24 +38,32 @@ fields:
     description: Prose constraints in author order.
     constraints:
       max-items: 50
+    items:
+      type: string
   - name: cast
     type: array
     required: false
-    description: Cast names in billing order.
+    description: Cast members in billing order.
     constraints:
       max-items: 24
+    items:
+      model: models/cast-member.yaml
   - name: bannedTerms
     type: array
     required: false
     description: Words and phrases the draft must not contain.
     constraints:
       max-items: 50
+    items:
+      type: string
   - name: requiredMentions
     type: array
     required: false
     description: Words and phrases the draft must contain.
     constraints:
       max-items: 50
+    items:
+      type: string
   - name: maxScenes
     type: integer
     required: false

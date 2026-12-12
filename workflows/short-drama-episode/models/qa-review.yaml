@@ -25,3 +25,5 @@ fields:
     description: Continuity findings.
     constraints:
       max-items: 50
+    items:
+      type: string

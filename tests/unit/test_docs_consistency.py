@@ -33,7 +33,7 @@ STALE = re.compile(
 # refusals, the mock harness, and the local review UI.
 ALLOWED = re.compile(
     r"mock harness|refused without authentication|bind without authentication"
-    r"|review UI|page has no authentication",
+    r"|review UI|page has no authentication|workflow API has no authentication",
     re.IGNORECASE,
 )
 

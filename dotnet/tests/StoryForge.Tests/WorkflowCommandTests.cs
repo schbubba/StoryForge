@@ -32,8 +32,68 @@ public sealed class WorkflowCommandTests
         Assert.Equal(0, exitCode);
         Assert.Contains("text.generate@1.0.0", output.ToString());
         Assert.Contains("plan.generate@1.0.0", output.ToString());
+        Assert.Contains("shots.plan@1.0.0", output.ToString());
+        Assert.Contains("media.generate@1.0.0", output.ToString());
+        Assert.Contains("timeline.build@1.0.0", output.ToString());
+        Assert.Contains("timeline.render@1.0.0", output.ToString());
+        Assert.Contains("human.approval@1.0.0", output.ToString());
         Assert.Contains("text-generation@1.0.0", output.ToString());
+        Assert.Contains("media-generation@1.0.0", output.ToString());
+        Assert.Contains("approval@1.0.0", output.ToString());
         Assert.Equal(string.Empty, error.ToString());
+    }
+
+    [Fact]
+    public void Approve_and_cancel_parse_the_run_and_decision()
+    {
+        var approve = WorkflowCommandArguments.Parse(
+        [
+            "workflow", "approve", "run_1", "outline",
+            "--decision", "approved", "--note", "Fine.", "--actor", "tester",
+            "--data", "state",
+        ]);
+
+        Assert.Equal(WorkflowAction.Approve, approve.Action);
+        Assert.Equal("run_1", approve.RunId);
+        Assert.Equal("outline", approve.StepId);
+        Assert.Equal("approved", approve.Decision);
+        Assert.Equal("Fine.", approve.Note);
+        Assert.Equal("tester", approve.Actor);
+        Assert.Equal("state", approve.DataDirectory);
+
+        var cancel = WorkflowCommandArguments.Parse(["workflow", "cancel", "run_1"]);
+        Assert.Equal(WorkflowAction.Cancel, cancel.Action);
+        Assert.Equal("run_1", cancel.RunId);
+
+        var season = WorkflowCommandArguments.Parse(
+            ["workflow", "season", "--inputs", "episodes.json", "--episodes", "2"]);
+        Assert.Equal(WorkflowAction.Season, season.Action);
+        Assert.Equal(2, season.Episodes);
+        Assert.Equal("short-drama-production", season.PackageId);
+    }
+
+    [Fact]
+    public void Run_parses_required_package_and_input_options()
+    {
+        var parsed = WorkflowCommandArguments.Parse(
+        [
+            "workflow", "run",
+            "--id", "short-drama-episode",
+            "--version", "1.0.0",
+            "--inputs", "inputs.json",
+            "--provider", "local",
+            "--model", "model-1",
+            "--out", "out",
+        ]);
+
+        Assert.Equal(WorkflowAction.Run, parsed.Action);
+        Assert.Equal("short-drama-episode", parsed.PackageId);
+        Assert.Equal("1.0.0", parsed.PackageVersion);
+        Assert.Equal("inputs.json", parsed.InputsPath);
+        Assert.Equal("local", parsed.Provider);
+        Assert.Equal("model-1", parsed.Model);
+        Assert.Equal("out", parsed.OutPath);
+        Assert.Null(parsed.Error);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 using System.Globalization;
-
 using StoryForge.App;
+using StoryForge.App.Web;
 
 namespace StoryForge.Tests;
 
@@ -20,100 +20,22 @@ public sealed class NumericArgumentCultureTests
         });
 
     [Fact]
-    public void Batch_concurrency_and_sample_seed_read_numbers() =>
+    public void The_web_port_reads_a_signed_integer() =>
         WithCulture(SignedCulture(), () =>
         {
-            var parsed = BatchCommandArguments.Parse(new[]
-            {
-                "batch", "start", "--project", "demo", "--manifest", "batch.json",
-                "--concurrency", "+2", "--sample-seed", "+7",
-            });
+            var options = WebCommandOptions.Parse(new[] { "--port", "+8081" });
 
-            Assert.Null(parsed.Error);
-            Assert.Equal(2, parsed.Concurrency);
-            Assert.Equal(7, parsed.QaSampleSeed);
+            Assert.Equal(8081, options.Port);
         });
 
     [Fact]
-    public void Qa_minimum_samples_and_score_read_numbers() =>
+    public void An_unreadable_web_port_keeps_its_message() =>
         WithCulture(SignedCulture(), () =>
         {
-            var calibrate = QaCommandArguments.Parse(
-                new[] { "qa", "calibrate", "--min-samples", "+3" });
-            var rated = QaCommandArguments.Parse(
-                new[] { "qa", "rate", "--id", "rec", "--score", "+4" });
+            var exception = Assert.Throws<ArgumentException>(
+                () => WebCommandOptions.Parse(new[] { "--port", "many" }));
 
-            Assert.Null(calibrate.Error);
-            Assert.Equal(3, calibrate.MinimumSamples);
-            Assert.Null(rated.Error);
-            Assert.Equal(4, rated.Score);
-        });
-
-    [Fact]
-    public void Revision_version_reads_a_number() =>
-        WithCulture(SignedCulture(), () =>
-        {
-            var parsed = RevisionCommandArguments.Parse(new[]
-            {
-                "revision", "request", "--project", "demo", "--artifact", "ep-1:episodeDraft",
-                "--version", "+2", "--instruction", "Tighten the ending.",
-                "--author", "alice", "--reason", "Pacing.",
-            });
-
-            Assert.Null(parsed.Error);
-            Assert.Equal(2, parsed.Version);
-        });
-
-    [Fact]
-    public void A_decimal_reads_the_invariant_point() =>
-        WithCulture(new CultureInfo("de-DE"), () =>
-        {
-            // de-DE reads '.' as a group separator: a current-culture parse
-            // would return 15, not 1.5.
-            Assert.True(NumericArguments.TryParseDecimal("1.5", out var parsed));
-            Assert.Equal(1.5, parsed);
-        });
-
-    [Fact]
-    public void A_cli_decimal_reads_the_invariant_point() =>
-        WithCulture(new CultureInfo("de-DE"), () =>
-        {
-            var parsed = EpisodeCommandArguments.Parse(new[]
-            {
-                "episode", "assemble", "--id", "record-1", "--project", "demo",
-                "--episode", "ep-1", "--out", "episode.mp4", "--loudness", "-12.5",
-            });
-
-            Assert.Null(parsed.Error);
-            Assert.Equal(-12.5, parsed.LoudnessLufs);
-        });
-
-    [Fact]
-    public void A_negative_integer_reads_the_invariant_sign() =>
-        WithCulture(SignedCulture(), () =>
-        {
-            var parsed = BatchCommandArguments.Parse(new[]
-            {
-                "batch", "start", "--project", "demo", "--manifest", "batch.json",
-                "--sample-seed", "-2",
-            });
-
-            Assert.Null(parsed.Error);
-            Assert.Equal(-2, parsed.QaSampleSeed);
-        });
-
-    [Fact]
-    public void An_unreadable_number_keeps_its_message() =>
-        WithCulture(SignedCulture(), () =>
-        {
-            var parsed = BatchCommandArguments.Parse(new[]
-            {
-                "batch", "start", "--project", "demo", "--manifest", "batch.json",
-                "--concurrency", "many",
-            });
-
-            Assert.Equal(BatchAction.Help, parsed.Action);
-            Assert.Contains("positive integer", parsed.Error, StringComparison.Ordinal);
+            Assert.Contains("between 0 and 65535", exception.Message, StringComparison.Ordinal);
         });
 
     private static CultureInfo SignedCulture()

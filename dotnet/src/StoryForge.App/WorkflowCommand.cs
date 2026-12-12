@@ -1,11 +1,30 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.App;
 
-/// <summary>Lists supported contracts, or lists or validates portable packages.</summary>
+/// <summary>Lists, validates, runs, approves and cancels workflow packages.</summary>
 public sealed class WorkflowCommand
 {
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    private readonly WorkflowRunService? _runs;
+    private readonly WorkflowPackageLoader _loader;
+
+    public WorkflowCommand(
+        WorkflowRunService? runs = null,
+        WorkflowPackageLoader? loader = null)
+    {
+        _runs = runs;
+        _loader = loader ?? new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+    }
+
     public async Task<int> ExecuteAsync(
         WorkflowCommandArguments arguments,
         TextWriter output,
@@ -38,8 +57,25 @@ public sealed class WorkflowCommand
             return 0;
         }
 
-        var discovery = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
-            .Discover(arguments.Directory);
+        if (arguments.Action == WorkflowAction.Run)
+        {
+            return await RunAsync(arguments, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (arguments.Action == WorkflowAction.Season)
+        {
+            return await SeasonAsync(arguments, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (arguments.Action is WorkflowAction.Runs or WorkflowAction.Approve or WorkflowAction.Cancel)
+        {
+            return await ManageAsync(arguments, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var discovery = _loader.Discover(arguments.Directory);
 
         foreach (var package in discovery.Packages)
         {
@@ -77,5 +113,409 @@ public sealed class WorkflowCommand
         }
 
         return discovery.Diagnostics.Count == 0 ? 0 : 3;
+    }
+
+    private async Task<int> RunAsync(
+        WorkflowCommandArguments arguments,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (_runs is null)
+        {
+            await error.WriteLineAsync("Workflow run needs a run service.").ConfigureAwait(false);
+            return 3;
+        }
+
+        var package = await FindPackageAsync(arguments, error).ConfigureAwait(false);
+        if (package is null)
+        {
+            return 3;
+        }
+
+        var (inputs, inputError) = await ReadInputsAsync(arguments.InputsPath!, cancellationToken)
+            .ConfigureAwait(false);
+        if (inputs is null)
+        {
+            await error.WriteLineAsync(inputError!).ConfigureAwait(false);
+            return 3;
+        }
+
+        var runId = _runs.Start(package, inputs, arguments.Provider, arguments.Model);
+        await output.WriteLineAsync($"run={runId}").ConfigureAwait(false);
+
+        try
+        {
+            await _runs.ExecuteAsync(runId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("The run was cancelled.").ConfigureAwait(false);
+            return 130;
+        }
+
+        return await ReportAsync(runId, arguments, output, error, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<int> SeasonAsync(
+        WorkflowCommandArguments arguments,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (_runs is null)
+        {
+            await error.WriteLineAsync("Workflow season needs a run service.").ConfigureAwait(false);
+            return 3;
+        }
+
+        var package = await FindPackageAsync(arguments, error).ConfigureAwait(false);
+        if (package is null)
+        {
+            return 3;
+        }
+
+        var (inputObject, inputError) = await ReadInputsAsync(
+                arguments.InputsPath!,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (inputObject is null)
+        {
+            await error.WriteLineAsync(inputError!).ConfigureAwait(false);
+            return 3;
+        }
+
+        if (!inputObject.TryGetValue("episodes", out var episodesNode)
+            || episodesNode is not JsonArray episodes)
+        {
+            await error.WriteLineAsync(
+                    "Season inputs need an 'episodes' array of { brief, context } objects.")
+                .ConfigureAwait(false);
+            return 3;
+        }
+
+        var limit = arguments.Episodes ?? episodes.Count;
+        var runIds = new List<string>();
+        foreach (var episode in episodes.Take(limit))
+        {
+            if (episode is not JsonObject episodeObject
+                || episodeObject["brief"] is null
+                || episodeObject["context"] is null)
+            {
+                await error.WriteLineAsync(
+                        "Every episode needs a 'brief' and a 'context' object.")
+                    .ConfigureAwait(false);
+                return 3;
+            }
+
+            var inputs = new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
+            {
+                ["brief"] = episodeObject["brief"]!.DeepClone(),
+                ["context"] = episodeObject["context"]!.DeepClone(),
+            };
+            runIds.Add(_runs.Start(package, inputs, arguments.Provider, arguments.Model));
+        }
+
+        foreach (var runId in runIds)
+        {
+            await output.WriteLineAsync($"run={runId}").ConfigureAwait(false);
+        }
+
+        var failed = 0;
+        foreach (var runId in runIds)
+        {
+            try
+            {
+                await _runs.ExecuteAsync(runId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return 130;
+            }
+
+            var reportArguments = string.IsNullOrWhiteSpace(arguments.OutPath)
+                ? arguments
+                : arguments with { OutPath = Path.Combine(arguments.OutPath, runId) };
+            var code = await ReportAsync(runId, reportArguments, output, error, cancellationToken)
+                .ConfigureAwait(false);
+            if (code is 4 or 130)
+            {
+                failed++;
+            }
+        }
+
+        return failed == 0 ? 0 : 4;
+    }
+
+    private async Task<int> ManageAsync(
+        WorkflowCommandArguments arguments,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (_runs is null)
+        {
+            await error.WriteLineAsync("This workflow action needs a run service.")
+                .ConfigureAwait(false);
+            return 3;
+        }
+
+        try
+        {
+            if (arguments.Action == WorkflowAction.Runs)
+            {
+                foreach (var run in _runs.Store.ListRuns(arguments.Limit))
+                {
+                    await output.WriteLineAsync(
+                            $"{run.RunId} {run.Status} {run.WorkflowId}@{run.WorkflowVersion} "
+                            + $"{run.UpdatedAt:u}")
+                        .ConfigureAwait(false);
+                }
+
+                return 0;
+            }
+
+            if (arguments.Action == WorkflowAction.Cancel)
+            {
+                if (!_runs.Cancel(arguments.RunId!))
+                {
+                    await error.WriteLineAsync(
+                            $"Run '{arguments.RunId}' was not found or has finished.")
+                        .ConfigureAwait(false);
+                    return 3;
+                }
+
+                await output.WriteLineAsync(
+                        $"run={arguments.RunId} status={WorkflowRunStatuses.Cancelled}")
+                    .ConfigureAwait(false);
+                return 0;
+            }
+
+            var decided = _runs.Decide(
+                arguments.RunId!,
+                arguments.StepId!,
+                arguments.Decision!,
+                arguments.Actor,
+                arguments.Note);
+            await output.WriteLineAsync(
+                    $"run={decided.RunId} step={arguments.StepId} decision={arguments.Decision}")
+                .ConfigureAwait(false);
+            if (decided.Status == WorkflowRunStatuses.Running)
+            {
+                try
+                {
+                    await _runs.ExecuteAsync(decided.RunId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return 130;
+                }
+            }
+
+            return await ReportAsync(decided.RunId, arguments, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is KeyNotFoundException or InvalidOperationException or ArgumentException)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 3;
+        }
+    }
+
+    private async Task<int> ReportAsync(
+        string runId,
+        WorkflowCommandArguments arguments,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var run = _runs!.Store.GetRun(runId)
+            ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
+        var steps = _runs.Store.GetSteps(runId);
+
+        foreach (var step in steps)
+        {
+            await output.WriteLineAsync($"step={step.StepId} status={step.Status}")
+                .ConfigureAwait(false);
+            foreach (var diagnostic in ReadDiagnostics(step.DiagnosticsJson))
+            {
+                await error.WriteLineAsync($"  {diagnostic}").ConfigureAwait(false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(arguments.OutPath)
+                && !string.IsNullOrWhiteSpace(step.OutputsJson))
+            {
+                var outputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(
+                    step.OutputsJson,
+                    Json);
+                foreach (var item in outputs ?? [])
+                {
+                    await WriteOutputAsync(arguments.OutPath, step.StepId, item.Key, item.Value, output)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(arguments.OutPath))
+        {
+            Directory.CreateDirectory(arguments.OutPath);
+            await File.WriteAllTextAsync(
+                    Path.Combine(arguments.OutPath, "run.json"),
+                    JsonSerializer.Serialize(new
+                    {
+                        run.RunId,
+                        workflow = new { run.WorkflowId, run.WorkflowVersion },
+                        run.Status,
+                        run.Error,
+                        steps = steps.Select(step => new
+                        {
+                            step.StepId,
+                            step.Attempt,
+                            step.Status,
+                            step.Provider,
+                            step.Model,
+                            step.RequestId,
+                            diagnostics = ReadDiagnostics(step.DiagnosticsJson),
+                        }),
+                    }, new JsonSerializerOptions
+                    {
+                        WriteIndented = true,
+                        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                    }),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (run.Status == WorkflowRunStatuses.WaitingForApproval)
+        {
+            var pendingStep = _runs.Store.GetPendingStepId(runId) ?? "<stepId>";
+            await output.WriteLineAsync(
+                    $"run={run.RunId} status={run.Status} step={pendingStep}")
+                .ConfigureAwait(false);
+            await output.WriteLineAsync(
+                    $"Approve with: workflow approve {run.RunId} {pendingStep} "
+                    + $"--decision approved --data {arguments.DataDirectory}")
+                .ConfigureAwait(false);
+            return 0;
+        }
+
+        if (run.Status is WorkflowRunStatuses.Failed or WorkflowRunStatuses.Cancelled)
+        {
+            if (!string.IsNullOrWhiteSpace(run.Error))
+            {
+                await error.WriteLineAsync(run.Error).ConfigureAwait(false);
+            }
+
+            await output.WriteLineAsync($"run={run.RunId} status={run.Status}")
+                .ConfigureAwait(false);
+            if (run.Status == WorkflowRunStatuses.Cancelled)
+            {
+                return 130;
+            }
+
+            var invalidInput = run.Error?.StartsWith("Workflow input", StringComparison.Ordinal)
+                == true;
+            return invalidInput ? 3 : 4;
+        }
+
+        await output.WriteLineAsync($"run={run.RunId} status={run.Status}").ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<WorkflowPackage?> FindPackageAsync(
+        WorkflowCommandArguments arguments,
+        TextWriter error)
+    {
+        var discovery = _loader.Discover(arguments.Directory);
+        var package = discovery.Packages.SingleOrDefault(candidate =>
+            candidate.Id == arguments.PackageId
+            && candidate.Version == arguments.PackageVersion);
+        if (package is not null)
+        {
+            return package;
+        }
+
+        await error.WriteLineAsync(
+                $"Workflow '{arguments.PackageId}@{arguments.PackageVersion}' was not found.")
+            .ConfigureAwait(false);
+        foreach (var diagnostic in discovery.Diagnostics)
+        {
+            await error.WriteLineAsync($"{diagnostic.Code}: {diagnostic.Message}")
+                .ConfigureAwait(false);
+        }
+
+        return null;
+    }
+
+    private static async Task<(Dictionary<string, JsonNode?>? Inputs, string? Error)> ReadInputsAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        JsonNode? parsed;
+        try
+        {
+            parsed = JsonNode.Parse(await File.ReadAllTextAsync(path, cancellationToken)
+                .ConfigureAwait(false));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or JsonException)
+        {
+            return (null, $"Cannot read workflow inputs: {exception.Message}");
+        }
+
+        if (parsed is not JsonObject inputObject)
+        {
+            return (null, "Workflow inputs must be a JSON object.");
+        }
+
+        return (inputObject.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value,
+            StringComparer.Ordinal), null);
+    }
+
+    private static IReadOnlyList<string> ReadDiagnostics(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<string[]>(json, Json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static async Task WriteOutputAsync(
+        string? directory,
+        string stepId,
+        string outputName,
+        JsonNode? value,
+        TextWriter output)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(directory);
+        var text = value is JsonValue json && json.TryGetValue<string>(out var content);
+        var extension = text ? ".txt" : ".json";
+        var path = Path.Combine(directory, $"{stepId}.{outputName}{extension}");
+        await File.WriteAllTextAsync(
+                path,
+                text && value is JsonValue stringValue
+                    ? stringValue.GetValue<string>()
+                    : value?.ToJsonString() ?? "null")
+            .ConfigureAwait(false);
+        await output.WriteLineAsync($"  output={stepId}.{outputName} file={path}")
+            .ConfigureAwait(false);
     }
 }

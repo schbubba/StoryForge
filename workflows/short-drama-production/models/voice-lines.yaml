@@ -1,0 +1,16 @@
+schema: storyforge.data-model/v1
+id: voice-lines
+name: Voice lines
+version: 1.0.0
+kind: object
+description: One spoken line per shot, in shot order.
+fields:
+  - name: lines
+    type: array
+    required: true
+    description: Voice lines in shot order.
+    constraints:
+      min-items: 1
+      max-items: 60
+    items:
+      model: models/voice-line.yaml
