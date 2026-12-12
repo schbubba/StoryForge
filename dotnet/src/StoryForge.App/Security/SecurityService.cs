@@ -1,0 +1,428 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Http;
+
+namespace StoryForge.App.Security;
+
+public enum SecurityMode
+{
+    LocalOwner,
+    Network,
+}
+
+internal sealed record AuthIdentity(
+    string Actor,
+    string[] Scopes,
+    string Kind,
+    string? SessionId,
+    string? CsrfHash)
+{
+    public bool Has(string scope) => Scopes.Contains(scope, StringComparer.Ordinal);
+}
+
+internal sealed record SessionGrant(string Token, string CsrfToken, DateTimeOffset ExpiresAt);
+
+internal sealed record PairingGrant(
+    string Code,
+    string Url,
+    string Fingerprint,
+    string[] Scopes,
+    DateTimeOffset ExpiresAt);
+
+internal sealed record CreatedToken(
+    string TokenId,
+    string Name,
+    string Prefix,
+    string Token,
+    string[] Scopes);
+
+/// <summary>
+/// The Network mode security service. It owns the owner account, sessions,
+/// CSRF, bearer tokens and pairing. LocalOwner mode uses none of it.
+/// </summary>
+internal sealed class SecurityService
+{
+    public const string SessionCookie = "sf_session";
+    public const string CsrfCookie = "sf_csrf";
+    private static readonly string[] AllScopes = ["read", "run", "admin"];
+    private static readonly char[] CodeAlphabet =
+        "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
+
+    private readonly SecurityStore _store;
+    private readonly LoginLimiter _limiter = new();
+    private string? _setupToken;
+
+    public SecurityService(
+        SecurityMode mode,
+        string dataDirectory,
+        string bindAddress,
+        string? certificatePath,
+        string? certificatePassword,
+        bool createCertificate)
+    {
+        Mode = mode;
+        _store = new SecurityStore(Path.Combine(dataDirectory, "app.db"));
+
+        if (mode == SecurityMode.Network)
+        {
+            Certificate = TlsCertificate.Ensure(
+                dataDirectory,
+                bindAddress,
+                certificatePath,
+                certificatePassword,
+                createCertificate);
+            Fingerprint = TlsCertificate.Fingerprint(Certificate);
+            if (!_store.HasOwner())
+            {
+                throw new InvalidOperationException(
+                    "Network mode needs an owner account. Start in LocalOwner mode and run setup first.");
+            }
+        }
+
+        if (!_store.HasOwner())
+        {
+            _setupToken = NewSecret();
+            SetupTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
+        }
+    }
+
+    public SecurityMode Mode { get; }
+
+    public X509Certificate2? Certificate { get; }
+
+    public string? Fingerprint { get; }
+
+    /// <summary>The one-time token printed at startup; null once an owner exists.</summary>
+    public string? SetupToken => _setupToken;
+
+    public DateTimeOffset? SetupTokenExpiresAt { get; }
+
+    public SecurityStore Store => _store;
+
+    public string? TrySetup(string token, string name, string password, bool isLoopback)
+    {
+        if (!isLoopback)
+        {
+            return "Owner setup is loopback only.";
+        }
+
+        if (_store.HasOwner())
+        {
+            return "An owner already exists.";
+        }
+
+        if (_setupToken is null
+            || SetupTokenExpiresAt is null
+            || SetupTokenExpiresAt <= DateTimeOffset.UtcNow
+            || !FixedEquals(token, _setupToken))
+        {
+            return "The setup token is invalid or expired.";
+        }
+
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length < 2)
+        {
+            return "The owner name must be at least two characters.";
+        }
+
+        if (password.Length < 12)
+        {
+            return "The password must be at least 12 characters.";
+        }
+
+        var (salt, hash) = PasswordHash.Create(password);
+        _store.CreateOwner(name.Trim(), salt, hash);
+        _setupToken = null;
+        return null;
+    }
+
+    public (SessionGrant? Grant, string? Error) Login(
+        string name,
+        string password,
+        string remoteAddress)
+    {
+        if (_limiter.IsLocked(remoteAddress))
+        {
+            return (null, "Too many failed attempts. Try again shortly.");
+        }
+
+        var owner = _store.GetOwner();
+        if (owner is null
+            || !string.Equals(owner.Name, name.Trim(), StringComparison.Ordinal)
+            || !PasswordHash.Verify(password, owner.Salt, owner.Hash))
+        {
+            _limiter.Fail(remoteAddress);
+            return (null, "The name or password is wrong.");
+        }
+
+        _limiter.Succeed(remoteAddress);
+        return (CreateSession(owner.Name, AllScopes, "owner", TimeSpan.FromHours(12)), null);
+    }
+
+    public SessionGrant CreateSession(
+        string actor,
+        string[] scopes,
+        string kind,
+        TimeSpan lifetime)
+    {
+        var token = NewSecret();
+        var csrf = NewSecret();
+        var now = DateTimeOffset.UtcNow;
+        _store.CreateSession(new SessionRecord(
+            PasswordHash.Hash(token),
+            actor,
+            scopes,
+            PasswordHash.Hash(csrf),
+            kind,
+            now,
+            now.Add(lifetime),
+            null));
+        return new SessionGrant(token, csrf, now.Add(lifetime));
+    }
+
+    public AuthIdentity? Authenticate(HttpContext context)
+    {
+        var authorization = context.Request.Headers.Authorization.ToString();
+        if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var token = authorization[7..].Trim();
+            if (token.Length > 0)
+            {
+                var record = _store.FindToken(PasswordHash.Hash(token));
+                if (record is not null && record.RevokedAt is null)
+                {
+                    return new AuthIdentity(record.Name, record.Scopes, "token", null, null);
+                }
+            }
+
+            return null;
+        }
+
+        var cookie = context.Request.Cookies[SessionCookie];
+        if (string.IsNullOrEmpty(cookie))
+        {
+            return null;
+        }
+
+        var session = _store.FindSession(PasswordHash.Hash(cookie), DateTimeOffset.UtcNow);
+        return session is null
+            ? null
+            : new AuthIdentity(
+                session.Actor,
+                session.Scopes,
+                session.Kind,
+                session.IdHash,
+                session.CsrfHash);
+    }
+
+    public bool ValidateCsrf(AuthIdentity identity, HttpContext context)
+    {
+        if (identity.Kind != "session" && identity.Kind != "owner")
+        {
+            return true;
+        }
+
+        var header = context.Request.Headers["X-CSRF-Token"].ToString();
+        var cookie = context.Request.Cookies[CsrfCookie];
+        return !string.IsNullOrEmpty(header)
+            && !string.IsNullOrEmpty(cookie)
+            && FixedEquals(header, cookie)
+            && identity.CsrfHash is not null
+            && FixedEquals(PasswordHash.Hash(header), identity.CsrfHash);
+    }
+
+    public static bool IsUnsafe(string method) =>
+        HttpMethods.IsPost(method)
+        || HttpMethods.IsPut(method)
+        || HttpMethods.IsPatch(method)
+        || HttpMethods.IsDelete(method);
+
+    /// <summary>Read for GET, run for run changes, admin for everything else.</summary>
+    public static bool Allows(AuthIdentity identity, string method, string path)
+    {
+        var route = path.ToLowerInvariant();
+        if (route is "/api/auth/me" or "/api/auth/logout")
+        {
+            return true;
+        }
+
+        if (route.StartsWith("/api/auth/", StringComparison.Ordinal))
+        {
+            return identity.Has("admin");
+        }
+
+        if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
+        {
+            return identity.Has("read");
+        }
+
+        if (route.Equals("/api/runs", StringComparison.Ordinal))
+        {
+            return identity.Has("run");
+        }
+
+        if (route.StartsWith("/api/runs/", StringComparison.Ordinal)
+            && (route.EndsWith("/cancel", StringComparison.Ordinal)
+                || route.Contains("/decision", StringComparison.Ordinal)))
+        {
+            return identity.Has("run");
+        }
+
+        // Validation writes nothing, so it needs read only.
+        if (route.Equals("/api/workflows/validate", StringComparison.Ordinal))
+        {
+            return identity.Has("read");
+        }
+
+        return identity.Has("admin");
+    }
+
+    public PairingGrant CreatePairingCode(
+        string[] requestedScopes,
+        string deviceName,
+        string host,
+        string? fingerprint)
+    {
+        var scopes = requestedScopes.Length == 0 ? ["read", "run"] : requestedScopes;
+        if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
+        {
+            throw new ArgumentException("A pairing scope must be read, run or admin.");
+        }
+
+        var code = NewCode();
+        var now = DateTimeOffset.UtcNow;
+        var expires = now.AddMinutes(2);
+        _store.CreatePairingCode(new PairingCodeRecord(
+            PasswordHash.Hash(code),
+            scopes,
+            deviceName,
+            now,
+            expires,
+            null));
+
+        var query = $"code={Uri.EscapeDataString(code)}";
+        if (!string.IsNullOrWhiteSpace(fingerprint))
+        {
+            query += $"&fingerprint={Uri.EscapeDataString(fingerprint)}";
+        }
+
+        return new PairingGrant(
+            code,
+            $"https://{host}/pair?{query}",
+            fingerprint ?? string.Empty,
+            scopes,
+            expires);
+    }
+
+    public bool IsPairingCodeValid(string code) =>
+        _store.FindPairingCode(
+            PasswordHash.Hash(code.Trim()),
+            DateTimeOffset.UtcNow,
+            use: false) is not null;
+
+    public (SessionGrant? Grant, string? Error) ConfirmPairing(
+        string code,
+        string deviceName)
+    {
+        var record = _store.FindPairingCode(
+            PasswordHash.Hash(code.Trim()),
+            DateTimeOffset.UtcNow,
+            use: true);
+        if (record is null)
+        {
+            return (null, "The pairing code is invalid, used or expired.");
+        }
+
+        var name = string.IsNullOrWhiteSpace(deviceName) ? record.DeviceName : deviceName.Trim();
+        return (CreateSession(name, record.Scopes, "device", TimeSpan.FromDays(30)), null);
+    }
+
+    public CreatedToken CreateToken(string name, string[] requestedScopes)
+    {
+        var scopes = requestedScopes.Length == 0 ? ["read"] : requestedScopes;
+        if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
+        {
+            throw new ArgumentException("A token scope must be read, run or admin.");
+        }
+
+        var token = "sf_" + NewSecret();
+        var id = NewSecret()[..16];
+        var prefix = token[..11];
+        var record = new TokenRecord(
+            id,
+            string.IsNullOrWhiteSpace(name) ? "token" : name.Trim(),
+            prefix,
+            scopes,
+            DateTimeOffset.UtcNow,
+            null);
+        _store.CreateToken(record, PasswordHash.Hash(token));
+        return new CreatedToken(id, record.Name, prefix, token, scopes);
+    }
+
+    private static string NewSecret() =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+    private static string NewCode()
+    {
+        var bytes = RandomNumberGenerator.GetBytes(10);
+        return string.Create(10, bytes, (span, source) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i] = CodeAlphabet[source[i] % CodeAlphabet.Length];
+            }
+        });
+    }
+
+    private static bool FixedEquals(string left, string right) =>
+        CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(left),
+            System.Text.Encoding.UTF8.GetBytes(right));
+}
+
+/// <summary>Five failed logins per minute per address, then a one-minute lock.</summary>
+internal sealed class LoginLimiter
+{
+    private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _failures = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _locked = new();
+
+    public bool IsLocked(string key)
+    {
+        if (_locked.TryGetValue(key, out var until))
+        {
+            if (until > DateTimeOffset.UtcNow)
+            {
+                return true;
+            }
+
+            _locked.TryRemove(key, out _);
+        }
+
+        return false;
+    }
+
+    public void Fail(string key)
+    {
+        var queue = _failures.GetOrAdd(key, _ => new Queue<DateTimeOffset>());
+        var now = DateTimeOffset.UtcNow;
+        lock (queue)
+        {
+            queue.Enqueue(now);
+            while (queue.Count > 0 && queue.Peek() < now.AddMinutes(-1))
+            {
+                queue.Dequeue();
+            }
+
+            if (queue.Count >= 5)
+            {
+                _locked[key] = now.AddMinutes(1);
+                queue.Clear();
+            }
+        }
+    }
+
+    public void Succeed(string key) => _failures.TryRemove(key, out _);
+}

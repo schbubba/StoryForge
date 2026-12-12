@@ -52,7 +52,9 @@ StoryForge.App workflow cancel <runId> [--data <dir>]
 StoryForge.App workflow season --inputs <json> [--episodes <n>]
     [--id <id>] [--version <v>] [--provider <id>] [--model <id>]
     [--out <dir>] [--data <dir>]
-StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>] [--host <loopback>] [--port <n>]
+StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
+    [--mode local|network] [--host <addr>] [--port <n>]
+    [--cert <pfx>] [--cert-password <pw>] [--create-cert]
 ```
 
 `workflow types` prints the supported step types and capabilities with their
@@ -70,10 +72,17 @@ and exits 0; approve it with `workflow approve`.
 one `short-drama-production` run per episode. It runs them one at a time and
 stops at each approval.
 
-`web` serves the workflow API on a loopback address. The workflow API has no authentication
-and refuses to bind to a non-loopback host. With `--ui <dir>`, the host also
-serves a built UI at the root on the same origin. The default is `ui/dist`.
-When the directory has no `index.html`, the host serves the API only.
+`web` serves the workflow API. The default `--mode local` stays on a loopback
+address: the workflow API has no authentication, so it refuses a non-loopback
+bind.
+`--mode network` allows a LAN address and adds a TLS certificate, an owner
+login, sessions, CSRF checks, rate limits and device pairing. It refuses to
+start until an owner account exists and a certificate is available; see
+[Network security mode](../docs/security-network-mode.md).
+
+With `--ui <dir>`, the host also serves a built UI at the root on the same
+origin. The default is `ui/dist`. When the directory has no `index.html`, the
+host serves the API only.
 
 ### Exit codes
 
@@ -105,9 +114,21 @@ in `config`. The runtime fills `{{name}}` placeholders from the step
 configuration and then from the step inputs, and writes the result under the
 output name the step declares.
 
+## Network mode
+
+`--mode network --create-cert` makes a local CA and a certificate for the bind
+address under `data/certs`. The first start in local mode prints a one-time
+`setup token:` line; `POST /api/auth/setup` creates the owner over loopback.
+The owner then signs in and pairs devices from **Settings**. The QR code carries
+the certificate fingerprint. The trust boundary and the setup steps are in
+[Network security mode](../docs/security-network-mode.md).
+
 ## Workflow API
 
-`StoryForge.App web --workflows <dir> [--ui <dir>]` serves these routes:
+`StoryForge.App web --workflows <dir> [--ui <dir>]` serves these routes. In
+Network mode every route needs a session or token, and the host adds the
+`/api/auth/*` and `/pair` routes; see
+[Network security mode](../docs/security-network-mode.md).
 
 | Method | Path | Purpose |
 |---|---|---|

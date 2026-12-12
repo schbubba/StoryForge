@@ -1,0 +1,350 @@
+using System.Net;
+using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace StoryForge.App.Security;
+
+internal sealed record SetupRequest(string Token, string Name, string Password);
+
+internal sealed record LoginRequest(string Name, string Password);
+
+internal sealed record PairingRequest(string[]? Scopes, string? DeviceName);
+
+internal sealed record TokenRequest(string Name, string[]? Scopes);
+
+/// <summary>Auth, devices, tokens and the pairing page.</summary>
+internal static class AuthEndpoints
+{
+    private static readonly string[] PublicPaths =
+    [
+        "/api/auth/login",
+        "/api/auth/setup",
+        "/pair",
+        "/openapi.app.json",
+    ];
+
+    /// <summary>Gates every /api route in Network mode.</summary>
+    public static void UseNetworkGate(WebApplication app, SecurityService security)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (security.Mode != SecurityMode.Network)
+            {
+                context.Items["storivara.identity"] = new AuthIdentity(
+                    "local",
+                    ["read", "run", "admin"],
+                    "local",
+                    null,
+                    null);
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            var path = context.Request.Path.Value ?? "/";
+            // Routing is case-insensitive, so the gate must be too.
+            var isApi = path.StartsWith("/api", StringComparison.OrdinalIgnoreCase);
+            if (!isApi || PublicPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            var identity = security.Authenticate(context);
+            if (identity is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(new { error = "Authentication required." })
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (SecurityService.IsUnsafe(context.Request.Method)
+                && !security.ValidateCsrf(identity, context))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = "A valid CSRF token is required." })
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (!SecurityService.Allows(identity, context.Request.Method, path))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = "The credential lacks this scope." })
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            context.Items["storivara.actor"] = identity.Actor;
+            context.Items["storivara.identity"] = identity;
+            await next(context).ConfigureAwait(false);
+        });
+    }
+
+    public static void Map(WebApplication app, SecurityService security)
+    {
+        app.MapPost(
+            "/api/auth/setup",
+            (SetupRequest request, HttpContext context) =>
+            {
+                var remote = context.Connection.RemoteIpAddress;
+                var loopback = remote is not null && System.Net.IPAddress.IsLoopback(remote);
+                var error = security.TrySetup(
+                    request.Token ?? string.Empty,
+                    request.Name ?? string.Empty,
+                    request.Password ?? string.Empty,
+                    loopback);
+                if (error is not null)
+                {
+                    return Results.BadRequest(new { error });
+                }
+
+                return Results.Ok(new { actor = (request.Name ?? string.Empty).Trim() });
+            });
+
+        app.MapPost(
+            "/api/auth/login",
+            (LoginRequest request, HttpContext context) =>
+            {
+                if (string.IsNullOrWhiteSpace(request.Name)
+                    || string.IsNullOrEmpty(request.Password))
+                {
+                    return Results.BadRequest(
+                        new { error = "The name and password are required." });
+                }
+
+                var remote = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                var (grant, error) = security.Login(
+                    request.Name ?? string.Empty,
+                    request.Password ?? string.Empty,
+                    remote);
+                if (grant is null)
+                {
+                    return Results.Json(new { error }, statusCode: StatusCodes.Status401Unauthorized);
+                }
+
+                SetSession(context, security, grant);
+                return Results.Ok(new
+                {
+                    actor = (request.Name ?? string.Empty).Trim(),
+                    expiresAt = grant.ExpiresAt,
+                });
+            });
+
+        app.MapPost(
+            "/api/auth/logout",
+            (HttpContext context) =>
+            {
+                var identity = context.Items["storivara.identity"] as AuthIdentity;
+                if (identity?.SessionId is not null)
+                {
+                    security.Store.RevokeSession(identity.SessionId);
+                }
+
+                ClearSession(context, security);
+                return Results.NoContent();
+            });
+
+        app.MapGet(
+            "/api/auth/me",
+            (HttpContext context) =>
+            {
+                var identity = context.Items["storivara.identity"] as AuthIdentity;
+                if (identity is null)
+                {
+                    return Results.Json(
+                        new { error = "Authentication required." },
+                        statusCode: StatusCodes.Status401Unauthorized);
+                }
+
+                return Results.Ok(new
+                {
+                    mode = security.Mode.ToString(),
+                    actor = identity.Actor,
+                    scopes = identity.Scopes,
+                    kind = identity.Kind,
+                });
+            });
+
+        app.MapGet(
+            "/api/auth/devices",
+            () => Results.Ok(
+                security.Store.ListDevices().Select(session => new
+                {
+                    id = session.IdHash,
+                    actor = session.Actor,
+                    scopes = session.Scopes,
+                    createdAt = session.CreatedAt,
+                    expiresAt = session.ExpiresAt,
+                    revokedAt = session.RevokedAt,
+                })));
+
+        app.MapDelete(
+            "/api/auth/devices/{id}",
+            (string id) => security.Store.RevokeSession(id)
+                ? Results.NoContent()
+                : Results.NotFound(new { error = "The device was not found." }));
+
+        app.MapGet(
+            "/api/auth/tokens",
+            () => Results.Ok(
+                security.Store.ListTokens().Select(token => new
+                {
+                    tokenId = token.TokenId,
+                    name = token.Name,
+                    prefix = token.Prefix,
+                    scopes = token.Scopes,
+                    createdAt = token.CreatedAt,
+                    revokedAt = token.RevokedAt,
+                })));
+
+        app.MapPost(
+            "/api/auth/tokens",
+            (TokenRequest request) =>
+            {
+                try
+                {
+                    var created = security.CreateToken(request.Name, request.Scopes ?? []);
+                    return Results.Ok(created);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+            });
+
+        app.MapDelete(
+            "/api/auth/tokens/{id}",
+            (string id) => security.Store.RevokeToken(id)
+                ? Results.NoContent()
+                : Results.NotFound(new { error = "The token was not found." }));
+
+        app.MapPost(
+            "/api/auth/pairing-codes",
+            (PairingRequest request, HttpContext context) =>
+            {
+                var host = context.Request.Host.Value;
+                if (string.IsNullOrWhiteSpace(host))
+                {
+                    return Results.BadRequest(new { error = "The request has no host." });
+                }
+
+                try
+                {
+                    var grant = security.CreatePairingCode(
+                        request.Scopes ?? [],
+                        request.DeviceName ?? "device",
+                        host,
+                        security.Fingerprint);
+                    return Results.Ok(grant);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+            });
+
+        app.MapGet(
+            "/pair",
+            (string? code) =>
+            {
+                if (string.IsNullOrWhiteSpace(code) || !security.IsPairingCodeValid(code))
+                {
+                    return Results.Content(PairPage("The pairing code is invalid or expired."), "text/html");
+                }
+
+                return Results.Content(PairPage(null, code), "text/html");
+            });
+
+        app.MapPost(
+            "/pair",
+            async (HttpContext context) =>
+            {
+                var form = await context.Request.ReadFormAsync().ConfigureAwait(false);
+                var code = form["code"].ToString();
+                var device = form["deviceName"].ToString();
+                var (grant, error) = security.ConfirmPairing(code, device);
+                if (grant is null)
+                {
+                    return Results.Content(PairPage(error), "text/html");
+                }
+
+                SetSession(context, security, grant);
+                return Results.Redirect("/");
+            });
+    }
+
+    private static void SetSession(HttpContext context, SecurityService security, SessionGrant grant)
+    {
+        var secure = security.Mode == SecurityMode.Network;
+        context.Response.Cookies.Append(
+            SecurityService.SessionCookie,
+            grant.Token,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = secure,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+                Expires = grant.ExpiresAt,
+            });
+        context.Response.Cookies.Append(
+            SecurityService.CsrfCookie,
+            grant.CsrfToken,
+            new CookieOptions
+            {
+                HttpOnly = false,
+                Secure = secure,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+                Expires = grant.ExpiresAt,
+            });
+    }
+
+    private static void ClearSession(HttpContext context, SecurityService security)
+    {
+        var secure = security.Mode == SecurityMode.Network;
+        foreach (var name in new[] { SecurityService.SessionCookie, SecurityService.CsrfCookie })
+        {
+            context.Response.Cookies.Delete(
+                name,
+                new CookieOptions
+                {
+                    HttpOnly = name == SecurityService.SessionCookie,
+                    Secure = secure,
+                    SameSite = SameSiteMode.Strict,
+                    Path = "/",
+                });
+        }
+    }
+
+    private static string PairPage(string? error, string? code = null)
+    {
+        var message = error is null
+            ? "<p>Confirm this device. The owner must approve the pairing on the host.</p>"
+            : $"<p class=\"error\">{WebUtility.HtmlEncode(error)}</p>";
+        var form = code is null
+            ? string.Empty
+            : $"""
+                <form method="post" action="/pair">
+                  <input type="hidden" name="code" value="{WebUtility.HtmlEncode(code)}" />
+                  <label>Device name <input name="deviceName" value="tablet" /></label>
+                  <button type="submit">Pair this device</button>
+                </form>
+                """;
+        return new StringBuilder()
+            .Append("<!doctype html><html><head><meta charset=\"utf-8\">")
+            .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+            .Append("<title>StorivaraOS pairing</title>")
+            .Append("<style>body{font-family:system-ui;margin:2rem auto;max-width:32rem;padding:0 1rem}")
+            .Append("input{display:block;width:100%;padding:.5rem;margin:.4rem 0 1rem}")
+            .Append("button{padding:.6rem 1rem}.error{color:#a33a32}</style></head><body>")
+            .Append("<h1>Pair a device</h1>")
+            .Append(message)
+            .Append(form)
+            .Append("</body></html>")
+            .ToString();
+    }
+}

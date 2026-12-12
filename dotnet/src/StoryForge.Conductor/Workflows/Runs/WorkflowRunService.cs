@@ -121,7 +121,12 @@ public sealed class WorkflowRunService
 
         if (decision == "approved")
         {
-            _store.Transition(runId, WorkflowRunStatuses.Running, null, "run.resumed", new { stepId });
+            _store.Transition(
+                runId,
+                WorkflowRunStatuses.Running,
+                null,
+                "run.resumed",
+                new { stepId, actor });
         }
         else
         {
@@ -130,7 +135,7 @@ public sealed class WorkflowRunService
                 WorkflowRunStatuses.Cancelled,
                 "approval.rejected",
                 "run.cancelled",
-                new { stepId, reason = "approval.rejected" });
+                new { stepId, reason = "approval.rejected", actor });
         }
 
         return _store.GetRun(runId)!;

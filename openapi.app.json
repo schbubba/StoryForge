@@ -146,6 +146,329 @@
         }
       }
     },
+    "/api/auth/setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "setupOwner",
+        "summary": "Create the owner account",
+        "description": "Loopback only, in the first 15 minutes after start. Needs the one-time setup token printed at startup.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token",
+                  "name",
+                  "password"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The owner account exists."
+          },
+          "400": {
+            "description": "The token, name or password is not accepted."
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "loginOwner",
+        "summary": "Start an owner session",
+        "description": "Sets the sf_session and sf_csrf cookies. A failed attempt locks the client address for a short time.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session cookies are set."
+          },
+          "401": {
+            "description": "The name or password is wrong, or the address is locked."
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "logoutOwner",
+        "summary": "End the current session",
+        "responses": {
+          "204": {
+            "description": "The session is revoked and the cookies are cleared."
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "getSession",
+        "summary": "Read the current identity",
+        "responses": {
+          "200": {
+            "description": "The mode, actor, scopes and credential kind."
+          },
+          "401": {
+            "description": "Network mode has no valid session or token."
+          }
+        }
+      }
+    },
+    "/api/auth/devices": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "listDevices",
+        "summary": "List device and owner sessions",
+        "description": "Needs the admin scope.",
+        "responses": {
+          "200": {
+            "description": "Every session, newest first."
+          }
+        }
+      }
+    },
+    "/api/auth/devices/{id}": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "revokeDevice",
+        "summary": "Revoke a session",
+        "description": "Needs the admin scope and a CSRF token.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The session is revoked."
+          },
+          "404": {
+            "description": "The session was not found."
+          }
+        }
+      }
+    },
+    "/api/auth/tokens": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "listTokens",
+        "summary": "List bearer tokens",
+        "description": "Needs the admin scope.",
+        "responses": {
+          "200": {
+            "description": "Every token without its secret."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "createToken",
+        "summary": "Create a bearer token",
+        "description": "Needs the admin scope and a CSRF token. The secret is returned once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "scopes"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "run",
+                        "admin"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The token metadata and its one-time secret."
+          },
+          "400": {
+            "description": "The name or a scope is not accepted."
+          }
+        }
+      }
+    },
+    "/api/auth/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "revokeToken",
+        "summary": "Revoke a bearer token",
+        "description": "Needs the admin scope and a CSRF token.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The token is revoked."
+          },
+          "404": {
+            "description": "The token was not found."
+          }
+        }
+      }
+    },
+    "/api/auth/pairing-codes": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "createPairingCode",
+        "summary": "Create a pairing code",
+        "description": "Needs the admin scope and a CSRF token. The code expires after two minutes and the QR link carries the certificate fingerprint.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "run",
+                        "admin"
+                      ]
+                    }
+                  },
+                  "deviceName": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The code, link, fingerprint and scope."
+          },
+          "400": {
+            "description": "A scope is not accepted."
+          }
+        }
+      }
+    },
+    "/pair": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "pairingPage",
+        "summary": "Show the pairing form",
+        "responses": {
+          "200": {
+            "description": "A small HTML page for the device."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "confirmPairing",
+        "summary": "Confirm a paired device",
+        "description": "Sets the session and CSRF cookies, then redirects to the UI.",
+        "responses": {
+          "302": {
+            "description": "The device session is ready."
+          },
+          "200": {
+            "description": "The code is invalid or expired."
+          }
+        }
+      }
+    },
     "/openapi.app.json": {
       "get": {
         "tags": [
