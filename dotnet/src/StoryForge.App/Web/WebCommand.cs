@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
+using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.App.Web;
 
@@ -16,13 +17,16 @@ public sealed record WebCommandOptions
 {
     public string ProjectsDirectory { get; init; } = ProjectStoreOptions.DefaultDirectory;
 
+    /// <summary>Workflow package directory; relative paths resolve from the process directory.</summary>
+    public string WorkflowsDirectory { get; init; } = "workflows";
+
     /// <summary>Loopback interface only; the UI has no authentication.</summary>
     public string Host { get; init; } = "127.0.0.1";
 
     /// <summary>Port to bind; zero asks the operating system for a free port.</summary>
     public int Port { get; init; } = 5180;
 
-    /// <summary>Parses <c>web [--projects &lt;dir&gt;] [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.</summary>
+    /// <summary>Parses <c>web [--projects &lt;dir&gt;] [--workflows &lt;dir&gt;] [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.</summary>
     public static WebCommandOptions Parse(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -38,6 +42,13 @@ public sealed record WebCommandOptions
                     options = options with
                     {
                         ProjectsDirectory = RequireValue(argument, value),
+                    };
+                    index++;
+                    break;
+                case "--workflows":
+                    options = options with
+                    {
+                        WorkflowsDirectory = RequireValue(argument, value),
                     };
                     index++;
                     break;
@@ -98,9 +109,9 @@ public sealed class WebServerHandle : IAsyncDisposable
 }
 
 /// <summary>
-/// Serves a local review page and its JSON endpoints. The UI reads the same
-/// project database, artifact graph, draft records, QA reports and job records
-/// as the CLI; it never calls an inference provider.
+/// Serves a local review page, the workflow API and their JSON endpoints. The
+/// UI reads the same project database, artifact graph, draft records, QA
+/// reports and job records as the CLI; it never calls an inference provider.
 /// </summary>
 public sealed class WebCommand
 {
@@ -133,7 +144,9 @@ public sealed class WebCommand
         await using var server = await StartAsync(options, cancellationToken)
             .ConfigureAwait(false);
         await output
-            .WriteLineAsync($"web: {server.BaseAddress} (projects: {_projects.Directory})")
+            .WriteLineAsync(
+                $"web: {server.BaseAddress} (projects: {_projects.Directory}, "
+                + $"workflows: {options.WorkflowsDirectory})")
             .ConfigureAwait(false);
         await output.WriteLineAsync("Press Ctrl+C to stop.").ConfigureAwait(false);
 
@@ -202,6 +215,7 @@ public sealed class WebCommand
         });
 
         WebEndpoints.Map(app, _projects, _clock, _content);
+        WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory));
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         var addresses = app.Services

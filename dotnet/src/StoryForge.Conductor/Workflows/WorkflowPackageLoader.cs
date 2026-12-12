@@ -166,8 +166,12 @@ public sealed class WorkflowPackageLoader
         var identities = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in candidates)
         {
+            var packagePath = Relative(root, candidate);
             var result = Load(candidate);
-            diagnostics.AddRange(result.Diagnostics);
+            diagnostics.AddRange(result.Diagnostics.Select(diagnostic =>
+                diagnostic.Package is null
+                    ? diagnostic with { Package = packagePath }
+                    : diagnostic));
             if (!result.IsValid)
             {
                 continue;
@@ -179,7 +183,8 @@ public sealed class WorkflowPackageLoader
             {
                 diagnostics.Add(new(
                     WorkflowDiagnosticCodes.DuplicatePackage,
-                    $"Package '{identity}' is declared more than once; '{candidate}' was ignored."));
+                    $"Package '{identity}' is declared more than once; '{packagePath}' was ignored.",
+                    Package: packagePath));
                 continue;
             }
 
@@ -187,6 +192,12 @@ public sealed class WorkflowPackageLoader
         }
 
         return new(packages, diagnostics);
+    }
+
+    private static string Relative(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+        return string.IsNullOrEmpty(relative) ? "." : relative.Replace('\\', '/');
     }
 
     private static IReadOnlyDictionary<string, string> LoadMetadata(

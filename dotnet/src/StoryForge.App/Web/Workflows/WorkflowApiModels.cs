@@ -1,0 +1,141 @@
+namespace StoryForge.App.Web.Workflows;
+
+/// <summary>One workflow package in a discovery response.</summary>
+public sealed record WorkflowPackageSummaryDto(
+    string Id,
+    string Name,
+    string Version,
+    string Description,
+    string Path,
+    IReadOnlyDictionary<string, string> Metadata);
+
+/// <summary>A workflow package with its models and steps.</summary>
+public sealed record WorkflowPackageDetailDto(
+    string Id,
+    string Name,
+    string Version,
+    string Description,
+    string Schema,
+    string Path,
+    IReadOnlyDictionary<string, string> Metadata,
+    string RuntimeContract,
+    IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<WorkflowModelDto> Models,
+    IReadOnlyList<WorkflowStepDto> Steps);
+
+/// <summary>One declarative data model in a package.</summary>
+public sealed record WorkflowModelDto(
+    string Id,
+    string Name,
+    string Version,
+    string Kind,
+    string Description,
+    string Path,
+    IReadOnlyList<WorkflowModelFieldDto> Fields);
+
+/// <summary>One field of a declarative data model.</summary>
+public sealed record WorkflowModelFieldDto(
+    string Name,
+    string Type,
+    bool Required,
+    string? Description,
+    string? Model,
+    IReadOnlyDictionary<string, string> Constraints);
+
+/// <summary>One configured step in a workflow package.</summary>
+public sealed record WorkflowStepDto(
+    string Id,
+    string Type,
+    string Version,
+    string Description,
+    IReadOnlyDictionary<string, string> Metadata,
+    IReadOnlyDictionary<string, string> Configuration,
+    IReadOnlyList<WorkflowStepInputDto> Inputs,
+    IReadOnlyList<WorkflowStepOutputDto> Outputs,
+    IReadOnlyList<string> DependsOn);
+
+/// <summary>One input of a configured step.</summary>
+public sealed record WorkflowStepInputDto(
+    string Name,
+    string? Model,
+    string? From);
+
+/// <summary>One output of a configured step.</summary>
+public sealed record WorkflowStepOutputDto(
+    string Name,
+    string Model);
+
+/// <summary>One package validation message.</summary>
+public sealed record WorkflowDiagnosticDto(
+    string Code,
+    string Message,
+    string? File,
+    string? Package);
+
+/// <summary>Every valid package and every discovery diagnostic.</summary>
+public sealed record WorkflowListResponseDto(
+    IReadOnlyList<WorkflowPackageSummaryDto> Packages,
+    IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
+
+/// <summary>A package-relative directory to validate.</summary>
+public sealed record WorkflowValidationRequestDto(string Path);
+
+/// <summary>The result of validating one package directory.</summary>
+public sealed record WorkflowValidationResponseDto(
+    string Path,
+    bool Valid,
+    string? Id,
+    string? Version,
+    IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
+
+/// <summary>An API error with any package diagnostics that explain it.</summary>
+public sealed record WorkflowErrorResponseDto(
+    string Error,
+    IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
+
+/// <summary>The supported step types and capabilities.</summary>
+public sealed record WorkflowContractsResponseDto(
+    IReadOnlyList<WorkflowStepTypeDto> StepTypes,
+    IReadOnlyList<WorkflowCapabilityDto> Capabilities);
+
+/// <summary>One supported step type.</summary>
+public sealed record WorkflowStepTypeDto(
+    string Id,
+    string Version,
+    string Purpose,
+    string Description,
+    IReadOnlyList<WorkflowPortDto> Inputs,
+    IReadOnlyList<WorkflowPortDto> Outputs,
+    IReadOnlyList<WorkflowConfigurationDto> Configuration,
+    WorkflowExecutionDto Execution,
+    IReadOnlyList<WorkflowValidationRequirementDto> Validation);
+
+/// <summary>One input or output port of a step type.</summary>
+public sealed record WorkflowPortDto(
+    string Name,
+    string Kind,
+    bool Required,
+    string Description);
+
+/// <summary>One configuration value accepted by a step type.</summary>
+public sealed record WorkflowConfigurationDto(
+    string Name,
+    string Type,
+    bool Required,
+    string Description);
+
+/// <summary>What the runtime must provide to execute a step type.</summary>
+public sealed record WorkflowExecutionDto(
+    string Runtime,
+    IReadOnlyList<string> Capabilities);
+
+/// <summary>A validation rule that every use of a step type must satisfy.</summary>
+public sealed record WorkflowValidationRequirementDto(
+    string Id,
+    string Description);
+
+/// <summary>One supported platform capability.</summary>
+public sealed record WorkflowCapabilityDto(
+    string Id,
+    string Version,
+    string Description);

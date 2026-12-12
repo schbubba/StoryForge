@@ -94,6 +94,10 @@ The complete format, validation rules and C# to Python boundary are in
 with general step types and package-local models. It is an example, not a
 migration of the complete short-drama implementation.
 
+The `web` host serves these packages under `/api/workflows` and
+`/api/workflow-contracts`. The application contract is
+[`openapi.app.json`](../openapi.app.json).
+
 Target framework: `net8.0`. The workspace pins SDK `8.0.100` with `latestFeature`
 roll-forward; .NET 10 SDKs can build the solution but are not the baseline.
 
@@ -1086,17 +1090,20 @@ technical provenance. A profile can add a destination platform and an optional
 one-line insertion marker, and can omit credits. Missing optional credits never
 block an export.
 
-`web` serves a loopback-only review page over the same project storage and services
-as the CLI:
+`web` serves a loopback-only review page and the workflow API over the same
+project storage and services as the CLI:
 
 ```text
-StoryForge.App web [--projects <dir>] [--host 127.0.0.1] [--port 5180]
+StoryForge.App web [--projects <dir>] [--workflows <dir>]
+    [--host 127.0.0.1] [--port 5180]
 ```
 
-It can browse projects, episodes, artifacts, versions, QA evidence and jobs, show
-the deterministic diff between two artifact versions, and approve or reject an
-artifact. It never calls an inference provider. The page has no authentication and
-refuses to bind to a non-loopback host.
+The page can browse projects, episodes, artifacts, versions, QA evidence and jobs,
+show the deterministic diff between two artifact versions, and approve or reject an
+artifact. The workflow API is under `/api/workflows` and `/api/workflow-contracts`,
+and the checked-in `openapi.app.json` is served at `/openapi.app.json`. It never
+calls an inference provider. The page has no authentication and refuses to bind to
+a non-loopback host.
 
 ### Draft records
 

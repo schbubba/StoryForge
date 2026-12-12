@@ -411,6 +411,36 @@ foreach (var diagnostic in discovery.Diagnostics)
 For one directory, use `loader.Load(path)`. The returned package is `null` when
 any diagnostic is present. Use `IsValid` and the diagnostics to report why.
 
+## Application API
+
+`StoryForge.App web --workflows <dir>` serves the workflow API on the same
+loopback origin as the review page:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/workflows` | List valid packages and discovery diagnostics. |
+| `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
+| `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
+| `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
+| `GET` | `/openapi.app.json` | Read the application OpenAPI document. |
+
+The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
+read YAML or repeat validation. Package and model paths in responses are
+relative to the package root. The absolute package directory is not returned.
+
+Each package summary and detail has a `path` directory relative to the workflow
+root. Send that value to the validate endpoint. A package at the root has `path`
+`.`. The detail also returns the package `schema` version. A discovery diagnostic
+names its package in `package`, with the same relative path.
+
+`POST /api/workflows/validate` takes `{ "path": "short-drama-episode" }`.
+Absolute paths, inner `.` or `..` segments, and paths that leave the workflow
+root return `400`.
+
+`openapi.app.json` is the checked-in contract. The test suite checks that the
+document covers every workflow route and that the host serves each route. The
+existing review endpoints are not included in this document yet.
+
 ## Creating another package
 
 1. Copy `workflows/example-story` to a new directory under `workflows/`.

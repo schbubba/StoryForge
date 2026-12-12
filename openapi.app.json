@@ -1,0 +1,751 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "StorivaraOS Application API",
+    "version": "1.0.0",
+    "description": "Workflow package discovery, inspection and validation. The host serves this document at /openapi.app.json. The existing project review endpoints are not included yet."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/workflows": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "operationId": "listWorkflows",
+        "summary": "List workflow packages",
+        "description": "Returns every valid package below the configured workflow directory, with diagnostics for invalid candidates.",
+        "responses": {
+          "200": {
+            "description": "Valid packages and discovery diagnostics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflows/{id}/{version}": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "operationId": "getWorkflow",
+        "summary": "Inspect one workflow package",
+        "description": "Returns the package metadata, models and steps. Model paths are relative to the package root.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The package definition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowPackageDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No valid package has this identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflows/validate": {
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "operationId": "validateWorkflow",
+        "summary": "Validate one workflow package",
+        "description": "Validates a package directory below the configured workflow root. Absolute paths and paths that leave the root are rejected.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowValidationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The validation result. An invalid package still returns 200 with valid=false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowValidationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The path is missing or outside the workflow root, or the request body is not valid JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-contracts": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "operationId": "listWorkflowContracts",
+        "summary": "List supported step types and capabilities",
+        "responses": {
+          "200": {
+            "description": "The contracts this host supports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowContractsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.app.json": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "operationId": "getApplicationOpenApi",
+        "summary": "Read this OpenAPI document",
+        "responses": {
+          "200": {
+            "description": "The application OpenAPI document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WorkflowPackageSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "path",
+          "metadata"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Package directory relative to the workflow root."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowPackageDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "schema",
+          "path",
+          "metadata",
+          "runtimeContract",
+          "requiredCapabilities",
+          "models",
+          "steps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Package directory relative to the workflow root."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "runtimeContract": {
+            "type": "string"
+          },
+          "requiredCapabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowModel"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStep"
+            }
+          }
+        }
+      },
+      "WorkflowModel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "kind",
+          "description",
+          "path",
+          "fields"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "object",
+              "binary"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Package-relative model path."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowModelField"
+            }
+          }
+        }
+      },
+      "WorkflowModelField": {
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "required",
+          "constraints"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "reference"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true,
+            "description": "Package-relative model path for a reference field."
+          },
+          "constraints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowStep": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "version",
+          "description",
+          "metadata",
+          "configuration",
+          "inputs",
+          "outputs",
+          "dependsOn"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "configuration": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStepInput"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStepOutput"
+            }
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowStepInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "nullable": true,
+            "description": "Package-relative model path."
+          },
+          "from": {
+            "type": "string",
+            "nullable": true,
+            "description": "Source step output in the form <step>.<output>."
+          }
+        }
+      },
+      "WorkflowStepOutput": {
+        "type": "object",
+        "required": [
+          "name",
+          "model"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Package-relative model path."
+          }
+        }
+      },
+      "WorkflowDiagnostic": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string",
+            "nullable": true,
+            "description": "Package-relative file, when known."
+          },
+          "package": {
+            "type": "string",
+            "nullable": true,
+            "description": "Package directory relative to the workflow root, when the diagnostic belongs to one package."
+          }
+        }
+      },
+      "WorkflowListResponse": {
+        "type": "object",
+        "required": [
+          "packages",
+          "diagnostics"
+        ],
+        "properties": {
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowPackageSummary"
+            }
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowDiagnostic"
+            }
+          }
+        }
+      },
+      "WorkflowValidationRequest": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Package directory relative to the configured workflow root."
+          }
+        }
+      },
+      "WorkflowValidationResponse": {
+        "type": "object",
+        "required": [
+          "path",
+          "valid",
+          "diagnostics"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowDiagnostic"
+            }
+          }
+        }
+      },
+      "WorkflowErrorResponse": {
+        "type": "object",
+        "required": [
+          "error",
+          "diagnostics"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowDiagnostic"
+            }
+          }
+        }
+      },
+      "WorkflowContractsResponse": {
+        "type": "object",
+        "required": [
+          "stepTypes",
+          "capabilities"
+        ],
+        "properties": {
+          "stepTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStepType"
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowCapability"
+            }
+          }
+        }
+      },
+      "WorkflowStepType": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "purpose",
+          "description",
+          "inputs",
+          "outputs",
+          "configuration",
+          "execution",
+          "validation"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowPort"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowPort"
+            }
+          },
+          "configuration": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowConfiguration"
+            }
+          },
+          "execution": {
+            "$ref": "#/components/schemas/WorkflowExecution"
+          },
+          "validation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowValidationRequirement"
+            }
+          }
+        }
+      },
+      "WorkflowPort": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "required",
+          "description"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "object",
+              "binary"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowConfiguration": {
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "required",
+          "description"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "reference"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowExecution": {
+        "type": "object",
+        "required": [
+          "runtime",
+          "capabilities"
+        ],
+        "properties": {
+          "runtime": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowValidationRequirement": {
+        "type": "object",
+        "required": [
+          "id",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowCapability": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

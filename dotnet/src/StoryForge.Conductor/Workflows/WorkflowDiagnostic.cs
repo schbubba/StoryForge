@@ -1,7 +1,11 @@
 namespace StoryForge.Conductor.Workflows;
 
 /// <summary>One reason a workflow package cannot be discovered or used.</summary>
-public sealed record WorkflowDiagnostic(string Code, string Message, string? File = null);
+public sealed record WorkflowDiagnostic(
+    string Code,
+    string Message,
+    string? File = null,
+    string? Package = null);
 
 /// <summary>Stable diagnostic codes reported by package loading and validation.</summary>
 public static class WorkflowDiagnosticCodes

@@ -122,7 +122,7 @@ public static class Application
         + "  StoryForge.App export profile --project <slug> --name <slug>\n"
         + "      [--format markdown|fountain] [--platform <name>] [--marker <text>]\n"
         + "      [--no-credits] [--projects <dir>]\n"
-        + "  StoryForge.App web [--projects <dir>] [--port <n>]\n"
+        + "  StoryForge.App web [--projects <dir>] [--workflows <dir>] [--port <n>]\n"
         + "  StoryForge.App voice cast set --project <slug> --character <id>\n"
         + "      --engine <id> --voice <id> [--rate <n>] [--pitch <n>] [--loudness <n>]\n"
         + "      [--projects <dir>]\n"
