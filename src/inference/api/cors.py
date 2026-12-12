@@ -12,7 +12,7 @@ from collections.abc import Callable
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 
-from ..configuration.settings import ServiceSettings
+from ..configuration.settings import ServiceSettings, normalise_cors_origin
 
 
 class RuntimeCORSMiddleware(CORSMiddleware):
@@ -31,7 +31,11 @@ class RuntimeCORSMiddleware(CORSMiddleware):
         self._settings_provider = settings_provider
 
     def is_allowed_origin(self, origin: str) -> bool:
-        return origin in self._settings_provider().cors_allowed_origins
+        try:
+            candidate = normalise_cors_origin(origin)
+        except ValueError:
+            return False
+        return candidate in self._settings_provider().cors_allowed_origins
 
 
 __all__ = ["RuntimeCORSMiddleware"]

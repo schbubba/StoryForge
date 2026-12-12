@@ -152,10 +152,17 @@ public sealed class AssemblyCommand
                         $"Sound effect '{placement.Id}' has no stored audio; run 'sfx render' first.");
                 }
 
+                var planned = placement.DurationSeconds;
                 var duration = record.DurationSeconds
-                    ?? placement.DurationSeconds
+                    ?? planned
                     ?? throw new InvalidDataException(
                         $"Sound effect '{placement.Id}' has no duration.");
+                // A rendered file can be longer than the planned placement.
+                // Never let that extra tail pass the episode's timeline check.
+                if (planned is double limit)
+                {
+                    duration = Math.Min(duration, limit);
+                }
                 effects.Add(new EffectClip(
                     placement.Id,
                     placement.SceneId,

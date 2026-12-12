@@ -52,9 +52,9 @@ def _handler(request: httpx.Request) -> httpx.Response:
 
 
 def _colibri() -> OpenAICompatibleProvider:
-    settings = ColibriSettings(_env_file=None, base_url="http://colibri.test")
+    settings = ColibriSettings(_env_file=None, base_url="http://127.0.0.1:8000")
     client = OpenAIHTTPClient(
-        base_url="http://colibri.test",
+        base_url="http://127.0.0.1:8000",
         api_key=None,
         chat_path=COLIBRI_ROUTES.chat,
         models_path=COLIBRI_ROUTES.models,

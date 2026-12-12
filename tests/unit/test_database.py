@@ -7,10 +7,12 @@ file, and SQLite creates its WAL and SHM files with the process umask.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -26,6 +28,9 @@ from tests.support import make_settings
 POSIX_ONLY = pytest.mark.skipif(
     os.name == "nt", reason="file modes are enforced by the OS on POSIX only"
 )
+WINDOWS_ONLY = pytest.mark.skipif(
+    os.name != "nt", reason="Windows DACLs are enforced by the OS on Windows only"
+)
 
 
 def _mode(path: Path) -> int:
@@ -37,6 +42,37 @@ def _wal_sidecars(database: Database) -> list[Path]:
         database.path.with_name(database.path.name + suffix)
         for suffix in database_module._WAL_SIDECARS
     ]
+
+
+def _acl_entries(path: Path) -> list[dict[str, object]]:
+    script = r"""
+$acl = Get-Acl -LiteralPath $env:SF_TEST_ACL_PATH
+$acl.Access | ForEach-Object {
+  [pscustomobject]@{
+    Identity = $_.IdentityReference.Value
+    Allow = $_.AccessControlType -eq 'Allow'
+    Inherited = $_.IsInherited
+  }
+} | ConvertTo-Json -Compress
+"""
+    env = os.environ.copy()
+    env["SF_TEST_ACL_PATH"] = str(path)
+    completed = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    parsed = json.loads(completed.stdout or "[]")
+    return [parsed] if isinstance(parsed, dict) else parsed
+
+
+def _current_windows_user() -> str:
+    completed = subprocess.run(
+        ["whoami"], capture_output=True, text=True, check=True
+    )
+    return completed.stdout.strip()
 
 
 @POSIX_ONLY
@@ -167,6 +203,48 @@ def test_every_database_path_is_restricted(
     assert (database.path, 0o600) in tightened
     for sidecar in _wal_sidecars(database):
         assert (sidecar, 0o600) in tightened
+
+
+@WINDOWS_ONLY
+def test_windows_dacl_is_owner_only_for_the_database_and_sidecars(
+    tmp_path: Path,
+) -> None:
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+    current = _current_windows_user()
+
+    with database.connect() as connection:
+        connection.execute("SELECT 1")
+        paths = [
+            database.path,
+            *(sidecar for sidecar in _wal_sidecars(database) if sidecar.exists()),
+        ]
+        assert len(paths) >= 2
+        for path in paths:
+            entries = _acl_entries(path)
+            assert len(entries) == 1, (path, entries)
+            assert str(entries[0]["Identity"]).casefold() == current.casefold()
+            assert entries[0]["Allow"] is True
+            assert entries[0]["Inherited"] is False
+
+
+@WINDOWS_ONLY
+def test_windows_dacl_is_reapplied_when_the_database_is_opened(tmp_path: Path) -> None:
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+    subprocess.run(
+        ["icacls", str(database.path), "/grant", "*S-1-1-0:(R)"],
+        capture_output=True,
+        check=True,
+    )
+    assert len(_acl_entries(database.path)) > 1
+
+    with database.connect() as connection:
+        connection.execute("SELECT 1")
+
+    entries = _acl_entries(database.path)
+    assert len(entries) == 1
+    assert entries[0]["Identity"].casefold() == _current_windows_user().casefold()
 
 
 def test_initialize_upgrades_a_version_one_verification_table(tmp_path: Path) -> None:

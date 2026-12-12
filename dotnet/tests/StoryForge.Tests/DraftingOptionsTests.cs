@@ -80,6 +80,29 @@ public sealed class DraftingOptionsTests
         Assert.Null(new DraftingOptions().EstimatePlanMaxTokens(brief));
     }
 
+    [Fact]
+    public void Draft_character_limit_tracks_the_requested_word_count()
+    {
+        var brief = SampleData.Brief(length: new EpisodeLength(targetWords: 1000));
+
+        Assert.Equal(
+            1000 * 8 + DraftingOptions.DraftCharacterMargin,
+            new DraftingOptions().MaximumDraftCharactersFor(brief));
+    }
+
+    [Fact]
+    public void Draft_character_limit_has_a_default_and_an_absolute_cap()
+    {
+        var noLength = EpisodeBrief.Create("Solo", "One room.");
+
+        Assert.Equal(
+            DraftingOptions.DefaultDraftCharacters,
+            new DraftingOptions().MaximumDraftCharactersFor(noLength));
+        Assert.Equal(
+            DraftingOptions.MaximumDraftCharacters,
+            new DraftingOptions().MaximumSceneDraftCharacters(int.MaxValue));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

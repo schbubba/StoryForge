@@ -16,8 +16,11 @@ merge.
   that is not a bootstrap value or a credential. Infrastructure values — bind
   address, logging, database path and authentication bootstrap — always come from
   the process environment. The database uses WAL, a versioned schema and
-  owner-only file permissions where supported. Invalid stored values fail startup
-  with the failing setting named.
+  owner-only file permissions where supported; on Windows an explicit owner-only
+  DACL covers the database, WAL, SHM and rollback journal. Invalid stored values
+  fail startup with the failing setting named. Provider API keys in the database
+  are stored in clear text, so copies and backups must be protected like the
+  original.
 - **API-key authentication (#134).** Authentication is opt-in with
   `INFERENCE_AUTH_ENABLED`. Keys carry `read`, `inference` or `admin` scopes, are
   stored only as SHA-256 hashes, and are compared with `hmac.compare_digest`.

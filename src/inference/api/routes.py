@@ -707,6 +707,34 @@ def _check_verification(
     return invalidated
 
 
+def _changed_settings(config: RuntimeConfig) -> list[str]:
+    """The supplied setting paths, including one level of nested section."""
+    changed: set[str] = set()
+    for name in config.model_fields_set:
+        value = getattr(config, name)
+        if isinstance(value, dict):
+            if value:
+                changed.update(f"{name}.{key}" for key in value)
+            else:
+                changed.add(name)
+            continue
+        nested = getattr(value, "model_fields_set", None)
+        if nested:
+            changed.update(f"{name}.{field}" for field in nested)
+        else:
+            changed.add(name)
+    return sorted(changed)
+
+
+def _actor(principal: Principal) -> dict[str, object]:
+    """The acting key on an admin mutation, including the anonymous case."""
+    return {
+        "actor_key_id": principal.key_id,
+        "actor_name": principal.name,
+        "actor_anonymous": principal.anonymous,
+    }
+
+
 def _key_view(record) -> ApiKeyView:
     return ApiKeyView(
         key_id=record.key_id,
@@ -751,7 +779,7 @@ async def put_admin_config(
     config: RuntimeConfig,
     container: ServiceContainer = Depends(get_container),
     catalog: IntegrationCatalog = Depends(get_catalog),
-    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigUpdateResponse:
     store = _require_config_store(container)
     invalidated: list[str] = []
@@ -785,7 +813,14 @@ async def put_admin_config(
             verifications.clear(name, connection=connection)
 
     updated_at, document = store.update(apply, after_save=clear)
-    logger.info("Runtime configuration updated through the admin API")
+    logger.info(
+        "Runtime configuration updated through the admin API",
+        extra={
+            **_actor(principal),
+            "changed_settings": _changed_settings(config),
+            "invalidated_integrations": invalidated,
+        },
+    )
     return RuntimeConfigUpdateResponse(
         updated_at=updated_at,
         restart_required=document != runtime_document(container.settings),
@@ -803,7 +838,7 @@ async def verify_integration(
     request: IntegrationVerificationRequest | None = None,
     container: ServiceContainer = Depends(get_container),
     catalog: IntegrationCatalog = Depends(get_catalog),
-    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> IntegrationVerificationResponse:
     """Send the declared health route once and record a 200.
 
@@ -883,7 +918,12 @@ async def verify_integration(
     )
     logger.info(
         "Integration endpoint verified",
-        extra={"provider_id": integration_id, "health_route": f"{method} {path}"},
+        extra={
+            **_actor(principal),
+            "provider_id": integration_id,
+            "base_url": base_url,
+            "health_route": f"{method} {path}",
+        },
     )
     return IntegrationVerificationResponse(
         definition_id=integration_id,
@@ -920,7 +960,7 @@ async def list_api_keys(
 async def create_api_key(
     request: ApiKeyCreateRequest,
     container: ServiceContainer = Depends(get_container),
-    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> ApiKeyCreateResponse:
     store = _require_api_keys(container)
     try:
@@ -929,7 +969,10 @@ async def create_api_key(
         # The schema rejects a blank name first; this keeps any other store rule
         # a client error instead of an unhandled 500.
         raise InvalidRequestError(str(error)) from error
-    logger.info("API key created", extra={"key_id": record.key_id})
+    logger.info(
+        "API key created",
+        extra={**_actor(principal), "target_key_id": record.key_id},
+    )
     return ApiKeyCreateResponse(**_key_view(record).model_dump(), token=token)
 
 
@@ -943,10 +986,13 @@ async def create_api_key(
 async def revoke_api_key(
     key_id: str,
     container: ServiceContainer = Depends(get_container),
-    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> Response:
     store = _require_api_keys(container)
     if not store.revoke(key_id):
         raise HTTPException(status_code=404, detail="API key not found or already revoked")
-    logger.info("API key revoked", extra={"key_id": key_id})
+    logger.info(
+        "API key revoked",
+        extra={**_actor(principal), "target_key_id": key_id},
+    )
     return Response(status_code=204)

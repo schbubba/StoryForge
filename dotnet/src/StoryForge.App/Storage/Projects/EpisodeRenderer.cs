@@ -266,7 +266,43 @@ public sealed class PythonEpisodeRenderer : IEpisodeRenderer
             }
         }
 
-        return OperatingSystem.IsWindows() ? "python" : "python3";
+        var executable = OperatingSystem.IsWindows() ? "python.exe" : "python3";
+        return ResolveOnPath(executable, Environment.GetEnvironmentVariable("PATH"))
+            ?? throw new EpisodeRenderException(
+                "No Python interpreter was found on PATH; install Python or configure "
+                + "an absolute interpreter path.");
+    }
+
+    /// <summary>
+    /// Finds one executable in an absolute PATH directory. Relative entries are
+    /// skipped: on Windows a bare name searches the current directory first, and
+    /// a project bundle can contain a planted python.exe.
+    /// </summary>
+    internal static string? ResolveOnPath(string executable, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(executable) || string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        foreach (var entry in path.Split(
+            System.IO.Path.PathSeparator,
+            StringSplitOptions.RemoveEmptyEntries))
+        {
+            var directory = entry.Trim().Trim('"');
+            if (!System.IO.Path.IsPathRooted(directory))
+            {
+                continue;
+            }
+
+            var candidate = System.IO.Path.Combine(directory, executable);
+            if (File.Exists(candidate))
+            {
+                return System.IO.Path.GetFullPath(candidate);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The directory that contains the <c>inference</c> package.</summary>

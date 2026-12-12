@@ -434,6 +434,48 @@ public sealed class EpisodeDraftingServiceTests
     }
 
     [Fact]
+    public async Task Stops_a_draft_at_the_character_limit()
+    {
+        var limit = new DraftingOptions().MaximumDraftCharactersFor(SampleData.Brief());
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta(new string('x', limit)),
+            SampleData.Delta("overflow"),
+            SampleData.Done());
+        var service = CreateService(client);
+        var received = new List<EpisodeDraftEvent>();
+
+        await Assert.ThrowsAsync<DraftLimitExceededException>(async () =>
+        {
+            await foreach (var draftEvent in service.DraftAsync(SampleData.Brief(), _plan))
+            {
+                received.Add(draftEvent);
+            }
+        });
+
+        Assert.Single(received.OfType<EpisodeDraftDelta>());
+        Assert.Empty(received.OfType<EpisodeDraftCompleted>());
+    }
+
+    [Fact]
+    public async Task A_draft_exactly_at_the_character_limit_completes()
+    {
+        var limit = new DraftingOptions().MaximumDraftCharactersFor(SampleData.Brief());
+        var text = new string('x', limit);
+        var client = new FakeInferenceClient(
+            SampleData.Metadata(),
+            SampleData.Delta(text),
+            SampleData.Done());
+        var service = CreateService(client);
+
+        var events = await CollectAsync(service.DraftAsync(SampleData.Brief(), _plan));
+
+        var draft = events.OfType<EpisodeDraftCompleted>().Single().Draft;
+        Assert.Equal(text, draft.Text);
+        Assert.Equal(limit, draft.MaxDraftCharacters);
+    }
+
+    [Fact]
     public void Rejects_a_temperature_outside_the_supported_range()
     {
         var client = new FakeInferenceClient();

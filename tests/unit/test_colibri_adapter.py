@@ -45,7 +45,7 @@ MODELS = {
 def _provider(
     handler,
     *,
-    base_url: str | None = "http://colibri.test",
+    base_url: str | None = "http://127.0.0.1:8000",
     **overrides: object,
 ) -> OpenAICompatibleProvider:
     """The shared adapter with Colibri's settings group and routes."""
@@ -192,7 +192,7 @@ async def test_health_reports_healthy_and_unhealthy_states():
 
 @pytest.mark.asyncio
 async def test_public_projection_omits_internal_health_and_provider_diagnostics():
-    internal_url = "http://colibri.internal:8000"
+    internal_url = "http://127.0.0.1:8000"
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/health":
@@ -340,7 +340,7 @@ async def test_provider_capabilities_follow_a_changed_model_set():
 
 
 @pytest.mark.asyncio
-async def test_failed_model_refresh_clears_stale_capabilities():
+async def test_failed_model_refresh_keeps_the_last_successful_capabilities():
     state = {"fail": False}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -354,13 +354,14 @@ async def test_failed_model_refresh_clears_stale_capabilities():
 
     provider = _provider(handler)
     await provider.discover_models()
-    assert Capability.TOOL_CALLING.value in provider.capabilities().values
+    before = provider.capabilities().values
+    assert Capability.TOOL_CALLING.value in before
 
     state["fail"] = True
     with pytest.raises(ProviderExecutionError):
         await provider.discover_models()
 
-    assert provider.capabilities().values == []
+    assert provider.capabilities().values == before
 
 
 @pytest.mark.asyncio

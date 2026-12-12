@@ -54,6 +54,9 @@ public sealed record EpisodeDraft
     /// <summary>Output budget sent with the request, when the brief implied one.</summary>
     public int? RequestedMaxTokens { get; init; }
 
+    /// <summary>Character limit applied while assembling this draft.</summary>
+    public int? MaxDraftCharacters { get; init; }
+
     /// <summary>Sampling temperature sent with the request, when configured.</summary>
     public double? Temperature { get; init; }
 

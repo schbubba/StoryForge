@@ -130,18 +130,14 @@ def _definition_defaults(
 ) -> _Defaults:
     """Defaults for a definition with no legacy settings group."""
     declared = definition.endpoint
-    if endpoint is None or declared is None:
-        # In-process definitions have no address and run on this machine.
-        base_url, locality = None, Locality.LOCAL
-    else:
-        base_url = endpoint
-        locality = Locality.LOCAL if declared.local else Locality.CLOUD
+    # An in-process definition has no address and runs on this machine.
+    base_url = None if endpoint is None or declared is None else endpoint
     return _Defaults(
         enabled=False,
         base_url=base_url,
         api_key=None,
         display_name=definition.name,
-        locality=locality,
+        locality=None,
     )
 
 
@@ -281,6 +277,37 @@ def resolve_provider_configs(
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
         endpoint = settings.integration_endpoints.get(definition.id)
+        base_url = choose_endpoint(
+            endpoint,
+            group.base_url if group else None,
+            defaults.base_url,
+        )
+        if (
+            base_url is not None
+            and definition.endpoint is not None
+            and definition.endpoint.local
+            and not is_loopback_host(urlsplit(base_url).hostname)
+        ):
+            raise ConfigurationError(
+                f"Integration '{definition.id}' declares a local endpoint but "
+                "resolves to a non-loopback address",
+                details={"definition": definition.id, "field": "endpoint.default"},
+            )
+        derived_locality = (
+            Locality.LOCAL
+            if base_url is None or is_loopback_host(urlsplit(base_url).hostname)
+            else Locality.CLOUD
+        )
+        if (
+            group is not None
+            and group.locality is Locality.LOCAL
+            and derived_locality is Locality.CLOUD
+        ):
+            raise ConfigurationError(
+                f"Integration '{definition.id}' declares locality local but "
+                "resolves to a remote endpoint",
+                details={"definition": definition.id, "field": "locality"},
+            )
         config = ProviderConfig(
             definition_id=definition.id,
             adapter=definition.adapter,
@@ -292,18 +319,11 @@ def resolve_provider_configs(
             )
             or defaults.display_name,
             enabled=effective_enabled(definition, settings),
-            base_url=choose_endpoint(
-                endpoint,
-                group.base_url if group else None,
-                defaults.base_url,
-            ),
+            base_url=base_url,
             api_key=_first(
                 override.api_key, group.api_key if group else None
             ),
-            locality=(
-                group.locality if group is not None else None
-            )
-            or defaults.locality,
+            locality=derived_locality,
             resolved=resolved,
         )
         _reject_versioned_endpoint(definition, config)

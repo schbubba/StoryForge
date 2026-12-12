@@ -33,7 +33,11 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, SecretStr
 
-from ..configuration.settings import ServiceSettings, is_credential_variable
+from ..configuration.settings import (
+    ServiceSettings,
+    is_credential_variable,
+    is_loopback_host,
+)
 from ..contracts.exceptions import ConfigurationError
 from ..storage.config import SECRET_PATHS
 from .definition import IntegrationDefinition
@@ -311,6 +315,11 @@ def _check_endpoint(endpoint: str, *, local: bool, definition_id: str) -> None:
         problem = "the resolved endpoint must be an absolute URL with a host"
     elif parsed.username is not None or parsed.password is not None:
         problem = "the resolved endpoint must not carry credentials"
+    elif local and not is_loopback_host(parsed.hostname):
+        problem = (
+            "the resolved endpoint must use a loopback host when "
+            "endpoint.local is true"
+        )
     elif parsed.scheme == "http" and not local:
         problem = (
             "the resolved endpoint must use https unless endpoint.local is true"

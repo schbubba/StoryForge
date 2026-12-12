@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING, Any
 from pydantic import Field, field_validator, model_validator
 
 from ..configuration.runtime import INFRASTRUCTURE_FIELDS, unknown_runtime_setting
-from ..configuration.settings import ColibriSettings, OpenAISettings, PricingSettings
+from ..configuration.settings import (
+    ColibriSettings,
+    OpenAISettings,
+    PricingSettings,
+    normalise_cors_origin,
+)
 from ..contracts.models import (
     HealthReport,
     HealthStatus,
@@ -84,6 +89,11 @@ class RuntimeConfig(InferenceBaseModel):
     colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
+
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def _cors_origins(cls, values: list[str]) -> list[str]:
+        return [normalise_cors_origin(value) for value in values]
 
     @model_validator(mode="before")
     @classmethod

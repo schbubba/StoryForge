@@ -54,6 +54,7 @@ public sealed partial class DraftStore
     };
 
     private readonly string _root;
+    private readonly int _maxDraftBytes;
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _recordLocks =
         new(StringComparer.Ordinal);
@@ -71,7 +72,14 @@ public sealed partial class DraftStore
             throw new ArgumentException("A drafts directory is required.", nameof(options));
         }
 
+        if (options.MaxDraftBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options), options.MaxDraftBytes, "MaxDraftBytes must be positive.");
+        }
+
         _root = Path.GetFullPath(options.Directory);
+        _maxDraftBytes = options.MaxDraftBytes;
         _clock = clock;
     }
 
@@ -331,6 +339,13 @@ public sealed partial class DraftStore
         {
             throw new ArgumentException(
                 "Episode artifacts require at least one scene.", nameof(artifacts));
+        }
+
+        var textBytes = Encoding.UTF8.GetByteCount(draft.Text);
+        if (textBytes > _maxDraftBytes)
+        {
+            throw new DraftLimitExceededException(
+                $"Draft text is {textBytes} bytes, above the {_maxDraftBytes}-byte store limit.");
         }
 
         var now = _clock.GetUtcNow();
@@ -1578,7 +1593,8 @@ public sealed partial class DraftStore
                         record.Draft.Backend,
                         record.Draft.Device),
             record.Draft.CreatedAt,
-            textFile),
+            textFile,
+            record.Draft.MaxDraftCharacters),
         record.Attempts.Count == 0
             ? null
             : record.Attempts.Select(attempt => new StoredAttemptDocument(
@@ -1722,7 +1738,8 @@ internal sealed record StoredDraftDocument(
     StoredTimingDocument? Timing,
     StoredEngineDocument? Engine,
     DateTimeOffset CreatedAt,
-    string TextFile);
+    string TextFile,
+    int? MaxDraftCharacters);
 
 internal sealed record StoredTimingDocument(double? DurationMs, double? FirstTokenMs);
 

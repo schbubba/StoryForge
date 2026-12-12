@@ -12,6 +12,7 @@ from inference.contracts.exceptions import (
     ProviderUnavailableError,
     ResourceExhaustedError,
 )
+from inference.providers.openai_compatible import client as openai_client
 from inference.providers.openai_compatible.client import (
     OpenAIHTTPClient,
     _parse_sse_line,
@@ -21,7 +22,7 @@ from tests.support import COLIBRI_ROUTES
 
 def _client(handler, **kwargs) -> OpenAIHTTPClient:
     return OpenAIHTTPClient(
-        base_url="http://colibri.test",
+        base_url="http://127.0.0.1:8000",
         chat_path=COLIBRI_ROUTES.chat,
         models_path=COLIBRI_ROUTES.models,
         health_path=COLIBRI_ROUTES.health,
@@ -166,6 +167,104 @@ async def test_malformed_sse_frame_is_a_protocol_error():
     try:
         with pytest.raises(ProviderProtocolError):
             _ = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_response_body_is_rejected(monkeypatch):
+    monkeypatch.setattr(openai_client, "MAX_RESPONSE_BODY_BYTES", 10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * 11)
+
+    client = _client(handler)
+    try:
+        with pytest.raises(ProviderProtocolError):
+            await client.list_models()
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_sse_line_is_rejected(monkeypatch):
+    monkeypatch.setattr(openai_client, "MAX_SSE_LINE_BYTES", 10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="data: 12345678901\n\n")
+
+    client = _client(handler)
+    try:
+        with pytest.raises(ProviderProtocolError):
+            _ = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_stream_is_rejected(monkeypatch):
+    monkeypatch.setattr(openai_client, "MAX_STREAM_BYTES", 10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="data: a\n\ndata: b\n\ndata: [DONE]\n\n")
+
+    client = _client(handler)
+    try:
+        with pytest.raises(ProviderProtocolError):
+            _ = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_model_entry_is_rejected(monkeypatch):
+    monkeypatch.setattr(openai_client, "MAX_MODEL_ENTRY_BYTES", 10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"object": "list", "data": [{"id": "one", "padding": "x" * 20}]},
+        )
+
+    client = _client(handler)
+    try:
+        with pytest.raises(ProviderProtocolError):
+            await client.list_models()
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_legal_body_below_the_limit_succeeds(monkeypatch):
+    monkeypatch.setattr(openai_client, "MAX_RESPONSE_BODY_BYTES", 1024)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"object": "list", "data": [{"id": "ok", "padding": "x" * 800}]},
+        )
+
+    client = _client(handler)
+    try:
+        assert (await client.list_models())[0]["id"] == "ok"
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_model_list_is_rejected(monkeypatch):
+    monkeypatch.setattr(openai_client, "MAX_MODEL_ENTRIES", 1)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"object": "list", "data": [{"id": "one"}, {"id": "two"}]},
+        )
+
+    client = _client(handler)
+    try:
+        with pytest.raises(ProviderProtocolError):
+            await client.list_models()
     finally:
         await client.aclose()
 

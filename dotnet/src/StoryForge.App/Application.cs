@@ -404,9 +404,13 @@ public static class Application
     public static async Task<int> RunAsync(
         string[] args,
         TextWriter? standardOutput = null,
-        TextWriter? standardError = null)
+        TextWriter? standardError = null,
+        bool? standardOutputIsTerminal = null)
     {
-        var output = standardOutput ?? Console.Out;
+        var output = CreateOutputWriter(
+            standardOutput ?? Console.Out,
+            standardOutputIsTerminal
+                ?? (standardOutput is null && !Console.IsOutputRedirected));
         // Diagnostics quote record fields and engine messages, so everything
         // written here is sanitized before it reaches the terminal.
         var error = new SanitizingTextWriter(standardError ?? Console.Error);
@@ -1002,11 +1006,28 @@ public static class Application
         }
     }
 
+    /// <summary>
+    /// Wraps stdout only when it is a terminal. A pipe or file must keep the
+    /// exact generated text, while a terminal must not receive escape sequences.
+    /// </summary>
+    internal static TextWriter CreateOutputWriter(TextWriter raw, bool isTerminal)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        return isTerminal ? new SanitizingTextWriter(raw) : raw;
+    }
+
+    internal static HostApplicationBuilderSettings HostSettings() => new()
+    {
+        // The working directory is not a trusted configuration source: a project
+        // bundle can contain appsettings.json and redirect the inference endpoint.
+        ContentRootPath = AppContext.BaseDirectory,
+    };
+
     private static IHost CreateHost(string? draftsPath, string? projectsPath)
     {
         // Deliberately no args: the command line describes this tool, not
         // host configuration, and would otherwise be parsed as settings.
-        var builder = Host.CreateApplicationBuilder();
+        var builder = Host.CreateApplicationBuilder(HostSettings());
         builder.Logging.ClearProviders();
         builder.Logging.AddConsole(options =>
             options.LogToStandardErrorThreshold = LogLevel.Trace);

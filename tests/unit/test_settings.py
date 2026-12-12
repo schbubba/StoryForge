@@ -130,6 +130,17 @@ def test_colibri_base_url_must_be_http():
         ColibriSettings(_env_file=None, base_url="colibri:8000")
 
 
+def test_colibri_base_url_must_not_be_remote_http_or_carry_userinfo():
+    with pytest.raises(ValidationError):
+        ColibriSettings(_env_file=None, base_url="http://192.168.1.5:8000")
+    with pytest.raises(ValidationError):
+        ColibriSettings(_env_file=None, base_url="http://user:pw@10.0.0.5")
+    assert (
+        ColibriSettings(_env_file=None, base_url="http://127.0.0.1:8000").base_url
+        == "http://127.0.0.1:8000"
+    )
+
+
 def test_openai_reads_only_its_key_from_the_environment(monkeypatch):
     settings = OpenAISettings(
         _env_file=None,

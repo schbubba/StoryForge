@@ -706,6 +706,13 @@ def test_a_local_endpoint_may_use_http() -> None:
     assert _load(document).definition.endpoint.local is True
 
 
+def test_a_local_endpoint_must_use_a_loopback_host() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["endpoint"] = {"default": "http://example.com", "local": True}
+
+    _rejects(document, "endpoint.default", "loopback")
+
+
 # -- catalog ---------------------------------------------------------------
 
 

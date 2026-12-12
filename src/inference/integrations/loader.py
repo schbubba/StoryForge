@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from ..configuration.settings import is_credential_variable
+from ..configuration.settings import is_credential_variable, is_loopback_host
 from ..contracts.media import SUPPORTED_MEDIA_TYPES
 from ..storage.config import SECRET_PATHS
 from .definition import SCHEMA_VERSION, IntegrationDefinition
@@ -1032,6 +1032,12 @@ def _check_endpoint(definition: IntegrationDefinition, source: str) -> None:
     if not parsed.hostname:
         raise IntegrationLoadError(
             source, "endpoint.default", "the endpoint must be an absolute URL with a host"
+        )
+    if definition.endpoint.local and not is_loopback_host(parsed.hostname):
+        raise IntegrationLoadError(
+            source,
+            "endpoint.default",
+            "a local endpoint must use a literal loopback host",
         )
     _check_placeholders(endpoint, "endpoint.default", _declared_names(definition), source)
 

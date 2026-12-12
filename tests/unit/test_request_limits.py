@@ -1,6 +1,9 @@
 import httpx
 import pytest
+from pydantic import ValidationError
 
+from inference.api.schemas import RuntimeConfig
+from inference.configuration.settings import ServiceSettings
 from inference.contracts.models import (
     MAX_IDENTIFIER_CHARS,
     MAX_MESSAGE_CHARS,
@@ -9,7 +12,7 @@ from inference.contracts.models import (
 from inference.main import create_app
 from inference.services.container import build_container
 from tests.mocks.providers import MockProvider
-from tests.support import make_client, make_settings
+from tests.support import make_app, make_client, make_settings
 
 
 def _message(content: str = "hi") -> dict:
@@ -27,6 +30,49 @@ def test_oversized_body_is_rejected_before_parsing():
     assert body["error"]["code"] == "request_too_large"
     assert body["error"]["details"]["max_bytes"] == 1024
     assert body["contract_version"]
+
+
+def test_oversized_body_carries_cors_headers():
+    with make_client(
+        [MockProvider()],
+        max_request_bytes=1024,
+        cors_allowed_origins=["https://app.test"],
+    ) as client:
+        response = client.post(
+            "/v1/inference",
+            json={"messages": [_message("x" * 4000)]},
+            headers={"Origin": "https://app.test"},
+        )
+
+    assert response.status_code == 413
+    assert response.headers["access-control-allow-origin"] == "https://app.test"
+
+
+@pytest.mark.asyncio
+async def test_loopback_refusal_carries_cors_headers():
+    app = make_app([MockProvider()], cors_allowed_origins=["https://app.test"])
+    transport = httpx.ASGITransport(app=app, client=("203.0.113.5", 4321))
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/v1/health", headers={"Origin": "https://app.test"}
+        )
+
+    assert response.status_code == 403
+    assert response.headers["access-control-allow-origin"] == "https://app.test"
+
+
+def test_cors_origins_reject_wildcards_and_normalise_origins():
+    with pytest.raises(ValidationError):
+        ServiceSettings(_env_file=None, cors_allowed_origins=["*"])
+    with pytest.raises(ValidationError):
+        RuntimeConfig(cors_allowed_origins=["*"])
+    settings = ServiceSettings(
+        _env_file=None, cors_allowed_origins=["HTTPS://App.Test/"]
+    )
+    assert settings.cors_allowed_origins == ["https://app.test"]
 
 
 def test_body_within_the_limit_is_accepted():
@@ -127,7 +173,15 @@ def test_request_id_and_trace_id_are_bounded():
             "/v1/inference",
             json={"messages": [_message()], "extensions": {"trace_id": too_long}},
         )
+        forged_trace = client.post(
+            "/v1/inference",
+            json={
+                "messages": [_message()],
+                "extensions": {"trace_id": "ok\n2026-01-01 ERROR forged"},
+            },
+        )
 
     assert long_id.status_code == 422
     assert bad_chars.status_code == 422
     assert long_trace.status_code == 422
+    assert forged_trace.status_code == 422

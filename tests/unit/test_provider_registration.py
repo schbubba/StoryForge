@@ -794,6 +794,42 @@ def test_a_required_base_url_is_supplied_by_a_definition_with_a_group(
     assert config.locality is Locality.CLOUD
 
 
+def test_a_local_definition_cannot_be_overridden_to_a_remote_endpoint(
+    tmp_path: Path,
+) -> None:
+    document = _definition("probe", endpoint="http://127.0.0.1:1234/v1", local=True)
+    catalog = _catalog(tmp_path, document)
+
+    with pytest.raises(ConfigurationError, match="non-loopback"):
+        resolve_provider_configs(
+            ServiceSettings(
+                _env_file=None,
+                integration_endpoints={"probe": "https://remote.example/v1"},
+            ),
+            catalog,
+            environ={},
+        )
+
+
+def test_a_local_locality_cannot_describe_a_remote_endpoint(tmp_path: Path) -> None:
+    document = _definition(
+        "colibri", endpoint="https://remote.example/v1", local=False
+    )
+    document["legacySettings"] = "colibri"
+    catalog = _catalog(tmp_path, document)
+    settings = ServiceSettings(
+        _env_file=None,
+        colibri=ColibriSettings(
+            _env_file=None,
+            base_url="https://remote.example/v1",
+            locality=Locality.LOCAL,
+        ),
+    )
+
+    with pytest.raises(ConfigurationError, match="locality local"):
+        resolve_provider_configs(settings, catalog, environ={})
+
+
 def test_a_definition_endpoint_wins_for_a_legacy_group(tmp_path: Path) -> None:
     document = _definition("colibri", endpoint="http://127.0.0.1:9999")
     document["name"] = "Colibri definition"
