@@ -1,9 +1,9 @@
 using StoryForge.App;
 using StoryForge.App.Storage;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Jobs;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Jobs;
+using StoryForge.ShortDrama.Qa;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

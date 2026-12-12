@@ -1,5 +1,5 @@
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.App.Storage;
 

@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using StoryForge.App;
 using StoryForge.App.Storage.Projects;
-using StoryForge.Core.Projects;
+using StoryForge.ShortDrama.Projects;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

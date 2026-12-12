@@ -1,5 +1,5 @@
 using InferencePlatform.Contracts.Models;
-using StoryForge.Core.Drafts;
+using StoryForge.ShortDrama.Drafts;
 
 namespace StoryForge.App;
 

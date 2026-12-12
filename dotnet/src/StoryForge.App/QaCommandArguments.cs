@@ -1,4 +1,4 @@
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Qa;
 
 using InferencePlatform.Contracts.Models;
 

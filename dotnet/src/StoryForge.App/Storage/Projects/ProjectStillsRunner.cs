@@ -2,7 +2,8 @@ using System.Globalization;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Shots;
+using StoryForge.ShortDrama.Shots;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage.Projects;
 

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "inferenceplatform.contracts": {
+        "type": "Project"
+      },
+      "storyforge.core": {
+        "type": "Project"
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 using System.Globalization;
-using StoryForge.Core.Context;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Context;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.Tests.TestDoubles;
 

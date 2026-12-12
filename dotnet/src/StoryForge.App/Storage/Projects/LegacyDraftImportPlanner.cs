@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using StoryForge.Core.Drafts;
+using StoryForge.ShortDrama.Drafts;
 
 namespace StoryForge.App.Storage.Projects;
 

@@ -1,5 +1,5 @@
 using System.Text;
-using StoryForge.Core.Tools;
+using StoryForge.ShortDrama.Tools;
 
 namespace StoryForge.Tests;
 

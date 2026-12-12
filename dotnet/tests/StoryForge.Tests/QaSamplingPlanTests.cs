@@ -1,4 +1,4 @@
-using StoryForge.Core.Jobs;
+using StoryForge.ShortDrama.Jobs;
 
 namespace StoryForge.Tests;
 

@@ -2,8 +2,8 @@ using System.Collections.Concurrent;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Revisions;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Revisions;
 
 namespace StoryForge.App;
 

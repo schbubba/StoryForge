@@ -1,10 +1,10 @@
 namespace StoryForge.Core.Common;
 
 /// <summary>Trimming and length rules shared by the brief value types.</summary>
-internal static class TextValue
+public static class TextValue
 {
     /// <summary>Trims a required field and rejects a blank or over-long value.</summary>
-    internal static string Required(string? value, string parameter, string name, int maxLength)
+    public static string Required(string? value, string parameter, string name, int maxLength)
     {
         var trimmed = value?.Trim();
         if (string.IsNullOrEmpty(trimmed))
@@ -23,7 +23,7 @@ internal static class TextValue
     }
 
     /// <summary>Trims an optional field; blank becomes <see langword="null"/>.</summary>
-    internal static string? Optional(string? value, string parameter, string name, int maxLength)
+    public static string? Optional(string? value, string parameter, string name, int maxLength)
     {
         var trimmed = value?.Trim();
         if (string.IsNullOrEmpty(trimmed))

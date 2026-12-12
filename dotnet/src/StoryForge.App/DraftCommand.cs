@@ -4,10 +4,10 @@ using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Context;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Tools;
+using StoryForge.ShortDrama.Context;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Tools;
 
 namespace StoryForge.App;
 

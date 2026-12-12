@@ -6,9 +6,10 @@ using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.App.Web;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Qa;
 using StoryForge.Tests.TestDoubles;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.Tests;
 

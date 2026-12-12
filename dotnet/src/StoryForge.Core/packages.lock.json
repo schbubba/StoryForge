@@ -1,10 +1,6 @@
 {
   "version": 1,
   "dependencies": {
-    "net8.0": {
-      "inferenceplatform.contracts": {
-        "type": "Project"
-      }
-    }
+    "net8.0": {}
   }
 }

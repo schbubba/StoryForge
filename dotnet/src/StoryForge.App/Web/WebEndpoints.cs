@@ -4,8 +4,9 @@ using Microsoft.AspNetCore.Http;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Jobs;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Jobs;
+using StoryForge.ShortDrama.Qa;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Web;
 

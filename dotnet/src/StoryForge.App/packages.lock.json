@@ -468,9 +468,13 @@
         "type": "Project"
       },
       "storyforge.core": {
+        "type": "Project"
+      },
+      "storyforge.shortdrama": {
         "type": "Project",
         "dependencies": {
-          "InferencePlatform.Contracts": "[1.0.0, )"
+          "InferencePlatform.Contracts": "[1.0.0, )",
+          "StoryForge.Core": "[1.0.0, )"
         }
       }
     }

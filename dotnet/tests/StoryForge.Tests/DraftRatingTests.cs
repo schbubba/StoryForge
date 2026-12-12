@@ -1,4 +1,4 @@
-using StoryForge.Core.Drafts;
+using StoryForge.ShortDrama.Drafts;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

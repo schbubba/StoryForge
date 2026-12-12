@@ -1,4 +1,4 @@
-using StoryForge.Core.Sfx;
+using StoryForge.ShortDrama.Sfx;
 
 namespace StoryForge.App;
 

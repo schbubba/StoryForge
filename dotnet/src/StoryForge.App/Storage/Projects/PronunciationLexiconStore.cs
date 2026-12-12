@@ -1,5 +1,5 @@
 using System.Text.Json;
-using StoryForge.Core.Voice;
+using StoryForge.ShortDrama.Voice;
 
 namespace StoryForge.App.Storage.Projects;
 

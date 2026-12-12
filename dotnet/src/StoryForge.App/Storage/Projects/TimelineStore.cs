@@ -1,5 +1,5 @@
 using System.Text;
-using StoryForge.Core.Timeline;
+using StoryForge.ShortDrama.Timeline;
 
 namespace StoryForge.App.Storage.Projects;
 

@@ -16,7 +16,8 @@ dotnet/
         InferencePlatform.Contracts/ # IInferenceServiceClient, records, enums, errors
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
-        StoryForge.Core/             # episode brief, prompt builder, drafting service
+        StoryForge.Core/             # artifact graph, diff and shared text validation
+        StoryForge.ShortDrama/       # episode brief, prompt builder, drafting, QA, media, timelines
         StoryForge.App/              # console host: draft, episode and media commands, jobs, batches, QA, projects
     tests/
         InferencePlatform.Client.Tests/          # mock HTTP + SSE, no network
@@ -29,6 +30,35 @@ dotnet/
 `InferencePlatform.Contracts` has no dependency on generated code or on HTTP, so future
 Managers depend on the interface and records only. Generated models stay inside
 `InferencePlatform.Client`.
+
+## Project boundary
+
+`StoryForge.Core` is the reusable platform layer. It owns the artifact lineage graph,
+the deterministic artifact diff, artifact type-name validation and shared identifier
+and text helpers. It has no dependency on short-drama rules.
+
+`StoryForge.ShortDrama` owns the short-drama domain: episodes, scenes, outlines,
+planning, drafting, repair, story bibles, characters, locations, canon, continuity and
+QA rules, shots, timelines, voice, music, sound effects, exports, production tools and
+the short-drama artifact families and type names.
+
+The dependency direction is:
+
+```text
+StoryForge.App        -> StoryForge.ShortDrama -> StoryForge.Core
+StoryForge.App        -> StoryForge.Core
+StoryForge.App        -> InferencePlatform.Contracts
+StoryForge.ShortDrama -> InferencePlatform.Contracts
+```
+
+`StoryForge.Core` does not reference `StoryForge.ShortDrama`. A test enforces this
+direction and the ownership of representative platform and domain types.
+
+One classification remains open: the graph's optional `EpisodeId` scope and the
+`EpisodeId` field on `ArtifactFamilySummary` name a short-drama concept inside the
+platform graph. They stay unchanged for now because renaming them would change the
+stored column and public reads. A later platform decision should replace that field
+with a generic scope identifier.
 
 Target framework: `net8.0`. The workspace pins SDK `8.0.100` with `latestFeature`
 roll-forward; .NET 10 SDKs can build the solution but are not the baseline.
@@ -190,9 +220,9 @@ CI runs all four offline suites; only the live suite needs `INFERENCE_SERVICE_UR
 
 `StoryForge.App` is a thin console host for the first application use case: turn an
 episode brief into an outline and scene beats, then draft the episode from them,
-streamed from the inference service. `StoryForge.Core` holds the brief, the prompt
-builders, the planning and drafting services, the lint and the record shape; the host
-writes each run to disk. Flat drafts remain supported, while
+streamed from the inference service. `StoryForge.ShortDrama` holds the brief, the
+prompt builders, the planning and drafting services, the lint and the record shape;
+the host writes each run to disk. Flat drafts remain supported, while
 `--project` links a run to a project and optional episode in its SQLite database.
 
 ```bash
@@ -771,7 +801,7 @@ StoryForge.App tool run --project <slug> --artifact <artifact-id> --version <n>
     [--tool <id>] [--projects <dir>]
 ```
 
-Tools are an explicit, compile-time set in `StoryForge.Core/Tools`; there is no
+Tools are an explicit, compile-time set in `StoryForge.ShortDrama/Tools`; there is no
 plugin discovery or loading from disk. `tool list` prints each tool's id, version
 and declared capabilities. `tool run` reads one exact graph artifact, runs the
 selected tool, writes a JSON result under the project's `tools/` directory and

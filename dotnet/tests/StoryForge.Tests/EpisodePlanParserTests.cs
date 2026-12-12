@@ -1,4 +1,4 @@
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.Tests;
 

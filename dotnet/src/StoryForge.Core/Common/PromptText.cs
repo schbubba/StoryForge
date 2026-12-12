@@ -11,7 +11,7 @@ namespace StoryForge.Core.Common;
 /// never produced, so a renderer that puts a value on a labelled line sends it
 /// through <see cref="Inline"/> first.
 /// </remarks>
-internal static class PromptText
+public static class PromptText
 {
     private static readonly Regex InlinePattern = new(
         @"(?:[\u0000-\u001F\u007F-\u009F]|[^\S ])+",
@@ -21,6 +21,6 @@ internal static class PromptText
     /// Renders one stored value on a single line, with runs of control or
     /// non-space whitespace replaced by one space.
     /// </summary>
-    internal static string Inline(string value) =>
+    public static string Inline(string value) =>
         InlinePattern.Replace(value, " ").Trim();
 }

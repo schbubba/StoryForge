@@ -1,6 +1,6 @@
 using StoryForge.App;
 using StoryForge.App.Storage.Projects;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Story;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

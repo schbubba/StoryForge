@@ -2,7 +2,8 @@ using System.Security.Cryptography;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Sfx;
+using StoryForge.ShortDrama.Sfx;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage.Projects;
 

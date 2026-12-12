@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Qa;
 
 namespace StoryForge.App.Storage;
 

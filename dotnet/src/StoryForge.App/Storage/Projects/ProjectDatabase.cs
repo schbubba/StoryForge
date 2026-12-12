@@ -2,8 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Projects;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Projects;
+using StoryForge.ShortDrama.Story;
 
 namespace StoryForge.App.Storage.Projects;
 

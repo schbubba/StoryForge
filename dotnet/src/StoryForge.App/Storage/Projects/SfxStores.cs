@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Sfx;
+using StoryForge.ShortDrama.Sfx;
 
 namespace StoryForge.App.Storage.Projects;
 

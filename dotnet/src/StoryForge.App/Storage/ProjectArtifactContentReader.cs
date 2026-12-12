@@ -1,9 +1,10 @@
 using System.Text;
 using System.Text.Json;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Qa;
 using StoryForge.App.Storage.Projects;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage;
 

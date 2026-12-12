@@ -1,7 +1,8 @@
 using System.Globalization;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Shots;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Shots;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage.Projects;
 

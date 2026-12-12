@@ -1,8 +1,8 @@
 using System.Collections;
 using System.Text.Json;
 using StoryForge.App.Storage;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

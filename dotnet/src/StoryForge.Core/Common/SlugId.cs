@@ -3,16 +3,16 @@ using System.Text.RegularExpressions;
 namespace StoryForge.Core.Common;
 
 /// <summary>Validation shared by project and hierarchy identifiers.</summary>
-internal static class SlugId
+public static class SlugId
 {
-    internal const int MaxLength = 64;
+    public const int MaxLength = 64;
 
     private static readonly Regex Pattern = new(
         "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$",
         RegexOptions.CultureInvariant);
 
     /// <summary>Validates and trims a required lowercase slug.</summary>
-    internal static string Validate(string id, string parameter, string name)
+    public static string Validate(string id, string parameter, string name)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
@@ -39,7 +39,7 @@ internal static class SlugId
     }
 
     /// <summary>Validates and trims an optional lowercase slug.</summary>
-    internal static string? Optional(string? id, string parameter, string name)
+    public static string? Optional(string? id, string parameter, string name)
     {
         var trimmed = id?.Trim();
         return string.IsNullOrEmpty(trimmed)

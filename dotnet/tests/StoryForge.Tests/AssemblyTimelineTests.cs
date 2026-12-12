@@ -1,8 +1,8 @@
 using System.Globalization;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Music;
-using StoryForge.Core.Shots;
-using StoryForge.Core.Timeline;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Music;
+using StoryForge.ShortDrama.Shots;
+using StoryForge.ShortDrama.Timeline;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

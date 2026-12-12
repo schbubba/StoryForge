@@ -1,7 +1,7 @@
-using StoryForge.Core.Context;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Projects;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Context;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Projects;
+using StoryForge.ShortDrama.Story;
 
 namespace StoryForge.Tests.TestDoubles;
 

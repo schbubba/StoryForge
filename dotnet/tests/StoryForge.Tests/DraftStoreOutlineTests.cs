@@ -2,8 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.App.Storage;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 using StoryForge.Tests.TestDoubles;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.Tests;
 

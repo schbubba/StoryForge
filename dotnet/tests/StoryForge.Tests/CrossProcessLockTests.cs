@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StoryForge.App.Storage;
-using StoryForge.Core.Jobs;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Jobs;
+using StoryForge.ShortDrama.Qa;
 
 namespace StoryForge.Tests;
 

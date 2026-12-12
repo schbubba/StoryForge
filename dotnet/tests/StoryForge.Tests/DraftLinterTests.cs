@@ -1,6 +1,6 @@
 using InferencePlatform.Contracts.Models;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

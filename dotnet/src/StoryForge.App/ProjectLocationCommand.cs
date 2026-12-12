@@ -1,6 +1,6 @@
 using System.Globalization;
 using StoryForge.App.Storage.Projects;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Story;
 
 namespace StoryForge.App;
 

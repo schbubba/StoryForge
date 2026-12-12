@@ -9,7 +9,7 @@ the M8 label. No model, image, voice or video provider is required.
 
 ### Tool contract (#66)
 
-`StoryForge.Core/Tools` defines the smallest contract that the first two real tools
+`StoryForge.ShortDrama/Tools` defines the smallest contract that the first two real tools
 need:
 
 - a tool descriptor with a stable id, version, description and declared capabilities;
