@@ -234,6 +234,34 @@ async def test_discovery_maps_the_model_list_and_its_contract():
 
 
 @pytest.mark.asyncio
+async def test_a_failed_refresh_keeps_the_previous_capabilities():
+    failing = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            if failing:
+                return httpx.Response(
+                    503, json={"error": {"message": "engine restarting"}}
+                )
+            return httpx.Response(
+                200,
+                json={"object": "list", "data": [{"id": "gpt-4.1"}]},
+            )
+        return _router(request)
+
+    provider = _provider(handler)
+    await provider.discover_models()
+    before = provider.capabilities().values
+    assert Capability.CHAT.value in before
+
+    failing = True
+    with pytest.raises(ProviderUnavailableError):
+        await provider.discover_models()
+
+    assert provider.capabilities().values == before
+
+
+@pytest.mark.asyncio
 async def test_provider_capabilities_follow_a_changed_model_set():
     served = {"models": [{"id": "gpt-4.1"}]}
 

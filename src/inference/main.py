@@ -65,20 +65,36 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 def _require_authenticated_bind(settings: ServiceSettings) -> None:
-    """Refuse a network bind without authentication.
+    """Refuse an unsafe network bind.
 
-    The bind address is environment-only configuration, so this runs at startup
-    rather than per request.
+    A non-loopback bind needs authentication, and the bearer token needs TLS in
+    transit. TLS may terminate here or at a named proxy. The bind address is
+    environment-only configuration, so this runs at startup, not per request.
     """
-    if _is_loopback_bind(settings.host) or settings.auth_enabled:
+    if _is_loopback_bind(settings.host):
+        return
+    if not settings.auth_enabled:
+        raise ConfigurationError(
+            f"Binding to {settings.host} is a network service and requires "
+            "authentication. Set INFERENCE_AUTH_ENABLED=true with an "
+            "INFERENCE_AUTH_BOOTSTRAP_TOKEN, or bind to 127.0.0.1.",
+            details={
+                "setting": "host",
+                "environment_variable": "INFERENCE_AUTH_ENABLED",
+            },
+        )
+    if settings.tls_certfile is not None and settings.tls_keyfile is not None:
+        return
+    if settings.trust_proxy_tls:
         return
     raise ConfigurationError(
-        f"Binding to {settings.host} is a network service and requires "
-        "authentication. Set INFERENCE_AUTH_ENABLED=true with an "
-        "INFERENCE_AUTH_BOOTSTRAP_TOKEN, or bind to 127.0.0.1.",
+        f"Binding to {settings.host} sends bearer keys and prompts in clear "
+        "text without TLS. Set INFERENCE_TLS_CERTFILE and "
+        "INFERENCE_TLS_KEYFILE, set INFERENCE_TRUST_PROXY_TLS=true for a "
+        "TLS-terminating proxy, or bind to 127.0.0.1.",
         details={
             "setting": "host",
-            "environment_variable": "INFERENCE_AUTH_ENABLED",
+            "environment_variable": "INFERENCE_TLS_CERTFILE",
         },
     )
 
@@ -372,13 +388,6 @@ def create_app(
     app.openapi_version = "3.1.0"
     app.state.settings = settings
 
-    # The allow-list is read per request so the database-backed value loaded in
-    # the lifespan applies without rebuilding the middleware stack.
-    app.add_middleware(
-        RuntimeCORSMiddleware,
-        settings_provider=lambda: getattr(app.state, "settings", settings),
-    )
-
     # Bounds the body before it can be parsed or handed to a provider.
     app.add_middleware(
         BodySizeLimitMiddleware,
@@ -452,6 +461,13 @@ def create_app(
         # Routes may adopt a body-supplied id; echo whatever ended up authoritative.
         response.headers["x-request-id"] = getattr(request.state, "request_id", request_id)
         return response
+
+    # Add CORS last so it is outermost. The body-limit 413 and loopback 403 then
+    # carry the headers a browser needs to read those error envelopes.
+    app.add_middleware(
+        RuntimeCORSMiddleware,
+        settings_provider=lambda: getattr(app.state, "settings", settings),
+    )
 
     @app.exception_handler(InferenceError)
     async def inference_error_handler(_: Request, exc: InferenceError) -> JSONResponse:
@@ -545,6 +561,8 @@ def main() -> None:  # pragma: no cover - process entrypoint
         host=settings.host,
         port=settings.port,
         log_level=uvicorn_log_level(settings.log_level),
+        ssl_certfile=str(settings.tls_certfile) if settings.tls_certfile else None,
+        ssl_keyfile=str(settings.tls_keyfile) if settings.tls_keyfile else None,
     )
 
 

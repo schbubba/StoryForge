@@ -10,6 +10,7 @@ change makes an older pass stop matching.
 from __future__ import annotations
 
 import json
+import logging
 import socket
 import threading
 from collections.abc import Iterator
@@ -155,6 +156,29 @@ def test_a_200_on_the_declared_health_route_is_recorded(tmp_path):
     assert seen == ["/v1/models"]
     record = verifications.get("lmstudio")
     assert record is not None and record.base_url == base_url
+
+
+def test_verification_logs_the_acting_key_and_endpoint(tmp_path, caplog):
+    client, token, _, _ = _client(tmp_path)
+    caplog.set_level(logging.INFO, logger="inference.api.routes")
+
+    with _stub_endpoint(200) as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 200
+    record = next(
+        item
+        for item in caplog.records
+        if item.getMessage() == "Integration endpoint verified"
+    )
+    assert record.actor_name == "admin"
+    assert record.actor_key_id
+    assert record.base_url == base_url
 
 
 def test_an_anthropic_test_sends_its_key_header(tmp_path, monkeypatch):

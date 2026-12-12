@@ -25,6 +25,15 @@ public sealed record DraftingOptions
     /// </summary>
     public const int PlanOutlineTokens = 512;
 
+    /// <summary>Characters allowed above the brief's target, as a safety margin.</summary>
+    public const int DraftCharacterMargin = 10_000;
+
+    /// <summary>Upper bound for one draft, even when the brief asks for a huge one.</summary>
+    public const int MaximumDraftCharacters = 2_000_000;
+
+    /// <summary>Limit used when the brief does not ask for a length.</summary>
+    public const int DefaultDraftCharacters = 200_000;
+
     public double TokensPerWord { get; set; } = DefaultTokensPerWord;
 
     /// <summary>Sampling temperature, or <see langword="null"/> for the provider default.</summary>
@@ -72,6 +81,28 @@ public sealed record DraftingOptions
     }
 
     /// <summary>
+    /// The largest assembled draft allowed for this brief. It is derived from
+    /// the requested word count plus a margin, so an unbounded stream fails
+    /// before it can exhaust memory or fill the record directory.
+    /// </summary>
+    public int MaximumDraftCharactersFor(EpisodeBrief brief)
+    {
+        ArgumentNullException.ThrowIfNull(brief);
+        var words = brief.Length?.WordsAt(EpisodeLength.DefaultWordsPerMinute);
+        return words is null ? DefaultDraftCharacters : BoundCharacters(words.Value);
+    }
+
+    /// <summary>The same bound for one scene, based on its planned word target.</summary>
+    public int MaximumSceneDraftCharacters(int? targetWords) =>
+        targetWords is null ? DefaultDraftCharacters : BoundCharacters(targetWords.Value);
+
+    private static int BoundCharacters(int words)
+    {
+        var characters = (long)Math.Max(0, words) * 8 + DraftCharacterMargin;
+        return (int)Math.Min(MaximumDraftCharacters, Math.Max(DraftCharacterMargin, characters));
+    }
+
+    /// <summary>
     /// The output budget for one scene, based on its planned word target. Returns
     /// null when the scene has no target, leaving the service default in place.
     /// </summary>
@@ -101,5 +132,13 @@ public sealed record DraftingOptions
 
         var tokens = (long)draftTokens + PlanOutlineTokens;
         return tokens >= int.MaxValue ? int.MaxValue : (int)tokens;
+    }
+}
+
+/// <summary>A streamed draft grew past the bound derived from the brief.</summary>
+public sealed class DraftLimitExceededException : IOException
+{
+    public DraftLimitExceededException(string message) : base(message)
+    {
     }
 }

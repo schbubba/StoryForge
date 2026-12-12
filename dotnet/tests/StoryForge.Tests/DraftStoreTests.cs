@@ -97,6 +97,66 @@ public sealed class DraftStoreTests
     }
 
     [Fact]
+    public async Task Records_the_draft_character_limit_in_provenance()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief) with { MaxDraftCharacters = 12345 };
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root },
+                new FixedTimeProvider(SampleData.Now));
+
+            var stored = await store.SaveAsync(
+                brief,
+                draft,
+                new DraftLinter().Lint(brief, draft),
+                EpisodePromptBuilder.Version);
+
+            using var document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(stored.RecordPath));
+            Assert.Equal(
+                12345,
+                document.RootElement
+                    .GetProperty("draft")
+                    .GetProperty("maxDraftCharacters")
+                    .GetInt32());
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_a_draft_above_the_store_size_limit()
+    {
+        var root = NewRoot();
+        try
+        {
+            var brief = SampleData.Brief(length: new EpisodeLength());
+            var draft = SampleData.Draft(brief) with { Text = new string('x', 100) };
+            var store = new DraftStore(
+                new DraftStoreOptions { Directory = root, MaxDraftBytes = 10 },
+                new FixedTimeProvider(SampleData.Now));
+
+            await Assert.ThrowsAsync<DraftLimitExceededException>(() =>
+                store.SaveAsync(
+                    brief,
+                    draft,
+                    new DraftLinter().Lint(brief, draft),
+                    EpisodePromptBuilder.Version));
+
+            Assert.False(Directory.Exists(root));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Writes_a_manifest_and_reads_planned_artifacts()
     {
         var root = NewRoot();

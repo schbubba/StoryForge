@@ -96,8 +96,7 @@ The rules above are the intended model. These points differ in the current imple
 2. **A pass checks the HTTP status only.** The verification route treats HTTP 200 as success and does not validate the response body. Per-model capability checks validate responses separately.
 3. **Startup is not gated.** A stored document that enabled a provider before this rule, or one edited outside the admin API, starts without a pass. The gate is on `PUT /v1/admin/config`.
 4. **There is no provider configuration screen.** The endpoint field, the Test connection action and the gated Enable control are served by the admin API and the generated client, but no application screen uses them yet.
-5. **The `colibri` group accepts a remote HTTP base URL.** Its validator checks only the `http://` or `https://` prefix, so `http://192.168.1.5:8000` is accepted for a host that is not loopback. The `openai` group and `integration_endpoints` do reject it.
-6. **A changed health route clears a pass but does not stop a running provider.** An enabled provider keeps running after its definition's health path changes; the old pass stops matching and is cleared on the next successful `PUT`. Only an endpoint move or an explicit `providers.<id>: true` is refused while the provider is enabled.
+5. **A changed health route clears a pass but does not stop a running provider.** An enabled provider keeps running after its definition's health path changes; the old pass stops matching and is cleared on the next successful `PUT`. Only an endpoint move or an explicit `providers.<id>: true` is refused while the provider is enabled.
 
 ## 9. Related documents
 

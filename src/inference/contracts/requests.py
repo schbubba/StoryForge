@@ -92,7 +92,10 @@ class RequestExtensions(InferenceBaseModel):
     #: Correlates this request's logs and is echoed in non-streaming response
     #: metadata.
     trace_id: str | None = Field(
-        default=None, min_length=1, max_length=MAX_IDENTIFIER_CHARS
+        default=None,
+        min_length=1,
+        max_length=MAX_IDENTIFIER_CHARS,
+        pattern=r"^[A-Za-z0-9._:-]{1,128}$",
     )
 
 

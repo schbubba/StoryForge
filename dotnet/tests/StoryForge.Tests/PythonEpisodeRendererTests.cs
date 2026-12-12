@@ -17,6 +17,36 @@ namespace StoryForge.Tests;
 public sealed class PythonEpisodeRendererTests
 {
     [Fact]
+    public void Python_is_resolved_from_an_absolute_PATH_directory()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), $"storyforge-python-path-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var executable = OperatingSystem.IsWindows() ? "python.exe" : "python3";
+            var planted = Path.Combine(root, executable);
+            File.WriteAllText(planted, string.Empty);
+
+            var found = PythonEpisodeRenderer.ResolveOnPath(executable, root);
+
+            Assert.Equal(Path.GetFullPath(planted), found);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_relative_PATH_entry_is_not_searched()
+    {
+        var executable = OperatingSystem.IsWindows() ? "python.exe" : "python3";
+
+        Assert.Null(PythonEpisodeRenderer.ResolveOnPath(executable, "."));
+    }
+
+    [Fact]
     public async Task Renderer_invokes_python_and_reports_a_missing_asset_id()
     {
         var root = Path.Combine(

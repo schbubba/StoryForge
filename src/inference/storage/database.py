@@ -12,12 +12,16 @@ enforces file modes.
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from ctypes import wintypes
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 SCHEMA_VERSION = 2
 
@@ -30,6 +34,139 @@ _WAL_SIDECARS = ("-wal", "-shm")
 _SIDECAR_SUFFIXES = (*_WAL_SIDECARS, "-journal")
 
 logger = logging.getLogger(__name__)
+
+# Windows security constants for an owner-only DACL. The DACL replaces inherited
+# access, so the database and its sidecars stay readable only by this account.
+_TOKEN_QUERY = 0x0008
+_TOKEN_USER = 1
+_SE_FILE_OBJECT = 1
+_ACL_REVISION = 2
+_FILE_ALL_ACCESS = 0x1F01FF
+_DACL_SECURITY_INFORMATION = 0x00000004
+_PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
+
+_WINDOWS_API: tuple[Any, Any] | None = None
+
+
+class _SidAndAttributes(ctypes.Structure):
+    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
+
+
+class _TokenUser(ctypes.Structure):
+    _fields_ = [("User", _SidAndAttributes)]
+
+
+def _windows_api() -> tuple[Any, Any]:
+    """Return advapi32 and kernel32 with typed signatures for DACL calls."""
+    global _WINDOWS_API
+    if _WINDOWS_API is not None:
+        return _WINDOWS_API
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.GetTokenInformation.restype = wintypes.BOOL
+    advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
+    advapi32.GetLengthSid.restype = wintypes.DWORD
+    advapi32.InitializeAcl.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    ]
+    advapi32.InitializeAcl.restype = wintypes.BOOL
+    advapi32.AddAccessAllowedAce.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    ]
+    advapi32.AddAccessAllowedAce.restype = wintypes.BOOL
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    _WINDOWS_API = (advapi32, kernel32)
+    return _WINDOWS_API
+
+
+@lru_cache(maxsize=1)
+def _windows_current_sid() -> bytes:
+    """Return this process user's SID as bytes."""
+    advapi32, kernel32 = _windows_api()
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = wintypes.DWORD()
+        advapi32.GetTokenInformation(
+            token, _TOKEN_USER, None, 0, ctypes.byref(size)
+        )
+        if not size.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        buffer = ctypes.create_string_buffer(size.value)
+        if not advapi32.GetTokenInformation(
+            token, _TOKEN_USER, buffer, size, ctypes.byref(size)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        user = ctypes.cast(buffer, ctypes.POINTER(_TokenUser)).contents
+        length = advapi32.GetLengthSid(user.User.Sid)
+        if not length:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return ctypes.string_at(user.User.Sid, length)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def _set_windows_owner_only(path: Path) -> None:
+    """Replace a file's DACL with one full-control ACE for this user."""
+    advapi32, _ = _windows_api()
+    sid = ctypes.create_string_buffer(_windows_current_sid())
+    acl = ctypes.create_string_buffer(1024)
+    if not advapi32.InitializeAcl(
+        ctypes.cast(acl, ctypes.c_void_p), len(acl), _ACL_REVISION
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not advapi32.AddAccessAllowedAce(
+        ctypes.cast(acl, ctypes.c_void_p),
+        _ACL_REVISION,
+        _FILE_ALL_ACCESS,
+        ctypes.cast(sid, ctypes.c_void_p),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    result = advapi32.SetNamedSecurityInfoW(
+        str(path.resolve()),
+        _SE_FILE_OBJECT,
+        _DACL_SECURITY_INFORMATION | _PROTECTED_DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        ctypes.cast(acl, ctypes.c_void_p),
+        None,
+    )
+    if result:
+        raise ctypes.WinError(result)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runtime_config (
@@ -147,11 +284,9 @@ class Database:
 
         SQLite creates them with the process umask, which would leave the WAL
         readable until the connection ends. An empty WAL or SHM is the state after
-        a checkpoint, and SQLite initialises it before writing.
+        a checkpoint, and SQLite initialises it before writing. Windows applies
+        the DACL immediately after creating each file.
         """
-        if not _POSIX:
-            return
-
         for suffix in _WAL_SIDECARS:
             sidecar = self.path.with_name(self.path.name + suffix)
             try:
@@ -163,6 +298,7 @@ class Database:
                 # SQLite reports the second case when it opens the database.
                 continue
             os.close(descriptor)
+            self._restrict(sidecar, 0o600, strict=False)
 
     def _restrict_directory(self, *, strict: bool) -> None:
         if not _POSIX:
@@ -208,7 +344,19 @@ class Database:
         return entries <= names
 
     def _restrict(self, path: Path, mode: int, *, strict: bool) -> None:
-        if not _POSIX or not path.exists():
+        if not path.exists():
+            return
+
+        if not _POSIX:
+            try:
+                _set_windows_owner_only(path)
+            except OSError as error:
+                self._report(
+                    path,
+                    f"database state '{path}' could not be restricted to the "
+                    f"current Windows user: {error}",
+                    strict=strict,
+                )
             return
 
         try:

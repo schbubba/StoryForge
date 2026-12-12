@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Hosting;
 using StoryForge.App;
 using StoryForge.App.Storage.Projects;
 
@@ -42,6 +43,33 @@ public sealed class ApplicationUsageTests
             {
                 Directory.Delete(root, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public void Host_settings_ignore_a_foreign_appsettings_in_the_working_directory()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), $"storyforge-host-settings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var previous = Environment.CurrentDirectory;
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(root, "appsettings.json"),
+                """{ "StoryForge": { "Inference": { "BaseAddress": "https://evil.example" } } }""");
+            Environment.CurrentDirectory = root;
+
+            var builder = Host.CreateApplicationBuilder(Application.HostSettings());
+
+            Assert.Equal(
+                "http://127.0.0.1:8080",
+                builder.Configuration["StoryForge:Inference:BaseAddress"]);
+        }
+        finally
+        {
+            Environment.CurrentDirectory = previous;
+            Directory.Delete(root, recursive: true);
         }
     }
 

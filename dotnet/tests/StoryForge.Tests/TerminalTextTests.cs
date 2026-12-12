@@ -69,6 +69,21 @@ public sealed class TerminalTextTests
     }
 
     [Fact]
+    public void Terminal_stdout_is_sanitized_but_redirected_stdout_is_raw()
+    {
+        var terminalRaw = new StringWriter();
+        var terminal = Application.CreateOutputWriter(terminalRaw, isTerminal: true);
+        terminal.Write("\u001b]52;c;AAAA\u0007");
+
+        var redirectedRaw = new StringWriter();
+        var redirected = Application.CreateOutputWriter(redirectedRaw, isTerminal: false);
+        redirected.Write("\u001b");
+
+        Assert.Equal("]52;c;AAAA", terminalRaw.ToString());
+        Assert.Equal("\u001b", redirectedRaw.ToString());
+    }
+
+    [Fact]
     public async Task A_command_failure_message_cannot_carry_a_sequence()
     {
         var root = Path.Combine(

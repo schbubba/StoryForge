@@ -63,6 +63,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
             _promptBuilder.Build(brief, plan, context),
             target,
             maxTokens: _options.EstimateMaxTokens(brief),
+            maxCharacters: _options.MaximumDraftCharactersFor(brief),
             cancellationToken: cancellationToken);
     }
 
@@ -85,6 +86,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
             _promptBuilder.BuildRepair(brief, plan, previousDraft.Text, findings, context),
             target,
             maxTokens: _options.EstimateMaxTokens(brief),
+            maxCharacters: _options.MaximumDraftCharactersFor(brief),
             cancellationToken: cancellationToken);
     }
 
@@ -107,6 +109,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
             _promptBuilder.BuildScene(brief, plan, scene, previousScenes, context),
             target,
             maxTokens: _options.EstimateSceneMaxTokens(scene.TargetWords),
+            maxCharacters: _options.MaximumSceneDraftCharacters(scene.TargetWords),
             cancellationToken: cancellationToken);
     }
 
@@ -115,6 +118,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
         IReadOnlyList<ChatMessage> messages,
         InferenceTarget? target,
         int? maxTokens,
+        int maxCharacters,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var parameters = new GenerationParameters
@@ -155,8 +159,16 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
                         firstTokenMs = Milliseconds(clock);
                     }
 
-                    text.Append(streamEvent.Delta);
-                    yield return new EpisodeDraftDelta(streamEvent.Delta);
+                    var delta = streamEvent.Delta ?? string.Empty;
+                    if (text.Length + delta.Length > maxCharacters)
+                    {
+                        throw new DraftLimitExceededException(
+                            $"The streamed draft exceeded its {maxCharacters}-character "
+                            + "limit; the generation was stopped before it could fill the record.");
+                    }
+
+                    text.Append(delta);
+                    yield return new EpisodeDraftDelta(delta);
                     break;
 
                 case StreamEventKind.Done:
@@ -185,6 +197,7 @@ public sealed class EpisodeDraftingService : IEpisodeDraftingService
                         Backend = engine.Backend,
                         Device = engine.Device,
                         RequestedMaxTokens = parameters.MaxTokens,
+                        MaxDraftCharacters = maxCharacters,
                         Temperature = parameters.Temperature,
                         Seed = parameters.Seed,
                         PromptHash = EpisodePromptBuilder.ComputeHash(messages),

@@ -31,6 +31,16 @@ from ...contracts.exceptions import (
     ResourceExhaustedError,
 )
 from ...monitoring.logging import get_logger
+from ..limits import (
+    MAX_MODEL_ENTRIES,
+    MAX_MODEL_ENTRY_BYTES,
+    MAX_RESPONSE_BODY_BYTES,
+    MAX_SSE_LINE_BYTES,
+    MAX_STREAM_BYTES,
+    check_model_entries,
+    iter_sse_lines,
+    read_response_body,
+)
 
 logger = get_logger(__name__)
 
@@ -123,9 +133,16 @@ class OpenAIHTTPClient:
         self, path: str, *, override: httpx.Timeout | None = None
     ) -> HTTPResult:
         try:
-            response = await self._client.get(
-                path, timeout=override or self._discovery_timeout
-            )
+            async with self._client.stream(
+                "GET", path, timeout=override or self._discovery_timeout
+            ) as response:
+                raw = await read_response_body(
+                    response,
+                    name=self._name,
+                    provider_id=self._provider_id,
+                    limit=MAX_RESPONSE_BODY_BYTES,
+                )
+                return self._result(response, raw)
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(
                 f"{self._name} request to {path} timed out",
@@ -149,11 +166,17 @@ class OpenAIHTTPClient:
                 details={"path": path, "error": type(exc).__name__},
                 cause=exc,
             ) from exc
-        return self._result(response)
 
     async def _post(self, path: str, payload: dict[str, Any]) -> HTTPResult:
         try:
-            response = await self._client.post(path, json=payload)
+            async with self._client.stream("POST", path, json=payload) as response:
+                raw = await read_response_body(
+                    response,
+                    name=self._name,
+                    provider_id=self._provider_id,
+                    limit=MAX_RESPONSE_BODY_BYTES,
+                )
+                return self._result(response, raw)
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(
                 f"{self._name} request to {path} timed out",
@@ -177,7 +200,6 @@ class OpenAIHTTPClient:
                 details={"path": path, "error": type(exc).__name__},
                 cause=exc,
             ) from exc
-        return self._result(response)
 
     # -- endpoints ---------------------------------------------------------
     async def health(self) -> HTTPResult:
@@ -199,7 +221,16 @@ class OpenAIHTTPClient:
                 provider_id=self._provider_id,
                 details={"status_code": result.status_code},
             )
-        return [entry for entry in data if isinstance(entry, dict)]
+        entries = [entry for entry in data if isinstance(entry, dict)]
+        check_model_entries(
+            entries,
+            name=self._name,
+            provider_id=self._provider_id,
+            entry_limit=MAX_MODEL_ENTRIES,
+            entry_bytes=MAX_MODEL_ENTRY_BYTES,
+            total_entries=len(data),
+        )
+        return entries
 
     async def chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
         result = await self._post(self._chat_path, payload)
@@ -221,9 +252,20 @@ class OpenAIHTTPClient:
                 "POST", self._chat_path, json=payload
             ) as response:
                 if response.status_code >= 400:
-                    raw = await response.aread()
+                    raw = await read_response_body(
+                        response,
+                        name=self._name,
+                        provider_id=self._provider_id,
+                        limit=MAX_RESPONSE_BODY_BYTES,
+                    )
                     self._raise_for_result(self._result(response, raw))
-                async for line in response.aiter_lines():
+                async for line in iter_sse_lines(
+                    response,
+                    name=self._name,
+                    provider_id=self._provider_id,
+                    line_limit=MAX_SSE_LINE_BYTES,
+                    total_limit=MAX_STREAM_BYTES,
+                ):
                     event = _parse_sse_line(line)
                     if event is None:
                         continue

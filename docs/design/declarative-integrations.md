@@ -127,7 +127,7 @@ Top level:
 | `description` | yes | One sentence. |
 | `version` | yes | Integration version, quoted string. |
 | `adapter` | yes | Registered adapter id. The loader fails on an unknown id. |
-| `legacySettings` | no | Settings group kept for compatibility. Its enablement flag and adapter tuning apply; its address, display name and locality apply only when the operator set them, so the definition stays the default. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
+| `legacySettings` | no | Settings group kept for compatibility. Its enablement flag and adapter tuning apply; its address and display name apply only when the operator set them, so the definition stays the default. Locality follows the effective endpoint. Only a shipped `kind: inference` definition may name one; an unknown name is a loader error naming the definition and the field. |
 | `protocol` | yes | `rest`, `sse` or `none`. |
 | `endpoint` | unless `protocol: none` | `default` (string), `configurable` (bool), optional `local` (bool). An in-process engine declares none. `configurable` is refused on `rest`: media has no runtime endpoint override. |
 | `auth` | yes | `schemes` (closed list), `fields`, and optional `header` for `api-key-header`. |
@@ -368,21 +368,22 @@ Each enabled `kind: inference` definition registers one provider at startup:
 - its `adapter` selects the registry entry, which holds the loader metadata and
   the factory. A new definition that names a registered adapter needs no Python
   change;
-- its `endpoint.default`, `name` and `endpoint.local` supply the default
-  address, display name and locality. An in-process definition with no endpoint
-  defaults to `local`;
+- its `endpoint.default` and `name` supply the default address and display
+  name. Locality follows the effective endpoint; an in-process definition with
+  no endpoint defaults to `local`;
 - the environment supplies one credential, `INFERENCE_INTEGRATIONS_<ID>__API_KEY`,
   where the id is upper-cased and its hyphens become underscores. Two
   underscores separate the id from the field, so the ids `a` and `a-b` cannot
-  share a prefix. Endpoint, display name, locality, enablement and tuning come
-  from the definition or the runtime configuration. An unknown id, or any other
+  share a prefix. Endpoint, display name, enablement and tuning come from the
+  definition or the runtime configuration; locality follows the endpoint. An unknown id, or any other
   field under the prefix, is a startup error.
 
 A shipped definition that names a legacy settings group (`legacySettings:
 colibri`) keeps that group, so existing deployments and adapter tuning behave as
 before. The group supplies its enablement flag and tuning in the runtime
-document; its address, display name and locality apply only when the operator
-set them, because the definition is the default owner of those three facts. An
+document; its address and display name apply only when the operator set them,
+because the definition is the default owner of those facts. Locality follows
+the effective endpoint. An
 override definition may not name one, and an unknown name is a startup error
 naming the definition and the field.
 An in-process definition rejects `__API_KEY`, because it has no key. Enablement
@@ -410,8 +411,9 @@ whether to start.
 The catalog is the only registration path: a provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name their
 settings group as a compatibility source for enablement and adapter tuning in
-`/v1/admin/config`. Its address, display name and locality apply only when the
-operator set them; otherwise the definition supplies them. Which values a group
+`/v1/admin/config`. Its address and display name apply only when the operator
+set them; otherwise the definition supplies them. Locality follows the effective
+endpoint. Which values a group
 supplies is a small table keyed by group name, not by definition id, so no Python
 module switches on an id. Removing the table is a deployment migration, not a
 cleanup.
@@ -485,7 +487,7 @@ Errors name the file, the field and the rule. For example:
 - `auth.schemes` is a closed list: `none`, `bearer`, `api-key-header`, `oauth2`.
   A definition cannot invent a scheme.
 - The loader rejects a non-HTTPS endpoint unless the definition sets
-  `endpoint.local: true`.
+  `endpoint.local: true` and the host is literal loopback.
 - A definition cannot name a file path, a command or a module to load.
 
 ## 8. Worked examples
@@ -913,7 +915,7 @@ setting 'colibri.base_url' is not set
 
 The same applies to a setting path that does not exist, a setting that is unset
 or is not a single value, and a resolved endpoint that is not a usable absolute
-`https` address (or `http` with `endpoint.local: true`).
+`https` address (or `http` on a literal loopback with `endpoint.local: true`).
 
 A value that resolves but that the adapter rejects is also a startup error, not
 a skipped provider: `{name: verify_tls, default: "${TLS_API_KEY}"}` with

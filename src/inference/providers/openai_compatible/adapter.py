@@ -390,9 +390,8 @@ class OpenAICompatibleProvider(InferenceProvider):
 
     # -- models ------------------------------------------------------------
     async def discover_models(self) -> Sequence[ModelInfo]:
-        # Clear before the request: a failed refresh must not leave capabilities
-        # from an older model set advertised.
-        self._model_capabilities.clear()
+        # Keep the previous set until a new discovery succeeds. Clearing first
+        # made a failed refresh contradict the model cache the registry keeps.
         problem = self._configuration_problem()
         if problem is not None:
             message, details = problem

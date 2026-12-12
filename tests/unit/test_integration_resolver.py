@@ -312,6 +312,20 @@ def test_a_secret_setting_cannot_be_referenced() -> None:
     assert "hunter2" not in repr(caught.value.details)
 
 
+def test_a_resolved_local_endpoint_must_be_loopback() -> None:
+    loaded = _load(
+        _document(
+            endpoint={"default": "${settings.integrations_path}", "local": True}
+        )
+    )
+    settings = ServiceSettings(
+        _env_file=None, integrations_path="http://example.test"
+    )
+
+    with pytest.raises(ConfigurationError):
+        resolve_integration(loaded, settings=settings, environ={})
+
+
 def test_a_resolved_endpoint_must_still_be_usable() -> None:
     loaded = _load(_document(endpoint={"default": "${settings.integrations_path}"}))
     settings = ServiceSettings(_env_file=None, integrations_path="not a URL")

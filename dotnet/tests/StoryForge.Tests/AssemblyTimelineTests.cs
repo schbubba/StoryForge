@@ -192,6 +192,25 @@ public sealed class AssemblyTimelineTests
     }
 
     [Fact]
+    public void An_effect_that_runs_past_the_scene_end_is_clamped()
+    {
+        var timeline = Build(effects: new[]
+        {
+            new EffectClip(
+                "effect-1", "scene-01", "door", "asset-4", "audio/door.wav",
+                2.5, 30.0, 0.0, 0.0),
+        });
+
+        var effect = Assert.Single(timeline.Effects);
+        var sceneEnd = timeline.Video
+            .Where(clip => clip.SceneId == "scene-01")
+            .Max(clip => clip.StartSeconds + clip.DurationSeconds);
+        Assert.Equal(2.5, effect.StartSeconds, 3);
+        Assert.Equal(sceneEnd, effect.StartSeconds + effect.DurationSeconds, 3);
+        Assert.True(effect.DurationSeconds < 30.0);
+    }
+
+    [Fact]
     public void Shot_plan_from_another_scene_plan_is_rejected()
     {
         var plan = Plan();

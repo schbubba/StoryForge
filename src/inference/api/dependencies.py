@@ -5,10 +5,17 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ..contracts.exceptions import (
+    AuthenticationRequiredError,
+    PermissionDeniedError,
+)
 from ..integrations import IntegrationCatalog
+from ..monitoring.logging import get_logger
 from ..security import ANONYMOUS, AuthService, Principal
 from ..services.container import ServiceContainer
 from ..storage.keys import ApiScope
+
+logger = get_logger(__name__)
 
 #: Published as the OpenAPI security scheme. ``auto_error`` is off so a disabled
 #: authenticator can treat a missing header as anonymous.
@@ -48,7 +55,21 @@ def require_scope(scope: ApiScope):
         if auth is None or not auth.enabled:
             return ANONYMOUS
         token = credentials.credentials if credentials is not None else None
-        return auth.authorize(token, scope)
+        try:
+            return auth.authorize(token, scope)
+        except (AuthenticationRequiredError, PermissionDeniedError) as error:
+            # Never log the token. The peer and route are enough to correlate a
+            # failure without disclosing a credential.
+            logger.warning(
+                "API key authentication failed",
+                extra={
+                    "peer": request.client.host if request.client else None,
+                    "path": request.url.path,
+                    "scope": scope.value,
+                    "reason": type(error).__name__,
+                },
+            )
+            raise
 
     # The route sweep test reads the declared scope, so a route that leaves the
     # dependency out is a failing test rather than a silently public endpoint.

@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import stat
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -26,6 +29,9 @@ from tests.support import make_settings
 POSIX_ONLY = pytest.mark.skipif(
     os.name == "nt", reason="file modes are enforced by the OS on POSIX only"
 )
+WINDOWS_ONLY = pytest.mark.skipif(
+    os.name != "nt", reason="Windows DACLs are enforced by the OS on Windows only"
+)
 
 
 def _mode(path: Path) -> int:
@@ -37,6 +43,49 @@ def _wal_sidecars(database: Database) -> list[Path]:
         database.path.with_name(database.path.name + suffix)
         for suffix in database_module._WAL_SIDECARS
     ]
+
+
+def _dacl_aces(path: Path) -> list[list[str]]:
+    """Return each DACL ACE as its SDDL fields, without name resolution."""
+    with tempfile.NamedTemporaryFile(suffix=".acl", delete=False) as handle:
+        dump = Path(handle.name)
+    try:
+        subprocess.run(
+            ["icacls", str(path), "/save", str(dump)],
+            capture_output=True,
+            check=True,
+        )
+        raw = dump.read_bytes()
+        for encoding in ("utf-16", "utf-8"):
+            try:
+                text = raw.decode(encoding)
+            except UnicodeError:
+                continue
+            if "D:" in text:
+                break
+        else:
+            raise AssertionError(f"no DACL in icacls output for {path}")
+    finally:
+        dump.unlink(missing_ok=True)
+    dacl = text.rsplit("D:", 1)[1].split("S:", 1)[0]
+    return [ace.split(";") for ace in re.findall(r"\(([^()]*)\)", dacl)]
+
+
+def _current_windows_sid() -> str:
+    completed = subprocess.run(
+        ["whoami", "/user", "/fo", "csv", "/nh"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return completed.stdout.strip().rsplit(",", 1)[-1].strip().strip('"')
+
+
+def _is_current_sid(sddl_sid: str, current_sid: str) -> bool:
+    if sddl_sid == current_sid:
+        return True
+    # SDDL abbreviates the built-in local administrator account (RID 500).
+    return sddl_sid == "LA" and current_sid.endswith("-500")
 
 
 @POSIX_ONLY
@@ -167,6 +216,53 @@ def test_every_database_path_is_restricted(
     assert (database.path, 0o600) in tightened
     for sidecar in _wal_sidecars(database):
         assert (sidecar, 0o600) in tightened
+
+
+@WINDOWS_ONLY
+def test_windows_dacl_is_owner_only_for_the_database_and_sidecars(
+    tmp_path: Path,
+) -> None:
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+    current_sid = _current_windows_sid()
+
+    with database.connect() as connection:
+        connection.execute("SELECT 1")
+        paths = [
+            database.path,
+            *(sidecar for sidecar in _wal_sidecars(database) if sidecar.exists()),
+        ]
+        assert len(paths) >= 2
+        for path in paths:
+            aces = _dacl_aces(path)
+            assert len(aces) == 1, (path, aces)
+            ace_type, flags, _rights, _object, _inherit_object, sid = aces[0]
+            assert ace_type == "A", (path, aces)
+            assert "ID" not in flags, (path, aces)
+            assert _is_current_sid(sid, current_sid), (path, aces, current_sid)
+
+
+@WINDOWS_ONLY
+def test_windows_dacl_is_reapplied_when_the_database_is_opened(tmp_path: Path) -> None:
+    database = Database(tmp_path / "state" / "inference.db")
+    database.initialize()
+    subprocess.run(
+        ["icacls", str(database.path), "/grant", "*S-1-1-0:(R)"],
+        capture_output=True,
+        check=True,
+    )
+    assert len(_dacl_aces(database.path)) > 1
+
+    with database.connect() as connection:
+        connection.execute("SELECT 1")
+
+    aces = _dacl_aces(database.path)
+    assert len(aces) == 1, aces
+    ace_type, flags, _rights, _object, _inherit_object, sid = aces[0]
+    assert ace_type == "A", aces
+    assert "ID" not in flags, aces
+    current_sid = _current_windows_sid()
+    assert _is_current_sid(sid, current_sid), (aces, current_sid)
 
 
 def test_initialize_upgrades_a_version_one_verification_table(tmp_path: Path) -> None:

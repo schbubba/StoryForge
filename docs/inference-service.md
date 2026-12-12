@@ -98,8 +98,11 @@ tooling.
 ```
 
 A non-loopback bind is a network service: startup is refused unless
-`INFERENCE_AUTH_ENABLED=true`, and while authentication is off the service also
-refuses requests from any client that is not on this machine. Keep the uvicorn
+`INFERENCE_AUTH_ENABLED=true` and TLS is configured, either with
+`INFERENCE_TLS_CERTFILE` and `INFERENCE_TLS_KEYFILE` or with
+`INFERENCE_TRUST_PROXY_TLS=true` behind a TLS-terminating proxy. While
+authentication is off the service also refuses requests from any client that is
+not on this machine. Keep the uvicorn
 `--host` flag and `INFERENCE_HOST` in agreement; only the setting can be checked
 at startup. Peer addresses come from the socket, so leave `--forwarded-allow-ips`
 unset: it would let a client claim a loopback peer.
@@ -234,7 +237,9 @@ Infrastructure values stay in the environment and are never stored:
 | Variable | Default | Meaning |
 |---|---|---|
 | `INFERENCE_DATABASE_PATH` | `data/inference.db` | SQLite file for runtime settings and API-key hashes, in a dedicated directory; empty disables the runtime store, so code defaults apply |
-| `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address; a non-loopback host requires authentication or startup is refused |
+| `INFERENCE_HOST` / `INFERENCE_PORT` | `127.0.0.1` / `8080` | Bind address; a non-loopback host requires authentication and TLS (or a trusted TLS proxy) or startup is refused |
+| `INFERENCE_TLS_CERTFILE` / `INFERENCE_TLS_KEYFILE` | unset | Serve HTTPS directly; set both files or neither |
+| `INFERENCE_TRUST_PROXY_TLS` | `false` | Confirm a TLS-terminating proxy fronts a non-loopback bind |
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging. `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG` and `NOTSET` are accepted; `NOTSET` logs everything in Python and starts uvicorn at `debug` |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
@@ -270,8 +275,8 @@ key comes only from the last form.
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
 plain `http` and needs no key, so a local server such as LM Studio can be used:
-enable `providers.openai` and set `openai.base_url` and `openai.locality` in
-`/v1/admin/config`. A remote endpoint without a key is reported as unhealthy and
+enable `providers.openai` and set `openai.base_url` in `/v1/admin/config`.
+Locality follows that endpoint. A remote endpoint without a key is reported as unhealthy and
 never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
@@ -292,10 +297,10 @@ Studio and llama.cpp name no group; their definitions supply the tuning, and the
 ### Catalog-driven providers
 
 Every enabled `inference` definition in the catalog registers one provider, whose
-id is the definition id. Its endpoint, name and `endpoint.local` flag supply the
-default address, display name and locality for every definition, including the
-legacy ids. A legacy settings group supplies those three values only when the
-operator set them in `/v1/admin/config`. The environment supplies one credential:
+id is the definition id. Its endpoint and name supply the default address and
+display name for every definition, including the legacy ids. Locality follows
+the effective endpoint. A legacy settings group supplies the endpoint and name
+only when the operator set them in `/v1/admin/config`. The environment supplies one credential:
 
 | Variable | Meaning |
 | --- | --- |
@@ -314,16 +319,17 @@ definition has no endpoint, so it rejects `__API_KEY`. A definition whose adapte
 has no registered factory stops startup with an error that names the definition
 and the adapter. A factory that fails is logged and skipped.
 
-Each definition supplies its default endpoint, display name and locality. For
-those three fields, highest precedence first:
+Each definition supplies its default endpoint and display name. For those two
+fields, highest precedence first:
 
 1. a value in the named settings group in `/v1/admin/config`;
-2. the definition `endpoint`, `name` and `endpoint.local`.
+2. the definition `endpoint` and `name`.
 
 An unset group field is not a value, so it cannot erase the definition default.
 The group still supplies its enablement flag and adapter tuning. A null value in
 `/v1/admin/config` therefore means "use the definition"; the `integrations`
-report shows the resolved value.
+report shows the resolved value. Locality always follows the effective endpoint;
+a group `locality: local` is refused when that endpoint is remote.
 
 ### Provider enablement
 
@@ -444,17 +450,24 @@ database directory, which is created or tightened to `0700` when it holds nothin
 the database. A directory holding other files is left alone and named in a warning
 that suggests a dedicated directory, the working directory is never chmodded even when
 it holds only the database, and a directory or file that cannot be restricted is
-reported at startup. It
-stores one runtime-configuration document and API-key hashes, and no inference output.
-Back up the file if the configuration and keys matter to you. A corrupt or invalid
-stored document fails startup with the offending setting named, and it must be fixed by
-editing the file or restoring a backup: startup happens before the admin API can
-serve a request. `data/` is ignored by Git.
+reported at startup. Windows applies an explicit owner-only DACL, with inheritance
+removed, to the database, WAL, SHM and rollback-journal files when they are created
+and on each open. The Windows directory keeps its existing ACL, because changing it
+could affect unrelated files.
+
+The file stores one runtime-configuration document and API-key hashes, and no
+inference output. Provider API keys in that document are stored in clear text; the
+ACL or file mode is the access control. Copies and backups contain those keys, so
+protect them like the live database. A corrupt or invalid stored document fails
+startup with the offending setting named, and it must be fixed by editing the file or
+restoring a backup: startup happens before the admin API can serve a request. `data/`
+is ignored by Git.
 
 Authentication is opt-in, but the bind address is coupled to it: a host other than
 `127.0.0.1`, `::1` or `localhost` - including a machine's LAN hostname - makes the
-service a network service, so startup is refused unless `INFERENCE_AUTH_ENABLED=true`,
-and a warning is logged when it does start. Independently of the setting, authentication-off requests from a client
+service a network service, so startup is refused unless `INFERENCE_AUTH_ENABLED=true`
+and TLS is configured, directly or through `INFERENCE_TRUST_PROXY_TLS=true`; a
+warning is logged when it does start. Independently of the setting, authentication-off requests from a client
 whose address is not loopback are refused with `403 forbidden`, so a launcher that
 binds wide by accident is not silently exposed. Loopback keeps the anonymous
 default.
@@ -1064,8 +1077,8 @@ routes; the shipped Colibri definition shows the shape.
 The catalog is the only registration path. A provider that no definition names
 is never built. The shipped `colibri` and `openai` definitions name a settings
 group with `legacySettings`, which is a compatibility source for enablement and
-adapter tuning. Its address, display name and locality apply only when the
-operator set them in `/v1/admin/config`; otherwise the definition supplies them.
+adapter tuning. Its address and display name apply only when the operator set
+them in `/v1/admin/config`; locality follows the effective endpoint.
 The runtime document is the only source for enablement and tuning. The table
 of groups is keyed by group name in `providers/registration.py`, not by
 definition id, and an override definition may not name one.

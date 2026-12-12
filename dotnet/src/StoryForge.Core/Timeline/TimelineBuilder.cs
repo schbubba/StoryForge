@@ -427,10 +427,20 @@ public static class TimelineBuilder
                     $"Effect '{effect.PlacementId}' has no positive duration.");
             }
 
+            var remaining = sceneEnd - start;
+            if (remaining < 0.001)
+            {
+                throw new InvalidDataException(
+                    $"Effect '{effect.PlacementId}' has no room left in scene '{scene.Id}'.");
+            }
+
+            // Music is clamped to the scene end; an effect must be too, or a
+            // marker near the end makes the renderer reject the whole episode.
+            var duration = Math.Min(effect.DurationSeconds, remaining);
             clips.Add(effect with
             {
                 StartSeconds = EpisodeTimeline.Round(start),
-                DurationSeconds = EpisodeTimeline.Round(effect.DurationSeconds),
+                DurationSeconds = EpisodeTimeline.Round(duration),
                 GainDb = EpisodeTimeline.Round(effect.GainDb),
                 Pan = EpisodeTimeline.Round(effect.Pan),
             });

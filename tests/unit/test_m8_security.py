@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import logging
 import re
+import shutil
+import socket
+import subprocess
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -21,6 +26,7 @@ from inference.main import (
     _host_header_is_loopback,
     _is_loopback_bind,
     _is_loopback_peer,
+    _require_authenticated_bind,
     create_app,
 )
 from inference.storage.config import REDACTED_SECRET, RuntimeConfigStore
@@ -437,9 +443,130 @@ def test_a_hostname_bind_without_authentication_is_refused():
     assert excinfo.value.details["setting"] == "host"
 
 
-def test_non_loopback_bind_with_authentication_starts_and_requires_a_key(tmp_path):
+def test_main_passes_configured_tls_to_uvicorn(monkeypatch, tmp_path):
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    cert.write_text("certificate", encoding="utf-8")
+    key.write_text("key", encoding="utf-8")
+    settings = _secure_settings(tmp_path, tls_certfile=cert, tls_keyfile=key)
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr("inference.main.ServiceSettings", lambda: settings)
+    monkeypatch.setattr(
+        "uvicorn.run", lambda *args, **kwargs: captured.update(kwargs)
+    )
+
+    from inference.main import main
+
+    main()
+
+    assert captured["ssl_certfile"] == str(cert)
+    assert captured["ssl_keyfile"] == str(key)
+
+
+def test_tls_serves_https_and_rejects_plain_http(tmp_path):
+    import uvicorn
+
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        pytest.skip("openssl is required to generate a test certificate")
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    subprocess.run(
+        [
+            openssl,
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    settings = _secure_settings(
+        tmp_path,
+        tls_certfile=cert,
+        tls_keyfile=key,
+        auth_bootstrap_token="bootstrap-token-1234",
+    )
+    app = create_app(settings, [MockProvider()], enable_database=True)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="error",
+            ssl_certfile=str(cert),
+            ssl_keyfile=str(key),
+        )
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert server.started
+
+        secure = httpx.get(
+            f"https://127.0.0.1:{port}/v1/health",
+            verify=False,
+            timeout=5,
+        )
+        assert secure.status_code == 200
+        with pytest.raises(httpx.HTTPError):
+            httpx.get(f"http://127.0.0.1:{port}/v1/health", timeout=2)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        assert not thread.is_alive()
+
+
+def test_non_loopback_tls_bind_is_accepted(tmp_path):
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    cert.write_text("certificate", encoding="utf-8")
+    key.write_text("key", encoding="utf-8")
+    settings = _secure_settings(
+        tmp_path, host="0.0.0.0", tls_certfile=cert, tls_keyfile=key
+    )
+
+    _require_authenticated_bind(settings)
+
+
+def test_non_loopback_bind_without_tls_is_refused(tmp_path):
     settings = _secure_settings(
         tmp_path, host="0.0.0.0", auth_bootstrap_token="bootstrap-token-1234"
+    )
+    app = create_app(settings, [MockProvider()], enable_database=True)
+
+    with pytest.raises(ConfigurationError) as excinfo:
+        with TestClient(app):
+            pass
+
+    assert "TLS" in excinfo.value.message
+    assert excinfo.value.details["environment_variable"] == "INFERENCE_TLS_CERTFILE"
+
+
+def test_non_loopback_bind_with_authentication_starts_and_requires_a_key(tmp_path):
+    settings = _secure_settings(
+        tmp_path,
+        host="0.0.0.0",
+        auth_bootstrap_token="bootstrap-token-1234",
+        trust_proxy_tls=True,
     )
     app = create_app(settings, [MockProvider()], enable_database=True)
 
@@ -954,6 +1081,106 @@ def test_a_partial_config_update_keeps_every_other_setting(tmp_path):
     assert after["config"]["colibri"]["request_timeout_seconds"] == 123.0
 
 
+def test_admin_config_update_logs_the_acting_key(tmp_path, caplog):
+    client, token, _, _ = _admin_client(tmp_path)
+    caplog.set_level(logging.INFO, logger="inference.api.routes")
+
+    with client:
+        response = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"service_name": "renamed"},
+        )
+
+    assert response.status_code == 200
+    record = next(
+        item
+        for item in caplog.records
+        if item.getMessage() == "Runtime configuration updated through the admin API"
+    )
+    assert record.actor_name == "test"
+    assert record.actor_key_id
+    assert record.actor_anonymous is False
+    assert record.changed_settings == ["service_name"]
+
+
+def test_an_authentication_failure_logs_the_peer_not_the_token(tmp_path, caplog):
+    client, _, _, _ = _admin_client(tmp_path)
+    caplog.set_level(logging.WARNING, logger="inference.api.dependencies")
+
+    with client:
+        response = client.get(
+            "/v1/providers",
+            headers={"Authorization": "Bearer not-a-real-token"},
+        )
+
+    assert response.status_code == 401
+    record = next(
+        item
+        for item in caplog.records
+        if item.getMessage() == "API key authentication failed"
+    )
+    assert record.peer
+    assert "not-a-real-token" not in caplog.text
+
+
+def test_a_nested_config_update_logs_the_exact_setting(tmp_path, caplog):
+    client, token, _, _ = _admin_client(tmp_path)
+    caplog.set_level(logging.INFO, logger="inference.api.routes")
+
+    with client:
+        response = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"colibri": {"display_name": "Renamed"}},
+        )
+
+    assert response.status_code == 200
+    record = next(
+        item
+        for item in caplog.records
+        if item.getMessage() == "Runtime configuration updated through the admin API"
+    )
+    assert record.changed_settings == ["colibri.display_name"]
+
+
+def test_admin_key_revocation_logs_the_acting_key(tmp_path, caplog):
+    client, token, keys, _ = _admin_client(tmp_path)
+    record, _ = keys.create(name="reader", scopes=(ApiScope.READ,))
+    caplog.set_level(logging.INFO, logger="inference.api.routes")
+
+    with client:
+        response = client.delete(f"/v1/admin/keys/{record.key_id}", headers=_auth(token))
+
+    assert response.status_code == 204
+    log = next(
+        item for item in caplog.records if item.getMessage() == "API key revoked"
+    )
+    assert log.actor_name == "test"
+    assert log.target_key_id == record.key_id
+
+
+def test_admin_key_creation_logs_the_acting_key(tmp_path, caplog):
+    client, token, _, _ = _admin_client(tmp_path)
+    caplog.set_level(logging.INFO, logger="inference.api.routes")
+
+    with client:
+        response = client.post(
+            "/v1/admin/keys",
+            headers=_auth(token),
+            json={"name": "reader", "scopes": ["read"]},
+        )
+
+    assert response.status_code == 201
+    record = next(
+        item
+        for item in caplog.records
+        if item.getMessage() == "API key created"
+    )
+    assert record.actor_name == "test"
+    assert record.target_key_id == response.json()["key_id"]
+
+
 def test_a_partial_config_update_keeps_a_redacted_secret(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
@@ -989,7 +1216,7 @@ def test_a_partial_section_update_keeps_the_other_fields_of_that_section(tmp_pat
     document["colibri"].update(
         {
             "api_key": "keep-me",
-            "base_url": "http://engine.example:8000",
+            "base_url": "http://127.0.0.1:8000",
             "display_name": "Custom",
             "enabled": False,
         }
@@ -1009,7 +1236,7 @@ def test_a_partial_section_update_keeps_the_other_fields_of_that_section(tmp_pat
     assert stored["display_name"] == "Renamed"
     # One supplied field must not reset its siblings or clear the secret.
     assert stored["api_key"] == "keep-me"
-    assert stored["base_url"] == "http://engine.example:8000"
+    assert stored["base_url"] == "http://127.0.0.1:8000"
     assert stored["enabled"] is False
     assert after["config"]["colibri"]["api_key"] == REDACTED_SECRET
 
@@ -1132,7 +1359,7 @@ def test_clearing_a_setting_with_null_persists_and_the_environment_cannot_restor
     settings = _secure_settings(
         tmp_path,
         colibri=ColibriSettings(
-            _env_file=None, enabled=False, base_url="http://env.example:8000"
+            _env_file=None, enabled=False, base_url="http://127.0.0.1:8000"
         ),
     )
     config.save(with_config_version(runtime_document(settings)))
@@ -1147,7 +1374,7 @@ def test_clearing_a_setting_with_null_persists_and_the_environment_cannot_restor
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
-    assert before["config"]["colibri"]["base_url"] == "http://env.example:8000"
+    assert before["config"]["colibri"]["base_url"] == "http://127.0.0.1:8000"
     assert before["restart_required"] is False
     assert updated.status_code == 200
     # The environment must not put back a setting the stored document cleared.

@@ -16,6 +16,7 @@ from __future__ import annotations
 import ipaddress
 import os
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from types import UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 from urllib.parse import urlsplit
@@ -28,6 +29,7 @@ from pydantic import (
     SecretStr,
     ValidationError,
     field_validator,
+    model_validator,
 )
 from pydantic_settings import (
     BaseSettings,
@@ -49,6 +51,9 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         "database_path",
         "auth_enabled",
         "auth_bootstrap_token",
+        "tls_certfile",
+        "tls_keyfile",
+        "trust_proxy_tls",
         # The catalog is loaded once, before providers register, so this is
         # startup topology like the bind address.
         "integrations_path",
@@ -206,6 +211,32 @@ def normalise_endpoint(value: str) -> str:
     return value
 
 
+def normalise_cors_origin(value: str) -> str:
+    """Return one explicit CORS origin, without a path or a trailing slash.
+
+    A browser sends ``scheme://host[:port]``. A wildcard, a path, userinfo or a
+    different case never matches the raw string the middleware sees, so reject
+    or normalise it at load instead of failing silently per request.
+    """
+    origin = value.strip()
+    if not origin or origin == "*":
+        raise ValueError(
+            "cors_allowed_origins must list explicit origins, not '*'"
+        )
+    parsed = urlsplit(origin)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(
+            "cors_allowed_origins entries must be absolute http(s) origins"
+        )
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("cors_allowed_origins entries must not carry credentials")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise ValueError(
+            "cors_allowed_origins entries must not carry a path, query or fragment"
+        )
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
 #: Settings the definition's ``config`` must supply. The adapter reads them as
 #: plain values, so an enabled definition that leaves one unset is refused at
 #: startup. The marker lives here, next to the fields that own it.
@@ -237,8 +268,8 @@ class OpenAISettings(BaseSettings):
     )
 
     enabled: bool = False
-    #: Where the provider runs, when the operator states it. The definition's
-    #: ``endpoint.local`` decides otherwise; locality is never inferred from a URL.
+    #: Where the provider runs, when the operator states it. Locality follows the
+    #: effective endpoint; an explicit local value is refused for a remote one.
     locality: Locality | None = None
     #: Includes the API version segment. Unset means the definition endpoint.
     base_url: str | None = None
@@ -390,10 +421,7 @@ class ColibriSettings(OpenAISettings):
     def _validate_url(cls, value: str | None) -> str | None:
         if value is None or value.strip() == "":
             return None
-        value = value.strip().rstrip("/")
-        if not value.startswith(("http://", "https://")):
-            raise ValueError("base_url must start with http:// or https://")
-        return value
+        return normalise_endpoint(value)
 
     def configuration_problem(self) -> tuple[str, str] | None:
         """The engine is local: a base URL is the only thing it needs."""
@@ -568,6 +596,12 @@ class ServiceSettings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = False
     cors_allowed_origins: list[str] = Field(default_factory=list)
+    #: TLS terminates in this process when both files are set. A non-loopback
+    #: authenticated bind requires them, or an explicit proxy acknowledgement.
+    tls_certfile: Path | None = None
+    tls_keyfile: Path | None = None
+    #: The operator confirms that a TLS-terminating proxy fronts this process.
+    trust_proxy_tls: bool = False
 
     #: SQLite file holding runtime configuration and API keys. The parent
     #: directory is created on first use; an empty value disables the store.
@@ -646,6 +680,23 @@ class ServiceSettings(BaseSettings):
         if normalised not in LOG_LEVELS:
             raise ValueError(f"log_level must be one of {sorted(LOG_LEVELS)}")
         return normalised
+
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def _cors_origins(cls, values: list[str]) -> list[str]:
+        return [normalise_cors_origin(value) for value in values]
+
+    @model_validator(mode="after")
+    def _validate_tls(self) -> ServiceSettings:
+        if (self.tls_certfile is None) != (self.tls_keyfile is None):
+            raise ValueError("tls_certfile and tls_keyfile must be set together")
+        for name, path in (
+            ("tls_certfile", self.tls_certfile),
+            ("tls_keyfile", self.tls_keyfile),
+        ):
+            if path is not None and not path.is_file():
+                raise ValueError(f"{name} does not exist: {path}")
+        return self
 
     @classmethod
     def settings_customise_sources(
