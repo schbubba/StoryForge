@@ -450,6 +450,11 @@
           "System.Text.Encodings.Web": "8.0.0"
         }
       },
+      "YamlDotNet": {
+        "type": "Transitive",
+        "resolved": "16.3.0",
+        "contentHash": "SgMOdxbz8X65z8hraIs6hOEdnkH6hESTAIUa7viEngHOYaH+6q5XJmwr1+yb9vJpNQ19hCQY69xbFsLtXpobQA=="
+      },
       "inferenceplatform.client": {
         "type": "Project",
         "dependencies": {
@@ -466,6 +471,13 @@
       },
       "inferenceplatform.contracts": {
         "type": "Project"
+      },
+      "storyforge.conductor": {
+        "type": "Project",
+        "dependencies": {
+          "StoryForge.Core": "[1.0.0, )",
+          "YamlDotNet": "[16.3.0, )"
+        }
       },
       "storyforge.core": {
         "type": "Project"

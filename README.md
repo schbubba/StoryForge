@@ -77,8 +77,10 @@ weights and real GPU runs, so both contracts have only deterministic fake engine
 
 ```text
 StoryForge.App (CLI / console host)
+    ├── StoryForge.Conductor     workflow package discovery and validation
+    │       └── StoryForge.Core  workflow contracts
     ├── StoryForge.ShortDrama    episodes, story bible, drafting, QA, media, timelines
-    │       └── StoryForge.Core  artifact graph, diff and shared text validation
+    │       └── StoryForge.Core  artifact graph, diff, workflow contracts
     ├── StoryForge.Core          reusable platform primitives
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
@@ -87,9 +89,16 @@ StoryForge.App (CLI / console host)
     └── SQLite project.db        hierarchy, story bible, canon, artifact graph
 ```
 
-- `StoryForge.App` owns the command line, file layout and composition.
+- `StoryForge.App` is the console host and owns the command line, file layout and
+  composition.
 - `StoryForge.ShortDrama` owns short-drama rules and depends on `StoryForge.Core`.
-- `StoryForge.Core` owns reusable platform primitives and does not depend on the domain or an engine.
+- `StoryForge.Core` owns reusable platform primitives, including generic workflow
+  step-type contracts, and does not depend on the domain or an engine.
+- `StoryForge.Conductor` is the reusable C# conductor: it discovers and validates
+  workflow packages and will coordinate their steps with the Python runtime.
+- `workflows/` holds portable declarative packages. They describe process and data
+  contracts, contain no executable code and are not tied to a provider. See the
+  [package specification](docs/design/declarative-workflows.md).
 - `InferencePlatform.Contracts` is the provider-neutral interface; the generated Kiota
   client stays behind `InferencePlatform.Client`.
 - The Python service owns provider communication, inference execution and media

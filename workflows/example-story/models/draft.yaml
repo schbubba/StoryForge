@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: draft
+name: Draft text
+version: 1.0.0
+kind: text
+description: Generated story text.
+fields: []

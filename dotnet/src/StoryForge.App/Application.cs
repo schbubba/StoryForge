@@ -79,6 +79,8 @@ public static class Application
         + "      [--drafts <dir> | --project <slug>]\n"
         + "  StoryForge.App qa continuity --project <slug> --id <id> [--scene <scene-id>]\n"
         + "      [--ai] [--provider <id>] [--model <id>]\n"
+        + "  StoryForge.App workflow list [--workflows <dir>]\n"
+        + "  StoryForge.App workflow validate [--workflows <dir>]\n"
         + "  StoryForge.App tool list\n"
         + "  StoryForge.App tool run --project <slug> --artifact <artifact-id> --version <n>\n"
         + "      [--tool <id>] [--projects <dir>]\n"
@@ -414,6 +416,11 @@ public static class Application
         // Diagnostics quote record fields and engine messages, so everything
         // written here is sanitized before it reaches the terminal.
         var error = new SanitizingTextWriter(standardError ?? Console.Error);
+
+        if (args.Length > 0 && args[0] == "workflow")
+        {
+            return await RunWorkflowAsync(args, output, error).ConfigureAwait(false);
+        }
 
         if (args.Length > 0 && args[0] == "episode")
         {
@@ -1116,6 +1123,42 @@ public static class Application
         builder.Services.AddSingleton<ToolCommand>();
 
         return builder.Build();
+    }
+
+    private static async Task<int> RunWorkflowAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        var parsed = WorkflowCommandArguments.Parse(args);
+        if (parsed.Action == WorkflowAction.Help)
+        {
+            if (parsed.Error is not null)
+            {
+                await error.WriteLineAsync(parsed.Error).ConfigureAwait(false);
+                return 2;
+            }
+
+            await output.WriteLineAsync(
+                    "Use 'workflow list [--workflows <dir>]' or "
+                    + "'workflow validate [--workflows <dir>]'.")
+                .ConfigureAwait(false);
+            return 0;
+        }
+
+        try
+        {
+            return await new WorkflowCommand()
+                .ExecuteAsync(parsed, output, error)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            await error.WriteLineAsync($"Cannot run 'workflow': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
     }
 
     private static async Task<int> RunToolAsync(

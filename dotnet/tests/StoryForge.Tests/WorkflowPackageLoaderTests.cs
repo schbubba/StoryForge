@@ -1,0 +1,560 @@
+using StoryForge.Conductor.Workflows;
+using StoryForge.Core.Workflows;
+
+namespace StoryForge.Tests;
+
+/// <summary>
+/// The platform can discover portable packages, resolve relative references
+/// and reject contracts it cannot execute.
+/// </summary>
+public sealed class WorkflowPackageLoaderTests
+{
+    private static readonly WorkflowPackageLoader Loader =
+        new(WorkflowStepTypeCatalog.Platform);
+
+    [Fact]
+    public void Example_package_loads_with_all_models_and_steps()
+    {
+        var result = Loader.Load(Path.Combine(RepositoryRoot(), "workflows", "example-story"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var package = result.Package!;
+        Assert.Equal("example-story", package.Id);
+        Assert.Equal("1.0.0", package.Version);
+        Assert.Equal(4, package.Models.Count);
+        Assert.Equal(2, package.Steps.Count);
+        Assert.Equal("models/brief.yaml", package.Steps[0].Inputs[0].ModelPath);
+        Assert.Equal("draft.text", package.Steps[1].Inputs[0].From);
+        Assert.Equal("draft", package.Steps[1].DependsOn[0]);
+        Assert.Equal(
+            "models/character.yaml",
+            package.Models.Single(model => model.Id == "brief")
+                .Fields.Single(field => field.Name == "narrator")
+                .Reference);
+    }
+
+    [Fact]
+    public void Copied_package_resolves_relative_paths()
+    {
+        using var package = new PackageDirectory();
+        var result = Loader.Load(package.Path);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Equal(Path.GetFullPath(package.Path), result.Package!.RootDirectory);
+        Assert.Equal(
+            "models/draft.yaml",
+            result.Package.Models.Single(model => model.Id == "draft").SourcePath);
+    }
+
+    [Fact]
+    public void Discovery_loads_packages_and_reports_invalid_ones()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var valid = new PackageDirectory(Path.Combine(root, "valid"));
+            var invalid = new PackageDirectory(Path.Combine(root, "invalid"));
+            invalid.Replace(
+                "schema: storyforge.workflow/v1",
+                "schema: storyforge.workflow/v9");
+
+            var result = Loader.Discover(root);
+
+            Assert.Single(result.Packages);
+            Assert.Equal("example-story", result.Packages[0].Id);
+            Assert.Contains(
+                result.Diagnostics,
+                diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.InvalidPackage);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Discovery_accepts_the_configured_directory_itself()
+    {
+        using var package = new PackageDirectory();
+        var result = Loader.Discover(package.Path);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Single(result.Packages);
+    }
+
+    [Fact]
+    public void Loader_rejects_executable_files_and_null_entries()
+    {
+        using var executable = new PackageDirectory();
+        File.WriteAllText(
+            Path.Combine(executable.Path, "run.py"),
+            "print('not allowed')\n");
+        var executableResult = Loader.Load(executable.Path);
+        Assert.Contains(
+            executableResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FileNotAllowed);
+
+        using var nullStep = new PackageDirectory();
+        File.AppendAllText(nullStep.ManifestPath, "  - null\n");
+        var nullStepResult = Loader.Load(nullStep.Path);
+        Assert.Contains(
+            nullStepResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepInvalid);
+
+        using var nullModel = new PackageDirectory();
+        nullModel.Replace(
+            "  - path: models/brief.yaml",
+            "  - null\n  - path: models/brief.yaml");
+        var nullModelResult = Loader.Load(nullModel.Path);
+        Assert.Contains(
+            nullModelResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ModelInvalid);
+    }
+
+    [Fact]
+    public void Loader_rejects_a_model_symlink_outside_the_package()
+    {
+        using var package = new PackageDirectory();
+        var outsideRoot = TemporaryDirectory();
+        try
+        {
+            var outside = Path.Combine(outsideRoot, "outside.yaml");
+            File.Copy(Path.Combine(package.Path, "models", "character.yaml"), outside);
+            var link = Path.Combine(package.Path, "models", "outside.yaml");
+            try
+            {
+                File.CreateSymbolicLink(link, outside);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException
+                    or PlatformNotSupportedException)
+            {
+                return;
+            }
+
+            package.Replace(
+                "  - path: models/brief.yaml",
+                "  - path: models/outside.yaml\n  - path: models/brief.yaml");
+            var result = Loader.Load(package.Path);
+
+            Assert.Contains(
+                result.Diagnostics,
+                diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ModelInvalid);
+        }
+        finally
+        {
+            Delete(outsideRoot);
+        }
+    }
+
+    [Fact]
+    public void Loader_reports_a_missing_manifest()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var result = Loader.Load(root);
+
+            Assert.False(result.IsValid);
+            Assert.Null(result.Package);
+            Assert.Contains(
+                result.Diagnostics,
+                diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ManifestMissing);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_reports_duplicate_and_unknown_yaml_keys()
+    {
+        using var duplicate = new PackageDirectory();
+        File.AppendAllText(duplicate.ManifestPath, "id: example-story\n");
+
+        var duplicateResult = Loader.Load(duplicate.Path);
+
+        Assert.False(duplicateResult.IsValid);
+        Assert.Contains(
+            duplicateResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.InvalidYaml);
+
+        using var unknown = new PackageDirectory();
+        File.AppendAllText(unknown.ManifestPath, "unexpected: value\n");
+
+        using var condition = new PackageDirectory();
+        condition.Replace(
+            "    depends-on:\n      - draft",
+            "    depends-on:\n      - draft\n    when: draft.succeeded");
+
+        var unknownResult = Loader.Load(unknown.Path);
+
+        Assert.False(unknownResult.IsValid);
+        Assert.Contains(
+            unknownResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.InvalidYaml);
+
+        var conditionResult = Loader.Load(condition.Path);
+        Assert.Contains(
+            conditionResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.InvalidYaml);
+    }
+
+    [Fact]
+    public void Loader_reports_missing_and_escaping_model_paths()
+    {
+        using var missing = new PackageDirectory();
+        File.Delete(Path.Combine(missing.Path, "models", "brief.yaml"));
+        var missingResult = Loader.Load(missing.Path);
+        Assert.Contains(
+            missingResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ModelMissing);
+
+        using var escaping = new PackageDirectory();
+        escaping.Replace("models/brief.yaml", "../brief.yaml");
+        var escapingResult = Loader.Load(escaping.Path);
+        Assert.Contains(
+            escapingResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ModelInvalid);
+    }
+
+    [Fact]
+    public void Loader_reports_unsupported_step_type_and_version()
+    {
+        using var type = new PackageDirectory();
+        type.Replace("text.generate@1.0.0", "unknown.generate@1.0.0");
+        var typeResult = Loader.Load(type.Path);
+        Assert.Contains(
+            typeResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepTypeUnsupported);
+
+        using var version = new PackageDirectory();
+        version.Replace("text.review@1.0.0", "text.review@9.9.9");
+        var versionResult = Loader.Load(version.Path);
+        Assert.Contains(
+            versionResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepTypeUnsupported);
+    }
+
+    [Fact]
+    public void Loader_reports_incompatible_port_model_kinds()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "      - name: request\n        model: models/brief.yaml",
+            "      - name: request\n        model: models/draft.yaml");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepPortType);
+    }
+
+    [Fact]
+    public void Loader_reports_missing_and_unknown_configuration()
+    {
+        using var missing = new PackageDirectory();
+        missing.Replace(
+            "    config:\n      instruction: Write a short scene from the request.",
+            "    config: {}");
+        var missingResult = Loader.Load(missing.Path);
+        Assert.Contains(
+            missingResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConfigMissing);
+
+        using var unknown = new PackageDirectory();
+        unknown.Replace(
+            "      instruction: Write a short scene from the request.",
+            "      instruction: Write a short scene from the request.\n      extra: value");
+        var unknownResult = Loader.Load(unknown.Path);
+        Assert.Contains(
+            unknownResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConfigUnknown);
+    }
+
+    [Fact]
+    public void Loader_reports_unknown_and_missing_required_ports()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "      - name: request\n        model: models/brief.yaml",
+            "      - name: input\n        model: models/brief.yaml");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepPortUnknown);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepPortMissing);
+    }
+
+    [Fact]
+    public void Loader_reports_dependency_and_connection_errors()
+    {
+        using var missing = new PackageDirectory();
+        missing.Replace(
+            "    depends-on:\n      - draft",
+            "    depends-on:\n      - missing");
+        var missingResult = Loader.Load(missing.Path);
+        Assert.Contains(
+            missingResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepDependencyMissing);
+        Assert.Contains(
+            missingResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionDependency);
+
+        using var connection = new PackageDirectory();
+        connection.Replace("from: draft.text", "from: draft.missing");
+        var connectionResult = Loader.Load(connection.Path);
+        Assert.Contains(
+            connectionResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionMissing);
+
+        using var wrongKind = new PackageDirectory();
+        wrongKind.Replace("from: draft.text", "from: review.result");
+        var wrongKindResult = Loader.Load(wrongKind.Path);
+        Assert.Contains(
+            wrongKindResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepPortType);
+
+        using var cycle = new PackageDirectory();
+        cycle.Replace(
+            "    depends-on:\n      - draft",
+            "    depends-on:\n      - review");
+        var cycleResult = Loader.Load(cycle.Path);
+        Assert.Contains(
+            cycleResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepDependencyCycle);
+    }
+
+    [Fact]
+    public void Loader_reports_model_constraint_and_reference_errors()
+    {
+        using var fractional = new PackageDirectory();
+        fractional.ReplaceIn("models/review.yaml", "      minimum: 1", "      minimum: 1.5");
+        var fractionalResult = Loader.Load(fractional.Path);
+        Assert.Contains(
+            fractionalResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ConstraintInvalid);
+
+        using var package = new PackageDirectory();
+        package.ReplaceIn("models/review.yaml", "      minimum: 1", "      minimum: 9");
+        package.Append(
+            Path.Combine("models", "review.yaml"),
+            "  - name: character\n"
+            + "    type: reference\n"
+            + "    required: false\n"
+            + "    model: models/missing.yaml\n");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ConstraintInvalid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FieldReference);
+    }
+
+    [Fact]
+    public void Loader_reports_missing_required_capability()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "requirements:\n  capabilities:\n    - text-generation",
+            "requirements: {}");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.CapabilityMissing);
+    }
+
+    [Fact]
+    public void Loader_reports_duplicate_models_and_steps()
+    {
+        using var model = new PackageDirectory();
+        model.Replace(
+            "  - path: models/draft.yaml",
+            "  - path: models/draft.yaml\n  - path: models/draft.yaml");
+        var modelResult = Loader.Load(model.Path);
+        Assert.Contains(
+            modelResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.ModelDuplicate);
+
+        using var step = new PackageDirectory();
+        File.AppendAllText(
+            step.ManifestPath,
+            "  - id: draft\n"
+            + "    uses: text.generate@1.0.0\n"
+            + "    description: Duplicate draft.\n"
+            + "    config:\n"
+            + "      instruction: Duplicate.\n"
+            + "    inputs:\n"
+            + "      - name: request\n"
+            + "        model: models/brief.yaml\n"
+            + "    outputs:\n"
+            + "      - name: text\n"
+            + "        model: models/draft.yaml\n");
+        var stepResult = Loader.Load(step.Path);
+        Assert.Contains(
+            stepResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepDuplicate);
+    }
+
+    [Fact]
+    public void Loader_reports_incompatible_runtime_contract()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "storyforge.workflow-runtime/v1",
+            "storyforge.workflow-runtime/v2");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.InvalidPackage);
+    }
+
+    [Fact]
+    public void Discovery_reports_duplicate_package_identities()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            _ = new PackageDirectory(Path.Combine(root, "first"));
+            _ = new PackageDirectory(Path.Combine(root, "second"));
+
+            var result = Loader.Discover(root);
+
+            Assert.Single(result.Packages);
+            Assert.Contains(
+                result.Diagnostics,
+                diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.DuplicatePackage);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("Repository root was not found.");
+    }
+
+    private static string TemporaryDirectory()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            $"storyforge-workflow-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string Describe(IReadOnlyList<WorkflowDiagnostic> diagnostics)
+    {
+        return string.Join(
+            Environment.NewLine,
+            diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
+    }
+
+    private static void Delete(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private sealed class PackageDirectory : IDisposable
+    {
+        public PackageDirectory()
+            : this(TemporaryDirectory())
+        {
+        }
+
+        public PackageDirectory(string path)
+        {
+            Path = System.IO.Path.GetFullPath(path);
+            CopyDirectory(
+                System.IO.Path.Combine(RepositoryRoot(), "workflows", "example-story"),
+                Path);
+        }
+
+        public string Path { get; }
+
+        public string ManifestPath => System.IO.Path.Combine(
+            Path,
+            WorkflowPackageConstants.ManifestFileName);
+
+        public void Replace(string oldValue, string newValue)
+        {
+            var text = File.ReadAllText(ManifestPath);
+            Assert.Contains(oldValue, text);
+            File.WriteAllText(
+                ManifestPath,
+                text.Replace(oldValue, newValue, StringComparison.Ordinal));
+        }
+
+        public void ReplaceIn(string relativePath, string oldValue, string newValue)
+        {
+            var path = System.IO.Path.Combine(Path, relativePath);
+            var text = File.ReadAllText(path);
+            Assert.Contains(oldValue, text);
+            File.WriteAllText(
+                path,
+                text.Replace(oldValue, newValue, StringComparison.Ordinal));
+        }
+
+        public void Append(string relativePath, string text)
+        {
+            File.AppendAllText(System.IO.Path.Combine(Path, relativePath), text);
+        }
+
+        public void Dispose()
+        {
+            Delete(Path);
+        }
+
+        private static void CopyDirectory(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (var file in Directory.GetFiles(source))
+            {
+                File.Copy(file, System.IO.Path.Combine(destination, System.IO.Path.GetFileName(file)));
+            }
+
+            foreach (var directory in Directory.GetDirectories(source))
+            {
+                CopyDirectory(
+                    directory,
+                    System.IO.Path.Combine(destination, System.IO.Path.GetFileName(directory)));
+            }
+        }
+    }
+}

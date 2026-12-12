@@ -16,7 +16,8 @@ dotnet/
         InferencePlatform.Contracts/ # IInferenceServiceClient, records, enums, errors
         InferencePlatform.Client/    # HTTP transport, SSE reader, mapping, DI
         InferencePlatform.Client.Generated/ # Kiota output; never edited by hand
-        StoryForge.Core/             # artifact graph, diff and shared text validation
+        StoryForge.Conductor/        # workflow package discovery, validation and execution coordination
+        StoryForge.Core/             # artifact graph, diff, workflow contracts
         StoryForge.ShortDrama/       # episode brief, prompt builder, drafting, QA, media, timelines
         StoryForge.App/              # console host: draft, episode and media commands, jobs, batches, QA, projects
     tests/
@@ -34,8 +35,13 @@ Managers depend on the interface and records only. Generated models stay inside
 ## Project boundary
 
 `StoryForge.Core` is the reusable platform layer. It owns the artifact lineage graph,
-the deterministic artifact diff, artifact type-name validation and shared identifier
-and text helpers. It has no dependency on short-drama rules.
+the deterministic artifact diff, artifact type-name validation, shared identifier
+and text helpers, and generic workflow step-type contracts. It has no dependency
+on short-drama rules.
+
+`StoryForge.Conductor` is the reusable C# conductor. It discovers and validates
+workflow packages from a configured directory, and will coordinate their steps
+with Python. `StoryForge.App` is the console host and composition root.
 
 `StoryForge.ShortDrama` owns the short-drama domain: episodes, scenes, outlines,
 planning, drafting, repair, story bibles, characters, locations, canon, continuity and
@@ -45,6 +51,7 @@ the short-drama artifact families and type names.
 The dependency direction is:
 
 ```text
+StoryForge.App        -> StoryForge.Conductor -> StoryForge.Core
 StoryForge.App        -> StoryForge.ShortDrama -> StoryForge.Core
 StoryForge.App        -> StoryForge.Core
 StoryForge.App        -> InferencePlatform.Contracts
@@ -59,6 +66,31 @@ One classification remains open: the graph's optional `EpisodeId` scope and the
 platform graph. They stay unchanged for now because renaming them would change the
 stored column and public reads. A later platform decision should replace that field
 with a generic scope identifier.
+
+## Declarative workflow packages
+
+`StoryForge.Core` defines generic workflow step-type contracts. `StoryForge.Conductor`
+discovers and validates portable packages from a configured directory. A package
+has a `workflow.yaml` manifest, package-relative model files and no executable
+code. Workflow definitions name supported step types; they never name Python
+functions, REST paths or providers.
+
+```csharp
+var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+var discovery = loader.Discover("workflows");
+```
+
+`WorkflowPackageLoader` is in `StoryForge.Conductor.Workflows`; the step-type and
+data contracts are in `StoryForge.Core.Workflows`. From the console host:
+
+```bash
+dotnet run --project dotnet/src/StoryForge.App -- workflow validate --workflows workflows
+```
+
+The complete format, validation rules and C# to Python boundary are in
+[`docs/design/declarative-workflows.md`](../docs/design/declarative-workflows.md).
+`workflows/example-story` is the minimal reference package. The existing
+short-drama workflow is not migrated yet; that work follows this foundation.
 
 Target framework: `net8.0`. The workspace pins SDK `8.0.100` with `latestFeature`
 roll-forward; .NET 10 SDKs can build the solution but are not the baseline.
