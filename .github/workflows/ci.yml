@@ -204,6 +204,46 @@ jobs:
           dotnet test tests/InferencePlatform.Client.ContractTests --configuration Release --no-build --nologo
           dotnet test tests/StoryForge.Tests --configuration Release --no-build --nologo
 
+  ui:
+    name: UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install the UI dependencies
+        working-directory: ui
+        run: npm ci --no-audit --no-fund
+
+      # The generated types are committed. Regenerating them from the checked-in
+      # OpenAPI document and comparing catches a stale contract or a stale UI.
+      - name: Fail when the generated types drift from openapi.app.json
+        working-directory: ui
+        run: |
+          npm run generate
+          if [ -n "$(git status --porcelain -- src/api/generated)" ]; then
+            git --no-pager diff --stat -- src/api/generated
+            echo "::error::The generated TypeScript types are stale. Run 'npm run generate' in ui/ and commit the result."
+            exit 1
+          fi
+
+      - name: Test the UI
+        working-directory: ui
+        run: npm test
+
+      - name: Build the UI
+        working-directory: ui
+        run: npm run build
+
+      - name: Build the connect-only shell
+        working-directory: ui
+        run: npm run build:shell
+
   package:
     name: Package build
     runs-on: ubuntu-latest
