@@ -28,6 +28,12 @@ public sealed record WebCommandOptions
     /// <summary>Directory that holds the run database.</summary>
     public string DataDirectory { get; init; } = "data";
 
+    /// <summary>
+    /// Directory that holds the built UI. The host serves it at the root when
+    /// it contains <c>index.html</c>; otherwise it serves the API only.
+    /// </summary>
+    public string UiDirectory { get; init; } = "ui/dist";
+
     /// <summary>Base address of the Python workflow runtime.</summary>
     public Uri InferenceBaseAddress { get; init; } = new("http://127.0.0.1:8080");
 
@@ -37,7 +43,10 @@ public sealed record WebCommandOptions
     /// <summary>Upper bound for one step execution.</summary>
     public TimeSpan InferenceTimeout { get; init; } = TimeSpan.FromMinutes(20);
 
-    /// <summary>Parses <c>web [--workflows &lt;dir&gt;] [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.</summary>
+    /// <summary>
+    /// Parses <c>web [--workflows &lt;dir&gt;] [--data &lt;dir&gt;] [--ui &lt;dir&gt;]
+    /// [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.
+    /// </summary>
     public static WebCommandOptions Parse(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -78,6 +87,13 @@ public sealed record WebCommandOptions
                     };
                     index++;
                     break;
+                case "--ui":
+                    options = options with
+                    {
+                        UiDirectory = RequireValue(argument, value),
+                    };
+                    index++;
+                    break;
                 default:
                     throw new ArgumentException($"Unknown web option '{argument}'.");
             }
@@ -102,13 +118,17 @@ public sealed class WebServerHandle : IAsyncDisposable
 {
     private readonly WebApplication _app;
 
-    internal WebServerHandle(WebApplication app, Uri baseAddress)
+    internal WebServerHandle(WebApplication app, Uri baseAddress, string? uiRoot)
     {
         _app = app;
         BaseAddress = baseAddress;
+        UiRoot = uiRoot;
     }
 
     public Uri BaseAddress { get; }
+
+    /// <summary>Absolute UI directory served at the root, or null when no build is present.</summary>
+    public string? UiRoot { get; }
 
     public HttpClient CreateClient() => new() { BaseAddress = BaseAddress };
 
@@ -136,10 +156,11 @@ public sealed class WebCommand
 
         await using var server = await StartAsync(options, cancellationToken)
             .ConfigureAwait(false);
+        var uiStatus = UiHosting.Describe(server.UiRoot, options.UiDirectory);
         await output
             .WriteLineAsync(
                 $"web: {server.BaseAddress} (workflows: {options.WorkflowsDirectory}, "
-                + $"data: {options.DataDirectory})")
+                + $"data: {options.DataDirectory}, ui: {uiStatus})")
             .ConfigureAwait(false);
         await output.WriteLineAsync("Press Ctrl+C to stop.").ConfigureAwait(false);
 
@@ -210,6 +231,9 @@ public sealed class WebCommand
             await next(context).ConfigureAwait(false);
         });
 
+        var uiRoot = UiHosting.Resolve(options.UiDirectory);
+        UiHosting.Map(app, uiRoot);
+
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
         var runtime = new WorkflowStepRuntimeClient(
@@ -249,7 +273,7 @@ public sealed class WebCommand
             throw new InvalidOperationException("The workflow API did not report a listening address.");
         }
 
-        return new WebServerHandle(app, new Uri(address));
+        return new WebServerHandle(app, new Uri(address), uiRoot);
     }
 
     private static async Task RejectAsync(HttpContext context, string error)

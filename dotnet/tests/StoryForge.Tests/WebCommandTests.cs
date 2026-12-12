@@ -76,6 +76,90 @@ public sealed class WebCommandTests
         Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
     }
 
+    [Fact]
+    public async Task Serves_the_ui_build_and_falls_back_to_index()
+    {
+        var ui = Directory.CreateTempSubdirectory("storyforge-ui-");
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(ui.FullName, "index.html"),
+                "<!doctype html><title>StorivaraOS</title>");
+            Directory.CreateDirectory(Path.Combine(ui.FullName, "assets"));
+            await File.WriteAllTextAsync(
+                Path.Combine(ui.FullName, "assets", "app.js"),
+                "console.log('ui');");
+
+            await using var server = await StartAsync(ui.FullName);
+            using var client = server.CreateClient();
+
+            var root = await client.GetAsync("/");
+            Assert.Equal(HttpStatusCode.OK, root.StatusCode);
+            Assert.Contains(
+                "StorivaraOS",
+                await root.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            var asset = await client.GetAsync("/assets/app.js");
+            Assert.Equal(HttpStatusCode.OK, asset.StatusCode);
+            Assert.Contains(
+                "console.log",
+                await asset.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            var route = await client.GetAsync("/runs/run_123");
+            Assert.Equal(HttpStatusCode.OK, route.StatusCode);
+            Assert.Contains(
+                "StorivaraOS",
+                await route.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            var api = await client.GetAsync("/api/workflows");
+            Assert.Equal(HttpStatusCode.OK, api.StatusCode);
+            Assert.Equal(
+                "application/json",
+                api.Content.Headers.ContentType?.MediaType);
+
+            var missing = await client.GetAsync("/api/does-not-exist");
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/runs/run_123");
+            Assert.Equal(
+                HttpStatusCode.MethodNotAllowed,
+                (await client.SendAsync(post)).StatusCode);
+
+            using var unknownApi =
+                new HttpRequestMessage(HttpMethod.Post, "/api/does-not-exist");
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await client.SendAsync(unknownApi)).StatusCode);
+
+            using var foreign = new HttpRequestMessage(HttpMethod.Get, "/");
+            foreign.Headers.Host = "attacker.example";
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await client.SendAsync(foreign)).StatusCode);
+        }
+        finally
+        {
+            ui.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void Parses_the_ui_directory()
+    {
+        var options = WebCommandOptions.Parse(["--ui", "dist"]);
+
+        Assert.Equal("dist", options.UiDirectory);
+    }
+
+    [Fact]
+    public void Reports_the_attempted_ui_path_when_no_build_is_present() =>
+        Assert.Equal(
+            $"none ({Path.GetFullPath("missing-ui")})",
+            UiHosting.Describe(null, "missing-ui"));
+
     [Theory]
     [InlineData("127.0.0.1", true)]
     [InlineData("localhost", true)]
@@ -85,11 +169,12 @@ public sealed class WebCommandTests
     public void Only_loopback_hosts_are_accepted(string host, bool expected) =>
         Assert.Equal(expected, WebCommand.IsLoopback(host));
 
-    private static Task<WebServerHandle> StartAsync() =>
+    private static Task<WebServerHandle> StartAsync(string? uiDirectory = null) =>
         new WebCommand().StartAsync(new WebCommandOptions
         {
             Port = 0,
             WorkflowsDirectory = WorkflowsDirectory(),
+            UiDirectory = uiDirectory ?? "ui/dist",
         });
 
     private static string WorkflowsDirectory()

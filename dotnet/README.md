@@ -52,7 +52,7 @@ StoryForge.App workflow cancel <runId> [--data <dir>]
 StoryForge.App workflow season --inputs <json> [--episodes <n>]
     [--id <id>] [--version <v>] [--provider <id>] [--model <id>]
     [--out <dir>] [--data <dir>]
-StoryForge.App web [--workflows <dir>] [--data <dir>] [--host <loopback>] [--port <n>]
+StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>] [--host <loopback>] [--port <n>]
 ```
 
 `workflow types` prints the supported step types and capabilities with their
@@ -71,7 +71,9 @@ one `short-drama-production` run per episode. It runs them one at a time and
 stops at each approval.
 
 `web` serves the workflow API on a loopback address. The workflow API has no authentication
-and refuses to bind to a non-loopback host.
+and refuses to bind to a non-loopback host. With `--ui <dir>`, the host also
+serves a built UI at the root on the same origin. The default is `ui/dist`.
+When the directory has no `index.html`, the host serves the API only.
 
 ### Exit codes
 
@@ -105,7 +107,7 @@ output name the step declares.
 
 ## Workflow API
 
-`StoryForge.App web --workflows <dir>` serves these routes:
+`StoryForge.App web --workflows <dir> [--ui <dir>]` serves these routes:
 
 | Method | Path | Purpose |
 |---|---|---|

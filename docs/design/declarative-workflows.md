@@ -518,6 +518,12 @@ The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
 read YAML or repeat validation. Package and model paths in responses are
 relative to the package root. The absolute package directory is not returned.
 
+`StoryForge.App web --ui <dir>` also serves a built UI from `<dir>` at the root.
+The UI and the API share one origin, so no CORS is needed. The host serves
+`index.html` for client-side routes. A path under `/api` that matches no
+endpoint stays a 404. When `<dir>` has no `index.html`, the host serves the API
+only. The default is `ui/dist`.
+
 Each package summary and detail has a `path` directory relative to the workflow
 root. Send that value to the validate endpoint. A package at the root has `path`
 `.`. The detail also returns the package `schema` version. A discovery diagnostic
