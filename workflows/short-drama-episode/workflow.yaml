@@ -47,6 +47,7 @@ steps:
       - name: request
         model: models/episode-brief.yaml
       - name: plan
+        model: models/episode-outline.yaml
         from: outline.plan
     outputs:
       - name: text
@@ -62,6 +63,7 @@ steps:
       rubric: Check clarity, character voice, continuity and pacing.
     inputs:
       - name: text
+        model: models/episode-draft.yaml
         from: draft.text
     outputs:
       - name: result

@@ -24,6 +24,7 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Equal(4, package.Models.Count);
         Assert.Equal(2, package.Steps.Count);
         Assert.Equal("models/brief.yaml", package.Steps[0].Inputs[0].ModelPath);
+        Assert.Equal("models/draft.yaml", package.Steps[1].Inputs[0].ModelPath);
         Assert.Equal("draft.text", package.Steps[1].Inputs[0].From);
         Assert.Equal("draft", package.Steps[1].DependsOn[0]);
         Assert.Equal(
@@ -47,6 +48,8 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Equal(3, package.Steps.Count);
         Assert.Equal("plan.generate", package.Steps[0].TypeId);
         Assert.Equal("planning", package.Steps[0].Metadata["role"]);
+        Assert.Equal("models/episode-outline.yaml", package.Steps[1].Inputs.Single(
+            input => input.Name == "plan").ModelPath);
         Assert.Equal("outline.plan", package.Steps[1].Inputs.Single(
             input => input.Name == "plan").From);
         Assert.Equal(
@@ -292,6 +295,54 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Loader_accepts_a_connected_input_without_a_declared_model()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "        model: models/draft.yaml\n        from: draft.text",
+            "        from: draft.text");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Null(result.Package!.Steps[1].Inputs[0].ModelPath);
+        Assert.Equal("draft.text", result.Package.Steps[1].Inputs[0].From);
+    }
+
+    [Fact]
+    public void Loader_rejects_a_connected_input_with_a_mismatched_model()
+    {
+        using var package = new PackageDirectory();
+        File.WriteAllText(
+            Path.Combine(package.Path, "models", "alternate-draft.yaml"),
+            "schema: storyforge.data-model/v1\n"
+            + "id: alternate-draft\n"
+            + "name: Alternate draft\n"
+            + "version: 1.0.0\n"
+            + "kind: text\n"
+            + "description: Another text model.\n"
+            + "fields: []\n");
+        package.Replace(
+            "  - path: models/draft.yaml",
+            "  - path: models/alternate-draft.yaml\n  - path: models/draft.yaml");
+        package.Replace(
+            "        model: models/draft.yaml\n        from: draft.text",
+            "        model: models/alternate-draft.yaml\n        from: draft.text");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        var diagnostic = Assert.Single(
+            result.Diagnostics,
+            item => item.Code == WorkflowDiagnosticCodes.StepConnectionModel);
+        Assert.Contains("models/alternate-draft.yaml", diagnostic.Message);
+        Assert.Contains("models/draft.yaml", diagnostic.Message);
+        Assert.DoesNotContain(
+            result.Diagnostics,
+            item => item.Code == WorkflowDiagnosticCodes.StepPortType);
+    }
+
+    [Fact]
     public void Loader_reports_missing_and_unknown_configuration()
     {
         using var missing = new PackageDirectory();
@@ -354,7 +405,9 @@ public sealed class WorkflowPackageLoaderTests
             diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionMissing);
 
         using var wrongKind = new PackageDirectory();
-        wrongKind.Replace("from: draft.text", "from: review.result");
+        wrongKind.Replace(
+            "        model: models/draft.yaml\n        from: draft.text",
+            "        from: review.result");
         var wrongKindResult = Loader.Load(wrongKind.Path);
         Assert.Contains(
             wrongKindResult.Diagnostics,

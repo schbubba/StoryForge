@@ -23,6 +23,7 @@ public static class WorkflowDiagnosticCodes
     public const string StepPortType = "step.port-type";
     public const string StepModelMissing = "step.model-missing";
     public const string StepConnectionMissing = "step.connection-missing";
+    public const string StepConnectionModel = "step.connection-model";
     public const string StepConnectionDependency = "step.connection-dependency";
     public const string StepConfigMissing = "step.config-missing";
     public const string StepConfigUnknown = "step.config-unknown";

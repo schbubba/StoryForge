@@ -138,6 +138,7 @@ steps:
       rubric: Check clarity, character voice and pacing.
     inputs:
       - name: text
+        model: models/draft.yaml
         from: draft.text
     outputs:
       - name: result
@@ -150,10 +151,14 @@ A later runtime must execute only after every dependency succeeds.
 `uses` is exactly `<step-type>@<version>`. A package cannot define a step type,
 and a package cannot refer to a version the conductor does not support.
 
-`inputs` connect either to a package model or to an upstream step output:
+`inputs` bind a package model, an upstream step output, or both:
 
 - `model: models/brief.yaml` supplies a package data model.
 - `from: draft.text` reads output `text` of step `draft`.
+
+An input may name both. `from` supplies the value and `model` declares the
+expected type. The source output must use the same model. A mismatch is
+reported as `step.connection-model`.
 
 A `from` connection requires the source step in `depends-on`. This makes the
 order explicit and prevents a hidden edge.
@@ -319,6 +324,7 @@ Validation covers:
 - input and output port names, required ports and data kinds;
 - package-relative model references and missing files;
 - `from` connections to known steps and outputs;
+- the declared input model and the source output model agree;
 - dependency existence, self-dependency and cycles;
 - required, unknown and wrongly typed configuration;
 - required capabilities, their support and exact versions;

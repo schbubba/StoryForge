@@ -35,12 +35,12 @@ internal static class WorkflowStepValidator
                 continue;
             }
 
-            if ((input.ModelPath is null) == (input.From is null))
+            if (input.ModelPath is null && input.From is null)
             {
                 WorkflowValidatorSupport.Add(
                     diagnostics,
                     WorkflowDiagnosticCodes.StepInvalid,
-                    $"Step '{step.Id}' input '{input.Name}' must name either a model or an upstream output.",
+                    $"Step '{step.Id}' input '{input.Name}' must name a model, an upstream output, or both.",
                     WorkflowPackageConstants.ManifestFileName);
                 continue;
             }
@@ -48,10 +48,12 @@ internal static class WorkflowStepValidator
             if (input.ModelPath is not null)
             {
                 ValidateModelInput(step, input, port, modelsByPath, diagnostics);
-                continue;
             }
 
-            ValidateConnection(step, input, port, modelsByPath, stepsById, diagnostics);
+            if (input.From is not null)
+            {
+                ValidateConnection(step, input, port, modelsByPath, stepsById, diagnostics);
+            }
         }
 
         foreach (var required in inputPorts.Values.Where(port => port.Required))
@@ -182,7 +184,21 @@ internal static class WorkflowStepValidator
                 + $"'{connection}'.",
                 WorkflowPackageConstants.ManifestFileName);
         }
-        else if (modelsByPath.TryGetValue(sourcePort.ModelPath, out var sourceModel)
+        else if (input.ModelPath is not null
+            && !string.Equals(
+                input.ModelPath,
+                sourcePort.ModelPath,
+                StringComparison.Ordinal))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConnectionModel,
+                $"Step '{step.Id}' input '{input.Name}' declares model "
+                + $"'{input.ModelPath}', but '{connection}' uses '{sourcePort.ModelPath}'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+        else if (input.ModelPath is null
+            && modelsByPath.TryGetValue(sourcePort.ModelPath, out var sourceModel)
             && sourceModel.Kind != port.Kind)
         {
             WorkflowValidatorSupport.Add(

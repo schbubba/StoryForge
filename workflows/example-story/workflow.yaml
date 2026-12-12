@@ -37,6 +37,7 @@ steps:
       rubric: Check clarity, character voice and pacing.
     inputs:
       - name: text
+        model: models/draft.yaml
         from: draft.text
     outputs:
       - name: result
