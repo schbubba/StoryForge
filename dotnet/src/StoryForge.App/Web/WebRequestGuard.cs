@@ -1,36 +1,44 @@
+using System.Net;
+using System.Net.Sockets;
 using Microsoft.AspNetCore.Http;
 
 namespace StoryForge.App.Web;
 
 /// <summary>
-/// Request checks for the local workflow server. Loopback binding alone does not
-/// stop DNS rebinding, so a request must name this server as its Host and a
-/// change must come from the caller's own origin.
+/// Request checks for the host server. Binding alone does not stop DNS
+/// rebinding, so a request must name this server as its Host and a change must
+/// come from the caller's own origin.
 /// </summary>
 internal static class WebRequestGuard
 {
     /// <summary>
-    /// True when the Host header names a loopback address on the port this
-    /// connection was accepted on, so a rebinding page's name is refused.
+    /// True when the Host header names this server on the port this connection
+    /// was accepted on. Network mode also accepts the configured LAN hosts.
     /// </summary>
-    public static bool IsAllowedHost(string? host, int localPort)
+    public static bool IsAllowedHost(
+        string? host,
+        int localPort,
+        IReadOnlyCollection<string>? allowedHosts = null)
     {
         if (string.IsNullOrWhiteSpace(host)
-            || !Uri.TryCreate($"http://{host}", UriKind.Absolute, out var uri))
+            || !Uri.TryCreate($"{Uri.UriSchemeHttp}://{host}", UriKind.Absolute, out var uri))
         {
             return false;
         }
 
-        return IsLoopbackAuthority(uri, localPort);
+        return IsAllowedAuthority(uri, localPort, allowedHosts);
     }
 
     /// <summary>
     /// True when an Origin is same-origin, or absent as it is for non-browser
     /// clients such as curl. A rebinding page cannot omit Origin from a fetch,
-    /// and its Host is refused anyway, so absence is safe to allow. The scheme
-    /// is http because the server only binds plain http.
+    /// and its Host is refused anyway, so absence is safe to allow.
     /// </summary>
-    public static bool IsSameOrigin(string? origin, int localPort)
+    public static bool IsSameOrigin(
+        string? origin,
+        int localPort,
+        string scheme,
+        IReadOnlyCollection<string>? allowedHosts = null)
     {
         if (string.IsNullOrWhiteSpace(origin))
         {
@@ -42,16 +50,62 @@ internal static class WebRequestGuard
             return false;
         }
 
-        return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
-            && IsLoopbackAuthority(uri, localPort);
+        return string.Equals(uri.Scheme, scheme, StringComparison.Ordinal)
+            && IsAllowedAuthority(uri, localPort, allowedHosts);
     }
 
-    /// <summary>
-    /// True for a loopback host on this server's port. A trailing dot is the
-    /// same host, so ``localhost.`` is accepted.
-    /// </summary>
-    private static bool IsLoopbackAuthority(Uri uri, int localPort) =>
-        IsLoopbackHost(uri.Host) && uri.Port == localPort;
+    /// <summary>The hosts a Network mode host answers to.</summary>
+    public static IReadOnlyCollection<string> AllowedHosts(string bindAddress)
+    {
+        var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "localhost",
+            Dns.GetHostName(),
+        };
+        if (IPAddress.TryParse(bindAddress.Trim('[', ']'), out var bind)
+            && !bind.Equals(IPAddress.Any)
+            && !bind.Equals(IPAddress.IPv6Any)
+            && !IPAddress.IsLoopback(bind))
+        {
+            hosts.Add(bind.ToString());
+        }
+
+        try
+        {
+            foreach (var address in Dns.GetHostAddresses(Dns.GetHostName()))
+            {
+                if (!IPAddress.IsLoopback(address))
+                {
+                    hosts.Add(address.ToString());
+                }
+            }
+        }
+        catch (SocketException)
+        {
+            // A machine without a resolvable name still accepts its bind IP.
+        }
+
+        return hosts;
+    }
+
+    private static bool IsAllowedAuthority(
+        Uri uri,
+        int localPort,
+        IReadOnlyCollection<string>? allowedHosts)
+    {
+        if (uri.Port != localPort)
+        {
+            return false;
+        }
+
+        var host = uri.Host.TrimEnd('.');
+        if (IsLoopbackHost(host))
+        {
+            return true;
+        }
+
+        return allowedHosts?.Contains(host, StringComparer.OrdinalIgnoreCase) == true;
+    }
 
     /// <summary>True for localhost or any loopback address, with brackets or a trailing dot.</summary>
     public static bool IsLoopbackHost(string? host)
@@ -67,8 +121,7 @@ internal static class WebRequestGuard
             return true;
         }
 
-        return System.Net.IPAddress.TryParse(value, out var address)
-            && System.Net.IPAddress.IsLoopback(address);
+        return IPAddress.TryParse(value, out var address) && IPAddress.IsLoopback(address);
     }
 
     /// <summary>True for the methods that change state.</summary>

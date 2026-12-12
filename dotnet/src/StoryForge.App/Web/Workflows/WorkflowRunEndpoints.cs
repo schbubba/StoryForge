@@ -56,11 +56,19 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs/{runId}/steps/{stepId}/decision",
-            (string runId, string stepId, WorkflowDecisionRequestDto request) =>
+            (
+                string runId,
+                string stepId,
+                WorkflowDecisionRequestDto request,
+                HttpContext context) =>
             {
                 try
                 {
-                    return Results.Ok(runs.Decide(runId, stepId, request));
+                    return Results.Ok(runs.Decide(
+                        runId,
+                        stepId,
+                        request,
+                        context.Items["storivara.actor"] as string));
                 }
                 catch (KeyNotFoundException exception)
                 {

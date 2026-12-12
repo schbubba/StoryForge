@@ -175,6 +175,16 @@ public sealed class WorkflowApiTests
             "/api/runs/{runId}/cancel",
             "/api/runs/{runId}/steps/{stepId}/decision",
             "/api/runs/{runId}/events",
+            "/api/auth/setup",
+            "/api/auth/login",
+            "/api/auth/logout",
+            "/api/auth/me",
+            "/api/auth/devices",
+            "/api/auth/devices/{id}",
+            "/api/auth/tokens",
+            "/api/auth/tokens/{id}",
+            "/api/auth/pairing-codes",
+            "/pair",
             "/openapi.app.json",
         })
         {

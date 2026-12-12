@@ -88,7 +88,8 @@ public sealed class WorkflowRunApi
     public WorkflowRunDetailDto Decide(
         string runId,
         string stepId,
-        WorkflowDecisionRequestDto request)
+        WorkflowDecisionRequestDto request,
+        string? actor = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -96,7 +97,7 @@ public sealed class WorkflowRunApi
             runId,
             stepId,
             request.Decision,
-            string.IsNullOrWhiteSpace(request.Actor) ? "local" : request.Actor,
+            actor ?? (string.IsNullOrWhiteSpace(request.Actor) ? "local" : request.Actor),
             request.Note);
         if (run.Status == WorkflowRunStatuses.Running)
         {

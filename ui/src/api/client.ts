@@ -21,12 +21,22 @@ export class ApiError extends Error {
   }
 }
 
+function csrfToken(): string | null {
+  const match = document.cookie
+    .split('; ')
+    .find((item) => item.startsWith('sf_csrf='));
+  return match ? decodeURIComponent(match.slice('sf_csrf='.length)) : null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const csrf = method === 'GET' || method === 'HEAD' ? null : csrfToken();
   const response = await fetch(path, {
     ...init,
     headers: {
       Accept: 'application/json',
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -53,7 +63,52 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export type Me = {
+  mode: string;
+  actor: string;
+  scopes: string[];
+  kind: string;
+};
+
+export type Device = {
+  id: string;
+  actor: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+};
+
+export type PairingGrant = {
+  code: string;
+  url: string;
+  fingerprint: string;
+  scopes: string[];
+  expiresAt: string;
+};
+
 export const api = {
+  me: () => request<Me>('/api/auth/me'),
+
+  login: (name: string, password: string) =>
+    request<Me>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ name, password }),
+    }),
+
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+
+  devices: () => request<Device[]>('/api/auth/devices'),
+
+  revokeDevice: (id: string) =>
+    request<void>(`/api/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  pairingCode: (scopes: string[]) =>
+    request<PairingGrant>('/api/auth/pairing-codes', {
+      method: 'POST',
+      body: JSON.stringify({ scopes, deviceName: 'tablet' }),
+    }),
+
   listWorkflows: () => request<components['schemas']['WorkflowListResponse']>('/api/workflows'),
 
   getWorkflow: (id: string, version: string) =>

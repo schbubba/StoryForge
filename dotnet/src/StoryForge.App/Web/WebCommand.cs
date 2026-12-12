@@ -1,10 +1,12 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Logging;
+using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Workflows;
@@ -19,13 +21,13 @@ public sealed record WebCommandOptions
     /// <summary>Workflow package directory; relative paths resolve from the process directory.</summary>
     public string WorkflowsDirectory { get; init; } = "workflows";
 
-    /// <summary>Loopback interface only; the API has no authentication.</summary>
+    /// <summary>Bind address. LocalOwner mode accepts loopback only.</summary>
     public string Host { get; init; } = "127.0.0.1";
 
     /// <summary>Port to bind; zero asks the operating system for a free port.</summary>
     public int Port { get; init; } = 5180;
 
-    /// <summary>Directory that holds the run database.</summary>
+    /// <summary>Directory that holds the run database and the security database.</summary>
     public string DataDirectory { get; init; } = "data";
 
     /// <summary>
@@ -33,6 +35,18 @@ public sealed record WebCommandOptions
     /// it contains <c>index.html</c>; otherwise it serves the API only.
     /// </summary>
     public string UiDirectory { get; init; } = "ui/dist";
+
+    /// <summary>LocalOwner by default; Network adds login, sessions and TLS.</summary>
+    public SecurityMode Mode { get; init; } = SecurityMode.LocalOwner;
+
+    /// <summary>A PFX certificate for Network mode. Defaults to data/certs/host.pfx.</summary>
+    public string? CertificatePath { get; init; }
+
+    /// <summary>The PFX password, when the certificate was supplied.</summary>
+    public string? CertificatePassword { get; init; }
+
+    /// <summary>Create a local CA and leaf certificate for the bind address.</summary>
+    public bool CreateCertificate { get; init; }
 
     /// <summary>Base address of the Python workflow runtime.</summary>
     public Uri InferenceBaseAddress { get; init; } = new("http://127.0.0.1:8080");
@@ -45,7 +59,8 @@ public sealed record WebCommandOptions
 
     /// <summary>
     /// Parses <c>web [--workflows &lt;dir&gt;] [--data &lt;dir&gt;] [--ui &lt;dir&gt;]
-    /// [--host &lt;loopback&gt;] [--port &lt;n&gt;]</c>.
+    /// [--mode local|network] [--host &lt;addr&gt;] [--port &lt;n&gt;]
+    /// [--cert &lt;pfx&gt;] [--cert-password &lt;pw&gt;] [--create-cert]</c>.
     /// </summary>
     public static WebCommandOptions Parse(IReadOnlyList<string> args)
     {
@@ -94,6 +109,30 @@ public sealed record WebCommandOptions
                     };
                     index++;
                     break;
+                case "--mode":
+                    options = options with
+                    {
+                        Mode = ParseMode(RequireValue(argument, value)),
+                    };
+                    index++;
+                    break;
+                case "--cert":
+                    options = options with
+                    {
+                        CertificatePath = RequireValue(argument, value),
+                    };
+                    index++;
+                    break;
+                case "--cert-password":
+                    options = options with
+                    {
+                        CertificatePassword = RequireValue(argument, value),
+                    };
+                    index++;
+                    break;
+                case "--create-cert":
+                    options = options with { CreateCertificate = true };
+                    break;
                 default:
                     throw new ArgumentException($"Unknown web option '{argument}'.");
             }
@@ -101,6 +140,14 @@ public sealed record WebCommandOptions
 
         return options;
     }
+
+    private static SecurityMode ParseMode(string value) =>
+        value.ToLowerInvariant() switch
+        {
+            "local" or "localowner" => SecurityMode.LocalOwner,
+            "network" => SecurityMode.Network,
+            _ => throw new ArgumentException("--mode must be 'local' or 'network'."),
+        };
 
     private static string RequireValue(string argument, string? value)
     {
@@ -113,16 +160,25 @@ public sealed record WebCommandOptions
     }
 }
 
-/// <summary>A running loopback server; dispose to stop it.</summary>
+/// <summary>A running server; dispose to stop it.</summary>
 public sealed class WebServerHandle : IAsyncDisposable
 {
     private readonly WebApplication _app;
 
-    internal WebServerHandle(WebApplication app, Uri baseAddress, string? uiRoot)
+    internal WebServerHandle(
+        WebApplication app,
+        Uri baseAddress,
+        string? uiRoot,
+        string? setupToken,
+        string? fingerprint,
+        SecurityMode mode)
     {
         _app = app;
         BaseAddress = baseAddress;
         UiRoot = uiRoot;
+        SetupToken = setupToken;
+        Fingerprint = fingerprint;
+        Mode = mode;
     }
 
     public Uri BaseAddress { get; }
@@ -130,7 +186,29 @@ public sealed class WebServerHandle : IAsyncDisposable
     /// <summary>Absolute UI directory served at the root, or null when no build is present.</summary>
     public string? UiRoot { get; }
 
-    public HttpClient CreateClient() => new() { BaseAddress = BaseAddress };
+    /// <summary>The one-time setup token, or null when an owner exists.</summary>
+    public string? SetupToken { get; }
+
+    /// <summary>The leaf certificate SHA-256 fingerprint in Network mode.</summary>
+    public string? Fingerprint { get; }
+
+    public SecurityMode Mode { get; }
+
+    public HttpClient CreateClient()
+    {
+        var handler = new HttpClientHandler();
+        if (Mode == SecurityMode.Network && Fingerprint is not null)
+        {
+            handler.ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+                certificate is not null
+                && string.Equals(
+                    TlsCertificate.Fingerprint(new X509Certificate2(certificate)),
+                    Fingerprint,
+                    StringComparison.Ordinal);
+        }
+
+        return new HttpClient(handler) { BaseAddress = BaseAddress };
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -140,8 +218,8 @@ public sealed class WebServerHandle : IAsyncDisposable
 }
 
 /// <summary>
-/// Serves the workflow API on a loopback address. It reads workflow packages
-/// and never calls an inference provider.
+/// Serves the workflow API on one address. LocalOwner is loopback only and has
+/// no login. Network adds TLS, an owner login, sessions, CSRF and pairing.
 /// </summary>
 public sealed class WebCommand
 {
@@ -159,9 +237,25 @@ public sealed class WebCommand
         var uiStatus = UiHosting.Describe(server.UiRoot, options.UiDirectory);
         await output
             .WriteLineAsync(
-                $"web: {server.BaseAddress} (workflows: {options.WorkflowsDirectory}, "
+                $"web: {server.BaseAddress} (mode: {server.Mode}, "
+                + $"workflows: {options.WorkflowsDirectory}, "
                 + $"data: {options.DataDirectory}, ui: {uiStatus})")
             .ConfigureAwait(false);
+        if (server.SetupToken is not null)
+        {
+            await output
+                .WriteLineAsync(
+                    $"setup token: {server.SetupToken} (expires in 15 minutes; loopback only)")
+                .ConfigureAwait(false);
+        }
+
+        if (server.Fingerprint is not null)
+        {
+            await output
+                .WriteLineAsync($"certificate fingerprint: {server.Fingerprint}")
+                .ConfigureAwait(false);
+        }
+
         await output.WriteLineAsync("Press Ctrl+C to stop.").ConfigureAwait(false);
 
         try
@@ -179,19 +273,30 @@ public sealed class WebCommand
 
     /// <summary>
     /// Starts a server. Tests pass port zero; the returned handle exposes the
-    /// actual loopback address.
+    /// actual address, the setup token and the certificate fingerprint.
     /// </summary>
     public async Task<WebServerHandle> StartAsync(
         WebCommandOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!IsLoopback(options.Host))
+        if (options.Mode == SecurityMode.LocalOwner && !IsLoopback(options.Host))
         {
             throw new ArgumentException(
-                "The workflow API has no authentication and must bind to a loopback host.",
+                "LocalOwner mode has no authentication and must bind to a loopback host. "
+                + "Use --mode network for a LAN address.",
                 nameof(options));
         }
+
+        var address = ParseAddress(options.Host);
+        var port = options.Port == 0 ? FreePort() : options.Port;
+        var security = new SecurityService(
+            options.Mode,
+            options.DataDirectory,
+            options.Host,
+            options.CertificatePath,
+            options.CertificatePassword,
+            options.CreateCertificate);
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -202,13 +307,34 @@ public sealed class WebCommand
             ContentRootPath = AppContext.BaseDirectory,
         });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://{FormatHost(options.Host)}:{options.Port}");
+        builder.WebHost.ConfigureKestrel(kestrel =>
+        {
+            kestrel.Limits.MaxRequestBodySize = 1024 * 1024;
+            if (security.Mode == SecurityMode.Network)
+            {
+                kestrel.Listen(
+                    address,
+                    port,
+                    listen => listen.UseHttps(security.Certificate!));
+            }
+            else
+            {
+                kestrel.Listen(address, port);
+            }
+        });
 
         var app = builder.Build();
+        var scheme = security.Mode == SecurityMode.Network ? "https" : "http";
+        var allowedHosts = security.Mode == SecurityMode.Network
+            ? WebRequestGuard.AllowedHosts(options.Host)
+            : null;
         app.Use(async (context, next) =>
         {
             var localPort = context.Connection.LocalPort;
-            if (!WebRequestGuard.IsAllowedHost(context.Request.Host.Value, localPort))
+            if (!WebRequestGuard.IsAllowedHost(
+                    context.Request.Host.Value,
+                    localPort,
+                    allowedHosts))
             {
                 await RejectAsync(
                         context,
@@ -219,7 +345,10 @@ public sealed class WebCommand
 
             if (WebRequestGuard.IsUnsafeMethod(context.Request.Method)
                 && !WebRequestGuard.IsSameOrigin(
-                    context.Request.Headers.Origin, localPort))
+                    context.Request.Headers.Origin,
+                    localPort,
+                    scheme,
+                    allowedHosts))
             {
                 await RejectAsync(
                         context,
@@ -230,6 +359,7 @@ public sealed class WebCommand
 
             await next(context).ConfigureAwait(false);
         });
+        AuthEndpoints.UseNetworkGate(app, security);
 
         var uiRoot = UiHosting.Resolve(options.UiDirectory);
         UiHosting.Map(app, uiRoot);
@@ -248,6 +378,7 @@ public sealed class WebCommand
             app,
             new WorkflowRunApi(runs, loader),
             options.WorkflowsDirectory);
+        AuthEndpoints.Map(app, security);
         _ = Task.Run(async () =>
         {
             try
@@ -261,19 +392,20 @@ public sealed class WebCommand
         });
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
-        var addresses = app.Services
-            .GetRequiredService<IServer>()
-            .Features
-            .Get<IServerAddressesFeature>()
-            ?.Addresses;
-        var address = addresses?.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(address))
+        var advertised = options.Host;
+        if (security.Mode == SecurityMode.Network
+            && (advertised is "0.0.0.0" or "::" or "[::]"))
         {
-            await app.DisposeAsync().ConfigureAwait(false);
-            throw new InvalidOperationException("The workflow API did not report a listening address.");
+            advertised = FirstLanAddress();
         }
 
-        return new WebServerHandle(app, new Uri(address), uiRoot);
+        return new WebServerHandle(
+            app,
+            new Uri($"{scheme}://{FormatHost(advertised)}:{port}"),
+            uiRoot,
+            security.SetupToken,
+            security.Fingerprint,
+            security.Mode);
     }
 
     private static async Task RejectAsync(HttpContext context, string error)
@@ -285,6 +417,55 @@ public sealed class WebCommand
     }
 
     public static bool IsLoopback(string? host) => WebRequestGuard.IsLoopbackHost(host);
+
+    private static IPAddress ParseAddress(string host)
+    {
+        var value = host.Trim().Trim('[', ']');
+        if (value.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return IPAddress.Loopback;
+        }
+
+        if (IPAddress.TryParse(value, out var address))
+        {
+            return address;
+        }
+
+        throw new ArgumentException(
+            $"'{host}' is not an IP address. Use 127.0.0.1, ::1, 0.0.0.0 or a LAN address.");
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static string FirstLanAddress()
+    {
+        var addresses = Dns.GetHostAddresses(Dns.GetHostName())
+            .Where(address => address.AddressFamily == AddressFamily.InterNetwork)
+            .Where(address => !IPAddress.IsLoopback(address))
+            .ToList();
+        var preferred = addresses.FirstOrDefault(IsPrivate)
+            ?? addresses.FirstOrDefault(address => !IsLinkLocal(address));
+        return preferred?.ToString() ?? "127.0.0.1";
+    }
+
+    private static bool IsPrivate(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        return bytes[0] == 10
+            || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+            || (bytes[0] == 192 && bytes[1] == 168);
+    }
+
+    private static bool IsLinkLocal(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        return bytes[0] == 169 && bytes[1] == 254;
+    }
 
     private static string FormatHost(string host) =>
         host.Contains(':', StringComparison.Ordinal) ? $"[{host.Trim('[', ']')}]" : host;

@@ -1,0 +1,426 @@
+using System.Net;
+using System.Net.Http.Json;
+using StoryForge.App.Security;
+using StoryForge.App.Web;
+
+namespace StoryForge.Tests;
+
+public sealed class NetworkSecurityTests
+{
+    [Fact]
+    public async Task Network_mode_refuses_to_start_without_an_owner()
+    {
+        using var data = new TempDirectory();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new WebCommand().StartAsync(NetworkOptions(data.Path)));
+    }
+
+    [Fact]
+    public async Task Setup_needs_the_one_time_token()
+    {
+        using var data = new TempDirectory();
+        await using var local = await StartLocalAsync(data.Path);
+        using var client = local.CreateClient();
+
+        var empty = await client.PostAsJsonAsync("/api/auth/setup", new { });
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+
+        var wrong = await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new { token = "not-the-token", name = "owner", password = "correct horse battery" });
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+
+        var ok = await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new { token = local.SetupToken, name = "owner", password = "correct horse battery" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+
+        var again = await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new { token = local.SetupToken, name = "owner", password = "correct horse battery" });
+        Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_unauthenticated_client_is_refused()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        var response = await client.GetAsync("/api/workflows");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mixed_case_api_paths_are_gated()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await client.GetAsync("/API/workflows")).StatusCode);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/API/auth/tokens")
+        {
+            Content = JsonContent.Create(new { name = "audit", scopes = new[] { "admin" } }),
+        };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(create)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_empty_login_body_is_a_bad_request()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Any_bind_certificate_covers_the_advertised_host()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await new WebCommand().StartAsync(
+            NetworkOptions(data.Path) with { Host = "0.0.0.0", CreateCertificate = true });
+
+        var password = File
+            .ReadAllText(Path.Combine(data.Path, "certs", "host.pfx.password"))
+            .Trim();
+        using var certificate = new System.Security.Cryptography.X509Certificates.X509Certificate2(
+            Path.Combine(data.Path, "certs", "host.pfx"),
+            password);
+        var san = certificate.Extensions
+            .OfType<System.Security.Cryptography.X509Certificates.X509SubjectAlternativeNameExtension>()
+            .Single();
+
+        var advertised = IPAddress.Parse(server.BaseAddress.Host);
+        Assert.Contains(san.EnumerateIPAddresses(), address => address.Equals(advertised));
+        Assert.Contains(
+            Environment.MachineName,
+            san.EnumerateDnsNames(),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Create_cert_reuses_an_existing_certificate()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+
+        string first;
+        await using (var start = await StartNetworkAsync(data.Path))
+        {
+            first = start.Fingerprint!;
+        }
+
+        await using var again = await StartNetworkAsync(data.Path);
+        Assert.Equal(first, again.Fingerprint);
+    }
+
+    [Fact]
+    public async Task Login_sets_a_session_and_logout_revokes_it()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        var (login, csrf) = await LoginAsync(client);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.GetAsync("/api/workflows")).StatusCode);
+
+        using var logout = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
+        logout.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(logout)).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await client.GetAsync("/api/workflows")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_unsafe_request_needs_csrf()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+        var (_, csrf) = await LoginAsync(client);
+
+        using var missing = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(missing)).StatusCode);
+
+        using var present = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        present.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(present)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_wrong_origin_is_refused()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+        var (_, csrf) = await LoginAsync(client);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        request.Headers.Add("Origin", "https://attacker.example");
+        request.Headers.Add("X-CSRF-Token", csrf);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_client_that_does_not_trust_the_certificate_is_refused()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server, trustCertificate: false);
+
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => client.GetAsync("/api/workflows"));
+    }
+
+    [Fact]
+    public async Task Pairing_creates_a_limited_device_session_that_can_be_revoked()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/auth/pairing-codes")
+        {
+            Content = JsonContent.Create(new { scopes = new[] { "read", "run" }, deviceName = "tablet" }),
+        };
+        create.Headers.Add("X-CSRF-Token", csrf);
+        var created = await owner.SendAsync(create);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var grant = await created.Content.ReadFromJsonAsync<PairingResponse>();
+        Assert.NotNull(grant);
+        Assert.False(string.IsNullOrWhiteSpace(grant!.Code));
+
+        using var device = Client(server, allowRedirect: false);
+        var page = await device.GetAsync($"/pair?code={grant.Code}");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("Pair a device", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var paired = await device.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = grant.Code,
+                ["deviceName"] = "tablet",
+            }));
+        Assert.Equal(HttpStatusCode.Found, paired.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await device.GetAsync("/api/workflows")).StatusCode);
+
+        // A device session has read and run, not admin.
+        using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/tokens")
+        {
+            Content = JsonContent.Create(new { name = "cli", scopes = new[] { "read" } }),
+        };
+        tokenRequest.Headers.Add("X-CSRF-Token", ReadCsrf(paired));
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.SendAsync(tokenRequest)).StatusCode);
+
+        var devices = await owner.GetFromJsonAsync<DeviceResponse[]>("/api/auth/devices");
+        Assert.NotNull(devices);
+        var tablet = Assert.Single(devices!.Where(item => item.Actor == "tablet"));
+        using var revoke = new HttpRequestMessage(
+            HttpMethod.Delete,
+            $"/api/auth/devices/{tablet.Id}");
+        revoke.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.SendAsync(revoke)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await device.GetAsync("/api/workflows")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_expired_session_is_refused()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        var raw = "expired-token";
+        var store = new SecurityStore(Path.Combine(data.Path, "app.db"));
+        var now = DateTimeOffset.UtcNow;
+        store.CreateSession(new SessionRecord(
+            PasswordHash.Hash(raw),
+            "owner",
+            ["read", "run", "admin"],
+            null,
+            "owner",
+            now.AddHours(-13),
+            now.AddHours(-1),
+            null));
+
+        using var client = Client(server);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/workflows");
+        request.Headers.Add("Cookie", $"{SecurityService.SessionCookie}={raw}");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Five_bad_logins_lock_the_address()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var response = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = "wrong-password" });
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        var locked = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name = "owner", password = "wrong-password" });
+        Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
+        Assert.Contains(
+            "Too many",
+            await locked.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+    }
+
+    private static WebCommandOptions NetworkOptions(string data) => new()
+    {
+        Host = "127.0.0.1",
+        Port = 0,
+        Mode = SecurityMode.Network,
+        DataDirectory = data,
+        WorkflowsDirectory = RepositoryPath("workflows"),
+        UiDirectory = Path.Combine(data, "no-ui"),
+    };
+
+    private static async Task<WebServerHandle> StartLocalAsync(string data) =>
+        await new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = 0,
+            DataDirectory = data,
+            WorkflowsDirectory = RepositoryPath("workflows"),
+            UiDirectory = Path.Combine(data, "no-ui"),
+        });
+
+    private static async Task SetupOwnerAsync(string data)
+    {
+        await using var local = await StartLocalAsync(data);
+        using var client = local.CreateClient();
+        var response = await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new
+            {
+                token = local.SetupToken,
+                name = "owner",
+                password = "correct horse battery",
+            });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static Task<WebServerHandle> StartNetworkAsync(string data) =>
+        new WebCommand().StartAsync(NetworkOptions(data) with { CreateCertificate = true });
+
+    private static HttpClient Client(
+        WebServerHandle server,
+        bool trustCertificate = true,
+        bool allowRedirect = true)
+    {
+        var handler = new HttpClientHandler
+        {
+            CookieContainer = new CookieContainer(),
+            AllowAutoRedirect = allowRedirect,
+            ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+                trustCertificate
+                && certificate is not null
+                && string.Equals(
+                    TlsCertificate.Fingerprint(new System.Security.Cryptography.X509Certificates.X509Certificate2(certificate)),
+                    server.Fingerprint,
+                    StringComparison.Ordinal),
+        };
+        return new HttpClient(handler) { BaseAddress = server.BaseAddress };
+    }
+
+    private static async Task<(HttpResponseMessage Response, string Csrf)> LoginAsync(HttpClient client)
+    {
+        var response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name = "owner", password = "correct horse battery" });
+        return (response, ReadCsrf(response));
+    }
+
+    private static string ReadCsrf(HttpResponseMessage response)
+    {
+        var cookie = response.Headers
+            .GetValues("Set-Cookie")
+            .SelectMany(value => value.Split(','))
+            .First(value => value.TrimStart().StartsWith($"{SecurityService.CsrfCookie}=", StringComparison.Ordinal));
+        var pair = cookie.TrimStart().Split(';')[0];
+        return pair[(pair.IndexOf('=') + 1)..];
+    }
+
+    private static string RepositoryPath(string relative)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return Path.Combine(
+            directory?.FullName ?? throw new InvalidOperationException("Repository root was not found."),
+            relative);
+    }
+
+    private sealed record PairingResponse(string Code, string Url, string Fingerprint);
+
+    private sealed record DeviceResponse(string Id, string Actor, string[] Scopes);
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public TempDirectory()
+        {
+            Path = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "storyforge-security-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path);
+        }
+
+        public string Path { get; }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A failed test must not hide behind cleanup.
+            }
+        }
+    }
+}

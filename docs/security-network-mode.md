@@ -1,0 +1,107 @@
+# Network security mode
+
+The host has two access modes. The default is **local**. **Network** mode lets a
+tablet or another computer on the same network use the host. Network mode adds a
+sign-in, TLS and paired devices. It does not add cloud access or user roles.
+
+## Modes
+
+| Mode | Bind address | Sign-in | TLS |
+|---|---|---|---|
+| `local` (default) | Loopback only | No | No |
+| `network` | Loopback or a LAN address | Owner login or paired device | Yes |
+
+Local mode keeps the behaviour of earlier releases. A non-loopback bind is
+refused, so the workflow API cannot be exposed by accident.
+
+Network mode is stricter:
+
+- It refuses to start until an owner account exists and a certificate is
+  available.
+- Requests need a session cookie or a bearer token, except the setup, login and
+  pairing routes.
+- Host and Origin are checked on every request. A DNS name that does not belong
+  to the host is refused, and a change from another origin is refused.
+- A change from a browser needs the `X-CSRF-Token` header that matches the
+  `sf_csrf` cookie and the session.
+- Request bodies are limited to 1 MiB.
+- A failed login locks that client address for a short time.
+
+## First setup
+
+The owner account is created once, over loopback, with a one-time token. The
+token is printed at startup and expires after 15 minutes.
+
+1. Start the host in local mode:
+
+   ```bash
+   StoryForge.App web --data data
+   ```
+
+2. Read the `setup token:` line. Open `http://127.0.0.1:5180/setup` and enter
+   the token, a name and a password of 12 or more characters. A terminal user
+   can do the same with:
+
+   ```bash
+   curl -sS -X POST http://127.0.0.1:5180/api/auth/setup \
+     -H "Content-Type: application/json" \
+     -d '{"token":"<setup token>","name":"owner","password":"<12+ characters>"}'
+   ```
+
+3. Stop the host and start Network mode:
+
+   ```bash
+   StoryForge.App web --data data --mode network --host 192.168.1.20 \
+     --create-cert
+   ```
+
+   `--create-cert` makes a local CA and a leaf certificate for the bind address.
+   The files are `data/certs/ca.crt`, `data/certs/host.pfx` and
+   `data/certs/host.pfx.password`. An existing certificate is reused, so the
+   fingerprint stays stable; delete `data/certs` to make a new one. The host
+   prints the leaf SHA-256 fingerprint.
+
+4. Open `https://192.168.1.20:5180`, sign in, and go to **Settings**.
+
+To use an existing certificate instead, pass `--cert <pfx>` and
+`--cert-password <pw>`.
+
+## Pair a device
+
+1. In **Settings**, select **Pair a device**.
+2. Scan the QR code with the tablet camera. The code gives `read` and `run`
+   access for 30 days and expires after two minutes.
+3. The QR link contains the certificate fingerprint: `/pair?code=...&fingerprint=...`.
+4. Confirm the device name on the pairing page. The tablet now holds a session
+   cookie for that host.
+
+The owner session lasts 12 hours. A paired device session lasts 30 days. The
+**Devices** list shows each session and can revoke it immediately.
+
+Bearer tokens for scripts are created at `POST /api/auth/tokens` with any
+`admin`-scoped session or token. A token carries `read`, `run` or `admin`:
+
+- `read`: list packages and runs.
+- `run`: start, cancel and decide a run. Also includes `read`.
+- `admin`: manage devices, tokens and pairing. Also includes `run`.
+
+A paired device gets the scopes the owner chooses. The default is `read` and
+`run`, so a tablet cannot create more devices or tokens unless the owner grants
+`admin` on purpose.
+
+## Trust boundary
+
+The host is meant for a trusted local network such as a home or studio LAN. It
+is not a public service:
+
+- The certificate comes from a local CA. Tablets must install `ca.crt` to trust
+  it without a warning. The fingerprint in the QR identifies the leaf
+  certificate, but the native shell does not enforce pinning yet.
+- There is one owner account. There are no roles, sharing or per-user data.
+- Cloud access, a public CA and remote access from outside the LAN are out of
+  scope for this release.
+- The `data` directory holds the owner password hash, sessions, tokens and the
+  certificate password file. Treat it as private data.
+
+To reset access, stop the host and remove `data/app.db` and `data/certs`. The
+next start in local mode prints a new setup token.
