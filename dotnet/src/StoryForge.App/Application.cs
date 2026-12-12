@@ -32,9 +32,12 @@ public static class Application
         + "  StoryForge.App workflow approve <runId> <stepId> --decision <approved|rejected>\n"
         + "      [--note <text>] [--actor <name>] [--data <dir>]\n"
         + "  StoryForge.App workflow cancel <runId> [--data <dir>]\n"
-        + "  StoryForge.App workflow season --inputs <json> [--episodes <n>]\n"
+        + "  StoryForge.App workflow artifacts <runId> [--data <dir>]\n"
+        + "  StoryForge.App workflow batch --inputs <json> [--episodes <n>]\n"
         + "      [--id <id>] [--version <v>] [--provider <id>] [--model <id>]\n"
         + "      [--out <dir>] [--data <dir>]\n"
+        + "      ('workflow season' is an alias of 'workflow batch')\n"
+        + "  StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
         + "      [--cert <pfx>] [--cert-password <pw>] [--create-cert]\n"
@@ -75,6 +78,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "web")
         {
             return await RunWebAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "diagnostics")
+        {
+            return await RunDiagnosticsAsync(args, output, error).ConfigureAwait(false);
         }
 
         if (args.Length == 0 || args[0] is "--help" or "-h")
@@ -145,8 +153,8 @@ public static class Application
             await output.WriteLineAsync(
                     "Use 'workflow types', 'workflow list', 'workflow validate', "
                     + "'workflow run', 'workflow runs', 'workflow approve', "
-                    + "'workflow cancel' or 'workflow season'. 'workflow --help' "
-                    + "shows every option.")
+                    + "'workflow cancel', 'workflow artifacts', 'workflow batch' or "
+                    + "the 'workflow season' alias. 'workflow --help' shows every option.")
                 .ConfigureAwait(false);
             return 0;
         }
@@ -195,6 +203,32 @@ public static class Application
                 .ConfigureAwait(false);
             return 3;
         }
+    }
+
+    private static async Task<int> RunDiagnosticsAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        DiagnosticsOptions options;
+        try
+        {
+            options = DiagnosticsOptions.Parse(args.Skip(1).ToArray());
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        var inference = BindInference();
+        return await DiagnosticsCommand.ExecuteAsync(
+                options,
+                inference.BaseAddress,
+                inference.BearerToken,
+                output,
+                error)
+            .ConfigureAwait(false);
     }
 
     private static async Task<int> RunWebAsync(

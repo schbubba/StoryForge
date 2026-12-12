@@ -107,6 +107,27 @@ public sealed class WorkflowRunApi
         return Detail(_runs.Store.GetRun(runId)!);
     }
 
+    /// <summary>Step-result artifacts of one run, or null when the run is absent.</summary>
+    public IReadOnlyList<WorkflowRunArtifactDto>? Artifacts(string runId)
+    {
+        if (_runs.Store.GetRun(runId) is null)
+        {
+            return null;
+        }
+
+        return _runs.Store.ListArtifacts(runId)
+            .Select(artifact => new WorkflowRunArtifactDto(
+                artifact.StepId,
+                artifact.Attempt,
+                artifact.ArtifactId,
+                artifact.MediaType,
+                artifact.RelativePath,
+                artifact.ByteLength,
+                artifact.Source,
+                artifact.CreatedAt))
+            .ToArray();
+    }
+
     /// <summary>Events after one sequence.</summary>
     public IReadOnlyList<WorkflowRunEventDto> Events(string runId, long afterSequence = 0) =>
         _runs.Store.GetEvents(runId, afterSequence)

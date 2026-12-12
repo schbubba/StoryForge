@@ -52,6 +52,21 @@ public sealed record WorkflowApprovalRecord(
     string? Note,
     DateTimeOffset DecidedAt);
 
+/// <summary>
+/// One content-addressed step result. The bytes live under the artifact
+/// directory; the row records the hash and the step that produced them.
+/// </summary>
+public sealed record WorkflowArtifactRecord(
+    string RunId,
+    string StepId,
+    int Attempt,
+    string ArtifactId,
+    string MediaType,
+    string RelativePath,
+    long ByteLength,
+    string Source,
+    DateTimeOffset CreatedAt);
+
 /// <summary>One ordered run event.</summary>
 public sealed record WorkflowRunEventRecord(
     long Sequence,

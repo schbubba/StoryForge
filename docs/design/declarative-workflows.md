@@ -324,6 +324,7 @@ The built-in types are:
 | `media.generate@1.0.0` | `items` object, optional `reference` binary | `assets` object | `modality` |
 | `timeline.build@1.0.0` | `shots` object, optional `stills`, `voice`, `music`, `effects` and `style` objects | `timeline` object | none |
 | `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
+| `export.package@1.0.0` | `video` binary | `video` binary, `manifest` binary | `fileName` |
 | `human.approval@1.0.0` | `subject` object | `decision` object | `prompt` |
 
 Every text step type also accepts an optional `system` prompt.
@@ -548,9 +549,11 @@ immutable: `approved` releases the run, and `rejected` ends it as `cancelled`
 with `approval.rejected`. A run that is `queued` or `running` resumes when the
 host starts. A waiting run does not block the worker.
 
-`workflow season` queues one production run per episode. It is a host command,
-not a package: the package format has no loop. The design record for these
-stages is in [`workflow-stages-plan.md`](workflow-stages-plan.md).
+`workflow batch` (alias `workflow season`) queues one production run per
+episode. It is a host command, not a package: the package format has no loop.
+It writes `batch.json` with each episode status and continues when one episode
+fails. The design record for these stages is in
+[`workflow-stages-plan.md`](workflow-stages-plan.md).
 
 ## Creating another package
 

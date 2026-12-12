@@ -49,9 +49,11 @@ StoryForge.App workflow runs [--data <dir>] [--limit <n>]
 StoryForge.App workflow approve <runId> <stepId> --decision <approved|rejected>
     [--note <text>] [--actor <name>] [--data <dir>]
 StoryForge.App workflow cancel <runId> [--data <dir>]
-StoryForge.App workflow season --inputs <json> [--episodes <n>]
+StoryForge.App workflow artifacts <runId> [--data <dir>]
+StoryForge.App workflow batch --inputs <json> [--episodes <n>]
     [--id <id>] [--version <v>] [--provider <id>] [--model <id>]
     [--out <dir>] [--data <dir>]
+StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
     [--cert <pfx>] [--cert-password <pw>] [--create-cert]
@@ -68,9 +70,32 @@ output plus `run.json` when `--out` is set. The run record holds the provider,
 model and request id of every step. A run that reaches an approval step pauses
 and exits 0; approve it with `workflow approve`.
 
-`workflow season` reads `{ "episodes": [{ "brief", "context" }] }` and queues
-one `short-drama-production` run per episode. It runs them one at a time and
-stops at each approval.
+`workflow batch` (alias `workflow season`) reads
+`{ "episodes": [{ "brief", "context" }] }` and queues one
+`short-drama-production` run per episode. It runs them one at a time and stops
+at each approval. A failed episode does not stop the batch; it writes
+`<out>/batch.json` with each episode's run id, status and error, and exits 4
+when one failed.
+
+`workflow artifacts` lists the results of a finished or paused run. Every
+successful step result is stored as a JSON artifact under `<data>/artifacts`,
+named by its SHA-256. Each row records the step, the attempt, the media type,
+the byte length and a `source` link such as `step:outline#1`.
+
+## Workflow commands and stages
+
+| Command | Work |
+|---|---|
+| `workflow run --id <package>` | Runs every step of the package in dependency order. |
+| `workflow approve` | Records a `human.approval` step decision. |
+| `workflow batch` | Runs the whole package once per episode and reports each result. |
+| `workflow artifacts` | Lists the stored result of every succeeded step. |
+| `workflow runs` | Lists recent runs. |
+
+`diagnostics` prints versions, paths, package state, recent runs and the
+inference health check. It exits 0 when the service is down, so it runs before
+the host starts. For a packaged install, see
+[Install and upgrade](../docs/install-and-upgrade.md).
 
 `web` serves the workflow API. The default `--mode local` stays on a loopback
 address: the workflow API has no authentication, so it refuses a non-loopback

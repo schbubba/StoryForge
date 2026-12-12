@@ -173,6 +173,7 @@ public sealed class WorkflowApiTests
             "/api/runs",
             "/api/runs/{runId}",
             "/api/runs/{runId}/cancel",
+            "/api/runs/{runId}/artifacts",
             "/api/runs/{runId}/steps/{stepId}/decision",
             "/api/runs/{runId}/events",
             "/api/auth/setup",

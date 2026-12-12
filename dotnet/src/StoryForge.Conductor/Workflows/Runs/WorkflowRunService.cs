@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Core.Workflows;
@@ -290,6 +292,7 @@ public sealed class WorkflowRunService
                     return;
                 }
 
+                RecordStepArtifact(runId, step.Id, attempt, decision);
                 continue;
             }
 
@@ -381,6 +384,8 @@ public sealed class WorkflowRunService
                 Fail(runId, diagnostics);
                 return;
             }
+
+            RecordStepArtifact(runId, step.Id, nextAttempt, response.Outputs);
         }
 
             var last = _store.GetRun(runId);
@@ -408,6 +413,40 @@ public sealed class WorkflowRunService
 
             throw;
         }
+    }
+
+    /// <summary>
+    /// Stores a successful step result as a content-addressed JSON artifact and
+    /// links it to the step attempt, so every stage has a hash and a source.
+    /// </summary>
+    private void RecordStepArtifact(
+        string runId,
+        string stepId,
+        int attempt,
+        IReadOnlyDictionary<string, JsonNode?> outputs)
+    {
+        var json = JsonSerializer.Serialize(outputs, Json);
+        var bytes = Encoding.UTF8.GetBytes(json);
+        var artifactId = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var directory = _store.ArtifactsDirectory;
+        Directory.CreateDirectory(directory);
+        var fileName = artifactId + ".json";
+        var path = Path.Combine(directory, fileName);
+        if (!File.Exists(path))
+        {
+            File.WriteAllBytes(path, bytes);
+        }
+
+        _store.AddArtifact(new WorkflowArtifactRecord(
+            runId,
+            stepId,
+            attempt,
+            artifactId,
+            "application/json",
+            Path.Combine("artifacts", fileName),
+            bytes.LongLength,
+            $"step:{stepId}#{attempt}",
+            DateTimeOffset.UtcNow));
     }
 
     private WorkflowStepDefinition? PendingApprovalStep(WorkflowRunRecord run)

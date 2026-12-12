@@ -81,7 +81,12 @@ class WorkflowArtifactStore:
         if artifact_id is not None and not _ID_PATTERN.fullmatch(artifact_id):
             raise ArtifactError("An artifact id must be a 64-character hex hash")
 
-        file_name = f"{sha256}{_EXTENSIONS.get(media_type, '.bin')}"
+        extension = _EXTENSIONS.get(media_type, ".bin")
+        file_name = f"{sha256}{extension}"
+        # A JSON file would share its content path with its own artifact
+        # manifest (both "<hash>.json"), so keep the content beside it.
+        if file_name == f"{identifier}.json":
+            file_name = f"{sha256}.data{extension}"
         target = self.root / file_name
         if not target.exists():
             temporary = target.with_suffix(target.suffix + ".tmp")

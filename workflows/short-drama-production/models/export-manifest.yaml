@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: export-manifest
+name: Export manifest
+version: 1.0.0
+kind: binary
+description: One JSON manifest that records the exported video and its source.
+fields: []

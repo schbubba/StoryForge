@@ -12,6 +12,8 @@ public enum WorkflowAction
     Approve,
     Cancel,
     Season,
+    Batch,
+    Artifacts,
 }
 
 /// <summary>Parsed command line for <c>StoryForge.App workflow</c>.</summary>
@@ -53,6 +55,8 @@ public sealed record WorkflowCommandArguments(
             "approve" => WorkflowAction.Approve,
             "cancel" => WorkflowAction.Cancel,
             "season" => WorkflowAction.Season,
+            "batch" => WorkflowAction.Batch,
+            "artifacts" => WorkflowAction.Artifacts,
             _ => WorkflowAction.Help,
         };
         if (action == WorkflowAction.Help)
@@ -73,7 +77,9 @@ public sealed record WorkflowCommandArguments(
             WorkflowAction.Runs => ParseRuns(args),
             WorkflowAction.Approve => ParseApprove(args),
             WorkflowAction.Cancel => ParseCancel(args),
-            WorkflowAction.Season => ParseSeason(args),
+            WorkflowAction.Season => ParseSeason(args, WorkflowAction.Season),
+            WorkflowAction.Batch => ParseSeason(args, WorkflowAction.Batch),
+            WorkflowAction.Artifacts => ParseArtifacts(args),
             _ => ParseDirectoryAction(args),
         };
     }
@@ -197,9 +203,30 @@ public sealed record WorkflowCommandArguments(
         return error is not null ? Invalid(error) : result;
     }
 
-    private static WorkflowCommandArguments ParseSeason(IReadOnlyList<string> args)
+    private static WorkflowCommandArguments ParseArtifacts(IReadOnlyList<string> args)
     {
-        var result = new WorkflowCommandArguments(WorkflowAction.Season);
+        var result = new WorkflowCommandArguments(WorkflowAction.Artifacts);
+        if (args.Count < 3 || args[2].StartsWith("--", StringComparison.Ordinal))
+        {
+            return Invalid("'workflow artifacts' needs a run id.");
+        }
+
+        result = result with { RunId = args[2] };
+        var error = ParseOptions(
+            args,
+            3,
+            new Dictionary<string, Action<string>>(StringComparer.Ordinal)
+            {
+                ["--data"] = value => result = result with { DataDirectory = value },
+            });
+        return error is not null ? Invalid(error) : result;
+    }
+
+    private static WorkflowCommandArguments ParseSeason(
+        IReadOnlyList<string> args,
+        WorkflowAction action)
+    {
+        var result = new WorkflowCommandArguments(action);
         var error = ParseOptions(
             args,
             2,

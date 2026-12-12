@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from ..contracts.models import (
     new_request_id,
 )
 from ..contracts.requests import InferenceRequest
-from .artifacts import WorkflowArtifactStore
+from .artifacts import ArtifactError, WorkflowArtifactStore
 from .contracts import WorkflowStepRequest, WorkflowStepResult
 
 _PLACEHOLDER = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}")
@@ -803,6 +804,80 @@ async def timeline_render(
 
 
 # ---------------------------------------------------------------------------
+# Export
+# ---------------------------------------------------------------------------
+
+_SAFE_FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
+
+
+def _artifact_value(reference: Any) -> dict[str, Any]:
+    """The camelCase artifact object a binary output carries."""
+    return {
+        "artifactId": reference.artifact_id,
+        "sha256": reference.sha256,
+        "mediaType": reference.media_type,
+        "path": reference.path,
+        "byteLength": reference.byte_length,
+    }
+
+
+async def export_package(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Copy the rendered video and write the export manifest beside it."""
+    video = request.inputs.get("video")
+    if not isinstance(video, dict):
+        return _failed("export.package needs a video artifact reference.")
+    artifact_id = video.get("artifactId")
+    if not isinstance(artifact_id, str) or not artifact_id:
+        return _failed("export.package needs a video artifact id.")
+
+    try:
+        data = context.artifacts.path_for(artifact_id).read_bytes()
+    except ArtifactError as exc:
+        return _failed(f"The video artifact cannot be read: {exc}")
+    except OSError as exc:
+        return _failed(f"The video artifact cannot be read: {exc}")
+    if not data:
+        return _failed("The video artifact is empty.")
+
+    try:
+        video_stored = context.artifacts.put_bytes(data, "video/mp4")
+        manifest: dict[str, Any] = {
+            "schemaVersion": 1,
+            "exportedAt": datetime.now(UTC).isoformat(),
+            "workflowId": request.workflow_id,
+            "workflowVersion": request.workflow_version,
+            "runId": request.run_id,
+            "stepId": request.step_id,
+            "sourceArtifactId": artifact_id,
+            "video": {
+                "artifactId": video_stored.artifact_id,
+                "sha256": video_stored.sha256,
+                "mediaType": video_stored.media_type,
+                "byteLength": video_stored.byte_length,
+            },
+        }
+        file_name = request.configuration.get("fileName", "").strip()
+        if file_name and _SAFE_FILE_NAME.fullmatch(file_name):
+            manifest["fileName"] = file_name
+        manifest_stored = context.artifacts.put_bytes(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"),
+            "application/json",
+        )
+    except ArtifactError as exc:
+        return _failed(f"The export cannot be stored: {exc}")
+
+    return WorkflowStepResult(
+        status="succeeded",
+        outputs={
+            "video": _artifact_value(video_stored),
+            "manifest": _artifact_value(manifest_stored),
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # Approval
 # ---------------------------------------------------------------------------
 
@@ -822,6 +897,7 @@ HANDLERS = {
     "media.generate@1.0.0": media_generate,
     "timeline.build@1.0.0": timeline_build,
     "timeline.render@1.0.0": timeline_render,
+    "export.package@1.0.0": export_package,
     "human.approval@1.0.0": human_approval,
 }
 

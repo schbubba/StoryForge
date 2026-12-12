@@ -52,6 +52,7 @@ models:
   - path: models/timeline-clip.yaml
   - path: models/approval-decision.yaml
   - path: models/video-asset.yaml
+  - path: models/export-manifest.yaml
 steps:
   - id: outline
     uses: plan.generate@1.0.0
@@ -417,3 +418,20 @@ steps:
     outputs:
       - name: video
         model: models/video-asset.yaml
+
+  - id: export
+    uses: export.package@1.0.0
+    description: Copy the rendered MP4 and write the export manifest.
+    metadata:
+      role: export
+    depends-on:
+      - render
+    inputs:
+      - name: video
+        model: models/video-asset.yaml
+        from: render.video
+    outputs:
+      - name: video
+        model: models/video-asset.yaml
+      - name: manifest
+        model: models/export-manifest.yaml

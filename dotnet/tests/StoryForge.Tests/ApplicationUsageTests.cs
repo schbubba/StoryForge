@@ -25,6 +25,9 @@ public sealed class ApplicationUsageTests
         Assert.Contains("workflow approve", usage, StringComparison.Ordinal);
         Assert.Contains("workflow cancel", usage, StringComparison.Ordinal);
         Assert.Contains("workflow season", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow batch", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow artifacts", usage, StringComparison.Ordinal);
+        Assert.Contains("StoryForge.App diagnostics", usage, StringComparison.Ordinal);
         Assert.DoesNotContain("draft --brief", usage, StringComparison.Ordinal);
     }
 
@@ -65,7 +68,18 @@ public sealed class ApplicationUsageTests
         finally
         {
             Environment.CurrentDirectory = previous;
-            Directory.Delete(root, recursive: true);
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A parallel test may hold a file that used the temporary
+                // working directory; the delete can wait for the next run.
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
     }
 }
