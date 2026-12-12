@@ -81,6 +81,13 @@ def _current_windows_sid() -> str:
     return completed.stdout.strip().rsplit(",", 1)[-1].strip().strip('"')
 
 
+def _is_current_sid(sddl_sid: str, current_sid: str) -> bool:
+    if sddl_sid == current_sid:
+        return True
+    # SDDL abbreviates the built-in local administrator account (RID 500).
+    return sddl_sid == "LA" and current_sid.endswith("-500")
+
+
 @POSIX_ONLY
 def test_initialize_creates_the_directory_owner_only(tmp_path: Path) -> None:
     database = Database(tmp_path / "created" / "inference.db")
@@ -232,7 +239,7 @@ def test_windows_dacl_is_owner_only_for_the_database_and_sidecars(
             ace_type, flags, _rights, _object, _inherit_object, sid = aces[0]
             assert ace_type == "A", (path, aces)
             assert "ID" not in flags, (path, aces)
-            assert sid == current_sid, (path, aces)
+            assert _is_current_sid(sid, current_sid), (path, aces, current_sid)
 
 
 @WINDOWS_ONLY
@@ -254,7 +261,8 @@ def test_windows_dacl_is_reapplied_when_the_database_is_opened(tmp_path: Path) -
     ace_type, flags, _rights, _object, _inherit_object, sid = aces[0]
     assert ace_type == "A", aces
     assert "ID" not in flags, aces
-    assert sid == _current_windows_sid(), aces
+    current_sid = _current_windows_sid()
+    assert _is_current_sid(sid, current_sid), (aces, current_sid)
 
 
 def test_initialize_upgrades_a_version_one_verification_table(tmp_path: Path) -> None:
