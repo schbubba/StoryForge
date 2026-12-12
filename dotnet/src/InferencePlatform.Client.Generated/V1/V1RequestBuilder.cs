@@ -9,6 +9,7 @@ using InferencePlatform.Generated.V1.Media;
 using InferencePlatform.Generated.V1.Metrics;
 using InferencePlatform.Generated.V1.ModelsRequests;
 using InferencePlatform.Generated.V1.Providers;
+using InferencePlatform.Generated.V1.Workflow;
 using Microsoft.Kiota.Abstractions.Extensions;
 using Microsoft.Kiota.Abstractions;
 using System.Collections.Generic;
@@ -67,6 +68,11 @@ namespace InferencePlatform.Generated.V1
         public global::InferencePlatform.Generated.V1.Providers.ProvidersRequestBuilder Providers
         {
             get => new global::InferencePlatform.Generated.V1.Providers.ProvidersRequestBuilder(PathParameters, RequestAdapter);
+        }
+        /// <summary>The workflow property</summary>
+        public global::InferencePlatform.Generated.V1.Workflow.WorkflowRequestBuilder Workflow
+        {
+            get => new global::InferencePlatform.Generated.V1.Workflow.WorkflowRequestBuilder(PathParameters, RequestAdapter);
         }
         /// <summary>
         /// Instantiates a new <see cref="global::InferencePlatform.Generated.V1.V1RequestBuilder"/> and sets the default values.

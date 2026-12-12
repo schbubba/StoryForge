@@ -100,6 +100,8 @@ public sealed class OpenApiContractTests
                     .ToPostRequestInformation(
                         new Generated.Models.IntegrationVerificationRequest()))
                 .Replace("__integration__", "{integration_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Workflow.Steps.Execute.ToPostRequestInformation(
+                new Generated.Models.WorkflowStepRequest())),
         }.ToHashSet(StringComparer.Ordinal);
 
         var publishedPaths = Document.RootElement.GetProperty("paths").EnumerateObject()
@@ -251,7 +253,8 @@ public sealed class OpenApiContractTests
         {
             "_structured", "_metadata", "_details", "_arguments", "_parameters",
             "_json_schema", "_extra", "_model_scores", "_models", "_providers",
-            "_integration_endpoints",
+            "_integration_endpoints", "_configuration", "_inputs", "_outputs",
+            "_status",
         };
 
         var extra = ModelTypes().Keys
