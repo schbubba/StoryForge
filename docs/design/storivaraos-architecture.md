@@ -4,6 +4,9 @@ Status: design complete. This document is the target for StorivaraOS v1. It
 answers the open architecture questions in issue #386 and the runtime questions
 in `docs/design/declarative-workflows.md`. It does not implement the design.
 
+Checked against the merged implementation on 2026-12-12. Phases 0, 2 and 3 are
+done; phase 1 is in progress.
+
 The words in this document have these meanings:
 
 - **Host**: the .NET process that owns state, files, the API and the UI.
@@ -53,15 +56,15 @@ The facts below come from the repository at this design.
 
 | Area | Today | Gap for the target |
 |---|---|---|
-| Host | `StoryForge.App` is a console host and composition root. `Application.cs` holds most commands. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
-| Review UI | Loopback Kestrel serves embedded HTML, CSS and JavaScript. It reads projects, artifacts, QA and jobs. | There is no UI project, no component model and no generated client. |
+| Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches to `WorkflowCommand` and `WebCommand`. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
+| Review UI | Loopback Kestrel serves the JSON API. There is no UI project. | There is no UI project, no component model and no generated client. |
 | App API | Workflow list, detail, validate, contracts, durable runs, approvals and the OpenAPI document exist. | There is no review endpoint. |
 | Conductor | Discovers and validates packages, stores runs, executes steps and pauses for approval. | It runs one package at a time; there is no parallel scheduler. |
-| Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The workflow handlers are new code with fake-engine coverage only. |
-| Storage | SQLite per project, artifact files, draft/job/batch stores. | Runs and step attempts have no shared model. There is no app-wide database. |
+| Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
+| Storage | SQLite per project, artifact files, and `runs.db` for runs, steps, events and approvals. | There is no app-wide project database. |
 | Security | Loopback only. Host and Origin checks exist. The Python service has optional Bearer keys and TLS rules. | No app login, session, device pairing, TLS, CORS policy or LAN mode. |
 | Packaging | Source checkout with .NET and Python prerequisites. | No bundled runtime, installer, code signing or update path. |
-| Workflow I/O | Steps declare inputs and outputs. Packages have no workflow-level inputs or outputs. | A run cannot receive a validated top-level input. |
+| Workflow I/O | Steps and packages declare inputs. A run validates its top-level inputs. | Packages do not declare workflow-level outputs. |
 
 ## 3. Target shape
 
@@ -1472,19 +1475,21 @@ documented.
 
 ## 14. Implementation plan
 
-Each slice is one issue and one pull request. The order matters.
+Each slice is one issue and one pull request. The order matters. Phase 2 and
+phase 3 landed together in PR #404, ahead of phase 1, because the run store and
+the Python runtime were needed to test the app API.
 
-| Phase | Issue | Depends on | Done when |
-|---|---|---|---|
-| 0 | Workflow foundation and workflow API | None | Current branch. |
-| 1 | Extract host composition and review DTOs | 0 | CLI behavior is unchanged and the review API has a contract. |
-| 2 | Workflow I/O v2, run store and run API | 1 | The example package starts a run with a typed brief, reaches `succeeded` with fake steps and survives a restart. |
-| 3 | Python workflow step runtime | 2 | A real package run produces an artifact and waits for approval. |
-| 4 | React and Capacitor UI with host hosting | 3 | A browser can run and review a project end to end. |
-| 5 | Network security mode | 4 | A paired tablet runs and reviews over LAN; non-loopback is refused otherwise. |
-| 6 | Migrate the remaining short-drama stages | 3, 4 | The CLI and the UI use the same run for those stages. |
-| 7 | Media, batch and export runs | 6 | A full episode can be produced from a package. |
-| 8 | Runtime packaging and diagnostics | 7 | A clean machine can install and run without Python or .NET preinstalled. |
+| Phase | Issue | Depends on | Status | Done when |
+|---|---|---|---|---|
+| 0 | Workflow foundation and workflow API | None | Done (PR #401, PR #402) | Packages validate, and the workflow API lists, inspects and validates them. |
+| 1 | #403 | 0 | In progress | CLI behavior is unchanged and the review API has a contract. |
+| 2 | Run store, run API and workflow inputs v2 | 1 | Done (PR #404) | The example package starts a run with a typed brief, reaches `succeeded` with fake steps and survives a restart. |
+| 3 | Python workflow step runtime | 2 | Done (PR #404) | A real package run produces an artifact and waits for approval. |
+| 4 | #408 | 3 | Planned | A browser can run and review a project end to end. |
+| 5 | #407 | 4 | Planned | A paired tablet runs and reviews over LAN; non-loopback is refused otherwise. |
+| 6 | #409 | 3, 4 | Planned | The CLI and the UI use the same run for those stages. |
+| 7 | #410 | 6 | Planned | A full episode can be produced from a package. |
+| 8 | #405 | 7 | Planned | A clean machine can install and run without Python or .NET preinstalled. |
 
 ### Decision points
 
@@ -1568,4 +1573,5 @@ reading the code:
 - What is not in v1?
 
 The code review for this document checks those answers against the current
-repository and the issue acceptance criteria.
+repository and the issue acceptance criteria. The #386 close-out checked this
+document against the issue completion criteria on 2026-12-12.
