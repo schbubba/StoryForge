@@ -1,0 +1,20 @@
+schema: storyforge.data-model/v1
+id: character
+name: Character
+version: 1.0.0
+kind: object
+description: A character that a brief can reference.
+fields:
+  - name: name
+    type: string
+    required: true
+    description: Character name.
+    constraints:
+      min-length: 1
+      max-length: 100
+  - name: role
+    type: string
+    required: false
+    description: Story role.
+    constraints:
+      max-length: 200

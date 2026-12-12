@@ -1,0 +1,40 @@
+schema: storyforge.workflow/v1
+id: example-story
+name: Example story pipeline
+version: 1.0.0
+description: Generates a short draft from a brief and reviews the result.
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation
+models:
+  - path: models/brief.yaml
+  - path: models/character.yaml
+  - path: models/draft.yaml
+  - path: models/review.yaml
+steps:
+  - id: draft
+    uses: text.generate@1.0.0
+    description: Turn the brief into a short draft.
+    config:
+      instruction: Write a short scene from the request.
+    inputs:
+      - name: request
+        model: models/brief.yaml
+    outputs:
+      - name: text
+        model: models/draft.yaml
+  - id: review
+    uses: text.review@1.0.0
+    description: Review the draft against a clarity and pacing rubric.
+    depends-on:
+      - draft
+    config:
+      rubric: Check clarity, character voice and pacing.
+    inputs:
+      - name: text
+        from: draft.text
+    outputs:
+      - name: result
+        model: models/review.yaml

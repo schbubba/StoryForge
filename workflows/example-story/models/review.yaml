@@ -1,0 +1,21 @@
+schema: storyforge.data-model/v1
+id: review
+name: Review result
+version: 1.0.0
+kind: object
+description: Structured review of one draft.
+fields:
+  - name: score
+    type: integer
+    required: true
+    description: Overall score.
+    constraints:
+      minimum: 1
+      maximum: 5
+  - name: notes
+    type: string
+    required: true
+    description: Short review notes.
+    constraints:
+      min-length: 1
+      max-length: 2000

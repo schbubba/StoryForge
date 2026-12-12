@@ -1,0 +1,33 @@
+schema: storyforge.data-model/v1
+id: brief
+name: Story brief
+version: 1.0.0
+kind: object
+description: The request for one short story.
+fields:
+  - name: title
+    type: string
+    required: true
+    description: Working title.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: premise
+    type: string
+    required: true
+    description: One-sentence premise.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: targetMinutes
+    type: number
+    required: false
+    description: Target length in minutes.
+    constraints:
+      minimum: 0.1
+      maximum: 1440
+  - name: narrator
+    type: reference
+    required: false
+    description: Optional character who narrates the story.
+    model: models/character.yaml

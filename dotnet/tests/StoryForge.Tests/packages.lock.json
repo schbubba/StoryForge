@@ -1444,6 +1444,11 @@
           "xunit.extensibility.core": "[2.5.3]"
         }
       },
+      "YamlDotNet": {
+        "type": "Transitive",
+        "resolved": "16.3.0",
+        "contentHash": "SgMOdxbz8X65z8hraIs6hOEdnkH6hESTAIUa7viEngHOYaH+6q5XJmwr1+yb9vJpNQ19hCQY69xbFsLtXpobQA=="
+      },
       "inferenceplatform.client": {
         "type": "Project",
         "dependencies": {
@@ -1468,8 +1473,16 @@
           "InferencePlatform.Contracts": "[1.0.0, )",
           "Microsoft.Data.Sqlite": "[8.0.0, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
+          "StoryForge.Conductor": "[1.0.0, )",
           "StoryForge.Core": "[1.0.0, )",
           "StoryForge.ShortDrama": "[1.0.0, )"
+        }
+      },
+      "storyforge.conductor": {
+        "type": "Project",
+        "dependencies": {
+          "StoryForge.Core": "[1.0.0, )",
+          "YamlDotNet": "[16.3.0, )"
         }
       },
       "storyforge.core": {

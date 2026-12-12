@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Workflows;
 using StoryForge.ShortDrama.Artifacts;
 using StoryForge.ShortDrama.Episodes;
 using StoryForge.ShortDrama.Story;
@@ -20,6 +22,7 @@ public sealed class ArchitectureBoundaryTests
             .Select(reference => reference.Name);
 
         Assert.DoesNotContain("StoryForge.ShortDrama", references);
+        Assert.DoesNotContain("StoryForge.Conductor", references);
     }
 
     [Fact]
@@ -65,5 +68,16 @@ public sealed class ArchitectureBoundaryTests
         Assert.Equal(
             "StoryForge.Core",
             typeof(ArtifactDiff).Assembly.GetName().Name);
+    }
+
+    [Fact]
+    public void Workflow_contracts_are_owned_by_the_core_assembly()
+    {
+        Assert.Equal(
+            "StoryForge.Core",
+            typeof(WorkflowStepTypeDefinition).Assembly.GetName().Name);
+        Assert.Equal(
+            "StoryForge.Conductor",
+            typeof(WorkflowPackage).Assembly.GetName().Name);
     }
 }
