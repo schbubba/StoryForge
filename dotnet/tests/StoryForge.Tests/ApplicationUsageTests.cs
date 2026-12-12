@@ -1,49 +1,45 @@
-using System.Globalization;
 using Microsoft.Extensions.Hosting;
 using StoryForge.App;
-using StoryForge.App.Storage.Projects;
 
 namespace StoryForge.Tests;
 
 public sealed class ApplicationUsageTests
 {
     [Fact]
-    public async Task Draft_with_an_unknown_project_fails_without_writing_a_record()
+    public async Task Help_lists_the_workflow_commands_and_the_web_host()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"storyforge-app-{Guid.NewGuid():N}");
-        var briefPath = Path.Combine(Path.GetTempPath(), $"storyforge-app-brief-{Guid.NewGuid():N}.json");
-        try
-        {
-            await File.WriteAllTextAsync(
-                briefPath,
-                """{ "title": "Test", "premise": "A dispatcher waits." }""");
-            var output = new StringWriter();
-            var error = new StringWriter();
+        var output = new StringWriter();
+        var error = new StringWriter();
 
-            var code = await Application.RunAsync(
-                new[]
-                {
-                    "draft", "--brief", briefPath, "--project", "missing", "--projects", root,
-                },
-                output,
-                error);
+        var code = await Application.RunAsync(new[] { "--help" }, output, error);
 
-            Assert.Equal(3, code);
-            Assert.Contains("does not exist", error.ToString(), StringComparison.Ordinal);
-            if (Directory.Exists(root))
-            {
-                Assert.Empty(Directory.EnumerateFiles(
-                    root, "record.json", SearchOption.AllDirectories));
-            }
-        }
-        finally
-        {
-            File.Delete(briefPath);
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
-        }
+        var usage = output.ToString();
+        Assert.Equal(0, code);
+        Assert.Equal(string.Empty, error.ToString());
+        Assert.Contains("workflow types", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow list", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow validate", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow run", usage, StringComparison.Ordinal);
+        Assert.Contains("StoryForge.App web", usage, StringComparison.Ordinal);
+        Assert.DoesNotContain("StoryForge.App episode", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow approve", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow cancel", usage, StringComparison.Ordinal);
+        Assert.Contains("workflow season", usage, StringComparison.Ordinal);
+        Assert.DoesNotContain("draft --brief", usage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_unknown_command_reports_usage_and_exits_2()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        var code = await Application.RunAsync(new[] { "episode" }, output, error);
+
+        Assert.Equal(2, code);
+        Assert.Equal(string.Empty, output.ToString());
+        Assert.Contains("Unknown command 'episode'.", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("workflow run", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -71,44 +67,5 @@ public sealed class ApplicationUsageTests
             Environment.CurrentDirectory = previous;
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    [Fact]
-    public async Task Help_describes_the_current_schema_and_hierarchy()
-    {
-        var output = new StringWriter();
-        var error = new StringWriter();
-
-        var code = await Application.RunAsync(new[] { "--help" }, output, error);
-
-        var usage = output.ToString();
-        Assert.Equal(0, code);
-        Assert.Equal(string.Empty, error.ToString());
-        Assert.Contains(
-            $"schema version {ProjectDatabase.CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture)}",
-            usage,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "optional series, seasons and episodes hierarchy",
-            usage,
-            StringComparison.Ordinal);
-        Assert.Contains("read-only v1", usage, StringComparison.Ordinal);
-        Assert.Contains("project series create", usage, StringComparison.Ordinal);
-        Assert.Contains("project tree", usage, StringComparison.Ordinal);
-        Assert.Contains("project series move", usage, StringComparison.Ordinal);
-        Assert.Contains(
-            "graph --project <slug> [--artifact <artifact-id>",
-            usage,
-            StringComparison.Ordinal);
-        Assert.Contains("--trace", usage, StringComparison.Ordinal);
-        Assert.Contains("--inputs", usage, StringComparison.Ordinal);
-        Assert.Contains("project graph backfill", usage, StringComparison.Ordinal);
-        Assert.Contains("episode outline", usage, StringComparison.Ordinal);
-        Assert.Contains("episode plan", usage, StringComparison.Ordinal);
-        Assert.Contains("revision request", usage, StringComparison.Ordinal);
-        Assert.Contains("revision rollback", usage, StringComparison.Ordinal);
-        Assert.Contains("revision repair", usage, StringComparison.Ordinal);
-        Assert.Contains("diff --project <slug> --artifact <artifact-id>", usage, StringComparison.Ordinal);
-        Assert.Contains("field-level changes", usage, StringComparison.Ordinal);
     }
 }

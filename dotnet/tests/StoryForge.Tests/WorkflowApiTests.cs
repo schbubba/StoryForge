@@ -1,0 +1,431 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+using StoryForge.App.Web;
+using StoryForge.App.Web.Workflows;
+
+namespace StoryForge.Tests;
+
+/// <summary>The workflow API uses the conductor and publishes a stable contract.</summary>
+public sealed class WorkflowApiTests
+{
+    [Fact]
+    public void Web_options_accept_a_workflow_directory()
+    {
+        var options = WebCommandOptions.Parse(["--workflows", "custom-workflows"]);
+
+        Assert.Equal("custom-workflows", options.WorkflowsDirectory);
+    }
+
+    [Fact]
+    public void Service_lists_inspects_and_validates_packages()
+    {
+        var service = new WorkflowApiService(WorkflowsDirectory());
+
+        var list = service.List();
+
+        Assert.Empty(list.Diagnostics);
+        Assert.Equal(3, list.Packages.Count);
+        Assert.Contains(list.Packages, package => package.Id == "example-story");
+        var summary = list.Packages.Single(package => package.Id == "short-drama-episode");
+        Assert.Equal("short-drama-episode", summary.Path);
+
+        var validation = service.Validate(summary.Path);
+        Assert.True(validation.Valid);
+        Assert.Equal("short-drama-episode", validation.Id);
+
+        var detail = service.Find("short-drama-episode", "1.0.0").Package;
+
+        Assert.NotNull(detail);
+        Assert.Equal("short-drama-episode", detail.Path);
+        Assert.False(string.IsNullOrWhiteSpace(detail.Schema));
+        Assert.Equal(3, detail.Steps.Count);
+        Assert.Equal(2, detail.Inputs.Count);
+        Assert.Equal(
+            new[] { "brief", "context" },
+            detail.Inputs.Select(input => input.Name));
+        Assert.All(detail.Inputs, input => Assert.True(input.Required));
+        Assert.All(detail.Models, model => Assert.False(Path.IsPathRooted(model.Path)));
+        var plan = detail.Steps
+            .Single(step => step.Id == "draft")
+            .Inputs
+            .Single(input => input.Name == "plan");
+        Assert.Equal("models/episode-outline.yaml", plan.Model);
+        Assert.Equal("outline.plan", plan.From);
+        var cast = detail.Models
+            .Single(model => model.Id == "episode-brief")
+            .Fields
+            .Single(field => field.Name == "cast");
+        Assert.Equal("reference", cast.Items?.Type);
+        Assert.Equal("models/cast-member.yaml", cast.Items?.Model);
+        Assert.Null(service.Find("missing", "1.0.0").Package);
+    }
+
+    [Fact]
+    public void Service_validates_a_package_path_and_rejects_escape()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "broken"));
+            var service = new WorkflowApiService(root);
+
+            var invalid = service.Validate("broken");
+
+            Assert.False(invalid.Valid);
+            Assert.Null(invalid.Id);
+            Assert.Contains(
+                invalid.Diagnostics,
+                diagnostic => diagnostic.Code == "package.manifest-missing");
+
+            Assert.Throws<ArgumentException>(() => service.Validate("../outside"));
+            Assert.Throws<ArgumentException>(() => service.Validate("/outside"));
+            Assert.Throws<ArgumentException>(
+                () => service.Validate("broken/../broken"));
+            Assert.Throws<ArgumentException>(
+                () => service.Validate("broken/./workflow.yaml"));
+
+            Directory.CreateDirectory(Path.Combine(root, ".hidden"));
+            var hidden = service.Validate(".hidden");
+            Assert.Equal(".hidden", hidden.Path);
+            Assert.False(hidden.Valid);
+            Assert.Contains(
+                hidden.Diagnostics,
+                diagnostic => diagnostic.Code == "package.manifest-missing");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Service_reports_a_missing_root_without_an_absolute_path()
+    {
+        var parent = TemporaryDirectory();
+        try
+        {
+            var root = Path.Combine(parent, "missing");
+            var service = new WorkflowApiService(root);
+
+            var list = service.List();
+
+            var diagnostic = Assert.Single(list.Diagnostics);
+            Assert.Equal("package.discovery-failed", diagnostic.Code);
+            Assert.DoesNotContain(root, diagnostic.Message);
+            Assert.DoesNotContain(root.Replace('\\', '/'), diagnostic.Message);
+        }
+        finally
+        {
+            Delete(parent);
+        }
+    }
+
+    [Fact]
+    public void Service_attributes_a_broken_package_to_its_relative_path()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "broken"));
+            var service = new WorkflowApiService(root);
+
+            var list = service.List();
+
+            var diagnostic = Assert.Single(list.Diagnostics);
+            Assert.Equal("package.manifest-missing", diagnostic.Code);
+            Assert.Equal("broken", diagnostic.Package);
+            Assert.DoesNotContain(root, diagnostic.Message);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Service_lists_the_supported_contracts()
+    {
+        var contracts = new WorkflowApiService(WorkflowsDirectory()).Contracts();
+
+        Assert.Contains(contracts.StepTypes, type => type.Id == "plan.generate");
+        var generate = contracts.StepTypes.Single(type => type.Id == "text.generate");
+        Assert.Contains(generate.Inputs, port => port.Name == "plan");
+        Assert.Contains(generate.Inputs, port => port.Name == "structuredContext");
+        Assert.Contains(
+            contracts.Capabilities,
+            capability => capability.Id == "text-generation" && capability.Version == "1.0.0");
+    }
+
+    [Fact]
+    public void OpenApi_document_covers_the_workflow_routes_and_schemas()
+    {
+        using var document = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(RepositoryRoot(), "openapi.app.json")));
+        var paths = document.RootElement.GetProperty("paths");
+        foreach (var path in new[]
+        {
+            "/api/workflows",
+            "/api/workflows/{id}/{version}",
+            "/api/workflows/validate",
+            "/api/workflow-contracts",
+            "/api/runs",
+            "/api/runs/{runId}",
+            "/api/runs/{runId}/cancel",
+            "/api/runs/{runId}/steps/{stepId}/decision",
+            "/api/runs/{runId}/events",
+            "/openapi.app.json",
+        })
+        {
+            Assert.True(paths.TryGetProperty(path, out _), path);
+        }
+
+        var schemas = document.RootElement
+            .GetProperty("components")
+            .GetProperty("schemas");
+        foreach (var schema in new[]
+        {
+            "WorkflowListResponse",
+            "WorkflowPackageDetail",
+            "WorkflowValidationRequest",
+            "WorkflowValidationResponse",
+            "WorkflowContractsResponse",
+            "WorkflowErrorResponse",
+        })
+        {
+            Assert.True(schemas.TryGetProperty(schema, out _), schema);
+        }
+    }
+
+    [Fact]
+    public void OpenApi_schemas_match_the_dtos()
+    {
+        using var document = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(RepositoryRoot(), "openapi.app.json")));
+        var schemas = document.RootElement
+            .GetProperty("components")
+            .GetProperty("schemas");
+
+        foreach (var (type, name) in DocumentedDtos)
+        {
+            Assert.True(schemas.TryGetProperty(name, out var schema), name);
+            var documented = schema.GetProperty("properties")
+                .EnumerateObject()
+                .Select(property => property.Name)
+                .ToHashSet(StringComparer.Ordinal);
+            var dto = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
+                .ToHashSet(StringComparer.Ordinal);
+            Assert.True(
+                dto.SetEquals(documented),
+                $"{name}: DTO has {string.Join(", ", dto.Except(documented))}; "
+                + $"document has {string.Join(", ", documented.Except(dto))}");
+        }
+    }
+
+    [Fact]
+    public async Task Host_serves_the_workflow_api()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await new WebCommand()
+                .StartAsync(new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
+                });
+            using var client = server.CreateClient();
+
+            using var list = await GetJsonAsync(client, "/api/workflows");
+            Assert.Equal(3, list.RootElement.GetProperty("packages").GetArrayLength());
+            Assert.Equal(0, list.RootElement.GetProperty("diagnostics").GetArrayLength());
+            var summary = list.RootElement.GetProperty("packages")
+                .EnumerateArray()
+                .Single(package =>
+                    package.GetProperty("id").GetString() == "short-drama-episode");
+            var path = summary.GetProperty("path").GetString();
+            Assert.Equal("short-drama-episode", path);
+
+            using var detail = await GetJsonAsync(
+                client,
+                "/api/workflows/short-drama-episode/1.0.0");
+            Assert.Equal(
+                "short-drama-episode",
+                detail.RootElement.GetProperty("id").GetString());
+            Assert.Equal(path, detail.RootElement.GetProperty("path").GetString());
+            Assert.False(
+                string.IsNullOrWhiteSpace(
+                    detail.RootElement.GetProperty("schema").GetString()));
+
+            using var contracts = await GetJsonAsync(client, "/api/workflow-contracts");
+            Assert.Contains(
+                "plan.generate",
+                contracts.RootElement.GetProperty("stepTypes").ToString(),
+                StringComparison.Ordinal);
+
+            using var openapi = await GetJsonAsync(client, "/openapi.app.json");
+            Assert.True(
+                openapi.RootElement
+                    .GetProperty("paths")
+                    .TryGetProperty("/api/workflows", out _));
+
+            using var validate = await client.PostAsJsonAsync(
+                "/api/workflows/validate",
+                new { path });
+            Assert.Equal(HttpStatusCode.OK, validate.StatusCode);
+            using var validation = JsonDocument.Parse(
+                await validate.Content.ReadAsStringAsync());
+            Assert.True(validation.RootElement.GetProperty("valid").GetBoolean());
+            Assert.Equal(
+                "short-drama-episode",
+                validation.RootElement.GetProperty("id").GetString());
+
+            using var outside = await client.PostAsJsonAsync(
+                "/api/workflows/validate",
+                new { path = "../outside" });
+            Assert.Equal(HttpStatusCode.BadRequest, outside.StatusCode);
+
+            using var inner = await client.PostAsJsonAsync(
+                "/api/workflows/validate",
+                new { path = "short-drama-episode/../example-story" });
+            Assert.Equal(HttpStatusCode.BadRequest, inner.StatusCode);
+
+            using var missing = await client.GetAsync("/api/workflows/missing/1.0.0");
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+            using var runs = await GetJsonAsync(client, "/api/runs");
+            Assert.Equal(0, runs.RootElement.GetArrayLength());
+
+            using var missingRun = await client.GetAsync("/api/runs/run_missing");
+            Assert.Equal(HttpStatusCode.NotFound, missingRun.StatusCode);
+
+            using var badInputs = await client.PostAsJsonAsync(
+                "/api/runs",
+                new { workflowId = "short-drama-episode", version = "1.0.0", inputs = "text" });
+            Assert.Equal(HttpStatusCode.BadRequest, badInputs.StatusCode);
+
+            using var unknownWorkflow = await client.PostAsJsonAsync(
+                "/api/runs",
+                new { workflowId = "missing", version = "1.0.0" });
+            Assert.Equal(HttpStatusCode.NotFound, unknownWorkflow.StatusCode);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_a_missing_workflow_root_without_an_absolute_path()
+    {
+        var parent = TemporaryDirectory();
+        try
+        {
+            var root = Path.Combine(parent, "missing");
+            await using var server = await new WebCommand()
+                .StartAsync(new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = root,
+                    DataDirectory = Path.Combine(parent, "data"),
+                });
+            using var client = server.CreateClient();
+
+            using var list = await GetJsonAsync(client, "/api/workflows");
+            var diagnostics = list.RootElement.GetProperty("diagnostics");
+            Assert.Equal(1, diagnostics.GetArrayLength());
+            var message = diagnostics[0].GetProperty("message").GetString();
+            Assert.NotNull(message);
+            Assert.DoesNotContain(root, message);
+        }
+        finally
+        {
+            Delete(parent);
+        }
+    }
+
+    private static readonly (Type Type, string Schema)[] DocumentedDtos =
+    [
+        (typeof(WorkflowPackageSummaryDto), "WorkflowPackageSummary"),
+        (typeof(WorkflowPackageDetailDto), "WorkflowPackageDetail"),
+        (typeof(WorkflowInputDto), "WorkflowInput"),
+        (typeof(WorkflowModelDto), "WorkflowModel"),
+        (typeof(WorkflowModelFieldDto), "WorkflowModelField"),
+        (typeof(WorkflowModelArrayItemDto), "WorkflowModelArrayItem"),
+        (typeof(WorkflowStepDto), "WorkflowStep"),
+        (typeof(WorkflowStepInputDto), "WorkflowStepInput"),
+        (typeof(WorkflowStepOutputDto), "WorkflowStepOutput"),
+        (typeof(WorkflowDiagnosticDto), "WorkflowDiagnostic"),
+        (typeof(WorkflowListResponseDto), "WorkflowListResponse"),
+        (typeof(WorkflowValidationRequestDto), "WorkflowValidationRequest"),
+        (typeof(WorkflowValidationResponseDto), "WorkflowValidationResponse"),
+        (typeof(WorkflowErrorResponseDto), "WorkflowErrorResponse"),
+        (typeof(WorkflowContractsResponseDto), "WorkflowContractsResponse"),
+        (typeof(WorkflowStepTypeDto), "WorkflowStepType"),
+        (typeof(WorkflowPortDto), "WorkflowPort"),
+        (typeof(WorkflowConfigurationDto), "WorkflowConfiguration"),
+        (typeof(WorkflowExecutionDto), "WorkflowExecution"),
+        (typeof(WorkflowValidationRequirementDto), "WorkflowValidationRequirement"),
+        (typeof(WorkflowCapabilityDto), "WorkflowCapability"),
+        (typeof(WorkflowRunStartRequestDto), "WorkflowRunStartRequest"),
+        (typeof(WorkflowRunStartResponseDto), "WorkflowRunStartResponse"),
+        (typeof(WorkflowRunSummaryDto), "WorkflowRunSummary"),
+        (typeof(WorkflowRunStepDto), "WorkflowRunStep"),
+        (typeof(WorkflowApprovalDto), "WorkflowApproval"),
+        (typeof(WorkflowRunDetailDto), "WorkflowRunDetail"),
+        (typeof(WorkflowRunEventDto), "WorkflowRunEvent"),
+        (typeof(WorkflowDecisionRequestDto), "WorkflowDecisionRequest"),
+    ];
+
+    private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)
+    {
+        var response = await client.GetAsync(path);
+        response.EnsureSuccessStatusCode();
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("Repository root was not found.");
+    }
+
+    private static string WorkflowsDirectory() =>
+        Path.Combine(RepositoryRoot(), "workflows");
+
+    private static string TemporaryDirectory()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            $"storyforge-workflow-api-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void Delete(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}

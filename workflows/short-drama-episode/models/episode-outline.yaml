@@ -26,9 +26,13 @@ fields:
     constraints:
       min-items: 1
       max-items: 5
+    items:
+      model: models/episode-act.yaml
   - name: continuity
     type: array
     required: false
     description: Continuity constraints for the whole episode.
     constraints:
       max-items: 50
+    items:
+      type: string

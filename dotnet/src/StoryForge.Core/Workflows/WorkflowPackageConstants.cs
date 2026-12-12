@@ -9,6 +9,9 @@ public static class WorkflowPackageConstants
     /// <summary>The workflow manifest schema understood by this build.</summary>
     public const string WorkflowSchema = "storyforge.workflow/v1";
 
+    /// <summary>The workflow manifest schema with named run inputs.</summary>
+    public const string WorkflowSchemaV2 = "storyforge.workflow/v2";
+
     /// <summary>The data-model file schema understood by this build.</summary>
     public const string DataModelSchema = "storyforge.data-model/v1";
 

@@ -97,15 +97,15 @@ public sealed class TerminalTextTests
             var code = await Application.RunAsync(
                 new[]
                 {
-                    "rate", "--id", "bad\u001b]0;pwned\u0007id", "--score", "3",
-                    "--drafts", root,
+                    "workflow", "run", "--id", "bad\u001b]0;pwned\u0007id",
+                    "--inputs", "missing.json", "--workflows", root,
                 },
                 output,
                 error);
 
             Assert.Equal(3, code);
             var diagnostics = error.ToString();
-            Assert.Contains("Cannot run 'rate'", diagnostics, StringComparison.Ordinal);
+            Assert.Contains("was not found", diagnostics, StringComparison.Ordinal);
             Assert.DoesNotContain('\u001b', diagnostics);
             Assert.DoesNotContain('\u0007', diagnostics);
         }

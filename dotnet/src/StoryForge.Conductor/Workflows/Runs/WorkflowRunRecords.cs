@@ -1,0 +1,60 @@
+namespace StoryForge.Conductor.Workflows.Runs;
+
+/// <summary>The states a run moves through. A job is a queued run.</summary>
+public static class WorkflowRunStatuses
+{
+    public const string Queued = "queued";
+    public const string Running = "running";
+    public const string WaitingForApproval = "waiting_for_approval";
+    public const string Succeeded = "succeeded";
+    public const string Failed = "failed";
+    public const string Cancelled = "cancelled";
+
+    /// <summary>True when the run will not change again.</summary>
+    public static bool IsTerminal(string status) =>
+        status is Succeeded or Failed or Cancelled;
+}
+
+/// <summary>One durable run record.</summary>
+public sealed record WorkflowRunRecord(
+    string RunId,
+    string WorkflowId,
+    string WorkflowVersion,
+    string PackagePath,
+    string Status,
+    string? Provider,
+    string? Model,
+    string InputsJson,
+    string? Error,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>One attempt at one step.</summary>
+public sealed record WorkflowRunStepRecord(
+    string RunId,
+    string StepId,
+    int Attempt,
+    string Status,
+    string? OutputsJson,
+    string? DiagnosticsJson,
+    string? Provider,
+    string? Model,
+    string? RequestId,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? FinishedAt);
+
+/// <summary>One immutable approval decision.</summary>
+public sealed record WorkflowApprovalRecord(
+    string RunId,
+    string StepId,
+    string Decision,
+    string Actor,
+    string? Note,
+    DateTimeOffset DecidedAt);
+
+/// <summary>One ordered run event.</summary>
+public sealed record WorkflowRunEventRecord(
+    long Sequence,
+    string Type,
+    string PayloadJson,
+    DateTimeOffset CreatedAt);

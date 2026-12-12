@@ -26,6 +26,7 @@ from ..security import AuthService
 from ..storage.config import RuntimeConfigStore
 from ..storage.keys import ApiKeyStore
 from ..storage.verification import IntegrationVerificationStore
+from ..workflow import WorkflowArtifactStore, WorkflowStepService
 from .admission import AdmissionController
 from .capability_service import CapabilityService
 from .inference_service import InferenceService
@@ -44,6 +45,7 @@ class ServiceContainer:
     selection: ModelSelectionService
     inference: InferenceService
     media: MediaService
+    workflow: WorkflowStepService
     metrics: MetricsRegistry
     config_store: RuntimeConfigStore | None = None
     api_keys: ApiKeyStore | None = None
@@ -135,6 +137,11 @@ async def build_container(
         settings=settings,
         admission=admission,
     )
+    workflow = WorkflowStepService(
+        inference=inference,
+        media=media,
+        artifacts=WorkflowArtifactStore(settings.artifact_root),
+    )
     container = ServiceContainer(
         settings=settings,
         providers=registry,
@@ -144,6 +151,7 @@ async def build_container(
         selection=selection,
         inference=inference,
         media=media,
+        workflow=workflow,
         metrics=metrics,
         config_store=config_store,
         api_keys=api_keys,

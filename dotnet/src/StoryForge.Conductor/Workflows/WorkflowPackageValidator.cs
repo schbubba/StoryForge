@@ -20,6 +20,7 @@ internal sealed class WorkflowPackageValidator
         ValidateManifest(package, diagnostics);
         var capabilities = ValidateCapabilitiesList(package, diagnostics);
         var modelsByPath = ValidateModels(package, diagnostics);
+        ValidateInputs(package, modelsByPath, diagnostics);
         var stepsById = ValidateSteps(package, modelsByPath, diagnostics);
         ValidateDependencies(package.Steps, stepsById, diagnostics);
         ValidateRuntimeRequirements(package, capabilities, diagnostics);
@@ -29,12 +30,15 @@ internal sealed class WorkflowPackageValidator
         WorkflowPackage package,
         List<WorkflowDiagnostic> diagnostics)
     {
-        if (package.Schema != WorkflowPackageConstants.WorkflowSchema)
+        if (package.Schema is not (
+            WorkflowPackageConstants.WorkflowSchema
+            or WorkflowPackageConstants.WorkflowSchemaV2))
         {
             WorkflowValidatorSupport.Add(
                 diagnostics,
                 WorkflowDiagnosticCodes.InvalidPackage,
-                $"Manifest schema must be '{WorkflowPackageConstants.WorkflowSchema}'.",
+                $"Manifest schema must be '{WorkflowPackageConstants.WorkflowSchema}' "
+                + $"or '{WorkflowPackageConstants.WorkflowSchemaV2}'.",
                 WorkflowPackageConstants.ManifestFileName);
         }
 
@@ -166,6 +170,44 @@ internal sealed class WorkflowPackageValidator
         return modelsByPath;
     }
 
+    private static void ValidateInputs(
+        WorkflowPackage package,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var input in package.Inputs)
+        {
+            if (string.IsNullOrWhiteSpace(input.Name))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    "A workflow input needs a name.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            if (!names.Add(input.Name))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    $"Workflow input '{input.Name}' is declared more than once.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+
+            if (!modelsByPath.ContainsKey(input.ModelPath))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.ModelMissing,
+                    $"Workflow input '{input.Name}' references missing model '{input.ModelPath}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+        }
+    }
+
     private Dictionary<string, WorkflowStepDefinition> ValidateSteps(
         WorkflowPackage package,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
@@ -193,6 +235,9 @@ internal sealed class WorkflowPackageValidator
                 WorkflowPackageConstants.ManifestFileName);
         }
 
+        var inputsByName = package.Inputs.ToDictionary(
+            input => input.Name,
+            StringComparer.Ordinal);
         foreach (var step in package.Steps)
         {
             if (!_stepTypes.TryGet(step.TypeId, step.TypeVersion, out var type))
@@ -206,7 +251,13 @@ internal sealed class WorkflowPackageValidator
                 continue;
             }
 
-            WorkflowStepValidator.Validate(step, type, modelsByPath, stepsById, diagnostics);
+            WorkflowStepValidator.Validate(
+                step,
+                type,
+                modelsByPath,
+                stepsById,
+                inputsByName,
+                diagnostics);
         }
 
         return stepsById;

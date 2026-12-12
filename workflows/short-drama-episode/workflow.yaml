@@ -1,4 +1,4 @@
-schema: storyforge.workflow/v1
+schema: storyforge.workflow/v2
 id: short-drama-episode
 name: Short-drama episode
 version: 1.0.0
@@ -12,10 +12,26 @@ runtime:
 requirements:
   capabilities:
     - text-generation@1.0.0
+inputs:
+  - name: brief
+    model: models/episode-brief.yaml
+    required: true
+    description: The episode brief.
+  - name: context
+    model: models/story-context.yaml
+    required: true
+    description: The story-bible context for the episode.
 models:
   - path: models/episode-brief.yaml
+  - path: models/cast-member.yaml
   - path: models/story-context.yaml
+  - path: models/story-character.yaml
+  - path: models/story-location.yaml
+  - path: models/canon-fact.yaml
+  - path: models/prior-event.yaml
   - path: models/episode-outline.yaml
+  - path: models/episode-act.yaml
+  - path: models/episode-scene.yaml
   - path: models/episode-draft.yaml
   - path: models/qa-review.yaml
 steps:
@@ -26,43 +42,104 @@ steps:
       role: planning
     config:
       instruction: Build an episode outline with one scene per story beat.
+      format: json
+      system: You plan a short-drama episode. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Story context:
+        {{context}}
+
+        Return one JSON object with title, logline, acts and continuity.
+        Each act has id, summary and scenes. Each scene has id, objective,
+        beats, characterIds, locationIds, props and continuity.
+        Every id is a lowercase slug string, for example "act-01",
+        "scene-01" or "mara-vance". characterIds and locationIds are arrays
+        of slug strings. continuity is an array of strings. Return compact
+        JSON only, with no markdown.
     inputs:
       - name: request
         model: models/episode-brief.yaml
+        from: inputs.brief
       - name: context
         model: models/story-context.yaml
+        from: inputs.context
     outputs:
       - name: plan
         model: models/episode-outline.yaml
   - id: draft
     uses: text.generate@1.0.0
-    description: Draft the episode from its outline.
+    description: Draft the episode from its outline and the story context.
     metadata:
       role: generation
     depends-on:
       - outline
     config:
-      instruction: Write the episode from the outline and keep the scene order.
+      instruction: Write the episode from the outline and the story context, and keep the scene order.
+      format: text
+      system: You write a short-drama episode. Return prose only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Outline:
+        {{plan}}
+
+        Story context:
+        {{structuredContext}}
     inputs:
       - name: request
         model: models/episode-brief.yaml
+        from: inputs.brief
       - name: plan
+        model: models/episode-outline.yaml
         from: outline.plan
+      - name: structuredContext
+        model: models/story-context.yaml
+        from: inputs.context
     outputs:
       - name: text
         model: models/episode-draft.yaml
   - id: review
     uses: text.review@1.0.0
-    description: Review the draft against a short-drama rubric.
+    description: Review the draft against the brief, story context and a short-drama rubric.
     metadata:
       role: evaluation
     depends-on:
       - draft
     config:
-      rubric: Check clarity, character voice, continuity and pacing.
+      rubric: Check clarity, character voice, continuity, pacing and adherence to the brief and context.
+      format: json
+      system: You review a short-drama episode. Return JSON only.
+      template: |
+        {{rubric}}
+
+        Draft:
+        {{text}}
+
+        Brief:
+        {{brief}}
+
+        Story context:
+        {{context}}
+
+        Return one JSON object with score (1-5), notes and continuity.
+        continuity is an array of strings. Return compact JSON only.
     inputs:
       - name: text
+        model: models/episode-draft.yaml
         from: draft.text
+      - name: brief
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/story-context.yaml
+        from: inputs.context
     outputs:
       - name: result
         model: models/qa-review.yaml

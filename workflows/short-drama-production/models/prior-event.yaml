@@ -1,0 +1,26 @@
+schema: storyforge.data-model/v1
+id: prior-event
+name: Prior event
+version: 1.0.0
+kind: object
+description: One prior location event used as context.
+fields:
+  - name: summary
+    type: string
+    required: true
+    description: What happened.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: location
+    type: string
+    required: false
+    description: Location of the event.
+    constraints:
+      max-length: 200
+  - name: episode
+    type: string
+    required: false
+    description: Episode that recorded the event.
+    constraints:
+      max-length: 200

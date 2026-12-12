@@ -9,4 +9,5 @@ public sealed record WorkflowModelField(
     bool Required,
     string? Description,
     string? Reference,
+    WorkflowArrayItem? Items,
     IReadOnlyDictionary<string, string> Constraints);

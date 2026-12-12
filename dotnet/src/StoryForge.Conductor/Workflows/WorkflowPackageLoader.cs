@@ -97,6 +97,7 @@ public sealed class WorkflowPackageLoader
             return new(null, diagnostics);
         }
 
+        var inputs = LoadInputs(manifest.Inputs, diagnostics);
         var models = LoadModels(root, manifest.Models, diagnostics);
         var steps = LoadSteps(manifest.Steps, diagnostics);
         var package = new WorkflowPackage(
@@ -111,6 +112,7 @@ public sealed class WorkflowPackageLoader
                 .Where(capability => !string.IsNullOrWhiteSpace(capability))
                 .Select(capability => capability.Trim())
                 .ToArray() ?? [],
+            inputs,
             models,
             steps,
             LoadMetadata(manifest.Metadata));
@@ -166,8 +168,12 @@ public sealed class WorkflowPackageLoader
         var identities = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in candidates)
         {
+            var packagePath = Relative(root, candidate);
             var result = Load(candidate);
-            diagnostics.AddRange(result.Diagnostics);
+            diagnostics.AddRange(result.Diagnostics.Select(diagnostic =>
+                diagnostic.Package is null
+                    ? diagnostic with { Package = packagePath }
+                    : diagnostic));
             if (!result.IsValid)
             {
                 continue;
@@ -179,7 +185,8 @@ public sealed class WorkflowPackageLoader
             {
                 diagnostics.Add(new(
                     WorkflowDiagnosticCodes.DuplicatePackage,
-                    $"Package '{identity}' is declared more than once; '{candidate}' was ignored."));
+                    $"Package '{identity}' is declared more than once; '{packagePath}' was ignored.",
+                    Package: packagePath));
                 continue;
             }
 
@@ -189,6 +196,12 @@ public sealed class WorkflowPackageLoader
         return new(packages, diagnostics);
     }
 
+    private static string Relative(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+        return string.IsNullOrEmpty(relative) ? "." : relative.Replace('\\', '/');
+    }
+
     private static IReadOnlyDictionary<string, string> LoadMetadata(
         Dictionary<string, string>? metadata)
     {
@@ -196,6 +209,43 @@ public sealed class WorkflowPackageLoader
         foreach (var pair in metadata ?? [])
         {
             loaded[pair.Key] = pair.Value ?? string.Empty;
+        }
+
+        return loaded;
+    }
+
+    private static List<WorkflowInputDefinition> LoadInputs(
+        List<InputYaml>? inputs,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        var loaded = new List<WorkflowInputDefinition>();
+        foreach (var input in inputs ?? [])
+        {
+            if (input is null)
+            {
+                diagnostics.Add(new(
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    "A workflow input entry must not be null.",
+                    WorkflowPackageConstants.ManifestFileName));
+                continue;
+            }
+
+            var name = input.Name?.Trim() ?? string.Empty;
+            var modelPath = WorkflowPackageRules.NormalizeRelativePath(input.Model);
+            if (string.IsNullOrWhiteSpace(name) || modelPath is null)
+            {
+                diagnostics.Add(new(
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    $"Workflow input '{input.Name}' needs a name and a package-relative model path.",
+                    WorkflowPackageConstants.ManifestFileName));
+                continue;
+            }
+
+            loaded.Add(new(
+                name,
+                modelPath,
+                input.Required,
+                input.Description?.Trim()));
         }
 
         return loaded;
@@ -345,6 +395,7 @@ public sealed class WorkflowPackageLoader
                     field.Required,
                     field.Description?.Trim(),
                     fieldReference,
+                    LoadArrayItem(field, relativePath, diagnostics),
                     (field.Constraints ?? [])
                         .ToDictionary(
                             pair => pair.Key,
@@ -363,6 +414,69 @@ public sealed class WorkflowPackageLoader
         }
 
         return models;
+    }
+
+    private static WorkflowArrayItem? LoadArrayItem(
+        FieldYaml field,
+        string file,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (field.Items is null)
+        {
+            return null;
+        }
+
+        var typeName = field.Items.Type?.Trim();
+        var model = field.Items.Model?.Trim();
+        if (string.IsNullOrWhiteSpace(typeName) && string.IsNullOrWhiteSpace(model))
+        {
+            diagnostics.Add(new(
+                WorkflowDiagnosticCodes.FieldInvalid,
+                $"Field '{field.Name}' items must name a type or a model.",
+                file));
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            if (!string.IsNullOrWhiteSpace(typeName)
+                && !string.Equals(typeName, "reference", StringComparison.OrdinalIgnoreCase))
+            {
+                diagnostics.Add(new(
+                    WorkflowDiagnosticCodes.FieldInvalid,
+                    $"Field '{field.Name}' items has a model, so its type must be reference.",
+                    file));
+                return null;
+            }
+
+            var reference = WorkflowPackageRules.NormalizeRelativePath(model);
+            if (reference is null)
+            {
+                diagnostics.Add(new(
+                    WorkflowDiagnosticCodes.FieldReference,
+                    $"Field '{field.Name}' items model must be package-relative.",
+                    file));
+                return null;
+            }
+
+            return new(WorkflowFieldType.Reference, reference);
+        }
+
+        if (!Enum.TryParse<WorkflowFieldType>(typeName, true, out var type)
+            || type is not (
+                WorkflowFieldType.String
+                or WorkflowFieldType.Integer
+                or WorkflowFieldType.Number
+                or WorkflowFieldType.Boolean))
+        {
+            diagnostics.Add(new(
+                WorkflowDiagnosticCodes.FieldInvalid,
+                $"Field '{field.Name}' items type '{field.Items.Type}' is not supported.",
+                file));
+            return null;
+        }
+
+        return new(type, null);
     }
 
     private static List<WorkflowStepDefinition> LoadSteps(

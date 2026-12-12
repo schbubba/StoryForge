@@ -17,6 +17,8 @@ auth:
   schemes: [none]
 
 config:
+  - name: request_timeout_seconds
+    default: 900
   - name: max_tokens_field
     default: max_completion_tokens
   - name: json_schema_supported

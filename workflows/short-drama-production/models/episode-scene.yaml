@@ -1,0 +1,63 @@
+schema: storyforge.data-model/v1
+id: episode-scene
+name: Episode scene
+version: 1.0.0
+kind: object
+description: One scene in an episode act.
+fields:
+  - name: id
+    type: string
+    required: true
+    description: Stable scene id.
+    constraints:
+      min-length: 1
+      max-length: 100
+      pattern: ^[a-z0-9][a-z0-9-]*$
+  - name: objective
+    type: string
+    required: true
+    description: What the scene must achieve.
+    constraints:
+      min-length: 1
+      max-length: 1000
+  - name: beats
+    type: array
+    required: true
+    description: Ordered story beats.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: characterIds
+    type: array
+    required: false
+    description: Characters present in the scene.
+    constraints:
+      max-items: 24
+    items:
+      type: string
+  - name: locationIds
+    type: array
+    required: false
+    description: Locations used in the scene.
+    constraints:
+      max-items: 10
+    items:
+      type: string
+  - name: props
+    type: array
+    required: false
+    description: Props required by the scene.
+    constraints:
+      max-items: 20
+    items:
+      type: string
+  - name: continuity
+    type: array
+    required: false
+    description: Continuity notes for the scene.
+    constraints:
+      max-items: 20
+    items:
+      type: string

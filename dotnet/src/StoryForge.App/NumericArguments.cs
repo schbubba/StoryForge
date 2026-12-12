@@ -16,13 +16,4 @@ public static class NumericArguments
     /// </summary>
     public static bool TryParseInteger(string? value, out int parsed) =>
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed);
-
-    /// <summary>
-    /// Reads a decimal number. <see cref="NumberStyles.Float"/> accepts a sign, a
-    /// decimal point and an exponent, and nothing else. A command that needs a
-    /// positive value keeps its own range check, so a negative value fails there
-    /// with the same message as an unreadable one.
-    /// </summary>
-    public static bool TryParseDecimal(string? value, out double parsed) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed);
 }

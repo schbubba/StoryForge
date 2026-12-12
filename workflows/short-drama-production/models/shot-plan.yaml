@@ -1,0 +1,16 @@
+schema: storyforge.data-model/v1
+id: shot-plan
+name: Shot plan
+version: 1.0.0
+kind: object
+description: An ordered shot list derived from the episode outline.
+fields:
+  - name: shots
+    type: array
+    required: true
+    description: Shots in play order.
+    constraints:
+      min-items: 1
+      max-items: 60
+    items:
+      model: models/shot.yaml

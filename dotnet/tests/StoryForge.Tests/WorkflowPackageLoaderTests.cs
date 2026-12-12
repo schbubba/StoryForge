@@ -24,6 +24,7 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Equal(4, package.Models.Count);
         Assert.Equal(2, package.Steps.Count);
         Assert.Equal("models/brief.yaml", package.Steps[0].Inputs[0].ModelPath);
+        Assert.Equal("models/draft.yaml", package.Steps[1].Inputs[0].ModelPath);
         Assert.Equal("draft.text", package.Steps[1].Inputs[0].From);
         Assert.Equal("draft", package.Steps[1].DependsOn[0]);
         Assert.Equal(
@@ -43,15 +44,46 @@ public sealed class WorkflowPackageLoaderTests
         var package = result.Package!;
         Assert.Equal("short-drama-episode", package.Id);
         Assert.Equal("short-drama", package.Metadata["domain"]);
-        Assert.Equal(5, package.Models.Count);
+        Assert.Equal(12, package.Models.Count);
         Assert.Equal(3, package.Steps.Count);
         Assert.Equal("plan.generate", package.Steps[0].TypeId);
         Assert.Equal("planning", package.Steps[0].Metadata["role"]);
+        Assert.Equal("models/episode-outline.yaml", package.Steps[1].Inputs.Single(
+            input => input.Name == "plan").ModelPath);
         Assert.Equal("outline.plan", package.Steps[1].Inputs.Single(
             input => input.Name == "plan").From);
         Assert.Equal(
+            "models/story-context.yaml",
+            package.Steps[1].Inputs.Single(input => input.Name == "structuredContext")
+                .ModelPath);
+        Assert.Equal(
+            "models/episode-brief.yaml",
+            package.Steps[2].Inputs.Single(input => input.Name == "brief").ModelPath);
+        Assert.Equal(
+            "models/story-context.yaml",
+            package.Steps[2].Inputs.Single(input => input.Name == "context").ModelPath);
+        Assert.Equal(
             "models/qa-review.yaml",
             package.Steps[2].Outputs.Single(output => output.Name == "result").ModelPath);
+        Assert.Contains(
+            "{{plan}}",
+            package.Steps[1].Configuration["template"],
+            StringComparison.Ordinal);
+        Assert.Equal("text", package.Steps[1].Configuration["format"]);
+        Assert.Equal("json", package.Steps[0].Configuration["format"]);
+        var cast = package.Models.Single(model => model.Id == "episode-brief")
+            .Fields.Single(field => field.Name == "cast");
+        Assert.Equal(WorkflowFieldType.Reference, cast.Items!.Type);
+        Assert.Equal("models/cast-member.yaml", cast.Items.Reference);
+        var acts = package.Models.Single(model => model.Id == "episode-outline")
+            .Fields.Single(field => field.Name == "acts");
+        Assert.Equal("models/episode-act.yaml", acts.Items!.Reference);
+        var scenes = package.Models.Single(model => model.Id == "episode-act")
+            .Fields.Single(field => field.Name == "scenes");
+        Assert.Equal("models/episode-scene.yaml", scenes.Items!.Reference);
+        var beats = package.Models.Single(model => model.Id == "episode-scene")
+            .Fields.Single(field => field.Name == "beats");
+        Assert.Equal(WorkflowFieldType.String, beats.Items!.Type);
     }
 
     [Fact]
@@ -292,12 +324,60 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Loader_accepts_a_connected_input_without_a_declared_model()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "        model: models/draft.yaml\n        from: draft.text",
+            "        from: draft.text");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Null(result.Package!.Steps[1].Inputs[0].ModelPath);
+        Assert.Equal("draft.text", result.Package.Steps[1].Inputs[0].From);
+    }
+
+    [Fact]
+    public void Loader_rejects_a_connected_input_with_a_mismatched_model()
+    {
+        using var package = new PackageDirectory();
+        File.WriteAllText(
+            Path.Combine(package.Path, "models", "alternate-draft.yaml"),
+            "schema: storyforge.data-model/v1\n"
+            + "id: alternate-draft\n"
+            + "name: Alternate draft\n"
+            + "version: 1.0.0\n"
+            + "kind: text\n"
+            + "description: Another text model.\n"
+            + "fields: []\n");
+        package.Replace(
+            "  - path: models/draft.yaml",
+            "  - path: models/alternate-draft.yaml\n  - path: models/draft.yaml");
+        package.Replace(
+            "        model: models/draft.yaml\n        from: draft.text",
+            "        model: models/alternate-draft.yaml\n        from: draft.text");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        var diagnostic = Assert.Single(
+            result.Diagnostics,
+            item => item.Code == WorkflowDiagnosticCodes.StepConnectionModel);
+        Assert.Contains("models/alternate-draft.yaml", diagnostic.Message);
+        Assert.Contains("models/draft.yaml", diagnostic.Message);
+        Assert.DoesNotContain(
+            result.Diagnostics,
+            item => item.Code == WorkflowDiagnosticCodes.StepPortType);
+    }
+
+    [Fact]
     public void Loader_reports_missing_and_unknown_configuration()
     {
         using var missing = new PackageDirectory();
         missing.Replace(
-            "    config:\n      instruction: Write a short scene from the request.",
-            "    config: {}");
+            "      instruction: Write a short scene from the request.",
+            "      instruction: \"\"");
         var missingResult = Loader.Load(missing.Path);
         Assert.Contains(
             missingResult.Diagnostics,
@@ -305,8 +385,8 @@ public sealed class WorkflowPackageLoaderTests
 
         using var unknown = new PackageDirectory();
         unknown.Replace(
-            "      instruction: Write a short scene from the request.",
-            "      instruction: Write a short scene from the request.\n      extra: value");
+            "      format: text",
+            "      format: text\n      extra: value");
         var unknownResult = Loader.Load(unknown.Path);
         Assert.Contains(
             unknownResult.Diagnostics,
@@ -354,7 +434,9 @@ public sealed class WorkflowPackageLoaderTests
             diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionMissing);
 
         using var wrongKind = new PackageDirectory();
-        wrongKind.Replace("from: draft.text", "from: review.result");
+        wrongKind.Replace(
+            "        model: models/draft.yaml\n        from: draft.text",
+            "        from: review.result");
         var wrongKindResult = Loader.Load(wrongKind.Path);
         Assert.Contains(
             wrongKindResult.Diagnostics,
@@ -368,6 +450,71 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Contains(
             cycleResult.Diagnostics,
             diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepDependencyCycle);
+    }
+
+    [Fact]
+    public void Loader_reports_invalid_array_items()
+    {
+        using var nonArray = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        nonArray.ReplaceIn(
+            "models/episode-brief.yaml",
+            "    constraints:\n      min-length: 1\n      max-length: 200",
+            "    constraints:\n      min-length: 1\n      max-length: 200\n    items:\n      type: string");
+        var nonArrayResult = Loader.Load(nonArray.Path);
+        Assert.Contains(
+            nonArrayResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FieldInvalid);
+
+        using var missing = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        missing.ReplaceIn(
+            "models/episode-brief.yaml",
+            "models/cast-member.yaml",
+            "models/missing.yaml");
+        var missingResult = Loader.Load(missing.Path);
+        Assert.Contains(
+            missingResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FieldReference);
+
+        using var self = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        self.ReplaceIn(
+            "models/episode-act.yaml",
+            "models/episode-scene.yaml",
+            "models/episode-act.yaml");
+        var selfResult = Loader.Load(self.Path);
+        Assert.Contains(
+            selfResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FieldReference);
+
+        using var unsupported = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        unsupported.ReplaceIn(
+            "models/episode-scene.yaml",
+            "    items:\n      type: string",
+            "    items:\n      type: object");
+        var unsupportedResult = Loader.Load(unsupported.Path);
+        Assert.Contains(
+            unsupportedResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FieldInvalid);
+
+        using var text = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        text.ReplaceIn(
+            "models/episode-brief.yaml",
+            "models/cast-member.yaml",
+            "models/episode-draft.yaml");
+        var textResult = Loader.Load(text.Path);
+        Assert.Contains(
+            textResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.FieldInvalid);
+
     }
 
     [Fact]
@@ -432,7 +579,7 @@ public sealed class WorkflowPackageLoaderTests
         using var unknown = new PackageDirectory();
         unknown.Replace(
             "    - text-generation@1.0.0",
-            "    - media-generation@1.0.0");
+            "    - unknown-capability@1.0.0");
         var unknownResult = Loader.Load(unknown.Path);
         Assert.Contains(
             unknownResult.Diagnostics,

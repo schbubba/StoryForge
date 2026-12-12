@@ -2821,6 +2821,152 @@
         },
         "title": "Usage",
         "type": "object"
+      },
+      "WorkflowStepRequest": {
+        "additionalProperties": false,
+        "description": "One resolved step sent by the conductor.",
+        "properties": {
+          "configuration": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Configuration",
+            "type": "object"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "title": "Inputs",
+            "type": "object"
+          },
+          "model": {
+            "title": "Model",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Output Name",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "title": "Request Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Step Id",
+            "type": "string"
+          },
+          "type_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Type Id",
+            "type": "string"
+          },
+          "type_version": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Type Version",
+            "type": "string"
+          },
+          "workflow_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_version": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workflow Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "workflow_id",
+          "workflow_version",
+          "step_id",
+          "type_id",
+          "type_version",
+          "output_name"
+        ],
+        "title": "WorkflowStepRequest",
+        "type": "object"
+      },
+      "WorkflowStepResult": {
+        "additionalProperties": false,
+        "description": "The result of one step, or a typed step-level failure.",
+        "properties": {
+          "diagnostics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outputs": {
+            "additionalProperties": true,
+            "title": "Outputs",
+            "type": "object"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "waiting_for_approval"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "WorkflowStepResult",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -4737,6 +4883,90 @@
           }
         ],
         "summary": "Unload a model through its provider"
+      }
+    },
+    "/v1/workflow/steps/execute": {
+      "post": {
+        "description": "Run one declarative step and return its outputs or a typed failure.",
+        "operationId": "execute_workflow_step_v1_workflow_steps_execute_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowStepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Execute one resolved workflow step"
       }
     }
   }

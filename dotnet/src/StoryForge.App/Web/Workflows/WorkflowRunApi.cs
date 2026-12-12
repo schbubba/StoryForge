@@ -1,0 +1,218 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using StoryForge.Conductor.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
+
+namespace StoryForge.App.Web.Workflows;
+
+/// <summary>Starts, reads, cancels and approves durable runs.</summary>
+public sealed class WorkflowRunApi
+{
+    private readonly WorkflowRunService _runs;
+    private readonly WorkflowPackageLoader _loader;
+    private readonly bool _autoRun;
+
+    public WorkflowRunApi(
+        WorkflowRunService runs,
+        WorkflowPackageLoader loader,
+        bool autoRun = true)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        ArgumentNullException.ThrowIfNull(loader);
+
+        _runs = runs;
+        _loader = loader;
+        _autoRun = autoRun;
+    }
+
+    /// <summary>The service the endpoints call directly in tests.</summary>
+    public WorkflowRunService Runs => _runs;
+
+    /// <summary>Queues one run for a package.</summary>
+    public (WorkflowRunStartResponseDto? Response, string? Error) Start(
+        string workflowsDirectory,
+        WorkflowRunStartRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var discovery = _loader.Discover(workflowsDirectory);
+        var package = discovery.Packages.FirstOrDefault(candidate =>
+            candidate.Id == request.WorkflowId
+            && candidate.Version == request.Version);
+        if (package is null)
+        {
+            return (null, $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");
+        }
+
+        Dictionary<string, JsonNode?> inputs;
+        if (request.Inputs is null || request.Inputs.Value.ValueKind == JsonValueKind.Null)
+        {
+            inputs = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+        }
+        else if (request.Inputs.Value.ValueKind != JsonValueKind.Object)
+        {
+            return (null, "Workflow inputs must be a JSON object.");
+        }
+        else
+        {
+            inputs = request.Inputs.Value.EnumerateObject().ToDictionary(
+                property => property.Name,
+                property => JsonNode.Parse(property.Value.GetRawText()),
+                StringComparer.Ordinal);
+        }
+
+        var runId = _runs.Start(package, inputs, request.Provider, request.Model);
+        if (_autoRun)
+        {
+            RunInBackground(runId);
+        }
+
+        return (new(runId, WorkflowRunStatuses.Queued), null);
+    }
+
+    /// <summary>Recent runs, newest first.</summary>
+    public IReadOnlyList<WorkflowRunSummaryDto> List(int limit = 50) =>
+        _runs.Store.ListRuns(limit).Select(Summary).ToArray();
+
+    /// <summary>One run with its steps and approvals.</summary>
+    public WorkflowRunDetailDto? Get(string runId)
+    {
+        var run = _runs.Store.GetRun(runId);
+        return run is null ? null : Detail(run);
+    }
+
+    /// <summary>Cancels one run.</summary>
+    public bool Cancel(string runId) => _runs.Cancel(runId);
+
+    /// <summary>Records one decision and resumes an approved run.</summary>
+    public WorkflowRunDetailDto Decide(
+        string runId,
+        string stepId,
+        WorkflowDecisionRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var run = _runs.Decide(
+            runId,
+            stepId,
+            request.Decision,
+            string.IsNullOrWhiteSpace(request.Actor) ? "local" : request.Actor,
+            request.Note);
+        if (run.Status == WorkflowRunStatuses.Running)
+        {
+            RunInBackground(runId);
+        }
+
+        return Detail(_runs.Store.GetRun(runId)!);
+    }
+
+    /// <summary>Events after one sequence.</summary>
+    public IReadOnlyList<WorkflowRunEventDto> Events(string runId, long afterSequence = 0) =>
+        _runs.Store.GetEvents(runId, afterSequence)
+            .Select(item => new WorkflowRunEventDto(
+                item.Sequence,
+                item.Type,
+                item.PayloadJson,
+                item.CreatedAt))
+            .ToArray();
+
+    /// <summary>
+    /// Runs one run off the request thread. The run records its own failure, so
+    /// an exception here must not become an unobserved task exception.
+    /// </summary>
+    private void RunInBackground(string runId)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _runs.ExecuteAsync(runId).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The store holds the failure; the request has already returned.
+            }
+        });
+    }
+
+    private static WorkflowRunSummaryDto Summary(WorkflowRunRecord run) => new(
+        run.RunId,
+        run.WorkflowId,
+        run.WorkflowVersion,
+        run.Status,
+        run.Error,
+        run.CreatedAt,
+        run.UpdatedAt);
+
+    private WorkflowRunDetailDto Detail(WorkflowRunRecord run)
+    {
+        var steps = _runs.Store.GetSteps(run.RunId)
+            .Select(step => new WorkflowRunStepDto(
+                step.StepId,
+                step.Attempt,
+                step.Status,
+                OutputNames(step.OutputsJson),
+                Diagnostics(step.DiagnosticsJson),
+                step.Provider,
+                step.Model,
+                step.RequestId))
+            .ToArray();
+        var approvals = _runs.Store.GetApprovals(run.RunId)
+            .Select(approval => new WorkflowApprovalDto(
+                approval.StepId,
+                approval.Decision,
+                approval.Actor,
+                approval.Note,
+                approval.DecidedAt))
+            .ToArray();
+        return new(
+            run.RunId,
+            run.WorkflowId,
+            run.WorkflowVersion,
+            run.Status,
+            run.Error,
+            run.CreatedAt,
+            run.UpdatedAt,
+            steps,
+            approvals,
+            run.Status == WorkflowRunStatuses.WaitingForApproval
+                ? _runs.Store.GetPendingStepId(run.RunId)
+                : null);
+    }
+
+    private static IReadOnlyList<string> OutputNames(string? outputsJson)
+    {
+        if (string.IsNullOrWhiteSpace(outputsJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonNode.Parse(outputsJson) is JsonObject outputs
+                ? outputs.Select(pair => pair.Key).ToArray()
+                : [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static IReadOnlyList<string> Diagnostics(string? diagnosticsJson)
+    {
+        if (string.IsNullOrWhiteSpace(diagnosticsJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<string[]>(diagnosticsJson) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+}

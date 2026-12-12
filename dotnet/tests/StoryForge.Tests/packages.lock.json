@@ -1471,29 +1471,21 @@
         "dependencies": {
           "InferencePlatform.Client": "[1.0.0, )",
           "InferencePlatform.Contracts": "[1.0.0, )",
-          "Microsoft.Data.Sqlite": "[8.0.0, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
           "StoryForge.Conductor": "[1.0.0, )",
-          "StoryForge.Core": "[1.0.0, )",
-          "StoryForge.ShortDrama": "[1.0.0, )"
+          "StoryForge.Core": "[1.0.0, )"
         }
       },
       "storyforge.conductor": {
         "type": "Project",
         "dependencies": {
+          "Microsoft.Data.Sqlite": "[8.0.0, )",
           "StoryForge.Core": "[1.0.0, )",
           "YamlDotNet": "[16.3.0, )"
         }
       },
       "storyforge.core": {
         "type": "Project"
-      },
-      "storyforge.shortdrama": {
-        "type": "Project",
-        "dependencies": {
-          "InferencePlatform.Contracts": "[1.0.0, )",
-          "StoryForge.Core": "[1.0.0, )"
-        }
       }
     }
   }

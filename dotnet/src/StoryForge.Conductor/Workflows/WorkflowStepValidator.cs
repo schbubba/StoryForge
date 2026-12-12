@@ -1,14 +1,20 @@
+using System.Text.RegularExpressions;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.Conductor.Workflows;
 
 internal static class WorkflowStepValidator
 {
+    private static readonly Regex PlaceholderPattern = new(
+        "\\{\\{([A-Za-z_][A-Za-z0-9_-]*)\\}\\}",
+        RegexOptions.CultureInvariant);
+
     public static void Validate(
         WorkflowStepDefinition step,
         WorkflowStepTypeDefinition type,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
         IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById,
+        IReadOnlyDictionary<string, WorkflowInputDefinition> inputsByName,
         List<WorkflowDiagnostic> diagnostics)
     {
         var inputPorts = type.Inputs.ToDictionary(port => port.Name, StringComparer.Ordinal);
@@ -35,12 +41,12 @@ internal static class WorkflowStepValidator
                 continue;
             }
 
-            if ((input.ModelPath is null) == (input.From is null))
+            if (input.ModelPath is null && input.From is null)
             {
                 WorkflowValidatorSupport.Add(
                     diagnostics,
                     WorkflowDiagnosticCodes.StepInvalid,
-                    $"Step '{step.Id}' input '{input.Name}' must name either a model or an upstream output.",
+                    $"Step '{step.Id}' input '{input.Name}' must name a model, an upstream output, or both.",
                     WorkflowPackageConstants.ManifestFileName);
                 continue;
             }
@@ -48,10 +54,19 @@ internal static class WorkflowStepValidator
             if (input.ModelPath is not null)
             {
                 ValidateModelInput(step, input, port, modelsByPath, diagnostics);
-                continue;
             }
 
-            ValidateConnection(step, input, port, modelsByPath, stepsById, diagnostics);
+            if (input.From is not null)
+            {
+                ValidateConnection(
+                    step,
+                    input,
+                    port,
+                    modelsByPath,
+                    stepsById,
+                    inputsByName,
+                    diagnostics);
+            }
         }
 
         foreach (var required in inputPorts.Values.Where(port => port.Required))
@@ -145,9 +160,51 @@ internal static class WorkflowStepValidator
         WorkflowPortDefinition port,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
         IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById,
+        IReadOnlyDictionary<string, WorkflowInputDefinition> inputsByName,
         List<WorkflowDiagnostic> diagnostics)
     {
         var connection = input.From!;
+        if (connection.StartsWith("inputs.", StringComparison.Ordinal))
+        {
+            var inputName = connection["inputs.".Length..];
+            if (!inputsByName.TryGetValue(inputName, out var workflowInput))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Step '{step.Id}' input '{input.Name}' references missing workflow input "
+                    + $"'{inputName}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+            else if (input.ModelPath is not null
+                && !string.Equals(
+                    input.ModelPath,
+                    workflowInput.ModelPath,
+                    StringComparison.Ordinal))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionModel,
+                    $"Step '{step.Id}' input '{input.Name}' declares model "
+                    + $"'{input.ModelPath}', but '{connection}' uses "
+                    + $"'{workflowInput.ModelPath}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+            else if (input.ModelPath is null
+                && modelsByPath.TryGetValue(workflowInput.ModelPath, out var inputModel)
+                && inputModel.Kind != port.Kind)
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepPortType,
+                    $"Step '{step.Id}' input '{input.Name}' needs {port.Kind} but "
+                    + $"'{connection}' is {inputModel.Kind}.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+
+            return;
+        }
+
         var dot = connection.IndexOf('.', StringComparison.Ordinal);
         if (dot <= 0 || dot == connection.Length - 1)
         {
@@ -182,7 +239,21 @@ internal static class WorkflowStepValidator
                 + $"'{connection}'.",
                 WorkflowPackageConstants.ManifestFileName);
         }
-        else if (modelsByPath.TryGetValue(sourcePort.ModelPath, out var sourceModel)
+        else if (input.ModelPath is not null
+            && !string.Equals(
+                input.ModelPath,
+                sourcePort.ModelPath,
+                StringComparison.Ordinal))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConnectionModel,
+                $"Step '{step.Id}' input '{input.Name}' declares model "
+                + $"'{input.ModelPath}', but '{connection}' uses '{sourcePort.ModelPath}'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+        else if (input.ModelPath is null
+            && modelsByPath.TryGetValue(sourcePort.ModelPath, out var sourceModel)
             && sourceModel.Kind != port.Kind)
         {
             WorkflowValidatorSupport.Add(
@@ -294,6 +365,37 @@ internal static class WorkflowStepValidator
                     $"Step '{step.Id}' configuration '{definition.Name}' must be "
                     + $"{definition.Type}.",
                     WorkflowPackageConstants.ManifestFileName);
+            }
+        }
+
+        if (step.Configuration.TryGetValue("format", out var format)
+            && !string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(format, "text", StringComparison.OrdinalIgnoreCase))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                $"Step '{step.Id}' configuration 'format' must be 'json' or 'text'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+
+        if (step.Configuration.TryGetValue("template", out var template))
+        {
+            var names = new HashSet<string>(
+                step.Configuration.Keys.Concat(step.Inputs.Select(input => input.Name)),
+                StringComparer.Ordinal);
+            foreach (Match match in PlaceholderPattern.Matches(template))
+            {
+                var name = match.Groups[1].Value;
+                if (!names.Contains(name))
+                {
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConfigUnknown,
+                        "Step '" + step.Id + "' template placeholder '{{" + name
+                        + "}}' names no configuration value or input.",
+                        WorkflowPackageConstants.ManifestFileName);
+                }
             }
         }
     }

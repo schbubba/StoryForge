@@ -99,6 +99,7 @@ internal static class WorkflowModelValidator
                     model.SourcePath);
             }
 
+            ValidateArrayItems(model, field, diagnostics);
             ValidateConstraints(model, field, diagnostics);
         }
     }
@@ -110,27 +111,103 @@ internal static class WorkflowModelValidator
     {
         foreach (var field in model.Fields)
         {
-            if (field.Reference is null)
-            {
-                continue;
-            }
+            ValidateReference(model, field.Name, "Field", field.Reference, modelsByPath, diagnostics);
+            ValidateReference(
+                model,
+                field.Name,
+                "Field items",
+                field.Items?.Reference,
+                modelsByPath,
+                diagnostics);
 
-            if (field.Reference == model.SourcePath)
+            if (field.Items?.Reference is { } itemReference
+                && modelsByPath.TryGetValue(itemReference, out var itemModel)
+                && itemModel.Kind != WorkflowDataKind.Object)
             {
                 WorkflowValidatorSupport.Add(
                     diagnostics,
-                    WorkflowDiagnosticCodes.FieldReference,
-                    $"Field '{field.Name}' must not reference its own model.",
+                    WorkflowDiagnosticCodes.FieldInvalid,
+                    $"Field '{field.Name}' items model '{itemReference}' must be an object model.",
                     model.SourcePath);
             }
-            else if (!modelsByPath.ContainsKey(field.Reference))
-            {
-                WorkflowValidatorSupport.Add(
-                    diagnostics,
-                    WorkflowDiagnosticCodes.FieldReference,
-                    $"Field '{field.Name}' references missing model '{field.Reference}'.",
-                    model.SourcePath);
-            }
+        }
+    }
+
+    private static void ValidateReference(
+        WorkflowModelDefinition model,
+        string fieldName,
+        string label,
+        string? reference,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (reference is null)
+        {
+            return;
+        }
+
+        if (reference == model.SourcePath)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.FieldReference,
+                $"{label} '{fieldName}' must not reference its own model.",
+                model.SourcePath);
+        }
+        else if (!modelsByPath.ContainsKey(reference))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.FieldReference,
+                $"{label} '{fieldName}' references missing model '{reference}'.",
+                model.SourcePath);
+        }
+    }
+
+    private static void ValidateArrayItems(
+        WorkflowModelDefinition model,
+        WorkflowModelField field,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (field.Items is null)
+        {
+            return;
+        }
+
+        if (field.Type != WorkflowFieldType.Array)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.FieldInvalid,
+                $"Field '{field.Name}' has items, so its type must be array.",
+                model.SourcePath);
+        }
+
+        if (field.Items.Type == WorkflowFieldType.Reference && field.Items.Reference is null)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.FieldReference,
+                $"Field '{field.Name}' items has type reference but no model path.",
+                model.SourcePath);
+        }
+
+        if (field.Items.Type != WorkflowFieldType.Reference && field.Items.Reference is not null)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.FieldReference,
+                $"Field '{field.Name}' items has a model path, so its type must be reference.",
+                model.SourcePath);
+        }
+
+        if (field.Items.Type is WorkflowFieldType.Object or WorkflowFieldType.Array)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.FieldInvalid,
+                $"Field '{field.Name}' items type '{field.Items.Type}' is not supported.",
+                model.SourcePath);
         }
     }
 

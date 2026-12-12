@@ -1,7 +1,11 @@
 namespace StoryForge.Conductor.Workflows;
 
 /// <summary>One reason a workflow package cannot be discovered or used.</summary>
-public sealed record WorkflowDiagnostic(string Code, string Message, string? File = null);
+public sealed record WorkflowDiagnostic(
+    string Code,
+    string Message,
+    string? File = null,
+    string? Package = null);
 
 /// <summary>Stable diagnostic codes reported by package loading and validation.</summary>
 public static class WorkflowDiagnosticCodes
@@ -23,6 +27,7 @@ public static class WorkflowDiagnosticCodes
     public const string StepPortType = "step.port-type";
     public const string StepModelMissing = "step.model-missing";
     public const string StepConnectionMissing = "step.connection-missing";
+    public const string StepConnectionModel = "step.connection-model";
     public const string StepConnectionDependency = "step.connection-dependency";
     public const string StepConfigMissing = "step.config-missing";
     public const string StepConfigUnknown = "step.config-unknown";

@@ -49,6 +49,7 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         "log_level",
         "log_json",
         "database_path",
+        "artifact_root",
         "auth_enabled",
         "auth_bootstrap_token",
         "tls_certfile",
@@ -606,6 +607,10 @@ class ServiceSettings(BaseSettings):
     #: SQLite file holding runtime configuration and API keys. The parent
     #: directory is created on first use; an empty value disables the store.
     database_path: str = "data/inference.db"
+    #: Directory for workflow media artifacts. Content-addressed files, written
+    #: once and referenced by hash from the run record. Startup topology, like
+    #: the database path, so it is read from the environment.
+    artifact_root: str = "data/artifacts"
     #: Extra definition directory, read after the shipped catalog. Unset uses
     #: the documented per-user location; a path names another directory; an
     #: empty value reads no overrides at all.
@@ -664,6 +669,14 @@ class ServiceSettings(BaseSettings):
     @classmethod
     def _database_path(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("artifact_root")
+    @classmethod
+    def _artifact_root(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("artifact_root must not be empty")
+        return value
 
     @field_validator("auth_bootstrap_token")
     @classmethod

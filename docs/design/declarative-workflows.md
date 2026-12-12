@@ -30,39 +30,17 @@ versions. A package author or tool can use it instead of reading C# source.
 invalid or no package is found.
 
 The repository contains two example packages. `workflows/example-story` is the
-minimal reference. `workflows/short-drama-episode` expresses one existing
-short-drama production sequence with general step types and package-local data
-models. The complete short-drama implementation is not migrated yet. That
-migration is a later change, made against these contracts.
+minimal reference. `workflows/short-drama-episode` expresses one short-drama
+production sequence with general step types and package-local data models.
 
-## Existing short-drama workflow inventory
+## Removed short-drama path
 
-This inventory is documentation for the migration. It records the stages that
-the current C# application executes. It does not move or change them.
-
-| Stage | Purpose | Existing implementation | Current owner |
-|---|---|---|---|
-| Brief validation | Validate title, premise, length, cast and typed constraints. | `EpisodeBrief`, `BriefValidator` | `ShortDrama` domain, `App` input |
-| Context assembly | Select story-bible characters, locations, canon and prior events. | `EpisodeContextAssembler` | `ShortDrama` |
-| Planning | Produce an outline and scene beats from a brief and context. | `EpisodePlanningService`, `EpisodePlanParser` | `ShortDrama` |
-| Outline-first plan | Build a reviewable outline with stable scene ids. | `EpisodeOutlineService`, `EpisodeOutlineParser` | `ShortDrama` |
-| Outline approval | Record approve or reject before scene planning. | `EpisodeCommand`, outline store | `App` |
-| Scene plan | Derive per-scene plans and word targets from an approved outline. | `EpisodeScenePlan`, `EpisodePlanParser` | `ShortDrama` |
-| Drafting | Generate prose from a plan, with optional per-scene generation. | `EpisodeDraftingService`, `EpisodePromptBuilder` | `ShortDrama` |
-| Repair and lint | Check banned terms, required mentions, scene count and length. | `DraftLinter`, repair path in `Application` | `ShortDrama` |
-| Assembly | Join generated scenes in plan order without rewriting prose. | `EpisodeAssembler`, `EpisodeAssembly` | `ShortDrama` |
-| QA | Deterministic checks, model judgment, ratings, review and continuity. | `QaDeterministicChecker`, `QaJudge`, `QaContinuityChecker`, `QaContinuityJudge` | `ShortDrama` |
-| Revisions | Request, accept, reject and roll back artifact versions. | `ArtifactRevisionService` | `ShortDrama` |
-| Shots and stills | Plan shots and call the media contract for stills. | `ShotPlanBuilder`, `ProjectStillsRunner` | `ShortDrama`, `App`, Python media |
-| Voice | Cast voices, apply a lexicon and render dialogue. | `VoiceCastingMap`, `DialogueScriptParser`, `ProjectVoiceRunner` | `ShortDrama`, Python media |
-| Music and effects | Plan cues, render music and validate sound-effect licences. | `CueSheetBuilder`, `SfxPlanBuilder`, `ProjectMusicRunner` | `ShortDrama`, Python media |
-| Timeline | Build a frame-quantised episode timeline and render it. | `TimelineBuilder`, Python media assembly | `ShortDrama`, Python media |
-| Packaging | Export approved episodes and seasons. | `ExportRenderer` | `ShortDrama` |
-| Durable execution | Checkpoint jobs and batches. | `DraftJob`, batch runner and stores | `ShortDrama`, `App` |
-| Provenance | Record artifact versions and input edges. | `ArtifactGraph`, SQLite recorder | `Core`, `App` |
-
-The migration must describe these stages as workflow steps and data contracts.
-It must not reproduce every C# service class in YAML.
+The earlier `StoryForge.ShortDrama` project and the commands that used it are
+removed. That path owned brief validation, context assembly, planning, outline
+approval, scene plans, drafting, lint and repair, assembly, QA, revisions,
+shots and stills, voice, music, effects, timelines, exports, jobs and batches.
+The workflow host now covers text, shots, media, timelines, rendering and
+approval. `short-drama-production` composes them into the full path.
 
 ## Package layout
 
@@ -80,8 +58,15 @@ workflows/
     workflow.yaml
     models/
       episode-brief.yaml
+      cast-member.yaml
       story-context.yaml
+      story-character.yaml
+      story-location.yaml
+      canon-fact.yaml
+      prior-event.yaml
       episode-outline.yaml
+      episode-act.yaml
+      episode-scene.yaml
       episode-draft.yaml
       qa-review.yaml
     README.md
@@ -123,6 +108,12 @@ steps:
     description: Turn the brief into a short draft.
     config:
       instruction: Write a short scene from the request.
+      format: text
+      template: |
+        {{instruction}}
+
+        Request:
+        {{request}}
     inputs:
       - name: request
         model: models/brief.yaml
@@ -136,8 +127,17 @@ steps:
       - draft
     config:
       rubric: Check clarity, character voice and pacing.
+      format: json
+      template: |
+        {{rubric}}
+
+        Draft:
+        {{text}}
+
+        Return one JSON object with score and notes.
     inputs:
       - name: text
+        model: models/draft.yaml
         from: draft.text
     outputs:
       - name: result
@@ -150,10 +150,14 @@ A later runtime must execute only after every dependency succeeds.
 `uses` is exactly `<step-type>@<version>`. A package cannot define a step type,
 and a package cannot refer to a version the conductor does not support.
 
-`inputs` connect either to a package model or to an upstream step output:
+`inputs` bind a package model, an upstream step output, or both:
 
 - `model: models/brief.yaml` supplies a package data model.
 - `from: draft.text` reads output `text` of step `draft`.
+
+An input may name both. `from` supplies the value and `model` declares the
+expected type. The source output must use the same model. A mismatch is
+reported as `step.connection-model`.
 
 A `from` connection requires the source step in `depends-on`. This makes the
 order explicit and prevents a hidden edge.
@@ -224,6 +228,13 @@ fields:
     type: reference
     required: false
     model: models/character.yaml
+  - name: cast
+    type: array
+    required: false
+    constraints:
+      max-items: 24
+    items:
+      model: models/character.yaml
 ```
 
 A model has one `kind`:
@@ -245,8 +256,23 @@ A `reference` field names another model with `model:`. The path is relative to
 the package root. The referenced model must be listed in the manifest. A model
 must not reference itself.
 
-V1 does not define array item types, nested object schemas or model reference
-cycles. Those are open decisions, not silent behaviour.
+An `array` field may declare `items`. It names a scalar type or another model:
+
+```yaml
+  - name: tags
+    type: array
+    items:
+      type: string
+  - name: cast
+    type: array
+    items:
+      model: models/character.yaml
+```
+
+A scalar item type is `string`, `integer`, `number` or `boolean`. A `model` item
+is a reference to an object model; the path is package-relative and the model
+must be listed. An array without `items` stays untyped for compatibility. V1
+still does not define nested anonymous object schemas or model reference cycles.
 
 ## Step-type contracts
 
@@ -264,13 +290,66 @@ exposes the catalogue; Python maps the same identity and version to a handler.
 - execution requirements: runtime name and capabilities;
 - validation requirements that Python applies when it executes the step.
 
+Schema v2 adds named run inputs:
+
+```yaml
+schema: storyforge.workflow/v2
+inputs:
+  - name: brief
+    model: models/episode-brief.yaml
+    required: true
+    description: The episode brief.
+steps:
+  - id: outline
+    uses: plan.generate@1.0.0
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+```
+
+`from: inputs.<name>` reads a run input. The model must match the input model.
+A required input must be present before a step runs. Schema v1 packages stay
+valid for discovery and validation, but they cannot start a run until they
+declare named inputs.
+
 The built-in types are:
 
 | Step type | Inputs | Outputs | Required configuration |
 |---|---|---|---|
-| `text.generate@1.0.0` | `request` object, optional `plan` object and `context` text | `text` text | `instruction` string |
-| `plan.generate@1.0.0` | `request` object, optional `context` object | `plan` object | `instruction` string |
-| `text.review@1.0.0` | `text` text, optional `criteria` object | `result` object | `rubric` string |
+| `text.generate@1.0.0` | `request` object, optional `plan` object, `context` text and `structuredContext` object | `text` text | `instruction`, `template`, `format` |
+| `plan.generate@1.0.0` | `request` object, optional `context` object | `plan` object | `instruction`, `template`, `format` |
+| `text.review@1.0.0` | `text` text, optional `criteria` object, `brief` object and `context` object | `result` object | `rubric`, `template`, `format` |
+| `shots.plan@1.0.0` | `outline` object, optional `style` object | `shots` object | none |
+| `media.generate@1.0.0` | `items` object, optional `reference` binary | `assets` object | `modality` |
+| `timeline.build@1.0.0` | `shots` object, optional `stills`, `voice`, `music`, `effects` and `style` objects | `timeline` object | none |
+| `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
+| `human.approval@1.0.0` | `subject` object | `decision` object | `prompt` |
+
+Every text step type also accepts an optional `system` prompt.
+
+A `binary` value is an artifact reference, not bytes in the run record. It has
+`artifactId`, `sha256`, `mediaType`, `path` and `byteLength`; the path is
+relative to the runtime artifact root. `media.generate` accepts a shot plan, a
+voice-line list, a cue sheet or an `items` list and returns one asset per item.
+
+### Prompt templates
+
+The package owns the prompts. A step gives its user prompt as `template` and
+its optional system prompt as `system`. The runtime only fills placeholders and
+calls the model, so it holds no domain prompt text.
+
+`template` uses `{{name}}` placeholders. A placeholder resolves from the step
+configuration first, so `{{instruction}}` and `{{rubric}}` work, and then from
+the step inputs by port name, so `{{request}}`, `{{plan}}` and `{{text}}` work.
+A text input renders as its own text. An object or array input renders as
+indented JSON. The loader rejects a placeholder that names no configuration
+value and no input, so a typo cannot reach the model.
+
+`format` is `json` or `text`. With `json`, the runtime strips an optional code
+fence, parses one JSON object and returns it as the step output. With `text`,
+it returns the trimmed prose. The output takes the first output name the step
+declares in `outputs`; the runtime does not choose the name.
 
 The step-type contract describes the platform operation. It does not contain
 the Python implementation, a provider id, a model id or a route. Python maps
@@ -292,18 +371,26 @@ sequence:
 | Step | Step type | Purpose |
 |---|---|---|
 | `outline` | `plan.generate@1.0.0` | Plan acts and scenes from the brief and context. |
-| `draft` | `text.generate@1.0.0` | Write the episode from the brief and the outline. |
-| `review` | `text.review@1.0.0` | Review the draft against a short-drama rubric. |
+| `draft` | `text.generate@1.0.0` | Write the episode from the brief, the outline and the structured story context. |
+| `review` | `text.review@1.0.0` | Review the draft against the brief, the story context and a short-drama rubric. |
 
 All episode, scene, character and QA fields are package data models. The
-platform contracts and the conductor contain no short-drama concepts. Workflow
-and step `metadata` name the domain and the role of each step; they do not
-control execution.
+platform contracts and the conductor contain no short-drama concepts. Each
+step carries its own system prompt and user prompt template in `config`, so the
+outline, draft and review prompts are package content. Workflow and step
+`metadata` name the domain and the role of each step; they do not control
+execution.
 
-This package demonstrates the architecture. It does not replace the current
-short-drama commands, services or tests, and it does not migrate assembly,
-voice, music, effects, approvals or durable jobs. V1 arrays have no item
-schema, so `acts`, `cast` and similar fields describe their contents in text.
+This package covers the text outline, draft and review stages. The separate
+`short-drama-production` package adds approval gates, shots, stills, voice,
+music, effects, a timeline and a render. Its arrays declare item schemas: `cast`
+uses `cast-member`, `acts` uses `episode-act`, scenes use `episode-scene`, and
+the story-context arrays use their own item models.
+
+`draft` receives the `story-context` object through `structuredContext`.
+`review` receives the same `episode-brief` and `story-context` objects through
+its `brief` and `context` ports. Both are workflow inputs, because the outline
+step does not output its input context.
 
 ## Validation
 
@@ -317,10 +404,12 @@ Validation covers:
 - required names, descriptions, ids and versions;
 - step-type support and exact version compatibility;
 - input and output port names, required ports and data kinds;
-- package-relative model references and missing files;
+- package-relative model references, array item models and missing files;
 - `from` connections to known steps and outputs;
+- the declared input model and the source output model agree;
 - dependency existence, self-dependency and cycles;
 - required, unknown and wrongly typed configuration;
+- the `format` value and every `template` placeholder;
 - required capabilities, their support and exact versions;
 - metadata keys, values and entry counts;
 - field names, field types, constraints and model references.
@@ -330,8 +419,7 @@ where possible.
 
 ## C# to Python boundary
 
-The conductor sends one resolved step request at a time. The proposed request
-shape is:
+The conductor sends one resolved step request at a time. The request shape is:
 
 ```json
 {
@@ -348,11 +436,14 @@ shape is:
     "validation": ["request-non-empty"]
   },
   "config": {
-    "instruction": "Write a short scene from the request."
+    "instruction": "Write a short scene from the request.",
+    "format": "text",
+    "template": "{{instruction}}\n\nRequest:\n{{request}}"
   },
   "inputs": {
     "request": { "title": "The Quiet Part", "premise": "A call arrives." }
-  }
+  },
+  "outputs": ["text"]
 }
 ```
 
@@ -378,9 +469,8 @@ Python owns the mapping from `(step.type, step.version)` to a handler. It owns
 internal routing and provider selection. The package never contains those
 details.
 
-This request and response are a documented boundary proposal. The runtime
-endpoint, transport and error envelope are not implemented in this foundation.
-The existing inference API stays unchanged.
+This request and response are the implemented boundary. The endpoint is
+`POST /v1/workflow/steps/execute`. The existing inference API is unchanged.
 
 ## Using discovery
 
@@ -405,6 +495,57 @@ foreach (var diagnostic in discovery.Diagnostics)
 For one directory, use `loader.Load(path)`. The returned package is `null` when
 any diagnostic is present. Use `IsValid` and the diagnostics to report why.
 
+## Application API
+
+`StoryForge.App web --workflows <dir>` serves the workflow API on a loopback
+address:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/workflows` | List valid packages and discovery diagnostics. |
+| `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
+| `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
+| `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
+| `GET` | `/api/runs` | List recent runs. |
+| `POST` | `/api/runs` | Start a run from a package id, version and inputs. |
+| `GET` | `/api/runs/{runId}` | Inspect a run, its steps and approvals. |
+| `GET` | `/api/runs/{runId}/events` | Stream run events as SSE. |
+| `POST` | `/api/runs/{runId}/cancel` | Cancel a run. |
+| `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve or reject a step. |
+| `GET` | `/openapi.app.json` | Read the application OpenAPI document. |
+
+The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
+read YAML or repeat validation. Package and model paths in responses are
+relative to the package root. The absolute package directory is not returned.
+
+Each package summary and detail has a `path` directory relative to the workflow
+root. Send that value to the validate endpoint. A package at the root has `path`
+`.`. The detail also returns the package `schema` version. A discovery diagnostic
+names its package in `package`, with the same relative path.
+
+`POST /api/workflows/validate` takes `{ "path": "short-drama-episode" }`.
+Absolute paths, inner `.` or `..` segments, and paths that leave the workflow
+root return `400`.
+
+`openapi.app.json` is the checked-in contract. The test suite checks that the
+document covers every workflow route and that the host serves each route.
+
+## Runs and approvals
+
+A run is durable. `workflow run` creates a row in `<data>/runs.db` and executes
+the steps in dependency order. Runs, step attempts, events and approvals are
+tables in that store; the host is the only writer. Statuses are `queued`,
+`running`, `waiting_for_approval`, `succeeded`, `failed` and `cancelled`.
+
+`human.approval` pauses the run before it writes a step result. The decision is
+immutable: `approved` releases the run, and `rejected` ends it as `cancelled`
+with `approval.rejected`. A run that is `queued` or `running` resumes when the
+host starts. A waiting run does not block the worker.
+
+`workflow season` queues one production run per episode. It is a host command,
+not a package: the package format has no loop. The design record for these
+stages is in [`workflow-stages-plan.md`](workflow-stages-plan.md).
+
 ## Creating another package
 
 1. Copy `workflows/example-story` to a new directory under `workflows/`.
@@ -422,18 +563,22 @@ in a workflow package.
 
 ## Open decisions
 
+These are implementation follow-ups. The target design is in
+[StorivaraOS architecture](storivaraos-architecture.md).
+
 - The condition expression syntax and its allowed references.
-- Workflow-level run inputs and outputs. V1 declares inputs and outputs on each
-  step only.
+- Workflow-level run outputs. Schema v2 named inputs are implemented; named
+  outputs are still open.
 - Configuration values are strings in v1. Typed configuration needs a runtime
   representation.
-- Array item types, nested object schemas and model reference cycles.
+- Nested object schemas and model reference cycles.
 - Step-type and capability version ranges. V1 requires an exact version.
 - Shared packages or dependencies between packages.
 - A standard export/import archive. Copying the directory works in v1.
-- The Python runtime endpoint and the concrete JSON serializer.
-- The C# conductor API or CLI that starts a package run.
-- Migration of the complete short-drama workflow into a package.
+- Shared steps or package composition. The text and production packages
+  duplicate the outline, draft and review steps.
+- A parallel scheduler. Runs execute one at a time from the store.
+- Approval identity. The actor is a free string until the host has sessions.
 
 ## Verification
 
@@ -442,5 +587,4 @@ copying, unsupported step types, unsupported capabilities and versions,
 metadata validation, port compatibility, required configuration, dependencies,
 cycles, connections, model constraints, model references and runtime
 compatibility. The short-drama package is copied and loaded from another
-directory, and the console host validates both example packages. Existing
-short-drama tests remain in the same suite.
+directory, and the console host validates both example packages.

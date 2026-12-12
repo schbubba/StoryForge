@@ -18,6 +18,8 @@ internal sealed class WorkflowYaml
 
     public Dictionary<string, string>? Metadata { get; set; }
 
+    public List<InputYaml>? Inputs { get; set; }
+
     public List<ModelReferenceYaml>? Models { get; set; }
 
     public List<StepYaml>? Steps { get; set; }
@@ -67,7 +69,16 @@ internal sealed class FieldYaml
 
     public string? Model { get; set; }
 
+    public ItemsYaml? Items { get; set; }
+
     public Dictionary<string, string>? Constraints { get; set; }
+}
+
+internal sealed class ItemsYaml
+{
+    public string? Type { get; set; }
+
+    public string? Model { get; set; }
 }
 
 internal sealed class StepYaml
@@ -96,6 +107,10 @@ internal sealed class InputYaml
     public string? Model { get; set; }
 
     public string? From { get; set; }
+
+    public bool Required { get; set; }
+
+    public string? Description { get; set; }
 }
 
 internal sealed class OutputYaml

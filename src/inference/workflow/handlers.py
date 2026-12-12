@@ -1,0 +1,829 @@
+"""Step handlers for the declarative workflow runtime.
+
+Every handler receives the resolved step request and a context of services.
+A handler returns a :class:`WorkflowStepResult` and never raises a provider
+error at the caller; the service turns an expected failure into ``failed``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import math
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..contracts.exceptions import InferenceError
+from ..contracts.media import MediaInput, MediaModality, MediaRequest
+from ..contracts.models import (
+    ChatMessage,
+    FinishReason,
+    GenerationParameters,
+    MessageRole,
+    new_request_id,
+)
+from ..contracts.requests import InferenceRequest
+from .artifacts import WorkflowArtifactStore
+from .contracts import WorkflowStepRequest, WorkflowStepResult
+
+_PLACEHOLDER = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}")
+_FENCE = re.compile(r"^```[A-Za-z0-9_-]*\s*|\s*```$")
+
+@dataclass(slots=True)
+class StepContext:
+    """The services a handler may use."""
+
+    inference: Any
+    media: Any
+    artifacts: WorkflowArtifactStore
+
+
+def _failed(
+    message: str,
+    *extra: str,
+    provider: str | None = None,
+    model: str | None = None,
+    request_id: str | None = None,
+) -> WorkflowStepResult:
+    return WorkflowStepResult(
+        status="failed",
+        diagnostics=[message, *[item for item in extra if item]],
+        provider=provider,
+        model=model,
+        request_id=request_id,
+    )
+
+
+def _succeeded(
+    output_name: str,
+    value: Any,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    request_id: str | None = None,
+) -> WorkflowStepResult:
+    return WorkflowStepResult(
+        status="succeeded",
+        outputs={output_name: value},
+        provider=provider,
+        model=model,
+        request_id=request_id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Text steps
+# ---------------------------------------------------------------------------
+
+
+def _render(template: str, request: WorkflowStepRequest) -> str:
+    """Fill each placeholder from configuration first, then from inputs."""
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in request.configuration:
+            return request.configuration[name]
+        if name not in request.inputs or request.inputs[name] is None:
+            return ""
+        value = request.inputs[name]
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, indent=2, ensure_ascii=False)
+
+    return _PLACEHOLDER.sub(replace, template)
+
+
+async def _text_step(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    template = request.configuration.get("template", "")
+    if not template.strip():
+        return _failed(f"Step '{request.step_id}' has no 'template' configuration.")
+
+    response_format = request.configuration.get("format", "").strip().lower()
+    if response_format not in ("json", "text"):
+        return _failed(
+            f"Step '{request.step_id}' configuration 'format' must be 'json' or 'text'."
+        )
+
+    messages = []
+    system = request.configuration.get("system", "")
+    if system.strip():
+        messages.append(ChatMessage(role=MessageRole.SYSTEM, content=system))
+    messages.append(ChatMessage(role=MessageRole.USER, content=_render(template, request)))
+
+    parameters = GenerationParameters(max_tokens=8192)
+    inference = InferenceRequest(
+        provider=request.provider,
+        model=request.model,
+        messages=messages,
+        parameters=parameters,
+        request_id=request.request_id or new_request_id(),
+    )
+    try:
+        response = await context.inference.infer(inference)
+    except InferenceError as exc:
+        return _failed(exc.message)
+    except Exception as exc:  # noqa: BLE001 - provider failures are step failures
+        return _failed(f"Step '{request.step_id}' could not call inference: {exc}")
+
+    if response.finish_reason not in (FinishReason.STOP, FinishReason.UNKNOWN):
+        return _failed(
+            "The model stopped at the token limit."
+            if response.finish_reason is FinishReason.LENGTH
+            else f"The model ended with finish reason {response.finish_reason.value}."
+        )
+
+    provider = response.provider_id
+    model = response.model_id
+    request_id = response.request_id
+
+    if response_format == "text":
+        text = (response.output.text or "").strip()
+        if not text:
+            return _failed("The model returned empty text.", provider=provider)
+        return _succeeded(
+            request.output_name,
+            text,
+            provider=provider,
+            model=model,
+            request_id=request_id,
+        )
+
+    structured = response.output.structured
+    if isinstance(structured, dict):
+        return _succeeded(
+            request.output_name,
+            structured,
+            provider=provider,
+            model=model,
+            request_id=request_id,
+        )
+
+    text = (response.output.text or "").strip()
+    candidate = _FENCE.sub("", text)
+    try:
+        parsed = json.loads(candidate)
+    except ValueError as exc:
+        return _failed(
+            f"The model returned invalid JSON: {exc}",
+            provider=provider,
+        )
+    if not isinstance(parsed, dict):
+        return _failed("The model did not return a JSON object.", provider=provider)
+    return _succeeded(
+        request.output_name,
+        parsed,
+        provider=provider,
+        model=model,
+        request_id=request_id,
+    )
+
+
+async def text_generate(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    return await _text_step(request, context)
+
+
+async def plan_generate(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    return await _text_step(request, context)
+
+
+async def text_review(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    return await _text_step(request, context)
+
+
+# ---------------------------------------------------------------------------
+# Shots
+# ---------------------------------------------------------------------------
+
+
+def _scenes(outline: Any) -> list[dict[str, Any]]:
+    if not isinstance(outline, dict):
+        return []
+    scenes: list[dict[str, Any]] = []
+    for act in outline.get("acts") or []:
+        if isinstance(act, dict):
+            scenes.extend(scene for scene in act.get("scenes") or [] if isinstance(scene, dict))
+    scenes.extend(scene for scene in outline.get("scenes") or [] if isinstance(scene, dict))
+    return scenes
+
+
+def _scene_seconds(scene: dict[str, Any]) -> float:
+    for key in ("seconds", "durationSeconds", "duration"):
+        value = scene.get(key)
+        if isinstance(value, (int, float)) and value > 0:
+            return float(value)
+    return 0.0
+
+
+def _scene_text(scene: dict[str, Any]) -> str:
+    action = scene.get("action") or scene.get("objective") or ""
+    beats = scene.get("beats")
+    if isinstance(beats, list) and beats:
+        joined = "; ".join(str(beat) for beat in beats if str(beat).strip())
+        return f"{action}. {joined}".strip(". ")
+    return str(action).strip()
+
+
+async def shots_plan(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    outline = request.inputs.get("outline")
+    scenes = _scenes(outline)
+    if not scenes:
+        return _failed("The outline has no scenes to split into shots.")
+
+    try:
+        shot_seconds = float(request.configuration.get("shotSeconds", 6))
+        max_shots = int(request.configuration.get("maxShots", 12))
+    except ValueError:
+        return _failed("shotSeconds and maxShots must be numbers.")
+    if not 1 <= shot_seconds <= 30:
+        return _failed("shotSeconds must be between 1 and 30.")
+    if not 1 <= max_shots <= 60:
+        return _failed("maxShots must be between 1 and 60.")
+
+    aspect = request.configuration.get("aspect", "16:9")
+    if aspect not in ("16:9", "9:16", "1:1"):
+        return _failed("aspect must be 16:9, 9:16 or 1:1.")
+
+    shots: list[dict[str, Any]] = []
+    for scene in scenes:
+        if len(shots) >= max_shots:
+            break
+        scene_id = str(scene.get("id") or f"scene-{len(shots) + 1:02d}")
+        duration = _scene_seconds(scene)
+        pieces = max(1, math.ceil(duration / shot_seconds)) if duration else 1
+        per_piece = round(duration / pieces, 3) if duration else shot_seconds
+        locations = scene.get("locationIds")
+        location = (
+            str(locations[0])
+            if isinstance(locations, list) and locations
+            else str(scene.get("location") or "unstated")
+        )
+        time_of_day = str(scene.get("timeOfDay") or "night")
+        action = _scene_text(scene)
+        camera = str(scene.get("camera") or "static")
+        for _ in range(pieces):
+            if len(shots) >= max_shots:
+                break
+            index = len(shots)
+            prompt = f"{location}, {time_of_day}. {action}".strip()
+            shots.append(
+                {
+                    "id": f"shot-{index + 1:02d}",
+                    "sceneId": scene_id,
+                    "index": index,
+                    "seconds": per_piece,
+                    "location": location,
+                    "timeOfDay": time_of_day,
+                    "action": action,
+                    "camera": camera,
+                    "aspect": aspect,
+                    "prompt": prompt,
+                }
+            )
+
+    if not shots:
+        return _failed("The outline produced no shots.")
+    return _succeeded(request.output_name, {"shots": shots})
+
+
+# ---------------------------------------------------------------------------
+# Media
+# ---------------------------------------------------------------------------
+
+_MODALITIES = {modality.value for modality in MediaModality}
+
+
+def _artifact_of(value: Any) -> dict[str, Any] | None:
+    """Find an artifact reference inside an asset, shot or clip."""
+    if not isinstance(value, dict):
+        return None
+    for key in ("artifact",):
+        candidate = value.get(key)
+        if isinstance(candidate, dict):
+            return candidate
+    assets = value.get("assets")
+    if isinstance(assets, list) and assets and isinstance(assets[0], dict):
+        return assets[0]
+    if all(
+        key in value
+        for key in ("artifactId", "sha256", "mediaType", "path", "byteLength")
+    ):
+        return value
+    return None
+
+
+def _media_items(payload: Any, modality: str) -> list[dict[str, Any]]:
+    """Resolve the item list a package may express in several shapes."""
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        return []
+    for key in ("items", "shots", "lines"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    if modality == "music":
+        music = payload.get("music")
+        if isinstance(music, dict):
+            return [music]
+    effects = payload.get("effects")
+    if isinstance(effects, list):
+        return [item for item in effects if isinstance(item, dict)]
+    return []
+
+
+def _number(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _integer(value: Any) -> int | None:
+    number = _number(value)
+    return int(number) if number is not None else None
+
+
+async def media_generate(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    modality = request.configuration.get("modality", "").strip().lower()
+    if modality not in _MODALITIES:
+        return _failed(
+            "modality must be image, speech, music, sound_effect or video."
+        )
+    try:
+        media_modality = MediaModality(modality)
+    except ValueError:
+        return _failed(f"Unknown media modality '{modality}'.")
+
+    items = _media_items(request.inputs.get("items"), modality)
+    if not items:
+        return _failed("The step has no items to generate.")
+
+    reference = _artifact_of(request.inputs.get("reference"))
+    configured_seed = _integer(request.configuration.get("seed")) or 0
+    configured_duration = _number(request.configuration.get("durationSeconds"))
+    configured_width = _integer(request.configuration.get("width"))
+    configured_height = _integer(request.configuration.get("height"))
+    configured_rate = _integer(request.configuration.get("sampleRateHz"))
+    configured_voice = request.configuration.get("voiceId") or None
+    configured_style = request.configuration.get("style") or None
+    engine = request.configuration.get("engine") or None
+
+    assets: list[dict[str, Any]] = []
+    provider: str | None = None
+    model: str | None = None
+    request_id: str | None = None
+
+    for index, item in enumerate(items):
+        item_id = str(item.get("id") or f"item-{index + 1:02d}")
+        text = item.get("text")
+        prompt = item.get("prompt") or text
+        if not prompt:
+            return _failed(f"Item '{item_id}' has no prompt.")
+        if modality == "speech" and not text:
+            return _failed(f"Speech item '{item_id}' has no text.")
+
+        if reference is not None:
+            inputs = [
+                MediaInput(
+                    artifact_id=str(reference["artifactId"]),
+                    version=1,
+                    artifact_type=str(reference.get("mediaType") or "artifact")[:64],
+                    content_hash=str(reference["sha256"]),
+                )
+            ]
+        else:
+            stored = context.artifacts.put_text(str(prompt))
+            inputs = [
+                MediaInput(
+                    artifact_id=stored.artifact_id,
+                    version=1,
+                    artifact_type="text",
+                    content_hash=stored.sha256,
+                )
+            ]
+
+        duration = _number(item.get("seconds")) or configured_duration
+        width = _integer(item.get("width")) or configured_width
+        height = _integer(item.get("height")) or configured_height
+        rate = _integer(item.get("sampleRateHz")) or configured_rate
+        voice = item.get("voiceId") or configured_voice
+        style = item.get("style") or configured_style
+        if modality == "image":
+            duration = None
+        if modality == "video":
+            rate = None
+        if modality != "speech":
+            voice = None
+        if (width is None) != (height is None):
+            return _failed(f"Item '{item_id}' must set width and height together.")
+
+        try:
+            media_request = MediaRequest(
+                modality=media_modality,
+                prompt=str(prompt),
+                text=str(text) if text else None,
+                inputs=inputs,
+                engine=engine,
+                seed=configured_seed,
+                duration_seconds=duration,
+                width=width,
+                height=height,
+                sample_rate_hz=rate,
+                voice_id=voice,
+                style=style,
+                request_id=request.request_id or new_request_id(),
+            )
+        except ValueError as exc:
+            return _failed(f"Item '{item_id}' is not a valid media request: {exc}")
+
+        try:
+            response = await context.media.generate(media_request)
+        except InferenceError as exc:
+            return _failed(exc.message)
+        except Exception as exc:  # noqa: BLE001 - engine failures are step failures
+            return _failed(f"Media generation failed for item '{item_id}': {exc}")
+
+        provider = response.provenance.engine_id
+        model = response.provenance.model_id
+        request_id = response.request_id
+        for artifact in response.artifacts:
+            data = base64.b64decode(artifact.content_base64)
+            stored = context.artifacts.put_bytes(data, artifact.media_type)
+            assets.append(
+                {
+                    "id": item_id,
+                    "mediaType": stored.media_type,
+                    "artifactId": stored.artifact_id,
+                    "sha256": stored.sha256,
+                    "path": stored.path,
+                    "byteLength": stored.byte_length,
+                    "durationSeconds": artifact.duration_seconds,
+                    "width": artifact.width,
+                    "height": artifact.height,
+                    "shotId": item.get("shotId"),
+                }
+            )
+
+    return _succeeded(
+        request.output_name,
+        {"assets": assets},
+        provider=provider,
+        model=model,
+        request_id=request_id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Timeline
+# ---------------------------------------------------------------------------
+
+
+def _asset_list(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, dict):
+        return []
+    assets = value.get("assets")
+    return [asset for asset in assets or [] if isinstance(asset, dict)]
+
+
+def _clip(artifact_id: str, start: int, end: int) -> dict[str, Any]:
+    return {"artifactId": artifact_id, "startFrame": start, "endFrame": end}
+
+
+async def timeline_build(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    shots_payload = request.inputs.get("shots")
+    shots = (
+        shots_payload.get("shots")
+        if isinstance(shots_payload, dict)
+        else None
+    )
+    if not isinstance(shots, list) or not shots:
+        return _failed("timeline.build needs a shot list.")
+    if len(shots) > 60:
+        return _failed("timeline.build accepts at most 60 shots.")
+
+    try:
+        fps = int(request.configuration.get("fps", 24))
+        sample_rate = int(request.configuration.get("sampleRateHz", 48000))
+    except ValueError:
+        return _failed("fps and sampleRateHz must be integers.")
+    if not 1 <= fps <= 120:
+        return _failed("fps must be between 1 and 120.")
+    if not 8000 <= sample_rate <= 192000:
+        return _failed("sampleRateHz must be between 8000 and 192000.")
+
+    style = request.inputs.get("style")
+    width = _integer(request.configuration.get("width"))
+    height = _integer(request.configuration.get("height"))
+    if isinstance(style, dict):
+        width = width or _integer(style.get("width"))
+        height = height or _integer(style.get("height"))
+    width = width or 1920
+    height = height or 1080
+    if not 16 <= width <= 8192 or not 16 <= height <= 8192:
+        return _failed("width and height must be between 16 and 8192.")
+
+    stills = {
+        str(asset.get("id")): asset
+        for asset in _asset_list(request.inputs.get("stills"))
+    }
+
+    video: list[dict[str, Any]] = []
+    shot_windows: list[tuple[int, int, str]] = []
+    frame = 0
+    for index, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            return _failed(f"Shot {index} is not an object.")
+        seconds = _number(shot.get("seconds"))
+        if seconds is None or seconds <= 0:
+            return _failed(f"Shot {index} needs a positive duration.")
+        artifact = _artifact_of(shot) or _artifact_of(stills.get(str(shot.get("id"))))
+        if artifact is None:
+            return _failed(f"Shot {index} has no asset.")
+        start = frame
+        end = start + max(1, round(seconds * fps))
+        video.append(_clip(str(artifact["artifactId"]), start, end))
+        shot_windows.append((start, end, str(shot.get("id"))))
+        frame = end
+
+    duration_frames = frame
+    tracks: list[dict[str, Any]] = [{"kind": "video", "clips": video}]
+
+    voice_assets = _asset_list(request.inputs.get("voice"))
+    if voice_assets:
+        clips: list[dict[str, Any]] = []
+        for index, asset in enumerate(voice_assets):
+            if index >= len(shot_windows):
+                break
+            start, shot_end, _ = shot_windows[index]
+            seconds = _number(asset.get("durationSeconds")) or _number(
+                shots[index].get("seconds")
+            )
+            if seconds is None or seconds <= 0:
+                return _failed(f"Voice asset {index} needs a positive duration.")
+            # The line belongs to its shot, so it starts where the shot starts.
+            end = start + max(1, round(seconds * fps))
+            if end > shot_end:
+                return _failed(f"Voice asset {index} is longer than its shot.")
+            clips.append(_clip(str(asset["artifactId"]), start, end))
+        tracks.append({"kind": "voice", "clips": clips})
+
+    music_assets = _asset_list(request.inputs.get("music"))
+    if music_assets:
+        asset = music_assets[0]
+        seconds = _number(asset.get("durationSeconds")) or duration_frames / fps
+        end = min(duration_frames, round(seconds * fps))
+        if end <= 0:
+            return _failed("The music cue has no duration.")
+        tracks.append({"kind": "music", "clips": [_clip(str(asset["artifactId"]), 0, end)]})
+
+    effect_assets = _asset_list(request.inputs.get("effects"))
+    if effect_assets:
+        clips = []
+        by_shot = {shot_id: (start, end) for start, end, shot_id in shot_windows}
+        previous_end = 0
+        for index, asset in enumerate(effect_assets):
+            seconds = _number(asset.get("durationSeconds")) or 1.0
+            shot_id = str(asset.get("shotId") or "")
+            window = by_shot.get(shot_id)
+            # A cue with a shot id starts with its shot; otherwise it follows the
+            # previous cue, so an unplaced cue is still inside the timeline.
+            start = window[0] if window else previous_end
+            limit = window[1] if window else duration_frames
+            end = start + max(1, round(seconds * fps))
+            if end > limit:
+                return _failed(
+                    f"Effect cue {index} is longer than its shot."
+                    if window
+                    else f"Effect cue {index} ends after the timeline."
+                )
+            clips.append(_clip(str(asset["artifactId"]), start, end))
+            previous_end = end
+        tracks.append({"kind": "effects", "clips": clips})
+
+    return _succeeded(
+        request.output_name,
+        {
+            "fps": fps,
+            "width": width,
+            "height": height,
+            "sampleRateHz": sample_rate,
+            "durationFrames": duration_frames,
+            "tracks": tracks,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Render
+# ---------------------------------------------------------------------------
+
+
+def _concat_quote(path: Path) -> str:
+    return "'" + str(path).replace("'", "'\\''") + "'"
+
+
+def _track_clips(timeline: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+    for track in timeline.get("tracks") or []:
+        if isinstance(track, dict) and track.get("kind") == kind:
+            return [clip for clip in track.get("clips") or [] if isinstance(clip, dict)]
+    return []
+
+
+async def timeline_render(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    timeline = request.inputs.get("timeline")
+    if not isinstance(timeline, dict):
+        return _failed("timeline.render needs a timeline object.")
+    if shutil.which("ffmpeg") is None:
+        return _failed("ffmpeg is not on PATH.")
+
+    try:
+        fps = int(timeline["fps"])
+        width = int(timeline["width"])
+        height = int(timeline["height"])
+        duration_frames = int(timeline["durationFrames"])
+    except (KeyError, TypeError, ValueError):
+        return _failed("The timeline is missing fps, width, height or durationFrames.")
+    if duration_frames <= 0:
+        return _failed("The timeline has no frames.")
+
+    video_clips = _track_clips(timeline, "video")
+    if not video_clips:
+        return _failed("The timeline has no video clips.")
+
+    try:
+        duration_seconds = duration_frames / fps
+        with tempfile.TemporaryDirectory(prefix="storyforge-render-") as temporary:
+            work = Path(temporary)
+            target = work / "out.mp4"
+            concat = work / "concat.txt"
+            lines: list[str] = []
+            last_path: Path | None = None
+            for clip in video_clips:
+                path = context.artifacts.path_for(str(clip["artifactId"]))
+                last_path = path
+                start = int(clip["startFrame"])
+                end = int(clip["endFrame"])
+                lines.append(f"file {_concat_quote(path)}")
+                lines.append(f"duration {(end - start) / fps:.6f}")
+            if last_path is not None:
+                lines.append(f"file {_concat_quote(last_path)}")
+            concat.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            command = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat),
+            ]
+
+            audio_inputs: list[tuple[int, int, float]] = []
+            index = 1
+            for kind, volume in (("voice", 1.0), ("music", 0.35), ("effects", 0.8)):
+                for clip in _track_clips(timeline, kind):
+                    path = context.artifacts.path_for(str(clip["artifactId"]))
+                    command.extend(["-i", str(path)])
+                    audio_inputs.append(
+                        (index, int(clip["startFrame"]), volume)
+                    )
+                    index += 1
+
+            video_filter = f"scale={width}:{height},format=yuv420p"
+            if audio_inputs:
+                parts = []
+                labels = []
+                for input_index, start_frame, volume in audio_inputs:
+                    delay = round(start_frame / fps * 1000)
+                    label = f"a{input_index}"
+                    parts.append(
+                        f"[{input_index}:a]adelay={delay}|{delay},volume={volume}[{label}]"
+                    )
+                    labels.append(f"[{label}]")
+                parts.append(
+                    f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0[aout]"
+                )
+                command.extend(
+                    [
+                        "-filter_complex",
+                        ";".join(parts),
+                        "-map",
+                        "0:v",
+                        "-map",
+                        "[aout]",
+                        "-vf",
+                        video_filter,
+                        "-c:v",
+                        "libx264",
+                        "-crf",
+                        str(_integer(request.configuration.get("crf")) or 20),
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        request.configuration.get("audioBitrate", "192k"),
+                    ]
+                )
+            else:
+                command.extend(
+                    [
+                        "-vf",
+                        video_filter,
+                        "-c:v",
+                        "libx264",
+                        "-crf",
+                        str(_integer(request.configuration.get("crf")) or 20),
+                        "-an",
+                    ]
+                )
+            command.extend(
+                ["-t", f"{duration_seconds:.6f}", "-movflags", "+faststart", str(target)]
+            )
+
+            completed = await asyncio.to_thread(
+                subprocess.run,
+                command,
+                capture_output=True,
+                text=True,
+                timeout=900,
+                check=False,
+            )
+            if completed.returncode != 0 or not target.is_file():
+                tail = (completed.stderr or "")[-2000:]
+                return _failed(
+                    "ffmpeg could not render the timeline.",
+                    tail.strip(),
+                )
+
+            stored = context.artifacts.put_bytes(
+                target.read_bytes(), "video/mp4"
+            )
+    except FileNotFoundError as exc:
+        return _failed(f"A timeline artifact is missing: {exc}")
+    except subprocess.TimeoutExpired:
+        return _failed("ffmpeg did not finish within 900 seconds.")
+    except Exception as exc:  # noqa: BLE001 - a render failure is a step failure
+        return _failed(f"The timeline could not be rendered: {exc}")
+
+    return _succeeded(
+        request.output_name,
+        {
+            "artifactId": stored.artifact_id,
+            "sha256": stored.sha256,
+            "mediaType": stored.media_type,
+            "path": stored.path,
+            "byteLength": stored.byte_length,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Approval
+# ---------------------------------------------------------------------------
+
+
+async def human_approval(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """The host owns the pause; this keeps the runtime contract complete."""
+    return WorkflowStepResult(status="waiting_for_approval")
+
+
+HANDLERS = {
+    "text.generate@1.0.0": text_generate,
+    "plan.generate@1.0.0": plan_generate,
+    "text.review@1.0.0": text_review,
+    "shots.plan@1.0.0": shots_plan,
+    "media.generate@1.0.0": media_generate,
+    "timeline.build@1.0.0": timeline_build,
+    "timeline.render@1.0.0": timeline_render,
+    "human.approval@1.0.0": human_approval,
+}
+
+
+__all__ = ["HANDLERS", "StepContext"]

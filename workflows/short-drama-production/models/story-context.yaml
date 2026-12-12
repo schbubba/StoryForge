@@ -1,0 +1,45 @@
+schema: storyforge.data-model/v1
+id: story-context
+name: Story context
+version: 1.0.0
+kind: object
+description: The story-bible context selected for one episode.
+fields:
+  - name: characters
+    type: array
+    required: false
+    description: Selected characters with their reasons for inclusion.
+    constraints:
+      max-items: 24
+    items:
+      model: models/story-character.yaml
+  - name: locations
+    type: array
+    required: false
+    description: Selected locations with their reasons for inclusion.
+    constraints:
+      max-items: 24
+    items:
+      model: models/story-location.yaml
+  - name: canon
+    type: array
+    required: false
+    description: Approved canon facts in effect for this episode.
+    constraints:
+      max-items: 50
+    items:
+      model: models/canon-fact.yaml
+  - name: priorEvents
+    type: array
+    required: false
+    description: Location history entries treated as prior events.
+    constraints:
+      max-items: 50
+    items:
+      model: models/prior-event.yaml
+  - name: summary
+    type: string
+    required: false
+    description: Short summary of the selected context.
+    constraints:
+      max-length: 6000

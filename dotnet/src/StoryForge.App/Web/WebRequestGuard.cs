@@ -3,9 +3,9 @@ using Microsoft.AspNetCore.Http;
 namespace StoryForge.App.Web;
 
 /// <summary>
-/// Request checks for the local review server. Loopback binding alone does not
+/// Request checks for the local workflow server. Loopback binding alone does not
 /// stop DNS rebinding, so a request must name this server as its Host and a
-/// change must come from the page's own origin.
+/// change must come from the caller's own origin.
 /// </summary>
 internal static class WebRequestGuard
 {
@@ -71,7 +71,7 @@ internal static class WebRequestGuard
             && System.Net.IPAddress.IsLoopback(address);
     }
 
-    /// <summary>True for the methods that change review state.</summary>
+    /// <summary>True for the methods that change state.</summary>
     public static bool IsUnsafeMethod(string method) =>
         HttpMethods.IsPost(method)
         || HttpMethods.IsPut(method)

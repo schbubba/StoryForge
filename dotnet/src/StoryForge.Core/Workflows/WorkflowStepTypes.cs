@@ -13,17 +13,21 @@ public static class WorkflowStepTypes
             "text.generate",
             "1.0.0",
             "Generate text from a structured request.",
-            "The runtime renders the configured instruction and generates text from the request and optional context.",
+            "The runtime renders the configured template and generates text from the request and optional context.",
             [
                 new("request", WorkflowDataKind.Object, true, "Structured request for the generation."),
                 new("plan", WorkflowDataKind.Object, false, "Optional structured plan to follow."),
-                new("context", WorkflowDataKind.Text, false, "Optional supporting text.")
+                new("context", WorkflowDataKind.Text, false, "Optional supporting text."),
+                new("structuredContext", WorkflowDataKind.Object, false, "Optional structured context.")
             ],
             [
                 new("text", WorkflowDataKind.Text, true, "Generated text.")
             ],
             [
-                new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime.")
+                new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime."),
+                new("system", WorkflowFieldType.String, false, "Optional system prompt."),
+                new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text.")
             ],
             new("python", ["text-generation"]),
             [
@@ -33,7 +37,7 @@ public static class WorkflowStepTypes
             "plan.generate",
             "1.0.0",
             "Produce a structured plan from a request.",
-            "The runtime renders the configured instruction and produces a structured plan from the request and optional context.",
+            "The runtime renders the configured template and produces a structured plan from the request and optional context.",
             [
                 new("request", WorkflowDataKind.Object, true, "Structured request for the plan."),
                 new("context", WorkflowDataKind.Object, false, "Optional structured context.")
@@ -42,7 +46,10 @@ public static class WorkflowStepTypes
                 new("plan", WorkflowDataKind.Object, true, "Structured plan.")
             ],
             [
-                new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime.")
+                new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime."),
+                new("system", WorkflowFieldType.String, false, "Optional system prompt."),
+                new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text.")
             ],
             new("python", ["text-generation"]),
             [
@@ -55,17 +62,144 @@ public static class WorkflowStepTypes
             "The runtime reviews the supplied text with the configured rubric and returns a structured result.",
             [
                 new("text", WorkflowDataKind.Text, true, "Text to review."),
-                new("criteria", WorkflowDataKind.Object, false, "Optional structured criteria.")
+                new("criteria", WorkflowDataKind.Object, false, "Optional structured criteria."),
+                new("brief", WorkflowDataKind.Object, false, "Optional structured brief."),
+                new("context", WorkflowDataKind.Object, false, "Optional structured context.")
             ],
             [
                 new("result", WorkflowDataKind.Object, true, "Structured review result.")
             ],
             [
-                new("rubric", WorkflowFieldType.String, true, "Rubric passed to the runtime.")
+                new("rubric", WorkflowFieldType.String, true, "Rubric passed to the runtime."),
+                new("system", WorkflowFieldType.String, false, "Optional system prompt."),
+                new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text.")
             ],
             new("python", ["text-generation"]),
             [
                 new("text-non-empty", "The reviewed text must not be empty.")
+            ]),
+        new(
+            "shots.plan",
+            "1.0.0",
+            "Turn an outline into a shot list.",
+            "The runtime splits each outline scene into timed shots with a stable id and copies the scene action, location and time of day.",
+            [
+                new("outline", WorkflowDataKind.Object, true, "Structured outline with acts and scenes."),
+                new("style", WorkflowDataKind.Object, false, "Optional style or aspect direction.")
+            ],
+            [
+                new("shots", WorkflowDataKind.Object, true, "Shot list.")
+            ],
+            [
+                new("shotSeconds", WorkflowFieldType.Number, false, "Target shot length in seconds; default 6."),
+                new("maxShots", WorkflowFieldType.Integer, false, "Most shots to produce; default 12."),
+                new("aspect", WorkflowFieldType.String, false, "16:9, 9:16 or 1:1; default 16:9.")
+            ],
+            new("python", ["deterministic-transform"]),
+            [
+                new("shots-outline-scenes", "The outline must contain at least one scene."),
+                new("shots-range", "shotSeconds must be between 1 and 30 and maxShots between 1 and 60."),
+                new("shots-aspect", "aspect must be 16:9, 9:16 or 1:1.")
+            ]),
+        new(
+            "media.generate",
+            "1.0.0",
+            "Generate one or more media assets for a list of items.",
+            "The runtime calls a media engine once per item and stores each result as an artifact. One step covers image, speech, music, effect and video.",
+            [
+                new("items", WorkflowDataKind.Object, true, "Items to generate, each with an id and a prompt."),
+                new("reference", WorkflowDataKind.Binary, false, "Optional stored artifact the engine may read.")
+            ],
+            [
+                new("assets", WorkflowDataKind.Object, true, "Generated assets in item order.")
+            ],
+            [
+                new("modality", WorkflowFieldType.String, true, "image, speech, music, sound_effect or video."),
+                new("engine", WorkflowFieldType.String, false, "Optional media engine id."),
+                new("seed", WorkflowFieldType.Integer, false, "Seed passed to the engine; default 0."),
+                new("durationSeconds", WorkflowFieldType.Number, false, "Requested duration for audio or video."),
+                new("width", WorkflowFieldType.Integer, false, "Requested width with height."),
+                new("height", WorkflowFieldType.Integer, false, "Requested height with width."),
+                new("sampleRateHz", WorkflowFieldType.Integer, false, "Requested sample rate for audio."),
+                new("voiceId", WorkflowFieldType.String, false, "Voice for the speech modality."),
+                new("style", WorkflowFieldType.String, false, "Optional style direction.")
+            ],
+            new("python", ["media-generation"]),
+            [
+                new("media-modality", "modality must be image, speech, music, sound_effect or video."),
+                new("media-items", "Every item needs a non-empty id and prompt."),
+                new("media-speech-text", "Speech items need text."),
+                new("media-shape", "durationSeconds is refused for image; voiceId applies to speech only; width and height come together.")
+            ]),
+        new(
+            "timeline.build",
+            "1.0.0",
+            "Build a frame-quantised timeline from shots and audio.",
+            "The runtime lays the shots on one video track, places the voice, music and effect cues, and refuses gaps, overlaps and cues outside the timeline.",
+            [
+                new("shots", WorkflowDataKind.Object, true, "Shot list."),
+                new("stills", WorkflowDataKind.Object, false, "Generated stills keyed by shot id."),
+                new("voice", WorkflowDataKind.Object, false, "Optional generated voice assets."),
+                new("music", WorkflowDataKind.Object, false, "Optional generated music assets."),
+                new("effects", WorkflowDataKind.Object, false, "Optional generated effect assets."),
+                new("style", WorkflowDataKind.Object, false, "Optional frame size and rate.")
+            ],
+            [
+                new("timeline", WorkflowDataKind.Object, true, "Frame-quantised timeline.")
+            ],
+            [
+                new("fps", WorkflowFieldType.Integer, false, "Frames per second; default 24."),
+                new("width", WorkflowFieldType.Integer, false, "Frame width; default from style or 1920."),
+                new("height", WorkflowFieldType.Integer, false, "Frame height; default from style or 1080."),
+                new("sampleRateHz", WorkflowFieldType.Integer, false, "Audio sample rate; default 48000.")
+            ],
+            new("python", ["deterministic-transform"]),
+            [
+                new("timeline-shots", "Every shot needs an asset and a positive duration."),
+                new("timeline-cues", "Every cue must fall inside the timeline."),
+                new("timeline-frames", "The frame count must be an integer at the configured fps.")
+            ]),
+        new(
+            "timeline.render",
+            "1.0.0",
+            "Render a timeline to one video file.",
+            "The runtime runs ffmpeg over the timeline artifacts and stores one MP4.",
+            [
+                new("timeline", WorkflowDataKind.Object, true, "Timeline with artifact references.")
+            ],
+            [
+                new("video", WorkflowDataKind.Binary, true, "Rendered video artifact.")
+            ],
+            [
+                new("codec", WorkflowFieldType.String, false, "Video codec; default h264."),
+                new("crf", WorkflowFieldType.Integer, false, "Constant rate factor; default 20."),
+                new("audioBitrate", WorkflowFieldType.String, false, "Audio bitrate; default 192k.")
+            ],
+            new("python", ["media-render"]),
+            [
+                new("render-artifacts", "Every artifact named by the timeline must exist."),
+                new("render-ffmpeg", "ffmpeg must be on PATH.")
+            ]),
+        new(
+            "human.approval",
+            "1.0.0",
+            "Pause a run for a person to approve or reject.",
+            "The host records the pause, the decision and the resume. The runtime handler exists for contract completeness; a decision releases the run, and a rejection ends it as cancelled with approval.rejected.",
+            [
+                new("subject", WorkflowDataKind.Object, true, "What the person is asked to approve.")
+            ],
+            [
+                new("decision", WorkflowDataKind.Object, true, "The recorded decision.")
+            ],
+            [
+                new("prompt", WorkflowFieldType.String, true, "Question shown to the person."),
+                new("allowReject", WorkflowFieldType.Boolean, false, "Whether rejection is allowed; default true."),
+                new("noteRequired", WorkflowFieldType.Boolean, false, "Whether a rejection needs a note; default false.")
+            ],
+            new("python", ["approval"]),
+            [
+                new("approval-prompt", "The approval prompt must not be empty.")
             ])
     ];
 }

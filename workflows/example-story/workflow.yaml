@@ -22,6 +22,12 @@ steps:
     description: Turn the brief into a short draft.
     config:
       instruction: Write a short scene from the request.
+      format: text
+      template: |
+        {{instruction}}
+
+        Request:
+        {{request}}
     inputs:
       - name: request
         model: models/brief.yaml
@@ -35,8 +41,17 @@ steps:
       - draft
     config:
       rubric: Check clarity, character voice and pacing.
+      format: json
+      template: |
+        {{rubric}}
+
+        Draft:
+        {{text}}
+
+        Return one JSON object with score and notes. Return compact JSON only.
     inputs:
       - name: text
+        model: models/draft.yaml
         from: draft.text
     outputs:
       - name: result
