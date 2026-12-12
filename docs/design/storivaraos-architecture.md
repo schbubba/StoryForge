@@ -1,0 +1,1572 @@
+# StorivaraOS target architecture
+
+Status: design complete. This document is the target for StorivaraOS v1. It
+answers the open architecture questions in issue #386 and the runtime questions
+in `docs/design/declarative-workflows.md`. It does not implement the design.
+
+The words in this document have these meanings:
+
+- **Host**: the .NET process that owns state, files, the API and the UI.
+- **Runtime**: the Python process that runs model inference, media engines and
+  workflow step handlers.
+- **Conductor**: the C# component that plans and coordinates a workflow run.
+- **Package**: a portable workflow definition. It contains no executable code.
+- **Run**: one execution of one package for one project.
+- **Step**: one operation in a run. A step uses one supported step type.
+- **Artifact**: a stored result with lineage and a content hash.
+
+## 1. Goal
+
+StorivaraOS is a local-first story production studio for one owner. It runs on
+the owner's computer. It keeps the project, the workflow definitions and the
+artifacts under the owner's control. It uses a model provider only when a step
+needs one.
+
+The design must meet these goals:
+
+1. One host owns project state, orchestration and the API.
+2. One web client serves desktop browsers and mobile shells.
+3. The CLI remains a first-class client.
+4. Workflow packages stay portable. They name step types, not code or providers.
+5. Every result is reviewable, versioned and traceable.
+6. A run survives a host restart without losing completed work.
+7. The default install is private to the local machine.
+8. Mobile and tablet access is possible, but only with explicit security.
+9. The system works without a cloud account.
+10. A failed provider or runtime does not corrupt project state.
+
+### Non-goals for v1
+
+- Multi-user collaboration or shared workspaces.
+- Cloud sync, cloud hosting or a vendor account.
+- A native desktop or mobile UI. Capacitor wraps the same web client.
+- A visual workflow editor.
+- Conditional step execution and loops.
+- Nested model schemas and model reference cycles.
+- A marketplace for third-party code.
+- Generated video with a real engine.
+- Running the .NET host on a phone or tablet.
+
+## 2. Current state
+
+The facts below come from the repository at this design.
+
+| Area | Today | Gap for the target |
+|---|---|---|
+| Host | `StoryForge.App` is a console host and composition root. `Application.cs` holds most commands. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
+| Review UI | Loopback Kestrel serves embedded HTML, CSS and JavaScript. It reads projects, artifacts, QA and jobs. | There is no UI project, no component model and no generated client. |
+| App API | Workflow list, detail, validate, contracts and the OpenAPI document exist. Review endpoints return anonymous objects. | Review endpoints have no stable DTOs or contract. There is no run API. |
+| Conductor | Discovers and validates packages. | It does not plan, schedule, checkpoint or execute runs. |
+| Python | FastAPI service for inference, media, providers, auth and admin settings. It has an OpenAPI document and a generated C# client. | It has no workflow step endpoint and no step handler registry. |
+| Storage | SQLite per project, artifact files, draft/job/batch stores. | Runs and step attempts have no shared model. There is no app-wide database. |
+| Security | Loopback only. Host and Origin checks exist. The Python service has optional Bearer keys and TLS rules. | No app login, session, device pairing, TLS, CORS policy or LAN mode. |
+| Packaging | Source checkout with .NET and Python prerequisites. | No bundled runtime, installer, code signing or update path. |
+| Workflow I/O | Steps declare inputs and outputs. Packages have no workflow-level inputs or outputs. | A run cannot receive a validated top-level input. |
+
+## 3. Target shape
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ Clients                                                              │
+│                                                                      │
+│  Desktop browser ── same origin ──┐                                  │
+│  Capacitor mobile app ── HTTPS ───┤                                  │
+│  CLI / automation ── Bearer ──────┤                                  │
+└───────────────────────────────────┼──────────────────────────────────┘
+                                    ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ StorivaraOS Host (.NET 8, ASP.NET Core Kestrel)                      │
+│                                                                      │
+│  Presentation                                                        │
+│    ├── Static UI (ui/dist)                                           │
+│    ├── /api/* JSON + SSE                                             │
+│    ├── Auth, session, CSRF, host/origin, TLS, rate limit             │
+│    └── OpenAPI document                                              │
+│                                                                      │
+│  Application services                                                │
+│    ├── ProjectService      hierarchy, story bible, canon             │
+│    ├── WorkflowCatalog     discovery, detail, contracts              │
+│    ├── RunService          start, status, cancel, resume             │
+│    ├── ReviewService       decisions, diffs, QA evidence             │
+│    ├── ArtifactService     content, versions, lineage, exports       │
+│    └── SettingsService     host settings, provider proxy             │
+│                                                                      │
+│  Conductor                                                           │
+│    ├── PackageLoader / Validator                                     │
+│    ├── RunStarter          hosted: snapshot, preflight, plan         │
+│    ├── RunPlanner          dependencies, input resolution            │
+│    └── StepScheduler       order, concurrency, retry, cancel         │
+│                                                                      │
+│  Storage                                                             │
+│    ├── RunStore            sole writer: runs, steps, events, approvals│
+│    ├── data/app.db         owner, sessions, devices, host settings   │
+│    ├── projects/<projectId>/project.db   graph, runs, steps, approvals│
+│    ├── projects/<projectId>/artifacts/   append-only files and manifests│
+│    └── projects/<projectId>/runs/<run>/  temporary step workspaces  │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │ loopback HTTP + Bearer
+                                    ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ Python runtime (FastAPI)                                             │
+│                                                                      │
+│  ├── /v1/inference, /v1/inference/stream                             │
+│  ├── /v1/media/generate                                              │
+│  ├── /v1/workflow/steps/execute     (new)                            │
+│  ├── /v1/providers, /v1/models, /v1/admin/*                          │
+│  ├── provider adapters and local engines                             │
+│  └── data/inference.db              provider config and keys         │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │ HTTPS
+                                    ▼
+                         Model and media providers
+```
+
+### Component responsibilities
+
+| Component | Owns | Must not own |
+|---|---|---|
+| Host | Project state, API, auth, UI, files, run records through `RunStore`, orchestration. | Provider keys, prompt execution, media encoding. |
+| Conductor | Package validation, run plan, step order, retry policy. It does not write state. | HTTP, UI, provider choice, file layout, database writes. |
+| Runtime | Step handlers, inference, media, provider routing, provider credentials. | Projects, artifacts, runs, package files. |
+| UI | Presentation, local form state, review actions. | Orchestration, credentials, direct runtime calls. |
+| CLI | Local commands and automation. | A second implementation of application rules. |
+
+The dependency direction stays as it is today:
+
+```text
+StoryForge.App -> StoryForge.Conductor -> StoryForge.Core
+StoryForge.App -> StoryForge.ShortDrama -> StoryForge.Core
+StoryForge.App -> InferencePlatform.Client -> InferencePlatform.Contracts
+```
+
+The target adds one direction:
+
+```text
+StoryForge.Conductor -> IWorkflowStepRuntime (interface in Core)
+StoryForge.Conductor -> IRunStore (interface in Core)
+StoryForge.App       -> HttpWorkflowStepRuntime (client to Python)
+StoryForge.App       -> RunStore (implements IRunStore)
+```
+
+The conductor does not reference the Python client or a database. The host
+supplies the runtime implementation and the run store. Tests supply a fake
+runtime and an in-memory store.
+
+`IRunStore` is in `StoryForge.Core`. `RunStore` is in the host's Infrastructure
+folder. It is the only implementation and the only writer of run state. The
+conductor's scheduler calls `IRunStore`.
+
+## 4. Deployment topologies
+
+### 4.1 Desktop local (default)
+
+```text
+Desktop browser -> http://127.0.0.1:<port> -> Host
+Host -> 127.0.0.1:<python-port> -> Runtime
+```
+
+- The host starts the runtime as a child process.
+- Both bind loopback only.
+- Security mode is `LocalOwner`. No login. Host and Origin checks protect the
+  browser boundary.
+- The host writes `data/host.json` with the URL and instance id. The CLI and the
+  browser use it to find a running host.
+- One host per data directory. A file lock prevents a second instance.
+
+This is the normal install. It needs no certificate and no account.
+
+### 4.2 Desktop with tablet or phone access
+
+```text
+Capacitor app -> https://<host>:<port> -> Host
+Host -> loopback -> Runtime
+```
+
+- Security mode is `Network`.
+- The host binds an explicit LAN address with TLS.
+- The owner enables Network mode in the host settings.
+- A device pairs with a QR code. The shell pins the host certificate and gets
+  its own 30-day session.
+- The tablet or phone runs only the client. The host stays on the desktop.
+
+This is the supported mobile topology. The .NET host does not run on Android or
+iOS. If the host is off, the client cannot run a workflow.
+
+### 4.3 Headless or server
+
+```text
+Browser / Capacitor / CLI -> HTTPS reverse proxy -> HTTPS -> Host
+Host -> loopback -> Runtime
+```
+
+- Same host and API. No desktop shell.
+- TLS terminates at the host. A reverse proxy must forward HTTPS to the host.
+  The host does not accept forwarded headers in v1.
+- Network mode is mandatory.
+- Backups and service supervision are the operator's responsibility.
+
+### 4.4 Development
+
+```text
+Vite dev server -> proxy /api -> Host -> loopback -> fake or real Runtime
+```
+
+- Vite runs on another port.
+- CORS is allowed only for the Vite origin in Development.
+- The fake runtime returns deterministic step outputs.
+- No provider key is needed for the full run path.
+
+## 5. Security model
+
+### 5.1 Trust zones
+
+| Zone | Trust | Boundary |
+|---|---|---|
+| Browser or Capacitor web view | Untrusted input. | Host and Origin checks, auth, CSRF, input validation. |
+| Host API | Trusted application boundary. | Validates every request. |
+| Python runtime | Trusted internal service. | Loopback, per-install token, request limits. |
+| Providers | Untrusted network peers. | HTTPS, explicit endpoints, timeouts. |
+| Local filesystem | Sensitive. | Owner-only permissions, generated paths, no path traversal. |
+| Local processes | Outside the security boundary. | A local process can already read the data directory. |
+
+The last row is important. `LocalOwner` mode does not try to defend against a
+program that runs as the owner. It defends against a web page, a DNS rebinding
+attempt and a network peer. `Network` mode adds authentication for network peers.
+
+### 5.2 Two security modes
+
+| Mode | Bind | Login | TLS | Use |
+|---|---|---|---|---|
+| `LocalOwner` | `127.0.0.1` or `::1` only. | No. | No. | Desktop default. |
+| `Network` | Explicit address. | Yes. | Yes. | Tablet, phone, server. |
+
+Rules:
+
+- The host refuses to bind a non-loopback address in `LocalOwner` mode.
+- The host refuses `Network` mode without a certificate and an owner account.
+- The host does not fall back from `Network` to `LocalOwner` on a TLS failure.
+- A mode change needs a host restart.
+- The startup log names the mode and the bind address once.
+
+### 5.3 LocalOwner checks
+
+- `Host` must name the loopback address and the port that accepted the request.
+- A state-changing request with an `Origin` must match the host origin.
+- A request with no `Origin` is allowed. Non-browser clients send no Origin.
+- `SameSite=Strict` cookies are not used in this mode. There is no session.
+- No CORS headers are sent. A browser page from another origin cannot read a
+  response.
+- The UI is served from the same origin as the API.
+
+These checks already exist in `WebRequestGuard`. Keep them.
+
+### 5.4 Network mode authentication
+
+Network mode needs an owner and TLS. The owner is created in `LocalOwner`
+before the switch:
+
+1. On every start while no owner exists, the host prints a new one-time setup
+   token and invalidates the previous token. The token expires after 15
+   minutes; a restart prints a new one.
+2. The owner opens the setup page or runs `storivara host setup` and sends the
+   token, name and password to `POST /api/auth/setup`. This is loopback only.
+   Owner setup is optional for `LocalOwner`, but Network mode needs it.
+3. The owner generates or imports a TLS certificate in Settings, or runs
+   `storivara host tls create`.
+4. The owner sets `security.mode=network`. The host accepts this only when the
+   owner and certificate exist, then asks for a restart.
+5. On restart, the host binds the configured LAN address with TLS.
+
+`PATCH /api/settings` rejects Network mode when the owner or certificate is
+missing. The setup token is accepted only from a loopback client.
+
+- Password hash: PBKDF2-HMAC-SHA256 with a per-user salt, 600,000 iterations
+  and a 256-bit result. This uses the .NET base library and adds no dependency.
+- Session: random 256-bit id, stored as a hash in `app.db`, `HttpOnly`,
+  `Secure`, `SameSite=Strict`. The owner session has a 12-hour idle timeout. A
+  paired device session lasts 30 days and is listed in Devices.
+- CSRF: a per-session token in a non-HttpOnly cookie and an `X-CSRF-Token`
+  header on every unsafe request.
+- Bearer tokens: named API tokens for the CLI and automation, with scopes
+  `read`, `run`, `admin`. Store only a SHA-256 hash and a prefix for display.
+- Login limits: five failures per minute per address, then a short lockout.
+- Logout revokes the session. Revoking an API token stops its next request.
+
+The API accepts either a session cookie or a Bearer token. A Bearer request does
+not need a CSRF token.
+
+Scope rules:
+
+| Scope | Allows |
+|---|---|
+| `read` | Read projects, story bible, workflows, artifacts, runs, QA and redacted settings. |
+| `run` | Create and change project content, start and cancel runs, decide reviews, start exports, request revisions. |
+| `admin` | Change host settings, configure providers, manage devices and API tokens, create backups and diagnostics, and change the security mode. |
+
+The owner session has all scopes. A paired device gets `read` and `run` by
+default. Granting `admin` to a device needs an owner confirmation at pairing.
+Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
+public, rate-limited and needs a valid one-time code. The health, info, OpenAPI,
+login, setup and `/pair` routes are public. Every other API route needs a valid
+session or token in Network mode. Setup is loopback-only and needs its one-time
+token.
+
+### 5.5 Pairing a mobile device
+
+1. The owner opens **Settings > Devices > Pair**.
+2. The settings page calls `POST /api/auth/pairing-codes` with
+   `{ "scopes": ["read", "run"] }`. The host returns the HTTPS URL, the leaf
+   SHA-256 fingerprint, a one-time code and its expiry, and shows it as a QR
+   code. `admin` is allowed only when the owner selects it.
+3. The device scans the code. The connect screen stores the host URL and leaf
+   fingerprint. It opens `GET https://<host>/pair?code=<code>` through its
+   pinned TLS delegate. No CA install is needed. The code row records the
+   scopes; `POST /pair` uses them.
+4. The host shows a confirm page and does not set a session yet. This is a
+   top-level navigation, not a cross-origin API call.
+5. The owner confirms. The form posts `code` and `deviceName` to `POST /pair`.
+   The host checks the code, creates a 30-day device session, sets the session
+   cookie and redirects to `/`. The host serves the UI and the API on one
+   origin.
+6. The code expires after two minutes and works once.
+
+A leaf certificate that does not match the QR fingerprint stops the connection.
+A certificate rotation needs a new pairing. The QR code never contains a
+provider key.
+
+### 5.6 TLS
+
+- `Network` mode uses a certificate from a file or the OS certificate store.
+- The host can create a local certificate authority and a leaf certificate for
+  the LAN address. The key and certificate files live under `data/certs` with
+  owner-only permissions.
+- A desktop browser trusts the local CA from `GET /api/settings/tls/ca` while
+  in `LocalOwner`, by copying `data/certs/ca.crt`, or from the
+  `storivara host tls create` instructions.
+- The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
+  native TLS delegate. No user CA install is needed. A different leaf refuses
+  the connection, and certificate rotation needs a new pairing.
+- The host can import a certificate and key from Settings.
+- HSTS is on in `Network` mode. It is off in `LocalOwner` mode.
+- TLS 1.2 is the minimum. TLS 1.3 is preferred.
+- The host does not accept `X-Forwarded-*` headers in v1. A reverse proxy must
+  forward HTTPS to the host.
+- The main listener is HTTPS only. It does not open a plain HTTP port.
+
+### 5.7 CORS
+
+- Production: no CORS. The browser and the Capacitor WebView load the UI from
+  the host, so every API call is same-origin.
+- Development: only the Vite origin is allowed, with credentials, so the dev
+  page can use the session cookie.
+- Allowed development headers: `Authorization`, `Content-Type`,
+  `X-CSRF-Token`, `X-Request-Id`, `Idempotency-Key`.
+- No wildcard origin and no wildcard header.
+
+### 5.8 Python runtime security
+
+- Bind `127.0.0.1` with a free port chosen by the host.
+- Start with `INFERENCE_AUTH_ENABLED=true`.
+- Generate a 256-bit token for each host install. Store the raw token in
+  `app.db` with owner-only permissions. Store only its hash in the runtime
+  database.
+- The host sends the token on every runtime request.
+- The runtime refuses a non-loopback client when authentication is off. The host
+  never disables authentication.
+- On first start, the host uses the runtime bootstrap token to create one
+  `admin` key and one `inference` key. It stores their raw values in `app.db`
+  with owner-only permissions, then discards the bootstrap value.
+- The runtime never receives a provider key from the UI. Provider keys go from
+  the UI to the host proxy to the runtime admin API, and the host does not log
+  the body.
+- The host holds one `admin` runtime token for the provider settings proxy and
+  one `inference` token for step execution. Both are per install.
+- The runtime has no route that lists or returns a provider secret.
+
+### 5.9 Secrets and files
+
+- Provider keys and runtime settings stay in `data/inference.db` (current
+  design).
+- The host session key, API token hashes and owner hash stay in
+  `data/app.db`.
+- Raw API tokens are shown once and never stored in clear text. Create the
+  first CLI token in `LocalOwner`, or with an existing admin token.
+- Data directories and files are owner-only where the OS supports it.
+- Artifact paths are generated from ids. A user-supplied name never becomes a
+  path.
+- JSON request bodies are limited to 1 MiB. Uploads are limited to 25 MiB and
+  have an extension allowlist and a content check. Larger media goes through a
+  runtime workspace, not a JSON body.
+- Logs redact `Authorization`, cookies, provider keys, setup tokens and pairing
+  codes.
+- A diagnostics bundle removes secrets and absolute home paths.
+
+## 6. Application API
+
+### 6.1 Principles
+
+- The API is the only boundary for the UI.
+- Endpoints are thin. They call application services.
+- JSON only. Request and response fields use `camelCase`.
+- Times are UTC ISO 8601 strings.
+- Ids are opaque strings. A client does not parse them.
+- Lists use cursor pagination. The default page is 50, the maximum is 100.
+- A state-changing request may carry `Idempotency-Key`. The host keeps the
+  result for 24 hours.
+- Mutable resources use `ETag` and `If-Match` for lost-update protection.
+- Every response has `X-Request-Id`. The host accepts a valid incoming value or
+  creates one.
+- No response contains an absolute package path, a home path, a secret or a
+  provider key.
+- The current `/api` paths are API v1. A breaking change adds `/api/v2`. The
+  OpenAPI `info.version` names the same version.
+- v1 is not frozen until the first external client. The host and the UI ship
+  together. Phase 1 may replace the current project-scoped artifact paths with
+  the canonical paths below. After the v1 freeze, a breaking change adds
+  `/api/v2`.
+
+### 6.2 Errors
+
+Use RFC 9457 Problem Details with a stable `code`:
+
+```json
+{
+  "type": "https://storivara.local/problems/run-input-invalid",
+  "title": "Run input is invalid",
+  "status": 422,
+  "code": "run.input-invalid",
+  "detail": "The brief has no title.",
+  "traceId": "01J...",
+  "errors": {
+    "inputs.brief.title": ["A title is required."]
+  },
+  "diagnostics": [
+    {
+      "code": "model.field-required",
+      "message": "Field 'title' is required.",
+      "file": "models/brief.yaml",
+      "package": "short-drama-episode"
+    }
+  ]
+}
+```
+
+Rules:
+
+- `400` for a malformed request or an invalid path.
+- `401` for a missing or invalid credential.
+- `403` for a valid credential without the needed scope.
+- `404` for an unknown resource.
+- `409` for a state conflict, such as a decision on a closed review.
+- `412` for an `If-Match` mismatch.
+- `422` for a valid body that fails domain validation.
+- `429` for a rate limit. Include `Retry-After`.
+- `500` for an unexpected host fault.
+- `502` or `503` for a runtime or provider failure.
+- `504` when the runtime does not answer before the step timeout. The request
+  is abandoned and no partial result is written.
+- A failed run is a successful API response. Return the run with `status:
+  "failed"` and its error. Do not turn a run failure into an HTTP error after
+  the run has started.
+
+### 6.3 Endpoint inventory
+
+#### System
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Host liveness and version. Public. |
+| `GET` | `/api/health/ready` | Component checks. Needs `read` scope in Network mode; returns no secrets. |
+| `GET` | `/api/info` | Product name, versions, security mode and capabilities. Public. |
+| `GET` | `/openapi.app.json` | Application OpenAPI document. |
+
+#### Setup page (LocalOwner)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/setup` | First-run owner setup page. Loopback only; needs the setup token. |
+| `POST` | `/api/auth/setup` | Create the owner once. Loopback only; needs the setup token. |
+
+#### Auth (Network mode)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/auth/login` | Owner login. Sets a session cookie. |
+| `POST` | `/api/auth/logout` | Revoke the session. |
+| `GET` | `/api/auth/me` | Current owner or device. |
+| `POST` | `/api/auth/pairing-codes` | Create a one-time pairing code with allowed scopes and a QR payload. Admin. |
+| `GET` | `/api/auth/tokens` | List API tokens for the CLI and automation. Admin. |
+| `POST` | `/api/auth/tokens` | Create an API token and return it once. Admin, or `LocalOwner` without a session. |
+| `DELETE` | `/api/auth/tokens/{tokenId}` | Revoke an API token. Admin. |
+| `GET` | `/api/auth/devices` | List paired device sessions. |
+| `DELETE` | `/api/auth/devices/{deviceId}` | Revoke a device. |
+
+#### Pairing page
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/pair` | Pairing confirmation page for a one-time code. Public, rate-limited. |
+| `POST` | `/pair` | Confirm a code and device name; sets a 30-day session. Public, rate-limited. |
+
+#### Projects
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/projects` | List projects. Excludes archived by default; `includeArchived=true` includes them. |
+| `POST` | `/api/projects` | Create a project. |
+| `GET` | `/api/projects/{projectId}` | Project summary and counts. |
+| `POST` | `/api/projects/{projectId}/uploads` | Store a brief or cover file; returns an artifact id. |
+| `PATCH` | `/api/projects/{projectId}` | Rename or change project settings. |
+| `POST` | `/api/projects/{projectId}/archive` | Archive a project. |
+| `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |
+| `GET` | `/api/projects/{projectId}/hierarchy` | Series, season and episode tree. |
+| `GET` | `/api/projects/{projectId}/context` | Story context for a brief. |
+| `GET` | `/api/projects/{projectId}/story-bible` | Characters, locations and canon in one view. |
+| `GET` | `/api/projects/{projectId}/characters` | List characters. |
+| `POST` | `/api/projects/{projectId}/characters` | Add a character. |
+| `PATCH` | `/api/projects/{projectId}/characters/{characterId}` | Change a character. |
+| `DELETE` | `/api/projects/{projectId}/characters/{characterId}` | Remove a character. |
+| `GET` | `/api/projects/{projectId}/locations` | List locations. |
+| `POST` | `/api/projects/{projectId}/locations` | Add a location. |
+| `PATCH` | `/api/projects/{projectId}/locations/{locationId}` | Change a location. |
+| `DELETE` | `/api/projects/{projectId}/locations/{locationId}` | Remove a location. |
+| `GET` | `/api/projects/{projectId}/canon` | List canon facts. |
+| `POST` | `/api/projects/{projectId}/canon` | Add a canon fact. |
+| `PATCH` | `/api/projects/{projectId}/canon/{factId}` | Change a canon fact. |
+| `DELETE` | `/api/projects/{projectId}/canon/{factId}` | Remove a canon fact. |
+
+Archive and restore are reversible. The host refuses to archive a project while
+it has a queued, running or waiting run.
+
+#### Workflows
+
+The routes below exist today. Keep their shapes and add the run routes.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/workflows` | List valid packages and diagnostics. |
+| `GET` | `/api/workflows/{id}/{version}` | Inspect models, steps, inputs and outputs. |
+| `POST` | `/api/workflows/validate` | Validate a package directory. |
+| `GET` | `/api/workflow-contracts` | Step types and capabilities. |
+
+#### Runs
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/runs` | Start a run. Returns `202`. |
+| `GET` | `/api/runs` | List runs. Filter by project, workflow and status. |
+| `GET` | `/api/runs/{runId}` | Run status and summary. |
+| `GET` | `/api/runs/{runId}/steps` | Step attempts and diagnostics. |
+| `GET` | `/api/runs/{runId}/events` | SSE event stream. Supports `Last-Event-ID`. |
+| `POST` | `/api/runs/{runId}/cancel` | Request cancellation. |
+| `POST` | `/api/runs/{runId}/resume` | Resume an interrupted run. |
+| `POST` | `/api/runs/{runId}/steps/{stepId}/retry` | Start a new attempt for a failed step. |
+| `POST` | `/api/runs/{runId}/retry` | Retry a failed run that stopped before its first step. |
+| `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve or reject a waiting step. |
+
+#### Batches
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/batches` | Start a batch of runs from a manifest. |
+| `GET` | `/api/batches` | List batches. Filter by project and status. |
+| `GET` | `/api/batches/{batchId}` | Batch status and child runs. |
+| `POST` | `/api/batches/{batchId}/cancel` | Cancel waiting child runs. |
+
+#### Artifacts and review
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}` | Metadata and lineage. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}/content` | Content. Supports ranges for media. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}/diff` | Deterministic diff. |
+| `GET` | `/api/projects/{projectId}/reviews` | Pending review items. |
+| `POST` | `/api/artifacts/{artifactId}/versions/{version}/decision` | Approve or reject. |
+| `GET` | `/api/projects/{projectId}/qa` | QA reports. |
+| `GET` | `/api/projects/{projectId}/qa/status` | QA summary and gate state. |
+| `POST` | `/api/projects/{projectId}/qa/reports` | Run deterministic QA. |
+| `POST` | `/api/projects/{projectId}/qa/judgments` | Run a model judgment. Synchronous, bounded by the runtime timeout. |
+| `POST` | `/api/projects/{projectId}/qa/gate` | Evaluate the QA gate. |
+| `POST` | `/api/projects/{projectId}/qa/continuity` | Run a continuity check. |
+| `POST` | `/api/projects/{projectId}/qa/calibration` | Record a calibration. |
+| `POST` | `/api/projects/{projectId}/qa/reviews` | Record a QA review. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}/ratings` | Read human ratings. |
+| `POST` | `/api/artifacts/{artifactId}/versions/{version}/ratings` | Record a human rating. |
+| `GET` | `/api/projects/{projectId}/revisions` | List revision requests. |
+| `POST` | `/api/artifacts/{artifactId}/versions/{version}/revisions` | Request a revision. Synchronous, bounded by the runtime timeout. |
+| `POST` | `/api/revisions/{revisionId}/accept` | Accept a revision. |
+| `POST` | `/api/revisions/{revisionId}/reject` | Reject a revision. |
+| `POST` | `/api/revisions/{revisionId}/rollback` | Roll back a revision. |
+
+#### Settings and providers
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/settings` | Host settings, without secrets. |
+| `PATCH` | `/api/settings` | Change host settings. |
+| `GET` | `/api/settings/providers` | Proxy the runtime provider list. |
+| `POST` | `/api/settings/providers/{providerId}/verify` | Verify a provider endpoint. |
+| `PATCH` | `/api/settings/providers/{providerId}` | Enable or configure a provider. |
+| `GET` | `/api/settings/providers/{providerId}/models` | Models from one provider. |
+| `POST` | `/api/settings/providers/{providerId}/models/{modelId}/load` | Load a model. |
+| `POST` | `/api/settings/providers/{providerId}/models/{modelId}/unload` | Unload a model. |
+| `GET` | `/api/settings/models` | Models known to the runtime. |
+| `GET` | `/api/settings/tls` | Certificate status, expiry and fingerprint. No key material. |
+| `GET` | `/api/settings/tls/ca` | Download the local CA certificate. Admin. |
+| `POST` | `/api/settings/tls/generate` | Create a local CA and leaf certificate for the host. Admin. |
+| `POST` | `/api/settings/tls/import` | Import a certificate and key. Admin. |
+| `GET` | `/api/settings/backups` | List backup files. |
+| `POST` | `/api/settings/backups` | Create a backup. |
+| `POST` | `/api/settings/diagnostics` | Create a diagnostics bundle and return a download link. |
+| `GET` | `/api/settings/diagnostics/{bundleId}` | Download a diagnostics bundle. |
+
+#### Exports
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/projects/{projectId}/exports` | Render an approved episode or season. Returns the file link. |
+| `GET` | `/api/exports/{exportId}` | Download an export. |
+
+Exports are synchronous in v1 because they render text. A future long export
+becomes a run.
+
+#### Phase 1 route migration
+
+Phase 1 moves the current review routes to the canonical routes. It keeps the
+current route as an alias until the UI moves. Remove the aliases before the v1
+freeze.
+
+| Current route | Canonical route |
+|---|---|
+| `GET /api/projects/{projectId}/artifacts/{artifactId}/{version}` | `GET /api/artifacts/{artifactId}/versions/{version}` |
+| `GET /api/projects/{projectId}/diff?artifact=&from=&to=` | `GET /api/artifacts/{artifactId}/versions/{version}/diff` |
+| `POST /api/projects/{projectId}/artifacts/{artifactId}/{version}/review` | `POST /api/artifacts/{artifactId}/versions/{version}/decision` |
+| `GET /api/projects/{projectId}` | `GET /api/projects/{projectId}` |
+| `GET /api/health` | `GET /api/health` (liveness and version only; no project path) |
+
+The current health handler returns `projects.Directory`. Phase 1 removes that
+field. The API never returns an absolute path.
+
+### 6.4 Representative contracts
+
+Start a run:
+
+```json
+{
+  "projectId": "prj_01J...",
+  "workflow": {
+    "id": "short-drama-episode",
+    "version": "2.0.0"
+  },
+  "inputs": {
+    "brief": {
+      "title": "The Last Signal",
+      "premise": "A radio operator hears a voice from tomorrow.",
+      "targetSeconds": 420
+    }
+  },
+  "options": {
+    "quality": "balanced",
+    "maxCostUsd": 2.50
+  },
+  "idempotencyKey": "start-01J..."
+}
+```
+
+Response `202 Accepted`:
+
+```json
+{
+  "id": "run_01J...",
+  "projectId": "prj_01J...",
+  "workflow": {
+    "id": "short-drama-episode",
+    "version": "2.0.0",
+    "packageHash": "sha256:..."
+  },
+  "status": "queued",
+  "createdAt": "2026-12-12T14:00:00Z",
+  "startedAt": null,
+  "completedAt": null,
+  "currentStep": null,
+  "progress": {
+    "completed": 0,
+    "total": null
+  },
+  "links": {
+    "self": "/api/runs/run_01J...",
+    "events": "/api/runs/run_01J.../events"
+  }
+}
+```
+
+`progress.total` is null until `RunStarter` plans the run. After planning it is
+the step count.
+
+Step attempt:
+
+```json
+{
+  "runId": "run_01J...",
+  "stepId": "draft",
+  "attempt": 1,
+  "type": "text.generate",
+  "typeVersion": "1.0.0",
+  "status": "succeeded",
+  "startedAt": "2026-12-12T14:00:02Z",
+  "completedAt": "2026-12-12T14:00:41Z",
+  "inputHash": "sha256:...",
+  "outputs": {
+    "text": "artifact:art_01J...@1"
+  },
+  "diagnostics": [],
+  "usage": {
+    "inputTokens": 1840,
+    "outputTokens": 2210,
+    "costUsd": 0.08
+  }
+}
+```
+
+Run event:
+
+```json
+{
+  "seq": 42,
+  "at": "2026-12-12T14:00:41Z",
+  "type": "step.succeeded",
+  "runId": "run_01J...",
+  "stepId": "draft",
+  "data": {
+    "attempt": 1,
+    "durationMs": 39000
+  }
+}
+```
+
+Approval request:
+
+```json
+{
+  "decision": "approved",
+  "note": "Pacing is good.",
+  "expectedVersion": 3
+}
+```
+
+### 6.5 Workflow inputs and outputs (schema v2)
+
+A run needs named, validated inputs. V1 packages declare models only on steps.
+The target adds workflow-level I/O.
+
+```yaml
+schema: storyforge.workflow/v2
+id: short-drama-episode
+version: 2.0.0
+inputs:
+  - name: brief
+    model: models/episode-brief.yaml
+    required: true
+outputs:
+  - name: draft
+    model: models/episode-draft.yaml
+    from: draft.text
+steps:
+  - id: draft
+    uses: text.generate@1.0.0
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+    outputs:
+      - name: text
+        model: models/episode-draft.yaml
+```
+
+Rules:
+
+- `from: inputs.<name>` reads a run input.
+- `from: <step>.<output>` reads an earlier step output, as today.
+- The source must use the same model. A mismatch is
+  `step.connection-model`.
+- The run request is validated against the input models before the queued run
+  record is created.
+- The output model validates the final artifact.
+- A run pins the package content hash. A later package edit does not change a
+  run that already started. The hash is SHA-256 over the sorted list of
+  package-relative file paths and their bytes.
+- `from: inputs.<name>` does not need a `depends-on` entry. The value exists
+  before the first step.
+- V1 packages remain valid for listing and validation. They cannot start a run
+  until they declare inputs.
+
+This closes the "workflow-level run inputs and outputs" open decision.
+Schema v2 is additive. V1 packages keep their current format and validation.
+Conditional execution stays out of v1.
+
+### 6.6 Workflow detail with inputs and outputs
+
+`GET /api/workflows/{id}/{version}` adds two arrays to the package detail:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `inputs` | `WorkflowInputDto[]` | Named run inputs. Empty for a v1 package. |
+| `outputs` | `WorkflowOutputDto[]` | Named final outputs. Empty for a v1 package. |
+
+`WorkflowInputDto` has `name`, `model`, `required` and `description`.
+`WorkflowOutputDto` has `name`, `model` and `from`.
+
+```json
+{
+  "id": "short-drama-episode",
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "name": "brief",
+      "model": "models/episode-brief.yaml",
+      "required": true,
+      "description": "The episode request."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "draft",
+      "model": "models/episode-draft.yaml",
+      "from": "draft.text"
+    }
+  ]
+}
+```
+
+All model paths are relative to the package root. The Start run screen uses the
+input models to build and validate its form. A v1 package returns empty arrays
+and cannot start a run.
+
+## 7. Runs and the conductor
+
+### 7.1 Run state machine
+
+```text
+queued
+  ├──> running
+  │      ├──> waiting_for_approval -> running
+  │      ├──> waiting_for_approval -> cancelled
+  │      ├──> succeeded
+  │      ├──> failed
+  │      └──> cancelled
+  ├──> failed          (start failed)
+  └──> cancelled
+
+running -> interrupted   (host stopped)
+interrupted -> running   (resume)
+interrupted -> failed    (operator gives up)
+failed -> running        (manual step retry)
+failed -> queued         (run retry before a step)
+```
+
+Snapshot copy, runtime preflight and planning run after the queued row exists.
+Any failure there moves the run from `queued` to `failed`, so run retry can use
+`POST /api/runs/{runId}/retry`. `RunStore.ClaimNextStep` changes a queued run to
+`running` when it claims its first step.
+
+`RunStore` is the only writer of `runs`, `run_steps`, `run_events` and
+`approvals`. `RunService` is the API facade. `StepScheduler` asks `RunStore`
+for each transition. Every transition writes a `run_event` in the same
+transaction as the run row.
+
+### 7.2 Run start and conductor plan
+
+1. The API validates the request against the input models.
+2. `RunService` asks `RunStore` to create the queued run with its package hash
+   and input hash, then enqueues the run id and returns `202`. The request scope
+   ends here.
+3. The host copies the package snapshot to
+   `projects/<projectId>/packages/sha256/<hash>/`.
+4. The host calls runtime preflight.
+5. On success, the conductor loads the snapshot, builds the dependency graph
+   from `depends-on` and `from` connections, rejects a missing dependency or a
+   cycle, and orders ready steps topologically. Ties use package order.
+6. The conductor resolves each input: a run input value, a model-validated
+   literal, or an earlier step output. It checks the step type, version,
+   configuration and capability set.
+7. `RunPlanner` asks `RunStore` to create the step records. It does not create
+   the run row and does not write state.
+8. The scheduler starts ready steps.
+
+`RunStarter` is a hosted singleton that owns steps 3 to 7 outside the request
+scope. It creates one service scope per run and resolves the planner and loader
+there. A failure in any of them moves the run from `queued` to `failed`. Run
+retry sets `failed -> queued`, enqueues the run id and repeats steps 3 to 7. On
+startup, `RunStarter` re-drives queued runs that have no complete plan; planning
+is idempotent. The conductor does not read YAML for each step; it uses the
+validated package snapshot.
+
+### 7.3 Scheduling
+
+- One scheduler loop per host. It calls `RunStore.ClaimNextStep`, so the store
+  remains the only writer. The claim changes a queued run to `running` on its
+  first step.
+- A step is ready when every dependency succeeded.
+- Concurrency is bounded per host and per run. Default: two steps per run, four
+  steps per host. Change in settings.
+- A step call has a timeout from the step type. Text defaults to 10 minutes.
+  Media defaults to 30 minutes. A timeout is a failed attempt.
+- Retry only transient failures: connection reset, `429`, `502`, `503`, `504`
+  and a runtime timeout. Use three attempts with 2 s, 8 s and 30 s backoff plus
+  jitter.
+- Do not retry a validation error, a provider policy error, a content refusal or
+  a cancelled step.
+- A retry is a new attempt with a new idempotency key. It does not overwrite the
+  old attempt. A retry clears the failed step output and the output of every
+  later step. Those steps run again.
+- Cancellation aborts the HTTP request to the runtime. The runtime must pass
+  the cancellation to the provider call. The host waits 10 seconds, marks the
+  step cancelled and discards any late result. If the runtime cannot stop in
+  time, the host abandons the call. The run waits for running steps to stop.
+- Approval steps pause the run. The scheduler does not count them against
+  concurrency.
+
+### 7.4 Persistence and restart
+
+- Write the run and step row before the runtime call.
+- Write the result, artifact links and the next event before scheduling the next
+  step.
+- On host start, the host checks each project scheduler lock. If the lock is
+  free or stale, runs in `running` for that project become `interrupted`. If
+  another host holds a live lock, the host leaves the project alone.
+- The scheduler lock has a host instance id, a heartbeat and a 30-second expiry.
+  A second host with a different data directory but the same projects root
+  cannot schedule that project while the lock is live.
+- Resume re-queues steps that did not complete. A step with an unknown outcome
+  (the host stopped during the call) is marked `unknown` and needs a manual
+  retry. Do not guess.
+- Blobs are content-addressed, so repeated bytes reuse one blob. A repeated
+  media call can still create a new artifact version with its own provenance.
+- The run workspace under `projects/<projectId>/runs/` is disposable. A resume
+  stages input artifacts again from the artifact store and the pinned package
+  snapshot.
+
+### 7.5 Batches
+
+A batch is a parent run with child runs.
+
+- `POST /api/batches` takes a manifest and a workflow.
+- Each item becomes a child run with its own inputs.
+- The parent has its own state and progress.
+- Bounded concurrency applies across children.
+- A failed child does not stop the batch by default. The manifest can set
+  `stopOnError`.
+- The existing `batch` CLI maps to this model after the run store lands.
+
+### 7.6 Human approval
+
+Approval is a step type, not a special run flag:
+
+- `human.approval@1.0.0` has inputs `subject` and `prompt`, and output
+  `decision`.
+- When the step runs, the run enters `waiting_for_approval`.
+- The UI lists it in the review inbox.
+- `POST /api/runs/{runId}/steps/{stepId}/decision` records the actor, decision,
+  note and time, then releases the run.
+- An approved decision releases the run to `running`.
+- A rejected decision ends the run as `cancelled` with `approval.rejected`.
+- Approval records never change. A correction is a new decision on a new run.
+
+This keeps human review inside the workflow model and uses the existing review
+UI.
+
+## 8. Python workflow runtime contract
+
+### 8.1 Endpoint
+
+Add one internal endpoint to the Python OpenAPI:
+
+```text
+POST /v1/workflow/steps/execute
+Authorization: Bearer <host inference token>
+Content-Type: application/json
+Idempotency-Key: <runId>:<stepId>:<attempt>
+```
+
+Request:
+
+```json
+{
+  "requestId": "01J...",
+  "runId": "run_01J...",
+  "stepId": "draft",
+  "type": "text.generate",
+  "typeVersion": "1.0.0",
+  "inputs": {
+    "request": {
+      "title": "The Last Signal",
+      "premise": "A radio operator hears a voice from tomorrow."
+    }
+  },
+  "files": [
+    {
+      "name": "reference",
+      "path": "reference.png",
+      "mediaType": "image/png",
+      "sha256": "..."
+    }
+  ],
+  "configuration": {
+    "instruction": "Write one scene."
+  },
+  "capabilities": ["text-generation@1.0.0"],
+  "workspace": {
+    "inputDir": "C:\\...\\projects\\prj_01J...\\runs\\run_01J...\\steps\\draft\\1\\input",
+    "outputDir": "C:\\...\\projects\\prj_01J...\\runs\\run_01J...\\steps\\draft\\1\\output"
+  },
+  "timeoutSeconds": 600
+}
+```
+
+Response:
+
+```json
+{
+  "requestId": "01J...",
+  "status": "succeeded",
+  "outputs": {
+    "text": "The radio hissed..."
+  },
+  "artifacts": [
+    {
+      "name": "still",
+      "path": "still.png",
+      "mediaType": "image/png",
+      "sha256": "..."
+    }
+  ],
+  "diagnostics": [],
+  "usage": {
+    "inputTokens": 1840,
+    "outputTokens": 2210,
+    "costUsd": 0.08
+  },
+  "provenance": {
+    "provider": "openai",
+    "model": "gpt-4.1-mini"
+  }
+}
+```
+
+Rules:
+
+- The host sends resolved values, not package paths.
+- An input that names an artifact uses
+  `{ "kind": "artifact", "artifactId": "...", "version": 1, "mediaType": "..." }`.
+  The host stages it into `inputDir` and adds the matching `files` entry.
+- The host stages each input artifact into `inputDir` and lists it in `files`.
+  The runtime reads only files under `inputDir`. It never receives an artifact
+  path outside that directory.
+- Workspace paths are not package paths. API responses never show them.
+- The runtime does not read `workflow.yaml` or model files.
+- The runtime writes files only under `outputDir`. It returns relative paths.
+- The host rejects an absolute path, `..`, a missing file, a type mismatch or a
+  hash mismatch.
+- The host imports accepted files into the artifact store and deletes the
+  workspace after the run.
+- Inline outputs are limited to 1 MiB. Larger values use an artifact descriptor.
+- The runtime returns a stable error object on failure:
+  `{ "code": "provider.unavailable", "message": "...", "retryable": true }`.
+- The host maps `retryable` to its retry policy. The runtime does not retry a
+  provider call by itself.
+- The workspace is a local absolute path. A remote runtime is not supported in
+  v1. A remote runtime needs an upload and download design.
+- Host cancellation aborts the HTTP request. The runtime must propagate
+  cancellation to the provider call and must not commit outputs after the
+  abort.
+- The runtime does not persist run state. It may cache an idempotent result for
+  ten minutes.
+- The runtime rejects a step type or version it does not implement.
+- The runtime never receives a provider key or an admin token from a step call.
+
+### 8.2 Step handler registry
+
+- Each handler has `type@version`, a request schema and a result schema.
+- The registry is part of the Python code. It is not loaded from a package.
+- `GET /v1/workflow/capabilities` lists implemented types and versions plus a
+  registry hash.
+- The host calls it at startup and compares it with
+  `WorkflowStepTypeCatalog.Platform`.
+- A type in the C# catalog without a Python handler is a configuration warning.
+  A run that uses it fails before the first step with a clear diagnostic.
+- A type in Python without a C# contract is not offered to packages.
+
+### 8.3 Provider selection
+
+- The package names a step type, not a provider or model.
+- The host sends the capability list and an optional policy
+  (`balanced`, `quality`, `cost`, `latency`) from run options.
+- The runtime selects the provider and model. Its existing selection service
+  owns quality floors, cost and availability.
+- The step result records the provider and model in provenance for the artifact.
+- A package cannot force a provider. An operator can set a project or host
+  policy, but the package stays portable.
+
+### 8.4 Version handshake
+
+- Runtime contract: `storyforge.workflow-runtime/v1`.
+- `GET /v1/health` must report the contract version and registry hash.
+- The host refuses to start a run if the contract version is not compatible.
+- The step type version must match exactly. V1 has no ranges.
+
+## 9. Data and storage
+
+### 9.1 Data layout
+
+```text
+data/
+  host.json                 # running host URL and instance id
+  app.db                    # owner, sessions, devices, settings, audit, runtime tokens
+  inference.db              # runtime config, provider keys, API key hashes
+  logs/
+    host-20261212.jsonl
+  certs/
+    ca.crt
+    host.crt
+    host.key
+  diagnostics/
+    bundle-<id>.zip
+  backups/
+  projects/
+    <projectId>/
+      project.db
+      packages/
+        sha256/<hash>/      # immutable package snapshot used by runs
+      runs/
+        run_01J.../         # temporary workspace; cleanup rules below
+      artifacts/
+        blobs/
+          <sha256>          # one file per content hash
+        <artifact-id>/
+          <version>/
+            manifest.json   # points at its blob
+      drafts/
+      exports/
+```
+
+- `app.db` is new. It holds no project content and no provider key.
+- `project.db` stays per project. A project directory is portable, including
+  its package snapshots and run workspaces.
+- The directory key is the immutable project id. The slug is display only. A
+  rename does not move the directory or break a snapshot path.
+- `projects/<projectId>/runs` is temporary. Clean finished workspaces at
+  startup. Keep a workspace with an unknown-outcome step for seven days so an
+  operator can inspect it. A resume stages inputs again from the artifact
+  store.
+- Workflow packages are read-only inputs. At run start, the host copies the
+  package into `projects/<projectId>/packages/sha256/<hash>/` with a temporary
+  directory and a rename. A run record points to that snapshot. The host
+  verifies the snapshot hash before a resume. Delete a snapshot only when no run
+  references it.
+
+### 9.2 Project database additions
+
+| Table | Purpose |
+|---|---|
+| `runs` | One row per run. Pins package hash, input hash and status. |
+| `run_steps` | One row per attempt. Type, status, input hash, outputs, diagnostics, usage. |
+| `run_events` | Ordered event log for SSE and audit. |
+| `approvals` | Immutable decisions for approval steps. |
+| `scheduler_lock` | One row per project with the host instance id and heartbeat. |
+| project row | Adds `archived_at` for archive and restore. |
+Devices, sessions and the audit log live in `app.db`, because they span
+projects. A project database holds only project content.
+
+Keep the existing artifact graph tables. A run output links to an artifact
+version through the same graph.
+
+### 9.3 Artifact write protocol
+
+1. Write bytes to a temporary file in `artifacts/blobs`.
+2. Flush and fsync the file.
+3. Compute the SHA-256 hash.
+4. Rename the file to `blobs/<sha256>`. If the blob already exists, discard the
+   temporary file and reuse it.
+5. Write `manifest.json` under `<artifact-id>/<version>/` with the blob hash,
+   size and media type. A new version may reference an existing blob.
+6. Commit the database row and the graph edge.
+7. On startup, reconcile a blob without a version, a version without a blob and
+   a row without a manifest.
+
+A failed write leaves the old version intact. A retry never overwrites a
+committed version.
+
+### 9.4 Migrations and backup
+
+- Each database has a schema version and forward-only migrations.
+- Back up before a migration. If the backup fails, do not migrate.
+- A backup includes `app.db`, each `project.db`, `inference.db`, `data/certs`,
+  the package snapshots and the artifact files. The certificate key and runtime
+  database need the same protection as the originals.
+- A live backup uses SQLite's backup API or a WAL checkpoint, not a raw copy of
+  an open database.
+- Restore is a separate command. It refuses to run while a host is active.
+- No automatic deletion of artifacts. A project can be archived and restored;
+  artifact deletion is not in v1.
+- `data/inference.db` holds provider keys in clear text, as it does today. It is
+  a credential store. A backup of it has the same protection as the original.
+
+## 10. UI architecture
+
+### 10.1 Stack
+
+- React 18 and TypeScript.
+- Vite for the build.
+- TanStack Query for server state.
+- React Router for routes.
+- CSS modules and a small set of shared components. No large UI kit.
+- Capacitor 7 for the Android and iOS shell.
+- Vitest for unit tests. Playwright for one end-to-end smoke path.
+
+The UI is a static build. The host serves `ui/dist`. The Capacitor shell bundles
+only a connect screen that stores the host URL and leaf fingerprint. After pairing, the WebView
+navigates to the host URL. The host then serves the UI and the API on one origin,
+so the browser and the mobile app follow the same rule (decision D13).
+
+### 10.2 Screens
+
+| Screen | Main API |
+|---|---|
+| First run / setup | `/setup` on loopback, then the owner account. |
+| First run / connect | Host URL and leaf fingerprint in secure storage, then the `/pair` page. No API call before navigation. |
+| Library | `/api/projects` |
+| Project | `/api/projects/{projectId}`, `/hierarchy` |
+| Story bible | `/api/projects/{projectId}/story-bible`, characters, locations, canon |
+| QA | `/api/projects/{projectId}/qa`, ratings and reports |
+| Revisions | `/api/projects/{projectId}/revisions`, accept, reject and rollback |
+| Workflow catalog | `/api/workflows`, `/api/workflow-contracts` |
+| Start run | `/api/workflows/{id}/{version}`, `/api/runs` |
+| Run console | `/api/runs/{id}`, `/events`, `/steps` |
+| Batches | `/api/batches`, `/api/batches/{id}` |
+| Review inbox | `/api/projects/{projectId}/reviews`, decisions |
+| Artifact viewer | artifact metadata, content and diff |
+| Providers and models | `/api/settings/providers`, `/models` |
+| Devices and security | `/api/auth/devices`, `/api/settings` |
+| Backups and diagnostics | `/api/settings/backups`, `/api/settings/diagnostics` |
+
+### 10.3 Client rules
+
+- The UI never calls the Python runtime.
+- The UI never stores a provider key. It sends the key once to the host proxy
+  and clears the field.
+- The UI uses generated types from `openapi.app.json`.
+- A mutation sends an idempotency key when it starts work.
+- A review decision sends `If-Match` with the version it saw.
+- A run screen uses SSE first and polling as a fallback. Polling every 2 seconds
+  while a run is active is enough.
+- The UI reads SSE with `fetch`, not `EventSource`, so it can send headers and
+  abort a stale stream. The session cookie is sent automatically.
+- A failed request shows the problem `code`, `detail` and diagnostics. Do not
+  show a raw stack trace.
+- Text content is rendered as text, not HTML. Markdown is rendered through a
+  sanitizer.
+
+### 10.4 Mobile client
+
+- The Capacitor app bundles only a connect screen. The connect screen stores the
+  host URL and leaf fingerprint and starts pairing.
+- After pairing, the WebView navigates to the host URL. The host serves the full
+  UI and the API on one origin.
+- The shell contains no native UI beyond the connect screen.
+- A small native TLS delegate pins the leaf fingerprint from the QR. No user CA
+  install is needed. A different leaf refuses the connection, and certificate
+  rotation needs a new pairing.
+- The session is a `Secure` and `HttpOnly` cookie on the host origin. No bearer
+  token is stored on the device.
+- No CORS is needed. The WebView loads the host origin.
+- The connect screen works while the host is offline.
+- The app cannot start a run without a reachable host.
+
+### 10.5 Client generation
+
+- `openapi.app.json` is the source of truth.
+- CI generates TypeScript types with `openapi-typescript` and a small
+  `openapi-fetch` client.
+- The generated client is checked in under `ui/src/api/generated`.
+- CI fails if regeneration changes the checked-in files.
+- The C# client for Python stays Kiota-generated as today. The app API does not
+  need a Kiota C# client unless a C# consumer appears.
+
+## 11. Process composition, lifecycle and packaging
+
+### 11.1 Module map
+
+The host stays one executable with these folders in phase 1. Split a folder into
+its own project only if build time or a boundary test requires it.
+
+```text
+dotnet/src/
+  StorivaraOS.Host/          # StoryForge.App today
+    Api/                     # endpoints, DTOs, auth, OpenAPI
+    Application/             # project, run, review, artifact, settings
+    Infrastructure/          # SQLite stores, files, runtime HTTP client
+    Web/                     # static UI, middleware, host startup
+  StoryForge.Conductor/      # planner, scheduler, package validation
+  StoryForge.Core/           # contracts, artifact graph, interfaces
+  StoryForge.ShortDrama/     # transitional domain code
+```
+
+Dependency direction:
+
+```text
+Api -> Application -> Core and Conductor
+Infrastructure -> Application interfaces -> Core
+Host -> all of the above (composition root)
+```
+
+Rules:
+
+- An endpoint calls an application service. It does not open SQLite or files.
+- The conductor does not use HTTP or the file layout. The host supplies its
+  store and runtime interfaces.
+- `IRunStore` is defined in `StoryForge.Core`. `RunStore` is the only
+  implementation in Infrastructure and the only writer of run state.
+- `StoryForge.Core` does not reference the host, the domain or Python.
+- A test host starts Api, Application and a fake runtime. It does not need the
+  static UI or a Python process.
+
+### 11.2 Service lifetimes
+
+| Service | Lifetime | Reason |
+|---|---|---|
+| `WorkflowCatalog` | Singleton | List reads are cached by the workflows root mtime and a content hash of every package file. Validate and run start force a full rediscovery. |
+| `IRunStore` / `RunStore` | Singleton | One writer; a SQLite connection per operation. |
+| `RunStarter` | Hosted singleton | Owns snapshot, preflight and planning outside the request scope; re-drives queued runs at startup. |
+| `StepScheduler` | Hosted singleton | One loop and one heartbeat per host. |
+| `RunService` | Scoped | Request facade over the store and the run starter queue. |
+| `ProjectService` | Scoped | Request work over one project. |
+| `IWorkflowStepRuntime` | Typed `HttpClient` singleton | Base address and token per install. |
+| Auth and session | Scoped | One request principal. |
+| DTO mappers and validators | Transient | Stateless. |
+| `TimeProvider` | Singleton | Injected test clock. |
+
+A singleton never captures a scoped service. The scheduler uses the singleton
+store. A request scope is not held during a step call.
+
+### 11.3 Configuration sources
+
+| Value | Source | Restart |
+|---|---|---|
+| Data directory | Bootstrap: CLI or environment | Yes. |
+| Bind host and port | Bootstrap: CLI or environment | Yes. |
+| Security mode | `app.db`, with a bootstrap override for recovery | Yes. |
+| TLS certificate and key files | `data/certs`, path in `app.db` | Yes. |
+| Runtime executable path | Install layout, bootstrap override | Yes. |
+| Owner, session and device hashes | `app.db` | No. |
+| Scheduler limits and UI preferences | `app.db` | No. |
+| Provider keys and provider configuration | `inference.db` | Runtime restart. |
+| Log level | Bootstrap | No. |
+
+Bootstrap values describe process topology only. They do not change workflow or
+provider behaviour. No provider key goes in an environment variable or
+`app.db`. The host reads the security mode after it opens `app.db` and before it
+binds the listener.
+
+### 11.4 Desktop startup
+
+1. Acquire the data-directory lock.
+2. Open `app.db` and run migrations.
+3. Read settings and choose the port. Default is a free loopback port.
+4. Start the Python runtime on a free loopback port with the per-install token.
+5. Wait up to 10 seconds for `/v1/health` and compare the workflow contract.
+   Continue in degraded mode if it does not answer.
+6. Start Kestrel.
+7. Start `RunStarter` and re-drive queued runs. Start `StepScheduler` after the
+   starter's recovery gate opens, so the scheduler cannot claim an incomplete
+   plan.
+8. Write `data/host.json`.
+9. Open the browser.
+
+If the runtime fails, the host still starts. The UI shows a clear "runtime
+offline" state. Workflow listing and project review still work. Run start is
+disabled.
+
+### 11.5 Shutdown
+
+1. Stop accepting new runs.
+2. Ask running steps to cancel and wait up to 10 seconds.
+3. Checkpoint each interrupted run.
+4. Stop Kestrel.
+5. Stop the Python child and wait for exit.
+6. Close the databases and release the lock.
+
+A forced kill leaves interrupted runs for the next startup.
+
+While a host is active, CLI commands that start or change runs call the host
+API. Read-only CLI commands may open the project database read-only. This keeps
+one scheduler for one data directory. `storivara host token create` calls
+`POST /api/auth/tokens` and prints the token once. It works in `LocalOwner`
+without a session, or with an existing admin token. Create the first CLI token
+before switching to `Network` mode.
+
+### 11.6 Packaging
+
+- Host: self-contained .NET publish for Windows, macOS and Linux.
+- Runtime: an embedded CPython 3.11 distribution plus the installed wheel. Do
+  not depend on the system Python.
+- UI: `ui/dist` inside the host publish directory.
+- Installer: per-OS. Code signing on Windows and notarization on macOS are
+  release tasks, not v1 code tasks.
+- The data directory is separate from the install directory. An update never
+  replaces it.
+- A portable ZIP is the first distribution. An installer is a later step.
+- Capacitor shells are built separately for Android and iOS. They connect to a
+  host; they do not bundle Python.
+
+The embedded Python choice can change to a one-folder PyInstaller build if the
+embedded distribution causes problems. The API and step contract do not change.
+
+## 12. Observability and operations
+
+- Structured JSON logs in `data/logs`. One file per day. Keep 14 days.
+- Each request, run, step and provider call has the same correlation id.
+- The log never contains a token, cookie, provider key or full prompt by
+  default.
+- `/api/health` checks the host and database. `/api/health/ready` also checks the
+  runtime and catalogs.
+- Run events are the user-facing history. The UI shows them as a timeline.
+- A diagnostics bundle contains versions, settings without secrets, logs and
+  database schema versions. It does not contain artifacts or prompts.
+- Metrics are optional and loopback-only. Prometheus is not required for v1.
+- Backups are manual in v1. A scheduled backup is a follow-up.
+
+## 13. Testing and CI
+
+### 13.1 Test layers
+
+| Layer | What it proves |
+|---|---|
+| Unit | Path rules, DTO mapping, state transitions, retry policy, input validation. |
+| Conductor | Plan order, cycles, missing inputs, retries, resume, approval pause. |
+| Host API | Real Kestrel on loopback with a fake runtime and temp data. |
+| Runtime contract | Python request/response schema, handler registry, error mapping. |
+| End to end | Start a package run, approve, produce an artifact, export. |
+| UI | Build, typecheck, one Playwright smoke path. |
+| Security | Host/Origin, non-loopback refusal, CSRF, scopes, pairing expiry, path escape. |
+
+### 13.2 CI checks
+
+Keep the required checks:
+
+- `Python tests`
+- `OpenAPI drift`
+- `C# client`
+
+Add:
+
+- `App API contract`: build the host, compare the full OpenAPI schema (paths,
+  types, required fields and nullability) or generate it from the DTOs, then run
+  the host API tests.
+- `UI build`: `npm ci`, typecheck and `vite build`.
+- `UI contract`: regenerate TypeScript types and fail on a diff.
+- `Workflow runtime contract`: Python OpenAPI includes the step endpoint and
+  the C# client compiles against it.
+
+A red optional check is still a regression. The branch workflow stays as
+documented.
+
+## 14. Implementation plan
+
+Each slice is one issue and one pull request. The order matters.
+
+| Phase | Issue | Depends on | Done when |
+|---|---|---|---|
+| 0 | Workflow foundation and workflow API | None | Current branch. |
+| 1 | Extract host composition and review DTOs | 0 | CLI behavior is unchanged and the review API has a contract. |
+| 2 | Workflow I/O v2, run store and run API | 1 | The example package starts a run with a typed brief, reaches `succeeded` with fake steps and survives a restart. |
+| 3 | Python workflow step runtime | 2 | A real package run produces an artifact and waits for approval. |
+| 4 | React and Capacitor UI with host hosting | 3 | A browser can run and review a project end to end. |
+| 5 | Network security mode | 4 | A paired tablet runs and reviews over LAN; non-loopback is refused otherwise. |
+| 6 | Migrate the ShortDrama production path | 3, 4 | The CLI and the UI use the same run for that path. |
+| 7 | Media, batch and export runs | 6 | A full episode can be produced from a package. |
+| 8 | Runtime packaging and diagnostics | 7 | A clean machine can install and run without Python or .NET preinstalled. |
+
+### Decision points
+
+These are decided here. A later change needs a new decision record.
+
+| Id | Decision | Why |
+|---|---|---|
+| D1 | One host executable, no separate API project. | The host and CLI share one composition root and one data directory. A split adds deployment cost with no v1 benefit. |
+| D2 | `LocalOwner` has no login; `Network` requires login and TLS. | A local process is already outside the boundary. Network peers are not. |
+| D3 | Desktop uses a browser. Capacitor is for mobile and tablet. | It avoids a cross-origin desktop shell and keeps the local UI simple. |
+| D4 | Runs live in the project database. | A project directory stays portable. Backup and restore are simple. |
+| D5 | Step calls are synchronous HTTP with a workspace directory. | It matches the current local sidecar. Streaming and remote workers can come later. |
+| D6 | Python owns provider selection and provider keys. | The package stays portable and the host never stores a key. |
+| D7 | React, Vite and Capacitor for the UI. | One codebase, static build, strong generated-client support. |
+| D8 | The app OpenAPI document is checked in and governs the TypeScript client. | It matches the existing Python OpenAPI and Kiota practice. |
+| D9 | Schema v2 adds workflow inputs and outputs. | A run needs named, validated inputs. Step-targeted maps would leak step ids into the API. |
+| D10 | Approval is a step type. | Human review is part of the process, not a special case in the scheduler. |
+| D11 | The run pins the package content hash. | A package edit cannot change a run that already started. |
+| D12 | No multi-user, cloud or plugin marketplace in v1. | They change the trust model and the data model. |
+| D13 | The Capacitor shell loads the host-served UI; browser and mobile are one-origin. | It follows issue #403's one-origin rule and needs no CORS. The shell bundles only a connect screen. |
+| D14 | The mobile shell pins the host leaf certificate in a native TLS delegate; there is no user CA install. | A WebView does not expose certificate pinning to web code. The QR carries the fingerprint, and rotation forces a new pairing. |
+
+### Alternatives considered
+
+| Alternative | Why it is not the target |
+|---|---|
+| Separate ASP.NET API project. | More deployment pieces for one owner. Revisit for a hosted multi-tenant service. |
+| Electron or MAUI shell. | The issue chooses Capacitor. A second UI stack adds cost. |
+| The UI calls Python directly. | It breaks one origin, exposes credentials and splits the trust boundary. |
+| gRPC between host and runtime. | HTTP/JSON already exists and has an OpenAPI contract. |
+| Python owns orchestration. | Python has no project state and must stay replaceable. |
+| A shared SQLite database over LAN. | SQLite is not a network database. One host owns the file. |
+| Event sourcing for all state. | Too much for v1. Artifacts and run events already give an audit trail. |
+| A bundled cross-origin mobile UI. | It needs CORS and Bearer tokens. Loading the host UI keeps one origin. |
+
+## 15. Fit check
+
+This design fits these goals:
+
+- A single owner works on a desktop, with all data local.
+- A tablet or phone reviews and starts runs over the owner's LAN.
+- The same workflow package runs in the CLI and the UI.
+- A provider can change without editing a package.
+- Every run and artifact can be traced.
+- A run can stop and resume without losing completed steps.
+
+This design does not fit these goals:
+
+- A phone or tablet that runs the whole app offline with no desktop host.
+  The .NET host does not run on Android or iOS.
+- Several people editing one project at the same time. There is one owner and
+  one host.
+- Cloud sync or access from outside the LAN without a VPN or proxy.
+- Installing third-party step code from a package. Step handlers are C# and
+  Python code, reviewed with the app.
+- A fully visual workflow editor. The format and API can support one later.
+- Multi-tenant hosting. The data model is one owner per data directory.
+
+The largest fit risk is the mobile topology. If the goal is "the app lives on
+the tablet", this design is wrong. If the goal is "the studio lives on my
+computer and the tablet is a window into it", this design is right.
+
+## 16. Follow-up issues
+
+The phase table in section 14 is the canonical issue list. Each phase is one
+issue and one pull request. Issue numbers are assigned when each issue is
+created. Do not create a second list that can drift from it.
+
+## 17. Verification of this design
+
+This document is complete when a reader can answer these questions without
+reading the code:
+
+- Which process owns which state?
+- How does a run start, pause, fail, resume and finish?
+- How does a package input reach a step?
+- How does a step result become an artifact?
+- How does a tablet reach the host, and what stops an unknown client?
+- How does the UI get its types and its errors?
+- What happens when the host or runtime stops?
+- What is not in v1?
+
+The code review for this document checks those answers against the current
+repository and the issue acceptance criteria.

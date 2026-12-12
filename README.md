@@ -192,6 +192,7 @@ openapi.json            Checked-in inference wire contract
 
 ## Documentation
 
+- [StorivaraOS target architecture](docs/design/storivaraos-architecture.md)
 - [.NET application, CLI and storage](dotnet/README.md)
 - [Python inference service](docs/inference-service.md)
 - [Integration responsibility model](docs/integration-responsibility-model.md)

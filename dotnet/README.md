@@ -89,6 +89,8 @@ dotnet run --project dotnet/src/StoryForge.App -- workflow validate --workflows 
 
 The complete format, validation rules and C# to Python boundary are in
 [`docs/design/declarative-workflows.md`](../docs/design/declarative-workflows.md).
+The target host, API, run, UI and security design is in
+[`docs/design/storivaraos-architecture.md`](../docs/design/storivaraos-architecture.md).
 `workflows/example-story` is the minimal reference package.
 `workflows/short-drama-episode` expresses one short-drama production sequence
 with general step types and package-local models. It is an example, not a

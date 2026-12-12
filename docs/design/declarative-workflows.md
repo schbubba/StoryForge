@@ -458,17 +458,22 @@ in a workflow package.
 
 ## Open decisions
 
+These are implementation follow-ups. The target design is in
+[StorivaraOS architecture](storivaraos-architecture.md).
+
 - The condition expression syntax and its allowed references.
-- Workflow-level run inputs and outputs. V1 declares inputs and outputs on each
-  step only.
+- Workflow-level run inputs and outputs. The target is schema v2 with named
+  `inputs` and `outputs`; v1 declares inputs and outputs on each step only.
 - Configuration values are strings in v1. Typed configuration needs a runtime
   representation.
 - Array item types, nested object schemas and model reference cycles.
 - Step-type and capability version ranges. V1 requires an exact version.
 - Shared packages or dependencies between packages.
 - A standard export/import archive. Copying the directory works in v1.
-- The Python runtime endpoint and the concrete JSON serializer.
-- The C# conductor API or CLI that starts a package run.
+- The Python runtime endpoint and the concrete JSON serializer. The target is
+  `POST /v1/workflow/steps/execute` with a JSON request and a step workspace.
+- The C# conductor API or CLI that starts a package run. The target is
+  `POST /api/runs` and `IWorkflowRunService`.
 - Migration of the complete short-drama workflow into a package.
 
 ## Verification
