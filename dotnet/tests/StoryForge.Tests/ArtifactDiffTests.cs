@@ -1,6 +1,6 @@
 using System.Text.Json;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.Tests;
 

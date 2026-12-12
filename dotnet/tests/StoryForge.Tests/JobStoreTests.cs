@@ -1,5 +1,5 @@
 using StoryForge.App.Storage;
-using StoryForge.Core.Jobs;
+using StoryForge.ShortDrama.Jobs;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

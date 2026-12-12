@@ -1,7 +1,7 @@
 using StoryForge.App.Storage;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Qa;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Qa;
+using StoryForge.ShortDrama.Story;
 
 namespace StoryForge.App;
 

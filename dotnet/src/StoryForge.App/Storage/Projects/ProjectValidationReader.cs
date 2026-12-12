@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
-using StoryForge.Core.Projects;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Projects;
+using StoryForge.ShortDrama.Story;
 
 namespace StoryForge.App.Storage.Projects;
 

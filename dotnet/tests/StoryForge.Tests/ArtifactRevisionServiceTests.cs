@@ -2,9 +2,10 @@ using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
 using StoryForge.App;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Revisions;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Revisions;
 using StoryForge.Tests.TestDoubles;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.Tests;
 

@@ -1,6 +1,6 @@
 using StoryForge.App.Storage.Projects;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Shots;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Shots;
 
 namespace StoryForge.Tests;
 

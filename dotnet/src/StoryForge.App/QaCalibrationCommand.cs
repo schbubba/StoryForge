@@ -1,8 +1,9 @@
 using System.Globalization;
 using StoryForge.App.Storage;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Qa;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Qa;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App;
 

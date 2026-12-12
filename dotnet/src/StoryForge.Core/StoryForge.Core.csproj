@@ -4,9 +4,4 @@
     <RootNamespace>StoryForge.Core</RootNamespace>
   </PropertyGroup>
 
-  <ItemGroup>
-    <!-- Normalised inference records only: the service's wire contract, not HTTP. -->
-    <ProjectReference Include="..\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
-  </ItemGroup>
-
 </Project>

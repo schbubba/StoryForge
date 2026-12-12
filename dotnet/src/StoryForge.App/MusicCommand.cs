@@ -3,8 +3,9 @@ using InferencePlatform.Contracts;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Music;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Music;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App;
 

@@ -3,10 +3,11 @@ using StoryForge.App;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Projects;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Projects;
 using StoryForge.Tests.TestDoubles;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.Tests;
 

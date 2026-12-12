@@ -1,7 +1,7 @@
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Jobs;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Jobs;
 
 namespace StoryForge.App;
 

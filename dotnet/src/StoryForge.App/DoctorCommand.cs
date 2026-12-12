@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.App;
 

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>StoryForge.ShortDrama</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StoryForge.Core\StoryForge.Core.csproj" />
+    <ProjectReference Include="..\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

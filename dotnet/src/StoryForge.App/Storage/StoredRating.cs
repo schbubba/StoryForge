@@ -1,4 +1,4 @@
-using StoryForge.Core.Drafts;
+using StoryForge.ShortDrama.Drafts;
 
 namespace StoryForge.App.Storage;
 

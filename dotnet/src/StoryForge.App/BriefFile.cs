@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.App;
 

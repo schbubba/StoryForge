@@ -1,5 +1,6 @@
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Timeline;
+using StoryForge.ShortDrama.Timeline;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage.Projects;
 

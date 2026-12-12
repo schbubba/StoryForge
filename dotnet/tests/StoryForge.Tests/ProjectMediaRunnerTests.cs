@@ -4,9 +4,10 @@ using InferencePlatform.Contracts.Models;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Projects;
-using StoryForge.Core.Story;
+using StoryForge.ShortDrama.Projects;
+using StoryForge.ShortDrama.Story;
 using StoryForge.Tests.TestDoubles;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.Tests;
 

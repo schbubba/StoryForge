@@ -19,7 +19,7 @@ public sealed record ArtifactNode
     /// <summary>Artifact family and version this node holds.</summary>
     public required ArtifactRef Ref { get; init; }
 
-    /// <summary>One of the <see cref="ArtifactTypes"/> values.</summary>
+    /// <summary>An artifact type name, validated by <see cref="ArtifactTypeName"/>.</summary>
     public required string ArtifactType { get; init; }
 
     /// <summary>Episode scope, or <see langword="null"/> for a project-level artifact.</summary>
@@ -57,7 +57,7 @@ public sealed record ArtifactNode
         {
             ProjectId = project,
             Ref = reference,
-            ArtifactType = ArtifactTypes.Validate(artifactType),
+            ArtifactType = ArtifactTypeName.Validate(artifactType),
             EpisodeId = SlugId.Optional(episodeId, nameof(episodeId), "Episode id"),
             Status = ArtifactStatus.Validate(status),
             RecordId = ValidateRecordId(recordId),
@@ -67,7 +67,7 @@ public sealed record ArtifactNode
     }
 
     /// <summary>Validates a reference that may have come from a default value.</summary>
-    internal static ArtifactRef RequireRef(ArtifactRef artifactRef, string parameter)
+    public static ArtifactRef RequireRef(ArtifactRef artifactRef, string parameter)
     {
         if (artifactRef.ArtifactId is null)
         {

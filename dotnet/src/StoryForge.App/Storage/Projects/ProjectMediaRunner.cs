@@ -1,6 +1,7 @@
 using InferencePlatform.Contracts;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Artifacts;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage.Projects;
 

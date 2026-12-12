@@ -77,7 +77,9 @@ weights and real GPU runs, so both contracts have only deterministic fake engine
 
 ```text
 StoryForge.App (CLI / console host)
-    ├── StoryForge.Core          briefs, prompts, drafting, lint, QA, revisions
+    ├── StoryForge.ShortDrama    episodes, story bible, drafting, QA, media, timelines
+    │       └── StoryForge.Core  artifact graph, diff and shared text validation
+    ├── StoryForge.Core          reusable platform primitives
     ├── InferencePlatform.Client transport, SSE, typed contracts, DI
     │       └── HTTP / SSE ──> Python inference service (FastAPI)
     │                              ├── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio, llama.cpp)
@@ -86,7 +88,8 @@ StoryForge.App (CLI / console host)
 ```
 
 - `StoryForge.App` owns the command line, file layout and composition.
-- `StoryForge.Core` owns story rules and does not depend on an engine.
+- `StoryForge.ShortDrama` owns short-drama rules and depends on `StoryForge.Core`.
+- `StoryForge.Core` owns reusable platform primitives and does not depend on the domain or an engine.
 - `InferencePlatform.Contracts` is the provider-neutral interface; the generated Kiota
   client stays behind `InferencePlatform.Client`.
 - The Python service owns provider communication, inference execution and media

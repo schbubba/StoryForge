@@ -2,8 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using InferencePlatform.Contracts.Models;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.App.Storage;
 

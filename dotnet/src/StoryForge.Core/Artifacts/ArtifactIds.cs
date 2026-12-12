@@ -1,9 +1,9 @@
 namespace StoryForge.Core.Artifacts;
 
 /// <summary>Validation shared by artifact identifiers and brief family ids.</summary>
-internal static class ArtifactIds
+public static class ArtifactIds
 {
-    internal const int MaxLength = 200;
+    public const int MaxLength = 200;
 
     /// <summary>Validates and trims an artifact id or family id.</summary>
     /// <remarks>
@@ -12,7 +12,7 @@ internal static class ArtifactIds
     /// contain whitespace, control characters, path separators or the <c>@</c>
     /// used by <see cref="ArtifactRef.ToString"/>.
     /// </remarks>
-    internal static string Validate(string? id, string parameter)
+    public static string Validate(string? id, string parameter)
     {
         if (string.IsNullOrWhiteSpace(id))
         {

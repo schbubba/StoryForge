@@ -1,7 +1,7 @@
 using InferencePlatform.Contracts.Models;
 using StoryForge.App;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Jobs;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Jobs;
 
 namespace StoryForge.Tests;
 

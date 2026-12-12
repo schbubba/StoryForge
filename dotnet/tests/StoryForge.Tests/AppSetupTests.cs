@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using StoryForge.App;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.Tests;
 

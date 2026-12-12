@@ -1,6 +1,6 @@
 using InferencePlatform.Contracts;
 using Microsoft.Extensions.Configuration;
-using StoryForge.Core.Episodes;
+using StoryForge.ShortDrama.Episodes;
 
 namespace StoryForge.App;
 

@@ -8,12 +8,12 @@ namespace StoryForge.Core.Common;
 /// match 'apart' and a location named 'Home' does not match 'homework'. Word
 /// characters are letters and digits.
 /// </remarks>
-internal static class TermMatch
+public static class TermMatch
 {
     private const RegexOptions Options =
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    internal static bool Contains(string text, string term)
+    public static bool Contains(string text, string term)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(term);
@@ -21,7 +21,7 @@ internal static class TermMatch
         return term.Length != 0 && Regex.IsMatch(text, Pattern(term), Options);
     }
 
-    internal static int Count(string text, string term)
+    public static int Count(string text, string term)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(term);
@@ -29,7 +29,7 @@ internal static class TermMatch
         return term.Length == 0 ? 0 : Regex.Matches(text, Pattern(term), Options).Count;
     }
 
-    internal static int Index(string text, string term)
+    public static int Index(string text, string term)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(term);

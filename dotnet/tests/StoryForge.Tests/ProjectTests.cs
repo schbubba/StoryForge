@@ -1,4 +1,4 @@
-using StoryForge.Core.Projects;
+using StoryForge.ShortDrama.Projects;
 using StoryForge.Tests.TestDoubles;
 
 namespace StoryForge.Tests;

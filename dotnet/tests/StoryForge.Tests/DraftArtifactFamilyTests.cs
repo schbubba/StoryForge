@@ -1,5 +1,6 @@
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Drafts;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Artifacts;
 
 namespace StoryForge.Tests;
 

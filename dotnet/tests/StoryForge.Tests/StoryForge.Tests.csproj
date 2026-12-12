@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\StoryForge.Core\StoryForge.Core.csproj" />
+    <ProjectReference Include="..\..\src\StoryForge.ShortDrama\StoryForge.ShortDrama.csproj" />
     <ProjectReference Include="..\..\src\StoryForge.App\StoryForge.App.csproj" />
     <ProjectReference Include="..\..\src\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
   </ItemGroup>

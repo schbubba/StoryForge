@@ -1,4 +1,4 @@
-using StoryForge.Core.Exports;
+using StoryForge.ShortDrama.Exports;
 
 namespace StoryForge.App;
 

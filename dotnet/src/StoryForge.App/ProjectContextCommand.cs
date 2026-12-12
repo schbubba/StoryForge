@@ -1,7 +1,7 @@
 using System.Globalization;
 using StoryForge.App.Storage.Projects;
-using StoryForge.Core.Context;
-using StoryForge.Core.Projects;
+using StoryForge.ShortDrama.Context;
+using StoryForge.ShortDrama.Projects;
 
 namespace StoryForge.App;
 

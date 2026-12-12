@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Revisions;
+using StoryForge.ShortDrama.Revisions;
 
 namespace StoryForge.App.Storage;
 

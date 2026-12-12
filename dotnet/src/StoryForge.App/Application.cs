@@ -10,17 +10,17 @@ using Microsoft.Extensions.Logging;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.App.Web;
-using StoryForge.Core.Context;
-using StoryForge.Core.Drafts;
-using StoryForge.Core.Episodes;
-using StoryForge.Core.Exports;
-using StoryForge.Core.Jobs;
-using StoryForge.Core.Qa;
-using StoryForge.Core.Revisions;
-using StoryForge.Core.Sfx;
-using StoryForge.Core.Story;
-using StoryForge.Core.Tools;
-using StoryForge.Core.Voice;
+using StoryForge.ShortDrama.Context;
+using StoryForge.ShortDrama.Drafts;
+using StoryForge.ShortDrama.Episodes;
+using StoryForge.ShortDrama.Exports;
+using StoryForge.ShortDrama.Jobs;
+using StoryForge.ShortDrama.Qa;
+using StoryForge.ShortDrama.Revisions;
+using StoryForge.ShortDrama.Sfx;
+using StoryForge.ShortDrama.Story;
+using StoryForge.ShortDrama.Tools;
+using StoryForge.ShortDrama.Voice;
 
 namespace StoryForge.App;
 

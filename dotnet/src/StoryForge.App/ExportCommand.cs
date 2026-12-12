@@ -2,8 +2,8 @@ using StoryForge.App.Exports;
 using StoryForge.App.Storage;
 using StoryForge.App.Storage.Projects;
 using StoryForge.Core.Artifacts;
-using StoryForge.Core.Exports;
-using StoryForge.Core.Projects;
+using StoryForge.ShortDrama.Exports;
+using StoryForge.ShortDrama.Projects;
 
 namespace StoryForge.App;
 

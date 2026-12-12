@@ -1,5 +1,5 @@
 using StoryForge.App;
-using StoryForge.Core.Exports;
+using StoryForge.ShortDrama.Exports;
 
 namespace StoryForge.Tests;
 
