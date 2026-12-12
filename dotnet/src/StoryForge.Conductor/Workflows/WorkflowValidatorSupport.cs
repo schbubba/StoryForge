@@ -13,6 +13,54 @@ internal static class WorkflowValidatorSupport
         diagnostics.Add(new(code, message, file));
     }
 
+    public static void ValidateMetadata(
+        IReadOnlyDictionary<string, string> metadata,
+        string owner,
+        string file,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (metadata.Count > WorkflowPackageConstants.MaxMetadataEntries)
+        {
+            Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.MetadataInvalid,
+                $"{owner} has {metadata.Count} metadata entries; at most "
+                + $"{WorkflowPackageConstants.MaxMetadataEntries} are allowed.",
+                file);
+        }
+
+        foreach (var pair in metadata)
+        {
+            if (!WorkflowContractRules.IsFieldName(pair.Key))
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.MetadataInvalid,
+                    $"{owner} metadata key '{pair.Key}' is not a valid field name.",
+                    file);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(pair.Value))
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.MetadataInvalid,
+                    $"{owner} metadata '{pair.Key}' must not be empty.",
+                    file);
+            }
+            else if (pair.Value.Length > WorkflowPackageConstants.MaxMetadataValueLength)
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.MetadataInvalid,
+                    $"{owner} metadata '{pair.Key}' must be at most "
+                    + $"{WorkflowPackageConstants.MaxMetadataValueLength} characters.",
+                    file);
+            }
+        }
+    }
+
     public static void ValidateText(
         List<WorkflowDiagnostic> diagnostics,
         string code,

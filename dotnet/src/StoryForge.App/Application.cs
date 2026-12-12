@@ -81,6 +81,7 @@ public static class Application
         + "      [--ai] [--provider <id>] [--model <id>]\n"
         + "  StoryForge.App workflow list [--workflows <dir>]\n"
         + "  StoryForge.App workflow validate [--workflows <dir>]\n"
+        + "  StoryForge.App workflow types\n"
         + "  StoryForge.App tool list\n"
         + "  StoryForge.App tool run --project <slug> --artifact <artifact-id> --version <n>\n"
         + "      [--tool <id>] [--projects <dir>]\n"
@@ -1140,8 +1141,9 @@ public static class Application
             }
 
             await output.WriteLineAsync(
-                    "Use 'workflow list [--workflows <dir>]' or "
-                    + "'workflow validate [--workflows <dir>]'.")
+                    "Use 'workflow types' to list contracts, or "
+                    + "'workflow list [--workflows <dir>]' and "
+                    + "'workflow validate [--workflows <dir>]' for packages.")
                 .ConfigureAwait(false);
             return 0;
         }

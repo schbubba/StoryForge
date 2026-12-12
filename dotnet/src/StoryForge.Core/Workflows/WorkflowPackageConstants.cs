@@ -23,4 +23,10 @@ public static class WorkflowPackageConstants
 
     /// <summary>Longest accepted description.</summary>
     public const int MaxDescriptionLength = 2000;
+
+    /// <summary>Most metadata entries one workflow or step may carry.</summary>
+    public const int MaxMetadataEntries = 32;
+
+    /// <summary>Longest accepted metadata value.</summary>
+    public const int MaxMetadataValueLength = 200;
 }

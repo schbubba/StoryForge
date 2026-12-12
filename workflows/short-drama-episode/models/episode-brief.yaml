@@ -1,0 +1,65 @@
+schema: storyforge.data-model/v1
+id: episode-brief
+name: Episode brief
+version: 1.0.0
+kind: object
+description: The request for one short-drama episode.
+fields:
+  - name: title
+    type: string
+    required: true
+    description: Episode title.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: premise
+    type: string
+    required: true
+    description: The story seed.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: tone
+    type: string
+    required: false
+    description: Tone and register guidance.
+    constraints:
+      max-length: 500
+  - name: lengthMinutes
+    type: integer
+    required: false
+    description: Requested episode length in minutes.
+    constraints:
+      minimum: 1
+      maximum: 1440
+  - name: constraints
+    type: array
+    required: false
+    description: Prose constraints in author order.
+    constraints:
+      max-items: 50
+  - name: cast
+    type: array
+    required: false
+    description: Cast names in billing order.
+    constraints:
+      max-items: 24
+  - name: bannedTerms
+    type: array
+    required: false
+    description: Words and phrases the draft must not contain.
+    constraints:
+      max-items: 50
+  - name: requiredMentions
+    type: array
+    required: false
+    description: Words and phrases the draft must contain.
+    constraints:
+      max-items: 50
+  - name: maxScenes
+    type: integer
+    required: false
+    description: Most scenes the draft may use.
+    constraints:
+      minimum: 1
+      maximum: 200

@@ -77,6 +77,9 @@ public sealed class ArchitectureBoundaryTests
             "StoryForge.Core",
             typeof(WorkflowStepTypeDefinition).Assembly.GetName().Name);
         Assert.Equal(
+            "StoryForge.Core",
+            typeof(WorkflowCapabilityDefinition).Assembly.GetName().Name);
+        Assert.Equal(
             "StoryForge.Conductor",
             typeof(WorkflowPackage).Assembly.GetName().Name);
     }

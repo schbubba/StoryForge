@@ -3,7 +3,7 @@ using StoryForge.Core.Workflows;
 
 namespace StoryForge.App;
 
-/// <summary>Lists or validates portable workflow packages.</summary>
+/// <summary>Lists supported contracts, or lists or validates portable packages.</summary>
 public sealed class WorkflowCommand
 {
     public async Task<int> ExecuteAsync(
@@ -17,6 +17,27 @@ public sealed class WorkflowCommand
         ArgumentNullException.ThrowIfNull(error);
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (arguments.Action == WorkflowAction.Types)
+        {
+            await output.WriteLineAsync("Step types:").ConfigureAwait(false);
+            foreach (var type in WorkflowStepTypeCatalog.Platform.Definitions)
+            {
+                await output.WriteLineAsync($"  {type.Id}@{type.Version}  {type.Purpose}")
+                    .ConfigureAwait(false);
+            }
+
+            await output.WriteLineAsync().ConfigureAwait(false);
+            await output.WriteLineAsync("Capabilities:").ConfigureAwait(false);
+            foreach (var capability in WorkflowCapabilityCatalog.Platform.Definitions)
+            {
+                await output.WriteLineAsync(
+                        $"  {capability.Id}@{capability.Version}  {capability.Description}")
+                    .ConfigureAwait(false);
+            }
+
+            return 0;
+        }
+
         var discovery = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
             .Discover(arguments.Directory);
 

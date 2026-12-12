@@ -9,4 +9,5 @@ public sealed record WorkflowStepDefinition(
     IReadOnlyDictionary<string, string> Configuration,
     IReadOnlyList<WorkflowStepInput> Inputs,
     IReadOnlyList<WorkflowStepOutput> Outputs,
-    IReadOnlyList<string> DependsOn);
+    IReadOnlyList<string> DependsOn,
+    IReadOnlyDictionary<string, string> Metadata);

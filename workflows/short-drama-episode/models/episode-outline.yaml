@@ -1,0 +1,34 @@
+schema: storyforge.data-model/v1
+id: episode-outline
+name: Episode outline
+version: 1.0.0
+kind: object
+description: An episode outline with ordered acts and scenes.
+fields:
+  - name: title
+    type: string
+    required: true
+    description: Episode title.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: logline
+    type: string
+    required: true
+    description: One-sentence summary of the episode.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: acts
+    type: array
+    required: true
+    description: Ordered acts, each with its ordered scenes.
+    constraints:
+      min-items: 1
+      max-items: 5
+  - name: continuity
+    type: array
+    required: false
+    description: Continuity constraints for the whole episode.
+    constraints:
+      max-items: 50

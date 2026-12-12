@@ -17,6 +17,22 @@ public sealed class WorkflowCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Contains("example-story 1.0.0", output.ToString());
+        Assert.Contains("short-drama-episode 1.0.0", output.ToString());
+        Assert.Equal(string.Empty, error.ToString());
+    }
+
+    [Fact]
+    public async Task Types_lists_step_types_and_capabilities()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await Application.RunAsync(["workflow", "types"], output, error);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("text.generate@1.0.0", output.ToString());
+        Assert.Contains("plan.generate@1.0.0", output.ToString());
+        Assert.Contains("text-generation@1.0.0", output.ToString());
         Assert.Equal(string.Empty, error.ToString());
     }
 

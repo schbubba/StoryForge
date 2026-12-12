@@ -3,11 +3,14 @@ id: example-story
 name: Example story pipeline
 version: 1.0.0
 description: Generates a short draft from a brief and reviews the result.
+metadata:
+  domain: example
+  purpose: Minimal reference package for the workflow format.
 runtime:
   contract: storyforge.workflow-runtime/v1
 requirements:
   capabilities:
-    - text-generation
+    - text-generation@1.0.0
 models:
   - path: models/brief.yaml
   - path: models/character.yaml

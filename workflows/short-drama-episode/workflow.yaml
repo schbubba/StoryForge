@@ -1,0 +1,68 @@
+schema: storyforge.workflow/v1
+id: short-drama-episode
+name: Short-drama episode
+version: 1.0.0
+description: Plans one short-drama episode from a brief and context, drafts it and reviews the draft.
+metadata:
+  domain: short-drama
+  purpose: Draft and review one short-drama episode.
+  classification: example
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+models:
+  - path: models/episode-brief.yaml
+  - path: models/story-context.yaml
+  - path: models/episode-outline.yaml
+  - path: models/episode-draft.yaml
+  - path: models/qa-review.yaml
+steps:
+  - id: outline
+    uses: plan.generate@1.0.0
+    description: Plan the episode outline from the brief and the story context.
+    metadata:
+      role: planning
+    config:
+      instruction: Build an episode outline with one scene per story beat.
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+      - name: context
+        model: models/story-context.yaml
+    outputs:
+      - name: plan
+        model: models/episode-outline.yaml
+  - id: draft
+    uses: text.generate@1.0.0
+    description: Draft the episode from its outline.
+    metadata:
+      role: generation
+    depends-on:
+      - outline
+    config:
+      instruction: Write the episode from the outline and keep the scene order.
+    inputs:
+      - name: request
+        model: models/episode-brief.yaml
+      - name: plan
+        from: outline.plan
+    outputs:
+      - name: text
+        model: models/episode-draft.yaml
+  - id: review
+    uses: text.review@1.0.0
+    description: Review the draft against a short-drama rubric.
+    metadata:
+      role: evaluation
+    depends-on:
+      - draft
+    config:
+      rubric: Check clarity, character voice, continuity and pacing.
+    inputs:
+      - name: text
+        from: draft.text
+    outputs:
+      - name: result
+        model: models/qa-review.yaml

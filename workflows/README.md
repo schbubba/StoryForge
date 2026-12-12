@@ -12,5 +12,7 @@ The package format, supported step types, validation rules and the C# to Python
 boundary are documented in
 [`docs/design/declarative-workflows.md`](../docs/design/declarative-workflows.md).
 
-`example-story` is the minimal reference package. The existing short-drama
-workflow is not migrated yet; that work follows this foundation.
+`example-story` is the minimal reference package. `short-drama-episode`
+expresses one existing short-drama production sequence with general platform
+step types and package-local data models. It is an example, not a migration of
+the complete short-drama implementation.
