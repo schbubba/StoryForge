@@ -182,6 +182,26 @@ public static class WorkflowStepTypes
                 new("render-ffmpeg", "ffmpeg must be on PATH.")
             ]),
         new(
+            "export.package",
+            "1.0.0",
+            "Package a rendered episode and its manifest.",
+            "The runtime copies the rendered MP4 into the artifact store and writes one JSON manifest with the hashes and source ids.",
+            [
+                new("video", WorkflowDataKind.Binary, true, "Rendered video artifact.")
+            ],
+            [
+                new("video", WorkflowDataKind.Binary, true, "Exported video artifact."),
+                new("manifest", WorkflowDataKind.Binary, true, "Export manifest JSON artifact.")
+            ],
+            [
+                new("fileName", WorkflowFieldType.String, false, "Optional export file name.")
+            ],
+            new("python", ["media-render"]),
+            [
+                new("export-video", "The rendered video artifact must exist."),
+                new("export-manifest", "The manifest must list the exported video.")
+            ]),
+        new(
             "human.approval",
             "1.0.0",
             "Pause a run for a person to approve or reject.",

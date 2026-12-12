@@ -167,6 +167,8 @@ openapi.json            Checked-in inference wire contract
 - [StorivaraOS target architecture](docs/design/storivaraos-architecture.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [.NET application and CLI](dotnet/README.md)
+- [Install, upgrade and roll back](docs/install-and-upgrade.md)
+- [Network security mode](docs/security-network-mode.md)
 - [Python inference service](docs/inference-service.md)
 - [Integration responsibility model](docs/integration-responsibility-model.md)
 - [Provider acceptance requirements](docs/provider-acceptance-requirements.md)

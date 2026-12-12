@@ -39,7 +39,9 @@ public sealed class WorkflowCommandRunTests
         var runtime = new FakeStepRuntime();
         try
         {
-            var command = new WorkflowCommand(Service(directory, runtime));
+            var service = Service(directory, runtime);
+            var command = new WorkflowCommand(service);
+            using var standardOutput = new StringWriter();
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Run,
@@ -49,7 +51,7 @@ public sealed class WorkflowCommandRunTests
                     InputsPath: inputs,
                     OutPath: output,
                     DataDirectory: Path.Combine(directory, "data")),
-                new StringWriter(),
+                standardOutput,
                 new StringWriter());
 
             Assert.Equal(0, exit);
@@ -66,6 +68,38 @@ public sealed class WorkflowCommandRunTests
             var record = await File.ReadAllTextAsync(Path.Combine(output, "run.json"));
             Assert.Contains("\"status\": \"succeeded\"", record);
             Assert.Contains("\"requestId\": \"req-test\"", record);
+
+            var runId = standardOutput.ToString()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .First(line => line.StartsWith("run=", StringComparison.Ordinal))[4..]
+                .Trim();
+            var artifacts = service.Store.ListArtifacts(runId);
+            Assert.Equal(3, artifacts.Count);
+            foreach (var artifact in artifacts)
+            {
+                var artifactPath = Path.Combine(
+                    Path.GetDirectoryName(service.Store.DatabasePath)!,
+                    artifact.RelativePath);
+                Assert.True(File.Exists(artifactPath), artifactPath);
+                var hash = Convert.ToHexString(
+                        System.Security.Cryptography.SHA256.HashData(
+                            await File.ReadAllBytesAsync(artifactPath)))
+                    .ToLowerInvariant();
+                Assert.Equal(artifact.ArtifactId, hash);
+                Assert.StartsWith("step:", artifact.Source, StringComparison.Ordinal);
+            }
+
+            using var listing = new StringWriter();
+            var listExit = await new WorkflowCommand(service).ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Artifacts,
+                    RunId: runId,
+                    DataDirectory: Path.Combine(directory, "data")),
+                listing,
+                new StringWriter());
+            Assert.Equal(0, listExit);
+            Assert.Contains("artifact=", listing.ToString(), StringComparison.Ordinal);
+            Assert.Contains("source=step:", listing.ToString(), StringComparison.Ordinal);
         }
         finally
         {
@@ -107,6 +141,89 @@ public sealed class WorkflowCommandRunTests
         }
     }
 
+    [Fact]
+    public async Task Batch_continues_after_one_episode_fails()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "episodes.json");
+        var output = Path.Combine(directory, "out");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "episodes": [
+                {
+                  "brief": {
+                    "title": "Good Episode",
+                    "premise": "A quiet night.",
+                    "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                    "constraints": ["No supernatural explanation."],
+                    "maxScenes": 1
+                  },
+                  "context": {
+                    "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                    "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                    "canon": [],
+                    "priorEvents": [],
+                    "summary": "Mara is alone."
+                  }
+                },
+                {
+                  "brief": {
+                    "title": "Fail Episode",
+                    "premise": "This one fails.",
+                    "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                    "constraints": ["No supernatural explanation."],
+                    "maxScenes": 1
+                  },
+                  "context": {
+                    "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                    "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                    "canon": [],
+                    "priorEvents": [],
+                    "summary": "Mara is alone."
+                  }
+                }
+              ]
+            }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var service = Service(directory, runtime);
+            using var standardOutput = new StringWriter();
+            using var standardError = new StringWriter();
+            var exit = await new WorkflowCommand(service).ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    PackageId: "short-drama-episode",
+                    PackageVersion: "1.0.0",
+                    InputsPath: inputs,
+                    OutPath: output,
+                    DataDirectory: Path.Combine(directory, "data")),
+                standardOutput,
+                standardError);
+
+            Assert.Equal(4, exit);
+            Assert.Equal(4, runtime.Requests.Count);
+            Assert.Contains("episode=1", standardOutput.ToString(), StringComparison.Ordinal);
+            Assert.Contains("episode=2", standardOutput.ToString(), StringComparison.Ordinal);
+            var batchPath = Path.Combine(output, "batch.json");
+            var batch = await File.ReadAllTextAsync(batchPath);
+            Assert.Contains("\"status\": \"succeeded\"", batch, StringComparison.Ordinal);
+            Assert.Contains("\"status\": \"failed\"", batch, StringComparison.Ordinal);
+            Assert.Contains("\"failed\": 1", batch, StringComparison.Ordinal);
+            var failedRun = service.Store.ListRuns().Single(run => run.Status == "failed");
+            Assert.Empty(service.Store.ListArtifacts(failedRun.RunId));
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
     private static WorkflowRunService Service(string directory, IWorkflowStepRuntime runtime) =>
         new(
             new WorkflowRunStore(Path.Combine(directory, "data", "runs.db")),
@@ -124,6 +241,14 @@ public sealed class WorkflowCommandRunTests
             Requests.Add(request);
             if (request.TypeId == "plan.generate")
             {
+                if (request.Inputs["request"]?["title"]?.GetValue<string>() == "Fail Episode")
+                {
+                    return Task.FromResult(new WorkflowStepResponse(
+                        "failed",
+                        new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
+                        ["The plan failed."]));
+                }
+
                 return Task.FromResult(new WorkflowStepResponse(
                     "succeeded",
                     new Dictionary<string, JsonNode?>(StringComparer.Ordinal)

@@ -45,6 +45,18 @@ internal static class WorkflowRunEndpoints
                     : Results.Ok(run);
             });
 
+        app.MapGet(
+            "/api/runs/{runId}/artifacts",
+            (string runId) =>
+            {
+                var artifacts = runs.Artifacts(runId);
+                return artifacts is null
+                    ? Results.NotFound(new WorkflowErrorResponseDto(
+                        $"Run '{runId}' was not found.",
+                        []))
+                    : Results.Ok(artifacts);
+            });
+
         app.MapPost(
             "/api/runs/{runId}/cancel",
             (string runId) =>

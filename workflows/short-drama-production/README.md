@@ -19,6 +19,8 @@ verified.
 11. `music` and `effects` make those audio assets.
 12. `timeline` places the clips on a 24 fps timeline.
 13. `render` writes one MP4.
+14. `export` copies the MP4 into a stable artifact and writes a JSON manifest
+    with the hashes and source ids.
 
 ## What it needs
 

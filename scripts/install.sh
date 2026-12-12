@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Install, upgrade or roll back a StorivaraOS package.
+#
+# Usage:
+#   install.sh --package <dir-or-tar.gz> [--root <dir>] [--rollback] [--no-start]
+#
+# Default root: ${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos
+# User data stays in <root>/data and is never inside a version folder.
+set -euo pipefail
+
+default_root="${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos"
+root="$default_root"
+package=""
+rollback=0
+start=1
+
+usage() {
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+fail() {
+  echo "install: $*" >&2
+  exit 2
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --package)
+      [ $# -ge 2 ] || fail "--package needs a value."
+      package="$2"
+      shift 2
+      ;;
+    --root)
+      [ $# -ge 2 ] || fail "--root needs a value."
+      root="$2"
+      shift 2
+      ;;
+    --rollback)
+      rollback=1
+      shift
+      ;;
+    --no-start)
+      start=0
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      fail "unknown option '$1'."
+      ;;
+  esac
+done
+
+mkdir -p "$root" "$root/versions" "$root/data" "$root/logs"
+history="$root/history"
+current="$root/current"
+
+start_host() {
+  local target="$root/current"
+  local exe="$target/app/StoryForge.App"
+  [ -x "$exe" ] || fail "the package has no app/StoryForge.App executable."
+  nohup "$exe" web \
+    --data "$root/data" \
+    --ui "$target/ui" \
+    --workflows "$target/workflows" \
+    --host 127.0.0.1 \
+    --port 5180 \
+    >"$root/logs/host.log" 2>&1 &
+  echo $! >"$root/host.pid"
+  echo "host: http://127.0.0.1:5180 (log: $root/logs/host.log)"
+  if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open http://127.0.0.1:5180 >/dev/null 2>&1 || true
+  elif command -v open >/dev/null 2>&1; then
+    open http://127.0.0.1:5180 >/dev/null 2>&1 || true
+  fi
+}
+
+validate_version() {
+  case "$1" in
+    "" | .* | *..* | *[!A-Za-z0-9._-]*)
+      fail "invalid version '$1'. Use letters, digits, dot, dash or underscore."
+      ;;
+  esac
+  case "${1:0:1}" in
+    [A-Za-z0-9]) ;;
+    *) fail "invalid version '$1'. It must start with a letter or digit." ;;
+  esac
+  [ ${#1} -le 64 ] || fail "version '$1' is too long."
+}
+
+switch_to() {
+  local version="$1"
+  local record="${2:-yes}"
+  [ -d "$root/versions/$version" ] || fail "version '$version' is not installed."
+
+  if [ -L "$current" ]; then
+    rm -f "$current"
+  elif [ -e "$current" ]; then
+    fail "'$current' exists and is not a symlink. Remove it and run again."
+  fi
+
+  ln -s "$root/versions/$version" "$current"
+  [ -L "$current" ] ||
+    fail "cannot create the symlink '$current'. On Windows use install.ps1."
+  if [ "$record" = "yes" ]; then
+    printf '%s\n' "$version" >>"$history"
+  fi
+  echo "current: $version"
+}
+
+if [ "$rollback" -eq 1 ]; then
+  [ -f "$history" ] || fail "there is no install history to roll back."
+  mapfile -t versions <"$history"
+  [ "${#versions[@]}" -ge 2 ] || fail "there is only one installed version."
+  current_version=""
+  if [ -L "$current" ]; then
+    current_version="$(basename "$(readlink "$current")")"
+  fi
+  index=$((${#versions[@]} - 1))
+  if [ -n "$current_version" ]; then
+    for i in "${!versions[@]}"; do
+      if [ "${versions[$i]}" = "$current_version" ]; then
+        index=$i
+      fi
+    done
+  fi
+  [ "$index" -gt 0 ] || fail "there is no previous version to roll back to."
+  switch_to "${versions[$((index - 1))]}" no
+  if [ "$start" -eq 1 ]; then
+    start_host
+  fi
+  exit 0
+fi
+
+[ -n "$package" ] || fail "--package is required (a package folder or .tar.gz)."
+
+tmp=""
+cleanup() {
+  if [ -n "$tmp" ] && [ -d "$tmp" ]; then
+    rm -rf "$tmp"
+  fi
+}
+trap cleanup EXIT
+
+if [ -d "$package" ]; then
+  source_dir="$package"
+else
+  [ -f "$package" ] || fail "package '$package' was not found."
+  tmp="$(mktemp -d)"
+  case "$package" in
+    *.tar.gz | *.tgz)
+      tar -xzf "$package" -C "$tmp"
+      ;;
+    *.zip)
+      command -v unzip >/dev/null 2>&1 || fail "unzip is needed for a .zip package."
+      unzip -q "$package" -d "$tmp"
+      ;;
+    *)
+      fail "package must be a folder, .tar.gz or .zip."
+      ;;
+  esac
+  source_dir="$tmp"
+fi
+
+[ -f "$source_dir/VERSION" ] || fail "the package has no VERSION file."
+version="$(tr -d '[:space:]' <"$source_dir/VERSION")"
+[ -n "$version" ] || fail "the package VERSION file is empty."
+validate_version "$version"
+
+destination="$root/versions/$version"
+if [ -d "$destination" ]; then
+  fail "version '$version' is already installed. Use --rollback to switch."
+fi
+
+mkdir -p "$destination"
+cp -R "$source_dir/." "$destination/"
+switch_to "$version"
+
+if [ "$start" -eq 1 ]; then
+  start_host
+fi

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import shutil
 from datetime import UTC, datetime
 
@@ -129,6 +130,7 @@ def test_every_declared_step_type_has_a_handler():
         "media.generate@1.0.0",
         "timeline.build@1.0.0",
         "timeline.render@1.0.0",
+        "export.package@1.0.0",
         "human.approval@1.0.0",
     }
 
@@ -516,3 +518,77 @@ def test_an_empty_text_result_reports_the_provider(tmp_path):
     assert result.status == "failed"
     assert "empty text" in result.diagnostics[0]
     assert result.provider == "fake"
+
+
+def _video_ref(artifact) -> dict[str, object]:
+    return {
+        "artifactId": artifact.artifact_id,
+        "sha256": artifact.sha256,
+        "mediaType": artifact.media_type,
+        "path": artifact.path,
+        "byteLength": artifact.byte_length,
+    }
+
+
+def test_export_writes_the_video_and_manifest(tmp_path):
+    store = WorkflowArtifactStore(tmp_path)
+    source = store.put_bytes(b"fake-mp4-bytes", "video/mp4")
+    service = WorkflowStepService(
+        inference=FakeInference(_response()),
+        media=FakeMedia(),
+        artifacts=store,
+    )
+    result = _run(
+        service,
+        _request(
+            "export.package",
+            inputs={"video": _video_ref(source)},
+            output_name="export",
+            configuration={"fileName": "episode-01.mp4"},
+        ),
+    )
+
+    assert result.status == "succeeded", result.diagnostics
+    exported = result.outputs["video"]
+    manifest_ref = result.outputs["manifest"]
+    assert exported["mediaType"] == "video/mp4"
+    assert exported["sha256"] == source.sha256
+    assert (tmp_path / exported["path"]).read_bytes() == b"fake-mp4-bytes"
+    assert manifest_ref["mediaType"] == "application/json"
+
+    manifest = json.loads((tmp_path / manifest_ref["path"]).read_text(encoding="utf-8"))
+    assert manifest["schemaVersion"] == 1
+    assert manifest["runId"] == "run_1"
+    assert manifest["workflowId"] == "test"
+    assert manifest["stepId"] == "step"
+    assert manifest["sourceArtifactId"] == source.artifact_id
+    assert manifest["video"]["sha256"] == source.sha256
+    assert manifest["video"]["byteLength"] == len(b"fake-mp4-bytes")
+    assert manifest["fileName"] == "episode-01.mp4"
+
+
+def test_export_needs_a_video_reference(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request("export.package", inputs={}, output_name="export"),
+    )
+
+    assert result.status == "failed"
+    assert "video artifact" in result.diagnostics[0]
+
+
+def test_export_fails_when_the_artifact_is_missing(tmp_path):
+    video = {
+        "artifactId": "a" * 64,
+        "sha256": "b" * 64,
+        "mediaType": "video/mp4",
+        "path": "missing.mp4",
+        "byteLength": 1,
+    }
+    result = _run(
+        _service(tmp_path),
+        _request("export.package", inputs={"video": video}, output_name="export"),
+    )
+
+    assert result.status == "failed"
+    assert "cannot be read" in result.diagnostics[0]

@@ -63,10 +63,15 @@ public sealed class WorkflowCommand
                 .ConfigureAwait(false);
         }
 
-        if (arguments.Action == WorkflowAction.Season)
+        if (arguments.Action is WorkflowAction.Season or WorkflowAction.Batch)
         {
-            return await SeasonAsync(arguments, output, error, cancellationToken)
+            return await BatchAsync(arguments, output, error, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        if (arguments.Action == WorkflowAction.Artifacts)
+        {
+            return await ArtifactsAsync(arguments, output, error).ConfigureAwait(false);
         }
 
         if (arguments.Action is WorkflowAction.Runs or WorkflowAction.Approve or WorkflowAction.Cancel)
@@ -158,7 +163,46 @@ public sealed class WorkflowCommand
             .ConfigureAwait(false);
     }
 
-    private async Task<int> SeasonAsync(
+    private async Task<int> ArtifactsAsync(
+        WorkflowCommandArguments arguments,
+        TextWriter output,
+        TextWriter error)
+    {
+        if (_runs is null)
+        {
+            await error.WriteLineAsync("Workflow artifacts needs a run service.").ConfigureAwait(false);
+            return 3;
+        }
+
+        var run = _runs.Store.GetRun(arguments.RunId!);
+        if (run is null)
+        {
+            await error.WriteLineAsync($"Run '{arguments.RunId}' was not found.")
+                .ConfigureAwait(false);
+            return 3;
+        }
+
+        var artifacts = _runs.Store.ListArtifacts(run.RunId);
+        if (artifacts.Count == 0)
+        {
+            await output.WriteLineAsync($"run={run.RunId} artifacts=none").ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var artifact in artifacts)
+        {
+            await output.WriteLineAsync(
+                    $"{artifact.StepId} attempt={artifact.Attempt} "
+                    + $"artifact={artifact.ArtifactId} media={artifact.MediaType} "
+                    + $"bytes={artifact.ByteLength} path={artifact.RelativePath} "
+                    + $"source={artifact.Source}")
+                .ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> BatchAsync(
         WorkflowCommandArguments arguments,
         TextWriter output,
         TextWriter error,
@@ -166,7 +210,7 @@ public sealed class WorkflowCommand
     {
         if (_runs is null)
         {
-            await error.WriteLineAsync("Workflow season needs a run service.").ConfigureAwait(false);
+            await error.WriteLineAsync("Workflow batch needs a run service.").ConfigureAwait(false);
             return 3;
         }
 
@@ -196,8 +240,9 @@ public sealed class WorkflowCommand
         }
 
         var limit = arguments.Episodes ?? episodes.Count;
+        var selected = episodes.Take(limit).ToArray();
         var runIds = new List<string>();
-        foreach (var episode in episodes.Take(limit))
+        foreach (var episode in selected)
         {
             if (episode is not JsonObject episodeObject
                 || episodeObject["brief"] is null
@@ -223,30 +268,89 @@ public sealed class WorkflowCommand
         }
 
         var failed = 0;
-        foreach (var runId in runIds)
+        var results = new List<BatchEpisodeResult>();
+        for (var index = 0; index < runIds.Count; index++)
         {
+            var runId = runIds[index];
+            int code;
             try
             {
                 await _runs.ExecuteAsync(runId, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
+                results.Add(Result(index, runId));
+                await WriteBatchReportAsync(arguments, package, results, failed, output)
+                    .ConfigureAwait(false);
                 return 130;
             }
 
             var reportArguments = string.IsNullOrWhiteSpace(arguments.OutPath)
                 ? arguments
                 : arguments with { OutPath = Path.Combine(arguments.OutPath, runId) };
-            var code = await ReportAsync(runId, reportArguments, output, error, cancellationToken)
+            code = await ReportAsync(runId, reportArguments, output, error, cancellationToken)
                 .ConfigureAwait(false);
-            if (code is 4 or 130)
+            var result = Result(index, runId);
+            results.Add(result);
+            if (code != 0)
             {
                 failed++;
             }
+
+            await output.WriteLineAsync(
+                    $"episode={index + 1} run={runId} status={result.Status}")
+                .ConfigureAwait(false);
         }
 
+        await WriteBatchReportAsync(arguments, package, results, failed, output)
+            .ConfigureAwait(false);
         return failed == 0 ? 0 : 4;
     }
+
+    private BatchEpisodeResult Result(int index, string runId)
+    {
+        var run = _runs!.Store.GetRun(runId);
+        return new BatchEpisodeResult(
+            index + 1,
+            runId,
+            run?.Status ?? WorkflowRunStatuses.Failed,
+            run?.Error);
+    }
+
+    private async Task WriteBatchReportAsync(
+        WorkflowCommandArguments arguments,
+        WorkflowPackage package,
+        IReadOnlyList<BatchEpisodeResult> episodes,
+        int failed,
+        TextWriter output)
+    {
+        var directory = string.IsNullOrWhiteSpace(arguments.OutPath)
+            ? arguments.DataDirectory
+            : arguments.OutPath;
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "batch.json");
+        await File.WriteAllTextAsync(
+                path,
+                JsonSerializer.Serialize(new
+                {
+                    workflow = new { package.Id, package.Version },
+                    total = episodes.Count,
+                    failed,
+                    episodes,
+                }, new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                }))
+            .ConfigureAwait(false);
+        await output.WriteLineAsync($"batch={path}").ConfigureAwait(false);
+    }
+
+    private sealed record BatchEpisodeResult(
+        int Episode,
+        string RunId,
+        string Status,
+        string? Error);
 
     private async Task<int> ManageAsync(
         WorkflowCommandArguments arguments,

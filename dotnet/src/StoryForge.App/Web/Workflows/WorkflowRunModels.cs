@@ -55,6 +55,17 @@ public sealed record WorkflowRunDetailDto(
     IReadOnlyList<WorkflowApprovalDto> Approvals,
     string? PendingStepId);
 
+/// <summary>One content-addressed step result.</summary>
+public sealed record WorkflowRunArtifactDto(
+    string StepId,
+    int Attempt,
+    string ArtifactId,
+    string MediaType,
+    string Path,
+    long ByteLength,
+    string Source,
+    DateTimeOffset CreatedAt);
+
 /// <summary>One ordered event in a run.</summary>
 public sealed record WorkflowRunEventDto(
     long Sequence,

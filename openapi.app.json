@@ -606,6 +606,34 @@
         }
       }
     },
+    "/api/runs/{runId}/artifacts": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "listRunArtifacts",
+        "summary": "List step-result artifacts",
+        "description": "Every successful step result is a content-addressed JSON artifact with the step attempt that produced it.",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Artifacts of the run, oldest first."
+          },
+          "404": {
+            "description": "The run was not found."
+          }
+        }
+      }
+    },
     "/api/runs/{runId}/cancel": {
       "post": {
         "tags": [

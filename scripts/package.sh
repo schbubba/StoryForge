@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Build one folder distribution of the StorivaraOS host.
+#
+# The package is:
+#   app/        self-contained .NET host (no .NET install needed)
+#   ui/         built React UI
+#   workflows/  workflow packages
+#   python/     Python runtime supplied by the caller
+#   VERSION
+#   install.sh, install.ps1
+#
+# Usage:
+#   scripts/package.sh --runtime linux-x64 --python-runtime /opt/python-3.11 \
+#     [--version 1.0.0] [--output dist] [--dry-run]
+set -euo pipefail
+
+usage() {
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+fail() {
+  echo "package: $*" >&2
+  exit 2
+}
+
+runtime=""
+python_runtime=""
+version=""
+output="dist"
+dry_run=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --runtime)
+      [ $# -ge 2 ] || fail "--runtime needs a value."
+      runtime="$2"
+      shift 2
+      ;;
+    --python-runtime)
+      [ $# -ge 2 ] || fail "--python-runtime needs a value."
+      python_runtime="$2"
+      shift 2
+      ;;
+    --version)
+      [ $# -ge 2 ] || fail "--version needs a value."
+      version="$2"
+      shift 2
+      ;;
+    --output)
+      [ $# -ge 2 ] || fail "--output needs a value."
+      output="$2"
+      shift 2
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      fail "unknown option '$1'."
+      ;;
+  esac
+done
+
+[ -n "$runtime" ] || fail "--runtime is required (win-x64 or linux-x64)."
+case "$runtime" in
+  win-x64 | linux-x64) ;;
+  *) fail "--runtime must be win-x64 or linux-x64, not '$runtime'." ;;
+esac
+
+[ -n "$python_runtime" ] || fail "--python-runtime is required; point it at a Python 3.11 runtime directory."
+[ -d "$python_runtime" ] || fail "the Python runtime '$python_runtime' is not a directory."
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$script_dir/.." && pwd)"
+
+[ -f "$repo_root/ui/dist/index.html" ] ||
+  fail "the UI build is missing. Run 'cd ui && npm ci && npm run build' first."
+[ -d "$repo_root/workflows" ] || fail "the workflows directory is missing."
+[ -f "$repo_root/dotnet/src/StoryForge.App/StoryForge.App.csproj" ] ||
+  fail "the host project is missing."
+
+if [ -z "$version" ]; then
+  version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' \
+    "$repo_root/dotnet/src/StoryForge.App/StoryForge.App.csproj" | head -n 1)"
+  version="${version:-1.0.0}"
+fi
+
+case "$version" in
+  "" | .* | *..* | *[!A-Za-z0-9._-]*)
+    fail "invalid version '$version'. Use letters, digits, dot, dash or underscore."
+    ;;
+esac
+case "${version:0:1}" in
+  [A-Za-z0-9]) ;;
+  *) fail "invalid version '$version'. It must start with a letter or digit." ;;
+esac
+[ ${#version} -le 64 ] || fail "version '$version' is too long."
+
+stage="$repo_root/$output/storyforge-$version-$runtime"
+archive="$repo_root/$output/storyforge-$version-$runtime.tar.gz"
+
+if [ "$dry_run" -eq 1 ]; then
+  echo "package: $stage"
+  echo "archive: $archive"
+  echo "runtime: $runtime"
+  echo "version: $version"
+  echo "python: $python_runtime"
+  exit 0
+fi
+
+command -v dotnet >/dev/null 2>&1 || fail "dotnet is not on PATH."
+
+rm -rf "$stage"
+mkdir -p "$stage/app" "$stage/ui" "$stage/workflows" "$stage/python" \
+  "$repo_root/$output"
+
+dotnet publish "$repo_root/dotnet/src/StoryForge.App" \
+  --configuration Release \
+  --runtime "$runtime" \
+  --self-contained true \
+  --output "$stage/app"
+
+cp -R "$repo_root/ui/dist/." "$stage/ui/"
+cp -R "$repo_root/workflows/." "$stage/workflows/"
+cp -R "$python_runtime/." "$stage/python/"
+cp "$script_dir/install.sh" "$script_dir/install.ps1" "$stage/"
+printf '%s\n' "$version" >"$stage/VERSION"
+
+tar -czf "$archive" -C "$stage" .
+echo "package: $archive"
+echo "folder:  $stage"

@@ -180,6 +180,7 @@ The full path. Steps in order:
 10. `effects` — `media.generate`, `modality: sound_effect`
 11. `timeline` — `timeline.build`
 12. `render` — `timeline.render`
+13. `export` — `export.package`
 
 The package repeats the three text steps from `short-drama-episode`. That is
 accepted duplication until packages can share steps. Package composition is a
@@ -187,9 +188,11 @@ separate decision.
 
 ### 5.3 `short-drama-season`
 
-Implemented as the host command `workflow season`, not a package. The package
-format has no loop, so the command reads `{ "episodes": [...] }` and queues one
-`short-drama-production` run per episode. Each run pauses at its own approvals.
+Implemented as the host command `workflow batch` (alias `workflow season`), not
+a package. The package format has no loop, so the command reads
+`{ "episodes": [...] }` and queues one `short-drama-production` run per episode.
+Each run pauses at its own approvals. A failed episode does not stop the batch;
+`batch.json` records each status.
 
 ## 6. Host work: runs, approvals and jobs
 

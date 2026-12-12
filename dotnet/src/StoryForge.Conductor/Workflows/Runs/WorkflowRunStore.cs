@@ -34,6 +34,10 @@ public sealed class WorkflowRunStore
     /// <summary>The absolute database file.</summary>
     public string DatabasePath { get; }
 
+    /// <summary>The directory that holds step-result artifacts beside the database.</summary>
+    public string ArtifactsDirectory =>
+        Path.Combine(Path.GetDirectoryName(DatabasePath)!, "artifacts");
+
     /// <summary>Creates the tables when they are absent.</summary>
     public void Initialize()
     {
@@ -83,6 +87,18 @@ public sealed class WorkflowRunStore
                 note TEXT NULL,
                 decided_at TEXT NOT NULL,
                 PRIMARY KEY (run_id, step_id)
+            );
+            CREATE TABLE IF NOT EXISTS run_artifacts (
+                run_id TEXT NOT NULL,
+                step_id TEXT NOT NULL,
+                attempt INTEGER NOT NULL,
+                artifact_id TEXT NOT NULL,
+                media_type TEXT NOT NULL,
+                relative_path TEXT NOT NULL,
+                byte_length INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (run_id, step_id, attempt)
             );
             """;
         command.ExecuteNonQuery();
@@ -459,6 +475,61 @@ public sealed class WorkflowRunStore
                 reader.IsDBNull(4) ? null : reader.GetString(4),
                 ParseTimestamp(reader.GetString(5)))
             : null;
+    }
+
+    /// <summary>Records one step-result artifact. A repeat for the same attempt is ignored.</summary>
+    public void AddArtifact(WorkflowArtifactRecord artifact)
+    {
+        ArgumentNullException.ThrowIfNull(artifact);
+
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT OR IGNORE INTO run_artifacts (
+                run_id, step_id, attempt, artifact_id, media_type, relative_path,
+                byte_length, source, created_at)
+            VALUES ($run, $step, $attempt, $artifact, $media, $path, $bytes, $source, $now);
+            """;
+        command.Parameters.AddWithValue("$run", artifact.RunId);
+        command.Parameters.AddWithValue("$step", artifact.StepId);
+        command.Parameters.AddWithValue("$attempt", artifact.Attempt);
+        command.Parameters.AddWithValue("$artifact", artifact.ArtifactId);
+        command.Parameters.AddWithValue("$media", artifact.MediaType);
+        command.Parameters.AddWithValue("$path", artifact.RelativePath);
+        command.Parameters.AddWithValue("$bytes", artifact.ByteLength);
+        command.Parameters.AddWithValue("$source", artifact.Source);
+        command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Every step-result artifact of one run, oldest first.</summary>
+    public IReadOnlyList<WorkflowArtifactRecord> ListArtifacts(string runId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT run_id, step_id, attempt, artifact_id, media_type, relative_path,
+                   byte_length, source, created_at
+            FROM run_artifacts WHERE run_id = $run ORDER BY rowid;
+            """;
+        command.Parameters.AddWithValue("$run", runId);
+        using var reader = command.ExecuteReader();
+        var artifacts = new List<WorkflowArtifactRecord>();
+        while (reader.Read())
+        {
+            artifacts.Add(new(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetInt32(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetInt64(6),
+                reader.GetString(7),
+                ParseTimestamp(reader.GetString(8))));
+        }
+
+        return artifacts;
     }
 
     private static WorkflowRunRecord ReadRun(SqliteDataReader reader) => new(
