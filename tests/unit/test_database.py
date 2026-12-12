@@ -13,6 +13,7 @@ import re
 import sqlite3
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -46,21 +47,27 @@ def _wal_sidecars(database: Database) -> list[Path]:
 
 def _dacl_aces(path: Path) -> list[list[str]]:
     """Return each DACL ACE as its SDDL fields, without name resolution."""
-    script = r"""
-$acl = Get-Acl -LiteralPath $env:SF_TEST_ACL_PATH
-$acl.Sddl
-"""
-    env = os.environ.copy()
-    env["SF_TEST_ACL_PATH"] = str(path)
-    completed = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    )
-    sddl = completed.stdout.strip()
-    dacl = sddl.rsplit("D:", 1)[1].split("S:", 1)[0]
+    with tempfile.NamedTemporaryFile(suffix=".acl", delete=False) as handle:
+        dump = Path(handle.name)
+    try:
+        subprocess.run(
+            ["icacls", str(path), "/save", str(dump)],
+            capture_output=True,
+            check=True,
+        )
+        raw = dump.read_bytes()
+        for encoding in ("utf-16", "utf-8"):
+            try:
+                text = raw.decode(encoding)
+            except UnicodeError:
+                continue
+            if "D:" in text:
+                break
+        else:
+            raise AssertionError(f"no DACL in icacls output for {path}")
+    finally:
+        dump.unlink(missing_ok=True)
+    dacl = text.rsplit("D:", 1)[1].split("S:", 1)[0]
     return [ace.split(";") for ace in re.findall(r"\(([^()]*)\)", dacl)]
 
 
