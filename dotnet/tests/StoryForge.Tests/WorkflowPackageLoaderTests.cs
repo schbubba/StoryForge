@@ -34,6 +34,44 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Short_drama_package_loads_with_general_step_types()
+    {
+        var result = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "short-drama-episode"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var package = result.Package!;
+        Assert.Equal("short-drama-episode", package.Id);
+        Assert.Equal("short-drama", package.Metadata["domain"]);
+        Assert.Equal(5, package.Models.Count);
+        Assert.Equal(3, package.Steps.Count);
+        Assert.Equal("plan.generate", package.Steps[0].TypeId);
+        Assert.Equal("planning", package.Steps[0].Metadata["role"]);
+        Assert.Equal("outline.plan", package.Steps[1].Inputs.Single(
+            input => input.Name == "plan").From);
+        Assert.Equal(
+            "models/qa-review.yaml",
+            package.Steps[2].Outputs.Single(output => output.Name == "result").ModelPath);
+    }
+
+    [Fact]
+    public void Copied_short_drama_package_resolves_relative_paths()
+    {
+        using var package = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+
+        var result = Loader.Load(package.Path);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Equal(
+            "models/episode-outline.yaml",
+            result.Package!.Models.Single(model => model.Id == "episode-outline").SourcePath);
+        Assert.Equal("outline.plan", result.Package.Steps[1].Inputs.Single(
+            input => input.Name == "plan").From);
+    }
+
+    [Fact]
     public void Copied_package_resolves_relative_paths()
     {
         using var package = new PackageDirectory();
@@ -366,7 +404,7 @@ public sealed class WorkflowPackageLoaderTests
     {
         using var package = new PackageDirectory();
         package.Replace(
-            "requirements:\n  capabilities:\n    - text-generation",
+            "requirements:\n  capabilities:\n    - text-generation@1.0.0",
             "requirements: {}");
 
         var result = Loader.Load(package.Path);
@@ -374,6 +412,91 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Contains(
             result.Diagnostics,
             diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.CapabilityMissing);
+    }
+
+    [Fact]
+    public void Loader_reports_unsupported_capability_and_version()
+    {
+        using var version = new PackageDirectory();
+        version.Replace(
+            "    - text-generation@1.0.0",
+            "    - text-generation@9.9.9");
+        var versionResult = Loader.Load(version.Path);
+        Assert.Contains(
+            versionResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.CapabilityUnsupported);
+        Assert.DoesNotContain(
+            versionResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.CapabilityMissing);
+
+        using var unknown = new PackageDirectory();
+        unknown.Replace(
+            "    - text-generation@1.0.0",
+            "    - media-generation@1.0.0");
+        var unknownResult = Loader.Load(unknown.Path);
+        Assert.Contains(
+            unknownResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.CapabilityUnsupported);
+
+        using var versionless = new PackageDirectory();
+        versionless.Replace("    - text-generation@1.0.0", "    - text-generation");
+        var versionlessResult = Loader.Load(versionless.Path);
+        Assert.True(versionlessResult.IsValid, Describe(versionlessResult.Diagnostics));
+    }
+
+    [Fact]
+    public void Loader_reports_invalid_metadata()
+    {
+        using var key = new PackageDirectory();
+        key.Replace("  domain: example", "  bad key: example");
+        var keyResult = Loader.Load(key.Path);
+        Assert.Contains(
+            keyResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid);
+
+        using var value = new PackageDirectory();
+        value.Replace(
+            "  purpose: Minimal reference package for the workflow format.",
+            "  purpose: " + new string('x', 201));
+        var valueResult = Loader.Load(value.Path);
+        Assert.Contains(
+            valueResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid);
+
+        using var emptyStep = new PackageDirectory();
+        emptyStep.Replace(
+            "    description: Turn the brief into a short draft.",
+            "    description: Turn the brief into a short draft.\n    metadata:\n      role:");
+        var emptyStepResult = Loader.Load(emptyStep.Path);
+        Assert.Contains(
+            emptyStepResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid);
+
+        using var many = new PackageDirectory();
+        var entries = string.Join(
+            "\n",
+            Enumerable.Range(0, 33).Select(index => $"  key{index}: value"));
+        many.Replace(
+            "metadata:\n  domain: example\n  purpose: Minimal reference package for the workflow format.",
+            "metadata:\n" + entries);
+        var manyResult = Loader.Load(many.Path);
+        Assert.Contains(
+            manyResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid);
+    }
+
+    [Fact]
+    public void Platform_step_capabilities_exist_in_the_capability_catalog()
+    {
+        foreach (var type in WorkflowStepTypeCatalog.Platform.Definitions)
+        {
+            foreach (var capability in type.Execution.Capabilities)
+            {
+                Assert.True(
+                    WorkflowCapabilityCatalog.Platform.Supports(capability, null),
+                    $"Step type '{type.Id}' requires unknown capability '{capability}'.");
+            }
+        }
     }
 
     [Fact]
@@ -499,10 +622,15 @@ public sealed class WorkflowPackageLoaderTests
         }
 
         public PackageDirectory(string path)
+            : this(path, System.IO.Path.Combine("workflows", "example-story"))
+        {
+        }
+
+        public PackageDirectory(string path, string source)
         {
             Path = System.IO.Path.GetFullPath(path);
             CopyDirectory(
-                System.IO.Path.Combine(RepositoryRoot(), "workflows", "example-story"),
+                System.IO.Path.Combine(RepositoryRoot(), source),
                 Path);
         }
 
@@ -514,7 +642,7 @@ public sealed class WorkflowPackageLoaderTests
 
         public void Replace(string oldValue, string newValue)
         {
-            var text = File.ReadAllText(ManifestPath);
+            var text = Normalize(File.ReadAllText(ManifestPath));
             Assert.Contains(oldValue, text);
             File.WriteAllText(
                 ManifestPath,
@@ -524,12 +652,15 @@ public sealed class WorkflowPackageLoaderTests
         public void ReplaceIn(string relativePath, string oldValue, string newValue)
         {
             var path = System.IO.Path.Combine(Path, relativePath);
-            var text = File.ReadAllText(path);
+            var text = Normalize(File.ReadAllText(path));
             Assert.Contains(oldValue, text);
             File.WriteAllText(
                 path,
                 text.Replace(oldValue, newValue, StringComparison.Ordinal));
         }
+
+        private static string Normalize(string text) =>
+            text.Replace("\r\n", "\n", StringComparison.Ordinal);
 
         public void Append(string relativePath, string text)
         {

@@ -105,6 +105,11 @@ internal static class WorkflowStepValidator
         }
 
         ValidateConfiguration(step, type, diagnostics);
+        WorkflowValidatorSupport.ValidateMetadata(
+            step.Metadata,
+            $"Step '{step.Id}'",
+            WorkflowPackageConstants.ManifestFileName,
+            diagnostics);
     }
 
     private static void ValidateModelInput(

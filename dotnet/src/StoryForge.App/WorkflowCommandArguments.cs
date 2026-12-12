@@ -6,6 +6,7 @@ public enum WorkflowAction
     Help = 0,
     List,
     Validate,
+    Types,
 }
 
 /// <summary>Parsed command line for <c>StoryForge.App workflow</c>.</summary>
@@ -27,11 +28,19 @@ public sealed record WorkflowCommandArguments(
         {
             "list" => WorkflowAction.List,
             "validate" => WorkflowAction.Validate,
+            "types" => WorkflowAction.Types,
             _ => WorkflowAction.Help,
         };
         if (action == WorkflowAction.Help)
         {
             return Invalid($"Unknown workflow command '{args[1]}'.");
+        }
+
+        if (action == WorkflowAction.Types)
+        {
+            return args.Count == 2
+                ? new WorkflowCommandArguments(WorkflowAction.Types)
+                : Invalid($"Unknown option '{args[2]}'.");
         }
 
         var directory = "workflows";

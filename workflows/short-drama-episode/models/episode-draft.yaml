@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: episode-draft
+name: Episode draft
+version: 1.0.0
+kind: text
+description: The generated episode text.
+fields: []

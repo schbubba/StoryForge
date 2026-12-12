@@ -1,7 +1,7 @@
 # Declarative workflow packages
 
-This document defines the foundation established by issue #400. It separates
-four responsibilities:
+This document defines the foundation established by issue #400 and its follow-up
+work. It separates four responsibilities:
 
 | Owner | Responsibility |
 |---|---|
@@ -18,17 +18,22 @@ Markdown, JSON and text files inside a package; any other file is rejected.
 A package can be listed or validated from the console host:
 
 ```bash
+dotnet run --project dotnet/src/StoryForge.App -- workflow types
 dotnet run --project dotnet/src/StoryForge.App -- workflow list --workflows workflows
 dotnet run --project dotnet/src/StoryForge.App -- workflow validate --workflows workflows
 ```
 
+`workflow types` prints the supported step types and capabilities with their
+versions. A package author or tool can use it instead of reading C# source.
 `workflow list` prints each valid package identity, version and directory.
 `workflow validate` also prints every diagnostic and exits 3 when any package is
 invalid or no package is found.
 
-This issue implements the foundation and one minimal example package. The
-existing short-drama production workflow is not migrated yet. That migration is
-a later change, made against these contracts.
+The repository contains two example packages. `workflows/example-story` is the
+minimal reference. `workflows/short-drama-episode` expresses one existing
+short-drama production sequence with general step types and package-local data
+models. The complete short-drama implementation is not migrated yet. That
+migration is a later change, made against these contracts.
 
 ## Existing short-drama workflow inventory
 
@@ -71,6 +76,15 @@ workflows/
       draft.yaml
       review.yaml
     README.md
+  short-drama-episode/
+    workflow.yaml
+    models/
+      episode-brief.yaml
+      story-context.yaml
+      episode-outline.yaml
+      episode-draft.yaml
+      qa-review.yaml
+    README.md
 ```
 
 Every path in a package is relative to the package root. Absolute paths, paths
@@ -90,11 +104,14 @@ id: example-story
 name: Example story pipeline
 version: 1.0.0
 description: Generates a short draft from a brief and reviews the result.
+metadata:
+  domain: example
+  purpose: Minimal reference package for the workflow format.
 runtime:
   contract: storyforge.workflow-runtime/v1
 requirements:
   capabilities:
-    - text-generation
+    - text-generation@1.0.0
 models:
   - path: models/brief.yaml
   - path: models/character.yaml
@@ -152,8 +169,31 @@ An unknown `when` field is rejected like any other unknown YAML field.
 Every capability required by a used step type must be listed. Capabilities are
 platform requirements, not provider choices.
 
+An entry is either `<capability>` or `<capability>@<version>`. The conductor
+accepts only capabilities in its catalog. A declared version must be an exact
+supported version. V1 has no version range.
+
 Unknown YAML fields, duplicate YAML keys, unsupported schema versions and
 unsupported runtime contracts are rejected.
+
+### Metadata
+
+`metadata` is optional on the workflow and on each step. It records descriptive
+facts such as `domain`, `purpose`, `classification` or `role`.
+
+```yaml
+metadata:
+  domain: short-drama
+  purpose: Draft and review one short-drama episode.
+```
+
+Metadata keys must be valid field names. Values are non-empty strings of at
+most 200 characters. One workflow or step may have at most 32 entries.
+
+Metadata never changes execution. The conductor validates and preserves it for
+clients and tooling. It is not part of the runtime request, so the runtime
+cannot use it to select behaviour. If a value must change runtime behaviour, it
+belongs in `config` or in the step-type contract, not in metadata.
 
 ## Data models
 
@@ -211,7 +251,8 @@ cycles. Those are open decisions, not silent behaviour.
 ## Step-type contracts
 
 `StoryForge.Core` owns the contracts. The built-in platform contract set is in
-`WorkflowStepTypes.Platform`. A contract has:
+`WorkflowStepTypes.Platform`, and the capability set is in
+`WorkflowCapabilities.Platform`. `workflow types` prints both. A contract has:
 
 Step types are declared by the platform, not by a package. The conductor
 exposes the catalogue; Python maps the same identity and version to a handler.
@@ -227,7 +268,8 @@ The built-in types are:
 
 | Step type | Inputs | Outputs | Required configuration |
 |---|---|---|---|
-| `text.generate@1.0.0` | `request` object, optional `context` text | `text` text | `instruction` string |
+| `text.generate@1.0.0` | `request` object, optional `plan` object and `context` text | `text` text | `instruction` string |
+| `plan.generate@1.0.0` | `request` object, optional `context` object | `plan` object | `instruction` string |
 | `text.review@1.0.0` | `text` text, optional `criteria` object | `result` object | `rubric` string |
 
 The step-type contract describes the platform operation. It does not contain
@@ -241,6 +283,27 @@ project-specific data models.
 A new step type is added in C# as a `WorkflowStepTypeDefinition`, and its
 behaviour is added in Python. A workflow author cannot add a step type by
 putting code or a route in YAML.
+
+## Short-drama example
+
+`workflows/short-drama-episode` uses the general step types for one production
+sequence:
+
+| Step | Step type | Purpose |
+|---|---|---|
+| `outline` | `plan.generate@1.0.0` | Plan acts and scenes from the brief and context. |
+| `draft` | `text.generate@1.0.0` | Write the episode from the brief and the outline. |
+| `review` | `text.review@1.0.0` | Review the draft against a short-drama rubric. |
+
+All episode, scene, character and QA fields are package data models. The
+platform contracts and the conductor contain no short-drama concepts. Workflow
+and step `metadata` name the domain and the role of each step; they do not
+control execution.
+
+This package demonstrates the architecture. It does not replace the current
+short-drama commands, services or tests, and it does not migrate assembly,
+voice, music, effects, approvals or durable jobs. V1 arrays have no item
+schema, so `acts`, `cast` and similar fields describe their contents in text.
 
 ## Validation
 
@@ -258,7 +321,8 @@ Validation covers:
 - `from` connections to known steps and outputs;
 - dependency existence, self-dependency and cycles;
 - required, unknown and wrongly typed configuration;
-- required capabilities;
+- required capabilities, their support and exact versions;
+- metadata keys, values and entry counts;
 - field names, field types, constraints and model references.
 
 Each diagnostic has a stable code, a message and the package-relative file
@@ -315,8 +379,8 @@ internal routing and provider selection. The package never contains those
 details.
 
 This request and response are a documented boundary proposal. The runtime
-endpoint, transport and error envelope are not implemented in this issue. The
-existing inference API stays unchanged.
+endpoint, transport and error envelope are not implemented in this foundation.
+The existing inference API stays unchanged.
 
 ## Using discovery
 
@@ -348,8 +412,9 @@ any diagnostic is present. Use `IsValid` and the diagnostics to report why.
 3. Add or replace model files under `models/`.
 4. Compose the process from supported step types.
 5. Use only relative paths.
-6. Run package discovery and fix every diagnostic.
-7. Add no C# code, Python code or provider ids.
+6. Add optional descriptive `metadata`; do not put behaviour in it.
+7. Run package discovery and fix every diagnostic.
+8. Add no C# code, Python code or provider ids.
 
 If the process needs an operation the platform does not support, add a step
 type to `StoryForge.Core` and its handler to Python. Do not embed the operation
@@ -358,10 +423,12 @@ in a workflow package.
 ## Open decisions
 
 - The condition expression syntax and its allowed references.
+- Workflow-level run inputs and outputs. V1 declares inputs and outputs on each
+  step only.
 - Configuration values are strings in v1. Typed configuration needs a runtime
   representation.
 - Array item types, nested object schemas and model reference cycles.
-- Step-type version ranges. V1 requires an exact version.
+- Step-type and capability version ranges. V1 requires an exact version.
 - Shared packages or dependencies between packages.
 - A standard export/import archive. Copying the directory works in v1.
 - The Python runtime endpoint and the concrete JSON serializer.
@@ -371,6 +438,9 @@ in a workflow package.
 ## Verification
 
 The automated tests cover discovery, loading, relative references, package
-copying, unsupported step types, port compatibility, required configuration,
-dependencies, cycles, connections, model constraints, model references and
-runtime compatibility. Existing short-drama tests remain in the same suite.
+copying, unsupported step types, unsupported capabilities and versions,
+metadata validation, port compatibility, required configuration, dependencies,
+cycles, connections, model constraints, model references and runtime
+compatibility. The short-drama package is copied and loaded from another
+directory, and the console host validates both example packages. Existing
+short-drama tests remain in the same suite.

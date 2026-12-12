@@ -5,10 +5,14 @@ namespace StoryForge.Conductor.Workflows;
 internal sealed class WorkflowPackageValidator
 {
     private readonly WorkflowStepTypeCatalog _stepTypes;
+    private readonly WorkflowCapabilityCatalog _capabilities;
 
-    public WorkflowPackageValidator(WorkflowStepTypeCatalog stepTypes)
+    public WorkflowPackageValidator(
+        WorkflowStepTypeCatalog stepTypes,
+        WorkflowCapabilityCatalog capabilities)
     {
         _stepTypes = stepTypes;
+        _capabilities = capabilities;
     }
 
     public void Validate(WorkflowPackage package, List<WorkflowDiagnostic> diagnostics)
@@ -75,26 +79,51 @@ internal sealed class WorkflowPackageValidator
                 $"Runtime contract must be '{WorkflowPackageConstants.RuntimeContract}'.",
                 WorkflowPackageConstants.ManifestFileName);
         }
+
+        WorkflowValidatorSupport.ValidateMetadata(
+            package.Metadata,
+            "Workflow",
+            WorkflowPackageConstants.ManifestFileName,
+            diagnostics);
     }
 
-    private static HashSet<string> ValidateCapabilitiesList(
+    private HashSet<string> ValidateCapabilitiesList(
         WorkflowPackage package,
         List<WorkflowDiagnostic> diagnostics)
     {
         var capabilities = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var capability in package.RequiredCapabilities)
+        foreach (var declaration in package.RequiredCapabilities)
         {
-            if (!WorkflowContractRules.IsTypeId(capability))
+            var separator = declaration.LastIndexOf('@');
+            var id = separator > 0 ? declaration[..separator] : declaration;
+            var version = separator > 0 ? declaration[(separator + 1)..] : null;
+            if (!WorkflowContractRules.IsTypeId(id)
+                || (version is not null && !WorkflowContractRules.IsVersion(version)))
             {
                 WorkflowValidatorSupport.Add(
                     diagnostics,
                     WorkflowDiagnosticCodes.InvalidPackage,
-                    $"Capability '{capability}' must be a lowercase dotted identifier.",
+                    $"Capability '{declaration}' must be '<capability>' or "
+                    + "'<capability>@<version>'.",
                     WorkflowPackageConstants.ManifestFileName);
                 continue;
             }
 
-            capabilities.Add(capability);
+            capabilities.Add(id);
+
+            if (!_capabilities.Supports(id, version))
+            {
+                var supported = _capabilities.SupportedVersions(id);
+                var detail = supported.Count == 0
+                    ? "The platform does not support it."
+                    : $"Supported versions: {string.Join(", ", supported)}.";
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.CapabilityUnsupported,
+                    $"Capability '{declaration}' is not supported by this conductor. {detail}",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
         }
 
         return capabilities;

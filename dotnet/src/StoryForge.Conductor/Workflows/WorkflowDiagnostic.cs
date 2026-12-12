@@ -30,6 +30,8 @@ public static class WorkflowDiagnosticCodes
     public const string StepDependencyMissing = "step.dependency-missing";
     public const string StepDependencyCycle = "step.dependency-cycle";
     public const string CapabilityMissing = "package.capability-missing";
+    public const string CapabilityUnsupported = "package.capability-unsupported";
+    public const string MetadataInvalid = "metadata.invalid";
     public const string FieldInvalid = "model.field-invalid";
     public const string FieldReference = "model.field-reference";
     public const string ConstraintInvalid = "model.constraint-invalid";

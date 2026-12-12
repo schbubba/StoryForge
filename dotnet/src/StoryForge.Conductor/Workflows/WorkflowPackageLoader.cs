@@ -18,11 +18,15 @@ public sealed class WorkflowPackageLoader
 
     private readonly WorkflowPackageValidator _validator;
 
-    /// <summary>Creates a loader that accepts the supplied step types.</summary>
-    public WorkflowPackageLoader(WorkflowStepTypeCatalog stepTypes)
+    /// <summary>Creates a loader that accepts the supplied contracts.</summary>
+    public WorkflowPackageLoader(
+        WorkflowStepTypeCatalog stepTypes,
+        WorkflowCapabilityCatalog? capabilities = null)
     {
         ArgumentNullException.ThrowIfNull(stepTypes);
-        _validator = new WorkflowPackageValidator(stepTypes);
+        _validator = new WorkflowPackageValidator(
+            stepTypes,
+            capabilities ?? WorkflowCapabilityCatalog.Platform);
     }
 
     /// <summary>Loads and validates one package directory.</summary>
@@ -108,7 +112,8 @@ public sealed class WorkflowPackageLoader
                 .Select(capability => capability.Trim())
                 .ToArray() ?? [],
             models,
-            steps);
+            steps,
+            LoadMetadata(manifest.Metadata));
 
         _validator.Validate(package, diagnostics);
         return diagnostics.Count == 0
@@ -182,6 +187,18 @@ public sealed class WorkflowPackageLoader
         }
 
         return new(packages, diagnostics);
+    }
+
+    private static IReadOnlyDictionary<string, string> LoadMetadata(
+        Dictionary<string, string>? metadata)
+    {
+        var loaded = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in metadata ?? [])
+        {
+            loaded[pair.Key] = pair.Value ?? string.Empty;
+        }
+
+        return loaded;
     }
 
     private static List<WorkflowModelDefinition> LoadModels(
@@ -479,7 +496,8 @@ public sealed class WorkflowPackageLoader
                 (step.DependsOn ?? [])
                     .Where(dependency => !string.IsNullOrWhiteSpace(dependency))
                     .Select(dependency => dependency.Trim())
-                    .ToArray()));
+                    .ToArray(),
+                LoadMetadata(step.Metadata)));
         }
 
         return loaded;

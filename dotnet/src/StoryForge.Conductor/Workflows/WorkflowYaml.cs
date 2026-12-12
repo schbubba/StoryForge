@@ -16,6 +16,8 @@ internal sealed class WorkflowYaml
 
     public RequirementsYaml? Requirements { get; set; }
 
+    public Dictionary<string, string>? Metadata { get; set; }
+
     public List<ModelReferenceYaml>? Models { get; set; }
 
     public List<StepYaml>? Steps { get; set; }
@@ -75,6 +77,8 @@ internal sealed class StepYaml
     public string? Uses { get; set; }
 
     public string? Description { get; set; }
+
+    public Dictionary<string, string>? Metadata { get; set; }
 
     public Dictionary<string, string>? Config { get; set; }
 

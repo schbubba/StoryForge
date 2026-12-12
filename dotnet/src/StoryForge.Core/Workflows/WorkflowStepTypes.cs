@@ -16,10 +16,30 @@ public static class WorkflowStepTypes
             "The runtime renders the configured instruction and generates text from the request and optional context.",
             [
                 new("request", WorkflowDataKind.Object, true, "Structured request for the generation."),
+                new("plan", WorkflowDataKind.Object, false, "Optional structured plan to follow."),
                 new("context", WorkflowDataKind.Text, false, "Optional supporting text.")
             ],
             [
                 new("text", WorkflowDataKind.Text, true, "Generated text.")
+            ],
+            [
+                new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime.")
+            ],
+            new("python", ["text-generation"]),
+            [
+                new("request-non-empty", "The request object must contain at least one field.")
+            ]),
+        new(
+            "plan.generate",
+            "1.0.0",
+            "Produce a structured plan from a request.",
+            "The runtime renders the configured instruction and produces a structured plan from the request and optional context.",
+            [
+                new("request", WorkflowDataKind.Object, true, "Structured request for the plan."),
+                new("context", WorkflowDataKind.Object, false, "Optional structured context.")
+            ],
+            [
+                new("plan", WorkflowDataKind.Object, true, "Structured plan.")
             ],
             [
                 new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime.")

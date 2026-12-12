@@ -89,8 +89,10 @@ dotnet run --project dotnet/src/StoryForge.App -- workflow validate --workflows 
 
 The complete format, validation rules and C# to Python boundary are in
 [`docs/design/declarative-workflows.md`](../docs/design/declarative-workflows.md).
-`workflows/example-story` is the minimal reference package. The existing
-short-drama workflow is not migrated yet; that work follows this foundation.
+`workflows/example-story` is the minimal reference package.
+`workflows/short-drama-episode` expresses one short-drama production sequence
+with general step types and package-local models. It is an example, not a
+migration of the complete short-drama implementation.
 
 Target framework: `net8.0`. The workspace pins SDK `8.0.100` with `latestFeature`
 roll-forward; .NET 10 SDKs can build the solution but are not the baseline.
