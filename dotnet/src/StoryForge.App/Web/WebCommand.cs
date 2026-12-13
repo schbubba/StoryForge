@@ -3,8 +3,11 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
@@ -375,7 +378,7 @@ public sealed class WebCommand
         }
 
         var address = ParseAddress(options.Host);
-        var port = options.Port == 0 ? FreePort() : options.Port;
+        var port = options.Port;
         // The data folder holds the owner password hash, sessions, token hashes
         // and the provider key cache. Create it private before anything is written.
         HostPermissions.RestrictDirectory(options.DataDirectory);
@@ -489,6 +492,14 @@ public sealed class WebCommand
         });
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        if (port == 0)
+        {
+            // Let Kestrel choose and bind the port in one step. Asking the OS
+            // for a free port first leaves a window for another process to take
+            // it before Kestrel binds.
+            port = BoundPort(app);
+        }
+
         var advertised = options.Host;
         if (security.Mode == SecurityMode.Network
             && (advertised is "0.0.0.0" or "::" or "[::]"))
@@ -590,11 +601,19 @@ public sealed class WebCommand
             $"'{host}' is not an IP address. Use 127.0.0.1, ::1, 0.0.0.0 or a LAN address.");
     }
 
-    private static int FreePort()
+    private static int BoundPort(WebApplication app)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        var addresses = app.Services
+            .GetRequiredService<IServer>()
+            .Features
+            .Get<IServerAddressesFeature>()?
+            .Addresses;
+        var bound = addresses?
+            .Select(value => Uri.TryCreate(value, UriKind.Absolute, out var uri) ? uri : null)
+            .FirstOrDefault(uri => uri is not null);
+        return bound?.Port
+            ?? throw new InvalidOperationException(
+                "The server did not report the port it bound.");
     }
 
     private static string FirstLanAddress()
