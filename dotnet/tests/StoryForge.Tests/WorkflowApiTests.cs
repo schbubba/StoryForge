@@ -402,6 +402,7 @@ public sealed class WorkflowApiTests
         (typeof(ProjectSummaryDto), "ProjectSummary"),
         (typeof(ProjectDetailDto), "ProjectDetail"),
         (typeof(ArtifactVersionSummaryDto), "ArtifactVersionSummary"),
+        (typeof(ArtifactListDto), "ArtifactList"),
         (typeof(ArtifactFamilyDto), "ArtifactFamily"),
         (typeof(ArtifactLinkDto), "ArtifactLink"),
         (typeof(ArtifactVersionDetailDto), "ArtifactVersionDetail"),

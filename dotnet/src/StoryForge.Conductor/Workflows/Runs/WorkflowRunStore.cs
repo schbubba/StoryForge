@@ -963,6 +963,17 @@ public sealed class WorkflowRunStore
         return artifacts;
     }
 
+    /// <summary>How many artifact version rows one project holds.</summary>
+    public int CountProjectArtifacts(string projectId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM project_artifacts WHERE project_id = $project;";
+        command.Parameters.AddWithValue("$project", projectId);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Recorded inputs of one project artifact version.</summary>
     public IReadOnlyList<ProjectArtifactEdgeRecord> ArtifactParents(
         string projectId,

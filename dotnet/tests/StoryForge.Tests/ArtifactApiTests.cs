@@ -42,12 +42,40 @@ public sealed class ArtifactApiTests
             using var families = await GetJsonAsync(
                 client,
                 $"/api/projects/{project.ProjectId}/artifacts");
-            var family = Assert.Single(families.RootElement.EnumerateArray());
+            var page = families.RootElement;
+            Assert.Equal(2, page.GetProperty("total").GetInt32());
+            Assert.False(page.GetProperty("hasMore").GetBoolean());
+            var family = Assert.Single(page.GetProperty("families").EnumerateArray());
             Assert.Equal(familyId, family.GetProperty("artifactId").GetString());
             Assert.Equal(2, family.GetProperty("versions").GetArrayLength());
             Assert.Equal(
                 1,
                 family.GetProperty("versions")[0].GetProperty("version").GetInt32());
+
+            using var firstPage = await GetJsonAsync(
+                client,
+                $"/api/projects/{project.ProjectId}/artifacts?limit=1&offset=0");
+            Assert.True(firstPage.RootElement.GetProperty("hasMore").GetBoolean());
+            Assert.Equal(0, firstPage.RootElement.GetProperty("offset").GetInt32());
+            Assert.Single(firstPage.RootElement.GetProperty("families").EnumerateArray()
+                .Single()
+                .GetProperty("versions")
+                .EnumerateArray());
+
+            using var secondPage = await GetJsonAsync(
+                client,
+                $"/api/projects/{project.ProjectId}/artifacts?limit=1&offset=1");
+            Assert.False(secondPage.RootElement.GetProperty("hasMore").GetBoolean());
+            Assert.Equal(
+                2,
+                secondPage.RootElement.GetProperty("families")
+                    .EnumerateArray()
+                    .Single()
+                    .GetProperty("versions")
+                    .EnumerateArray()
+                    .Single()
+                    .GetProperty("version")
+                    .GetInt32());
 
             using var detail = await GetJsonAsync(
                 client,

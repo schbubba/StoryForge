@@ -1261,14 +1261,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Artifact families with their versions.",
+            "description": "One page of artifact families with their versions.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ArtifactFamily"
-                  }
+                  "$ref": "#/components/schemas/ArtifactList"
                 }
               }
             }
@@ -2547,6 +2544,26 @@
           "mediaType": { "type": "string" },
           "byteLength": { "type": "integer", "format": "int64" },
           "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArtifactList": {
+        "type": "object",
+        "required": [
+          "families",
+          "offset",
+          "limit",
+          "total",
+          "hasMore"
+        ],
+        "properties": {
+          "families": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactFamily" }
+          },
+          "offset": { "type": "integer", "minimum": 0 },
+          "limit": { "type": "integer", "minimum": 1 },
+          "total": { "type": "integer", "minimum": 0 },
+          "hasMore": { "type": "boolean" }
         }
       },
       "ArtifactFamily": {

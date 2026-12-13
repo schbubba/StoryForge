@@ -14,6 +14,7 @@ export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest']
 export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
 export type ArtifactVersionSummary = components['schemas']['ArtifactVersionSummary'];
 export type ArtifactFamily = components['schemas']['ArtifactFamily'];
+export type ArtifactList = components['schemas']['ArtifactList'];
 export type ArtifactVersionDetail = components['schemas']['ArtifactVersionDetail'];
 export type ArtifactDiff = components['schemas']['ArtifactDiff'];
 export type ArtifactLink = components['schemas']['ArtifactLink'];
@@ -132,9 +133,10 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/runs?limit=${limit}`,
     ),
 
-  listProjectArtifacts: (projectId: string) =>
-    request<ArtifactFamily[]>(
-      `/api/projects/${encodeURIComponent(projectId)}/artifacts`,
+  listProjectArtifacts: (projectId: string, limit = 200, offset = 0) =>
+    request<ArtifactList>(
+      `/api/projects/${encodeURIComponent(projectId)}/artifacts` +
+        `?limit=${limit}&offset=${offset}`,
     ),
 
   getArtifactVersion: (projectId: string, artifactId: string, version: number) =>

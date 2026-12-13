@@ -186,7 +186,7 @@ Network mode every route needs a session or token, and the host adds the
 | `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |
 | `GET` | `/api/runs` | List runs; filter with `projectId` and `status`, page with `limit` and `offset`. |
 | `GET` | `/api/projects/{projectId}/runs` | List the runs of one project. |
-| `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions. |
+| `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions; page with `limit` and `offset`. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}` | Read version metadata and lineage; pass `projectId`. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}/content` | Read the stored bytes; pass `projectId`. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}/diff` | Compare with the parent version; pass `projectId`. |

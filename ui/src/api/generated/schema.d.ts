@@ -874,6 +874,13 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        ArtifactList: {
+            families: components["schemas"]["ArtifactFamily"][];
+            offset: number;
+            limit: number;
+            total: number;
+            hasMore: boolean;
+        };
         ArtifactFamily: {
             artifactId: string;
             artifactType: string;
@@ -1880,13 +1887,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Artifact families with their versions. */
+            /** @description One page of artifact families with their versions. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArtifactFamily"][];
+                    "application/json": components["schemas"]["ArtifactList"];
                 };
             };
             /** @description The project was not found. */
