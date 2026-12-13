@@ -154,7 +154,7 @@ artifacts by project. See `ui/src/App.tsx`, `ui/src/pages/CatalogPage.tsx`,
 - project routes and project-scoped run and artifact routes.
 
 This report does not replace that target. It narrows the first step and records
-the decisions needed before the UI adopts a project-level navigation model.
+the decisions for the first slice.
 
 ## 4. Recommended domain model
 
@@ -406,7 +406,7 @@ requires a content hash.
 | Project with its own database per project | Strong isolation and easy backup. | More files, more migrations, harder cross-project queries. | Consider after the first slice; the target architecture already suggests it. |
 | Project record in the existing `runs.db` | One database, simple transactions. | Couples project lifecycle to run storage. | Recommended for the first slice. |
 
-## 10. Risks and open decisions
+## 10. Risks and decisions
 
 ### Risks
 
@@ -423,22 +423,30 @@ requires a content hash.
 - **Legacy data.** Existing runs have no project. A visible legacy project is
   safer than hiding them or inventing many projects.
 
-### Open decisions
+### Decisions
 
-1. Is a project flat, or does it need series/season/episode hierarchy in the
-   first slice? The target architecture includes hierarchy, but the first slice
-   can store it as future metadata.
-2. Can a run exist without a project? Recommendation: no for new runs; yes only
-   for migrated legacy runs.
-3. Does an artifact belong to a project, a run, or both? Recommendation: the
-   project owns the artifact family; the run records the producing step and
-   attempt.
-4. When a project is deleted, are artifacts deleted immediately, retained for a
-   grace period, or archived? Recommendation: archive first; add hard delete
-   later with an explicit retention policy.
-5. Should the first slice move artifact files under the project directory?
-   Recommendation: no. Add project metadata first; move files in a later
-   migration.
+Recorded on the M11 decision issue (#476) on December 13, 2026. These answers
+define the first slice.
+
+1. **Hierarchy.** The project is flat in M11. Series, season and episode scope
+   stays out of the first slice and can be added later as metadata. Reason: run
+   association and artifact ownership are the goal, and hierarchy adds fields
+   and UI that nothing in M11 uses.
+2. **Projectless runs.** A new run must name a project. Only migrated legacy
+   runs stay in the legacy project. Reason: run association is the point of the
+   first slice, and the nullable column keeps old data safe.
+3. **Artifact ownership.** The project owns the artifact family. The run records
+   the producing step and attempt. Reason: `ArtifactGraph` is already
+   project-scoped, and this lets a project compare versions from different runs.
+4. **Deletion and retention.** M11 archives only. Hard delete comes later with
+   an explicit policy and an audit entry. Reason: archive is already part of
+   Phase 1 and Phase 3, and an irreversible delete is the riskiest path.
+5. **Artifact file location.** Artifact files stay in the global directory for
+   Phases 1-3. Phase 4 moves them under `projects/<projectId>/artifacts/`.
+   Reason: metadata ownership is enough for the project views, and a file move
+   changes paths, backup and restore at the same time.
+
+These answers do not change the phase order or the M11 issue split.
 
 ## 11. Phased implementation plan
 
@@ -471,7 +479,7 @@ artifact content is served without absolute paths.
 - Add safe project settings.
 - Add a project review queue that aggregates approvals across runs.
 - Add archive rules that refuse while a run is active.
-- Add project deletion/retention policy.
+- Record the archive-only retention policy; defer hard delete.
 
 Acceptance: a project can be archived and restored without losing runs or
 artifacts; active runs block archive.
