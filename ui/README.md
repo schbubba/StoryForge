@@ -1,4 +1,4 @@
-# StorivaraOS UI
+# StoryForge UI
 
 React 18, Vite and TypeScript. The UI uses only the application API served by
 the .NET host. It never calls Python and never reads project files.
@@ -17,6 +17,9 @@ npm run generate  # regenerate types from ../openapi.app.json
 `npm run generate` writes `src/api/generated/schema.d.ts`. That file is
 committed. CI regenerates it and fails when the result differs from the
 committed file.
+
+`npm run dev` reads `STORIVARA_HOST` to change the proxy target. The variable
+name is historical; the default is `http://127.0.0.1:5180`.
 
 ## Serving the build
 

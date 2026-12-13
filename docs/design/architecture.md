@@ -1,6 +1,6 @@
-# StorivaraOS target architecture
+# StoryForge target architecture
 
-Status: design complete. This document is the target for StorivaraOS v1. It
+Status: design complete. This document is the target for StoryForge v1. It
 answers the open architecture questions in issue #386 and the runtime questions
 in `docs/design/declarative-workflows.md`. It does not implement the design.
 
@@ -20,7 +20,7 @@ The words in this document have these meanings:
 
 ## 1. Goal
 
-StorivaraOS is a local-first story production studio for one owner. It runs on
+StoryForge is a local-first story production studio for one owner. It runs on
 the owner's computer. It keeps the project, the workflow definitions and the
 artifacts under the owner's control. It uses a model provider only when a step
 needs one.
@@ -57,13 +57,13 @@ The facts below come from the repository at this design.
 | Area | Today | Gap for the target |
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches to `WorkflowCommand` and `WebCommand`. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
-| Review UI | Loopback Kestrel serves the JSON API. There is no UI project. | There is no UI project, no component model and no generated client. |
-| App API | Workflow list, detail, validate, contracts, durable runs, approvals and the OpenAPI document exist. | There is no review endpoint. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. It lists packages and runs and starts a run. | Artifact content is not served, so the run page shows output names only. There is no project list and no review page. |
+| App API | Workflow list, detail, validate, contracts, durable runs, approvals and the OpenAPI document exist. | There is no project endpoint and no artifact content endpoint. |
 | Conductor | Discovers and validates packages, stores runs, executes steps and pauses for approval. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
-| Storage | SQLite per project, artifact files, and `runs.db` for runs, steps, events and approvals. | There is no app-wide project database. |
-| Security | Loopback only. Host and Origin checks exist. The Python service has optional Bearer keys and TLS rules. | No app login, session, device pairing, TLS, CORS policy or LAN mode. |
-| Packaging | Source checkout with .NET and Python prerequisites. | No bundled runtime, installer, code signing or update path. |
+| Storage | SQLite `runs.db` for runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files sit on disk. | There is no app-wide project database. |
+| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF and device pairing. The Python service has optional Bearer keys and TLS rules. | No CORS policy, no rate limit and no multi-user roles. |
+| Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no update path. |
 | Workflow I/O | Steps and packages declare inputs. A run validates its top-level inputs. | Packages do not declare workflow-level outputs. |
 
 ## 3. Target shape
@@ -78,7 +78,7 @@ The facts below come from the repository at this design.
 └───────────────────────────────────┼──────────────────────────────────┘
                                     ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│ StorivaraOS Host (.NET 8, ASP.NET Core Kestrel)                      │
+│ StoryForge Host (.NET 8, ASP.NET Core Kestrel)                       │
 │                                                                      │
 │  Presentation                                                        │
 │    ├── Static UI (ui/dist)                                           │
@@ -271,11 +271,11 @@ before the switch:
 1. On every start while no owner exists, the host prints a new one-time setup
    token and invalidates the previous token. The token expires after 15
    minutes; a restart prints a new one.
-2. The owner opens the setup page or runs `storivara host setup` and sends the
+2. The owner opens the setup page or runs `storyforge host setup` and sends the
    token, name and password to `POST /api/auth/setup`. This is loopback only.
    Owner setup is optional for `LocalOwner`, but Network mode needs it.
 3. The owner generates or imports a TLS certificate in Settings, or runs
-   `storivara host tls create`.
+   `storyforge host tls create`.
 4. The owner sets `security.mode=network`. The host accepts this only when the
    owner and certificate exist, then asks for a restart.
 5. On restart, the host binds the configured LAN address with TLS.
@@ -345,7 +345,7 @@ provider key.
   owner-only permissions.
 - A desktop browser trusts the local CA from `GET /api/settings/tls/ca` while
   in `LocalOwner`, by copying `data/certs/ca.crt`, or from the
-  `storivara host tls create` instructions.
+  `storyforge host tls create` instructions.
 - The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
   native TLS delegate. No user CA install is needed. A different leaf refuses
   the connection, and certificate rotation needs a new pairing.
@@ -434,7 +434,7 @@ Use RFC 9457 Problem Details with a stable `code`:
 
 ```json
 {
-  "type": "https://storivara.local/problems/run-input-invalid",
+  "type": "https://storyforge.local/problems/run-input-invalid",
   "title": "Run input is invalid",
   "status": 422,
   "code": "run.input-invalid",
@@ -1305,7 +1305,7 @@ its own project only if build time or a boundary test requires it.
 
 ```text
 dotnet/src/
-  StorivaraOS.Host/          # StoryForge.App today
+  StoryForge.Host/          # StoryForge.App today
     Api/                     # endpoints, DTOs, auth, OpenAPI
     Application/             # project, run, review, artifact, settings
     Infrastructure/          # SQLite stores, files, runtime HTTP client
@@ -1402,7 +1402,7 @@ A forced kill leaves interrupted runs for the next startup.
 
 While a host is active, CLI commands that start or change runs call the host
 API. Read-only CLI commands may open the project database read-only. This keeps
-one scheduler for one data directory. `storivara host token create` calls
+one scheduler for one data directory. `storyforge host token create` calls
 `POST /api/auth/tokens` and prints the token once. It works in `LocalOwner`
 without a session, or with an existing admin token. Create the first CLI token
 before switching to `Network` mode.

@@ -16,5 +16,7 @@ boundary are documented in
 expresses the text sequence: outline, draft and review. `short-drama-production`
 adds two approval gates, a shot list, stills, voice, music, effects, a timeline
 and one rendered MP4. It needs an image, speech, music and effect engine, and
-ffmpeg for the render. Both short-drama packages use general platform step types
+ffmpeg for the render. `freelancer-onboarding-kit` drafts a set of client
+documents, validates their word ranges, invites a change request at one
+approval and bundles the result. All packages use general platform step types
 and package-local data models; the old C# project and its commands are removed.

@@ -4,11 +4,12 @@ StoryForge runs declarative workflow packages. A package describes a process as
 steps, data models and prompts. The C# host discovers, validates and runs the
 package, and the Python inference service calls the model.
 
-The repository contains three packages. `workflows/short-drama-episode` plans
+The repository contains four packages. `workflows/short-drama-episode` plans
 one short-drama episode from a brief and story context, drafts it and reviews
 the draft. `workflows/short-drama-production` adds approval gates, shots,
 stills, voice, music, effects, a timeline and a rendered video.
-`workflows/example-story` is the minimal reference.
+`workflows/freelancer-onboarding-kit` drafts, reviews and bundles a set of
+client documents. `workflows/example-story` is the minimal reference.
 
 Model inference runs through a separate Python service with provider-neutral
 contracts, so the same workflow can use a deterministic mock, Colibri, Anthropic
@@ -17,10 +18,12 @@ or a hosted OpenAI-compatible API without changing the package.
 **Status:** the text workflow path runs end to end through the Python runtime.
 A real run of `short-drama-episode` produced an outline, a draft and a review
 against a local LM Studio model. Runs are durable and can pause for approval.
-The production package validates, but a full media run needs an image, speech,
-music and effect engine; that run is not yet verified. The review page, exports
-and the old short-drama CLI are not part of the current host. The milestone
-summaries record the earlier work: model and provider management (M6),
+An approval step can ask for changes: the host then re-opens the earlier
+approval in the same set for a new round. The production package validates, but
+a full media run needs an image, speech, music and effect engine; that run is
+not yet verified. The old short-drama CLI and its review page are not part of
+the current host. The milestone summaries record the earlier work: model and
+provider management (M6),
 packaging and review UI (M7), tools and distribution (milestone #8, closed),
 and security and runtime configuration (milestone #9, closed).
 
@@ -30,14 +33,17 @@ and security and runtime configuration (milestone #9, closed).
   prompts. It contains no executable code and no provider choice.
 - **Validation before a run:** the conductor checks step types, ports, models,
   connections, configuration, capabilities and prompt placeholders.
-- **Step types:** text steps (`plan.generate`, `text.generate`, `text.review`),
-  deterministic steps (`shots.plan`, `timeline.build`), media steps
-  (`media.generate`, `timeline.render`) and `human.approval`.
+- **Step types:** text and plan steps (`text.generate`, `plan.generate`,
+  `text.review`, `text.validate`, `foreach.generate`), deterministic steps
+  (`template.render`, `data.select`, `data.collect`, `data.merge`,
+  `shots.plan`, `timeline.build`), media steps (`media.generate`,
+  `timeline.render`), packaging steps (`bundle.package`, `export.package`)
+  and `human.approval`.
 - **Durable runs:** a run, its steps, events and approvals live in
   `<data>/runs.db`. A run can pause for approval, resume after a restart and be
   cancelled.
-- **Run records:** `workflow run` writes each step output and a `run.json` with
-  the provider, model and request id of every step.
+- **Run records:** `workflow run --out <dir>` writes each step output and a
+  `run.json` with the provider, model and request id of every step.
 - **Workflow API:** a loopback-only `web` host serves package discovery,
   inspection, validation, run start, run events and approval decisions.
 - **Provider management:** the Python service discovers models, reports
@@ -81,11 +87,11 @@ and the inference API are in the
 
 | Area | What is available |
 |---|---|
-| Packages | `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `season` |
-| Step types | Text, shots, media generation, timeline build, timeline render and approval |
+| Packages | `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts` |
+| Step types | `workflow types` lists the catalog: text, deterministic, media, packaging and approval steps |
 | Prompts | Package `system`, `template` and `format` configuration |
 | Runs | Durable SQLite store, ordered steps, events, approval pause and resume |
-| Run records | Per-step outputs and `run.json` with provenance |
+| Run records | `--out` writes per-step outputs and `run.json` with provenance |
 | Workflow API | Loopback `web` host for discovery, inspection, validation, runs and decisions |
 | Inference | Mock provider, plus Colibri, OpenAI, LM Studio and llama.cpp over the OpenAI-compatible adapter, and Anthropic over its own Messages API adapter, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
@@ -164,7 +170,7 @@ openapi.json            Checked-in inference wire contract
 
 ## Documentation
 
-- [StorivaraOS target architecture](docs/design/storivaraos-architecture.md)
+- [StoryForge target architecture](docs/design/architecture.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)

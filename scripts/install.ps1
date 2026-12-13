@@ -1,4 +1,4 @@
-# Install, upgrade or roll back a StorivaraOS package.
+# Install, upgrade or roll back a StoryForge package.
 #
 # Usage:
 #   powershell -File install.ps1 -Package <dir-or-zip> [-Root <dir>] [-Rollback] [-NoStart]

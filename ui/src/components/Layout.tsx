@@ -11,7 +11,7 @@ export function Layout() {
     <div className="app">
       <header className="topbar">
         <Link to="/" className="brand">
-          StorivaraOS
+          StoryForge
         </Link>
         <nav>
           {links.map((link) => (

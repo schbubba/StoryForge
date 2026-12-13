@@ -66,9 +66,9 @@ export function ConnectPage({ onConnect }: ConnectPageProps) {
 
   return (
     <main className="connect">
-      <h1>StorivaraOS</h1>
+      <h1>StoryForge</h1>
       <p className="muted">
-        Connect to the StorivaraOS host on your computer. The shell loads the
+        Connect to the StoryForge host on your computer. The shell loads the
         host UI after it connects.
       </p>
       <label className="field">

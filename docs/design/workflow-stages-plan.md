@@ -135,7 +135,7 @@ run as `cancelled` with `approval.rejected`. A change request needs a note and a
 `reviseStep` that the approval depends on: the host marks that step and its
 dependents `superseded`, runs them again, and pauses at the same approval for a
 new round. This follows section 7.6 of
-[`storivaraos-architecture.md`](storivaraos-architecture.md).
+[`architecture.md`](architecture.md).
 
 ### 3.6 New capabilities
 

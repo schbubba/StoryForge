@@ -56,7 +56,7 @@ internal static class TlsCertificate
 
         using var caKey = RSA.Create(2048);
         var caRequest = new CertificateRequest(
-            "CN=StorivaraOS Local CA",
+            "CN=StoryForge Local CA",
             caKey,
             HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);
@@ -72,7 +72,7 @@ internal static class TlsCertificate
 
         using var leafKey = RSA.Create(2048);
         var leafRequest = new CertificateRequest(
-            "CN=StorivaraOS",
+            "CN=StoryForge",
             leafKey,
             HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);
