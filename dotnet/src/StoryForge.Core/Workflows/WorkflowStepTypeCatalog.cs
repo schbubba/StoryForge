@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace StoryForge.Core.Workflows;
 
@@ -95,6 +96,8 @@ public sealed class WorkflowStepTypeCatalog
                 throw new ArgumentException(
                     $"Step type '{definition.Id}' has an invalid or duplicate configuration name.");
             }
+
+            ValidateConfigurationRange(definition.Id, configuration);
         }
 
         if (definition.Execution is null
@@ -124,6 +127,79 @@ public sealed class WorkflowStepTypeCatalog
                     $"Step type '{definition.Id}' has an invalid or duplicate validation requirement.");
             }
         }
+    }
+
+    private static void ValidateConfigurationRange(
+        string stepTypeId,
+        WorkflowConfigurationDefinition configuration)
+    {
+        if (configuration.Minimum is { } minimum
+            && configuration.Maximum is { } maximum
+            && minimum > maximum)
+        {
+            throw new ArgumentException(
+                $"Step type '{stepTypeId}' configuration '{configuration.Name}' has a minimum ({minimum}) above its maximum ({maximum}).");
+        }
+
+        if (configuration.Default is not { } declared)
+        {
+            return;
+        }
+
+        if (configuration.Type is not (WorkflowFieldType.Integer or WorkflowFieldType.Number))
+        {
+            return;
+        }
+
+        if (!TryParseNumericDefault(configuration.Type, declared, out var value))
+        {
+            throw new ArgumentException(
+                $"Step type '{stepTypeId}' configuration '{configuration.Name}' default '{declared}' is not a valid {configuration.Type}.");
+        }
+
+        if (configuration.Minimum is { } lower && value < (double)lower)
+        {
+            throw new ArgumentException(
+                $"Step type '{stepTypeId}' configuration '{configuration.Name}' default '{declared}' is below its minimum {lower}.");
+        }
+
+        if (configuration.Maximum is { } upper && value > (double)upper)
+        {
+            throw new ArgumentException(
+                $"Step type '{stepTypeId}' configuration '{configuration.Name}' default '{declared}' is above its maximum {upper}.");
+        }
+    }
+
+    private static bool TryParseNumericDefault(
+        WorkflowFieldType type,
+        string declared,
+        out double value)
+    {
+        if (type == WorkflowFieldType.Integer
+            && long.TryParse(
+                declared,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var integer))
+        {
+            value = integer;
+            return true;
+        }
+
+        if (type == WorkflowFieldType.Number
+            && double.TryParse(
+                declared,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var number)
+            && double.IsFinite(number))
+        {
+            value = number;
+            return true;
+        }
+
+        value = 0;
+        return false;
     }
 
     private static void ValidatePorts(

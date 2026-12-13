@@ -83,10 +83,12 @@ separate ACL or DPAPI protection.
 ## Pair a device
 
 1. In **Settings**, select **Pair a device**.
-2. Scan the QR code with the tablet camera. The code gives `read` and `run`
-   access for 30 days and expires after two minutes.
-3. The QR link contains the certificate fingerprint: `/pair?code=...&fingerprint=...`.
-4. Confirm the device name on the pairing page. The tablet now holds a session
+2. In **Device access**, choose what the device may do. `read` is always
+   included and `run` is on by default. Grant `approve` or `admin` only on
+   purpose. The device session lasts 30 days. The code expires after two minutes.
+3. Scan the QR code with the tablet camera.
+4. The QR link contains the certificate fingerprint: `/pair?code=...&fingerprint=...`.
+5. Confirm the device name on the pairing page. The tablet now holds a session
    cookie for that host.
 
 The owner session lasts 12 hours. A paired device session lasts 30 days. The

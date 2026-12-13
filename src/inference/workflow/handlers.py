@@ -1287,6 +1287,7 @@ async def bundle_package(
         "workflowVersion": request.workflow_version,
         "runId": request.run_id,
         "stepId": request.step_id,
+        # Content files only. The manifest itself is not counted.
         "fileCount": len(entries),
         "files": manifest_files,
     }

@@ -650,7 +650,10 @@ def test_bundle_packages_documents_readme_cover_and_manifest(tmp_path):
         "cover.svg",
     ]
     assert len(written["files"][0]["sha256"]) == 64
-    assert json.loads((tmp_path / manifest["path"]).read_text())["fileCount"] == 3
+    stored_manifest = json.loads((tmp_path / manifest["path"]).read_text())
+    assert stored_manifest["fileCount"] == 3
+    # fileCount counts content files. manifest.json is a fourth zip entry.
+    assert len(written["files"]) == stored_manifest["fileCount"]
 
 
 def test_bundle_refuses_duplicate_or_unsafe_names(tmp_path):

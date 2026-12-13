@@ -259,6 +259,50 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task A_paired_device_with_approve_can_decide_a_run()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/auth/pairing-codes")
+        {
+            Content = JsonContent.Create(
+                new { scopes = new[] { "read", "run", "approve" }, deviceName = "tablet" }),
+        };
+        create.Headers.Add("X-CSRF-Token", csrf);
+        var created = await owner.SendAsync(create);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var grant = await created.Content.ReadFromJsonAsync<PairingResponse>();
+        Assert.NotNull(grant);
+
+        using var device = Client(server, allowRedirect: false);
+        var paired = await device.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = grant!.Code,
+                ["deviceName"] = "tablet",
+            }));
+        Assert.Equal(HttpStatusCode.Found, paired.StatusCode);
+
+        using var decision = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/runs/missing/steps/review/decision")
+        {
+            Content = JsonContent.Create(new { decision = "approved" }),
+        };
+        decision.Headers.Add("X-CSRF-Token", ReadCsrf(paired));
+        var allowed = await device.SendAsync(decision);
+
+        // The approve scope passes, so the request reaches the handler and the
+        // missing run is a 404. A 401/403 here would mean the device could not decide.
+        Assert.Equal(HttpStatusCode.NotFound, allowed.StatusCode);
+    }
+
+    [Fact]
     public async Task An_expired_session_is_refused()
     {
         using var data = new TempDirectory();

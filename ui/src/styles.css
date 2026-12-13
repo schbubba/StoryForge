@@ -214,6 +214,31 @@ code {
   font-weight: 600;
 }
 
+.scopes {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0 0 0.6rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.scopes legend {
+  padding: 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.scopes label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.scopes input {
+  width: auto;
+}
+
 input,
 textarea {
   font: inherit;

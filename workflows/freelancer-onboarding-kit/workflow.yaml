@@ -197,7 +197,7 @@ steps:
 
         Apply every valid revision that concerns this document. Remove
         contradictions, gaps and repeated content. Keep the same voice and keep
-        the document between 160 and 240 words. Do not add a title block that
+        the document between 160 and 220 words. Do not add a title block that
         repeats the product name. Return the complete revised Markdown document
         only, with no fence.
     inputs:
@@ -237,8 +237,8 @@ steps:
     depends-on:
       - collect
     config:
-      minWords: "150"
-      maxWords: "260"
+      minWords: "160"
+      maxWords: "220"
       forbiddenPatterns: |
         @import
         url\(
