@@ -37,7 +37,15 @@ public sealed class WorkflowCommandTests
         Assert.Contains("timeline.build@1.0.0", output.ToString());
         Assert.Contains("timeline.render@1.0.0", output.ToString());
         Assert.Contains("human.approval@1.0.0", output.ToString());
+        Assert.Contains("text.review@1.1.0", output.ToString());
+        Assert.Contains("text.validate@1.0.0", output.ToString());
+        Assert.Contains("template.render@1.0.0", output.ToString());
+        Assert.Contains("foreach.generate@1.0.0", output.ToString());
+        Assert.Contains("data.select@1.0.0", output.ToString());
+        Assert.Contains("data.merge@1.0.0", output.ToString());
         Assert.Contains("text-generation@1.0.0", output.ToString());
+        Assert.Contains("validation@1.0.0", output.ToString());
+        Assert.Contains("templating@1.0.0", output.ToString());
         Assert.Contains("media-generation@1.0.0", output.ToString());
         Assert.Contains("approval@1.0.0", output.ToString());
         Assert.Equal(string.Empty, error.ToString());

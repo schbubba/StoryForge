@@ -14,6 +14,14 @@ public static class WorkflowCapabilities
             "1.0.0",
             "Turn a structured request into text or a structured plan."),
         new(
+            "validation",
+            "1.0.0",
+            "Check text or a document set against declared rules."),
+        new(
+            "templating",
+            "1.0.0",
+            "Fill a text template from step inputs with no provider."),
+        new(
             "deterministic-transform",
             "1.0.0",
             "Run a deterministic transform in process with no provider."),
