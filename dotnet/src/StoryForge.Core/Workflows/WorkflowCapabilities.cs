@@ -29,5 +29,9 @@ public static class WorkflowCapabilities
             "approval",
             "1.0.0",
             "Pause a run for a person to approve or reject."),
+        new(
+            "packaging",
+            "1.0.0",
+            "Bundle named text files into one downloadable archive."),
     ];
 }

@@ -420,6 +420,27 @@ async def test_structured_output_is_parsed(response_format: ResponseFormat):
 
 
 @pytest.mark.asyncio
+async def test_structured_output_inside_a_code_fence_is_parsed():
+    body = {
+        "choices": [
+            {
+                "message": {"content": 'Here is the object:\n```json\n{"name": "Ada"}\n```'},
+                "finish_reason": "stop",
+            }
+        ]
+    }
+    provider = _provider(_serving(lambda request: httpx.Response(200, json=body)))
+    model = await _model(provider)
+
+    response = await provider.infer(
+        _request(response_format=ResponseFormat(type=ResponseFormatType.JSON_OBJECT)),
+        model,
+    )
+
+    assert response.output.structured == {"name": "Ada"}
+
+
+@pytest.mark.asyncio
 async def test_structured_output_that_is_not_json_is_rejected():
     body = {
         "choices": [{"message": {"content": "not json"}, "finish_reason": "stop"}]

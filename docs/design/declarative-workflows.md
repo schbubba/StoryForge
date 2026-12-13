@@ -286,7 +286,7 @@ exposes the catalogue; Python maps the same identity and version to a handler.
 - identity and version;
 - purpose and description;
 - named input and output ports with data kind and required flag;
-- configuration definitions with type and required flag;
+- configuration definitions with type, required flag, optional default and optional range;
 - execution requirements: runtime name and capabilities;
 - validation requirements that Python applies when it executes the step.
 
@@ -325,6 +325,7 @@ The built-in types are:
 | `timeline.build@1.0.0` | `shots` object, optional `stills`, `voice`, `music`, `effects` and `style` objects | `timeline` object | none |
 | `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
 | `export.package@1.0.0` | `video` binary | `video` binary, `manifest` binary | `fileName` |
+| `bundle.package@1.0.0` | `documents` object, optional `readme` text and `cover` text | `bundle` binary, `manifest` binary | none |
 | `human.approval@1.0.0` | `subject` object | `decision` object | `prompt` |
 
 Every text step type also accepts an optional `system` prompt.
@@ -351,6 +352,11 @@ value and no input, so a typo cannot reach the model.
 fence, parses one JSON object and returns it as the step output. With `text`,
 it returns the trimmed prose. The output takes the first output name the step
 declares in `outputs`; the runtime does not choose the name.
+
+`maxTokens` is optional. The text step contracts declare a default of 8192 and
+a range of 256 to 65536. The conductor fills the default when a package leaves
+the value out, and a package may set its own value. The runtime reads the
+resolved value and holds no default of its own.
 
 The step-type contract describes the platform operation. It does not contain
 the Python implementation, a provider id, a model id or a route. Python maps

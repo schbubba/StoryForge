@@ -1,0 +1,18 @@
+{
+  "brief": {
+    "productName": "The Calm Client Kit",
+    "audience": "Independent designers, developers and consultants who sell project work directly to small business clients and want a calm, professional first week.",
+    "tone": "Warm, direct and practical. Plain English, no corporate jargon, no hype.",
+    "priceBand": "19-29 USD",
+    "differentiators": [
+      "Six ready-to-use documents that share one voice and one set of definitions",
+      "Written for one-person businesses, not agencies",
+      "Covers the awkward parts: scope changes, late feedback and slow replies"
+    ],
+    "constraints": [
+      "Every document must fit on two to four printed pages",
+      "No legal advice and no jurisdiction-specific contract language",
+      "The buyer must be able to fill in the blanks in under ten minutes"
+    ]
+  }
+}

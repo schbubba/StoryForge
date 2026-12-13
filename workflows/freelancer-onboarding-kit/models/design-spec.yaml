@@ -1,0 +1,45 @@
+schema: storyforge.data-model/v1
+id: design-spec
+name: Design spec
+version: 1.0.0
+kind: object
+description: Visual identity shared by the cover and the documents.
+fields:
+  - name: palette
+    type: array
+    required: true
+    description: Colour palette.
+    constraints:
+      min-items: 1
+      max-items: 8
+    items:
+      model: models/palette-color.yaml
+  - name: headingFont
+    type: string
+    required: true
+    description: Heading font family.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: bodyFont
+    type: string
+    required: true
+    description: Body font family.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: coverConcept
+    type: string
+    required: true
+    description: Description of the cover composition.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: layoutRules
+    type: array
+    required: false
+    description: Simple rules for document layout.
+    constraints:
+      max-items: 20
+    items:
+      type: string

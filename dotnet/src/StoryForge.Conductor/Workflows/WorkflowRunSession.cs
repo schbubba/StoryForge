@@ -11,6 +11,7 @@ namespace StoryForge.Conductor.Workflows;
 public sealed class WorkflowRunSession
 {
     private readonly WorkflowPackage _package;
+    private readonly WorkflowStepTypeCatalog _stepTypes;
     private readonly Dictionary<string, WorkflowModelDefinition> _modelsByPath;
     private readonly Dictionary<string, JsonNode?> _values;
     private readonly Dictionary<string, Dictionary<string, JsonNode?>> _outputs =
@@ -20,12 +21,14 @@ public sealed class WorkflowRunSession
     /// <summary>Validates the run inputs and orders the package steps.</summary>
     public WorkflowRunSession(
         WorkflowPackage package,
-        IReadOnlyDictionary<string, JsonNode?> inputs)
+        IReadOnlyDictionary<string, JsonNode?> inputs,
+        WorkflowStepTypeCatalog? stepTypes = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(inputs);
 
         _package = package;
+        _stepTypes = stepTypes ?? WorkflowStepTypeCatalog.Platform;
         _modelsByPath = package.Models.ToDictionary(
             model => model.SourcePath,
             StringComparer.Ordinal);
@@ -93,6 +96,24 @@ public sealed class WorkflowRunSession
             resolved[input.Name] = sourceValue?.DeepClone();
         }
 
+        // The step contract owns a configuration default. Fill it here so the
+        // runtime reads one resolved value and holds no policy of its own.
+        var configuration = new Dictionary<string, string>(
+            step.Configuration,
+            StringComparer.Ordinal);
+        if (_stepTypes.TryGet(step.TypeId, step.TypeVersion, out var type))
+        {
+            foreach (var field in type.Configuration)
+            {
+                if (!field.Required
+                    && field.Default is not null
+                    && !configuration.ContainsKey(field.Name))
+                {
+                    configuration[field.Name] = field.Default;
+                }
+            }
+        }
+
         return new WorkflowStepRequest(
             runId,
             _package.Id,
@@ -100,7 +121,7 @@ public sealed class WorkflowRunSession
             step.Id,
             step.TypeId,
             step.TypeVersion,
-            step.Configuration,
+            configuration,
             resolved,
             step.Outputs.FirstOrDefault()?.Name ?? string.Empty,
             provider,

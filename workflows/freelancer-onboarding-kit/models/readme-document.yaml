@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: readme-document
+name: README document
+version: 1.0.0
+kind: text
+description: Markdown README for the product.
+fields: []

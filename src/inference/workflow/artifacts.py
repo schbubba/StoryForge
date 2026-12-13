@@ -32,6 +32,7 @@ _EXTENSIONS = {
     "video/webm": ".webm",
     "text/plain": ".txt",
     "application/json": ".json",
+    "application/zip": ".zip",
 }
 
 

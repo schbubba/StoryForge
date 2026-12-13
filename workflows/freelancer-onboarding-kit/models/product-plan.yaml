@@ -1,0 +1,48 @@
+schema: storyforge.data-model/v1
+id: product-plan
+name: Product plan
+version: 1.0.0
+kind: object
+description: The agreed structure, scope and voice of the product.
+fields:
+  - name: title
+    type: string
+    required: true
+    description: Sellable product title.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: promise
+    type: string
+    required: true
+    description: One-sentence customer promise.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: audience
+    type: string
+    required: false
+    description: Who the product is for.
+    constraints:
+      max-length: 1000
+  - name: tone
+    type: string
+    required: false
+    description: Shared voice of the product.
+    constraints:
+      max-length: 500
+  - name: sections
+    type: array
+    required: true
+    description: Planned sections in delivery order.
+    constraints:
+      min-items: 1
+      max-items: 12
+    items:
+      model: models/product-section.yaml
+  - name: designDirection
+    type: string
+    required: false
+    description: Initial visual direction.
+    constraints:
+      max-length: 2000

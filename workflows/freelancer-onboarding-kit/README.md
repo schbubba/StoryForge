@@ -1,0 +1,56 @@
+# Freelancer client onboarding kit
+
+A declarative workflow package that turns a short product brief into a sellable
+freelancer onboarding kit: six coordinated client documents, a review and
+revision pass, a visual identity, an SVG cover, a README, a human approval and
+one downloadable zip archive.
+
+## Product
+
+- `01-welcome-guide.md`
+- `02-discovery-questionnaire.md`
+- `03-client-information-worksheet.md`
+- `04-scope-and-expectations.md`
+- `05-communication-and-feedback-guide.md`
+- `06-project-kickoff-checklist.md`
+- `cover.svg`
+- `README.md`
+- `manifest.json` (file names, SHA-256 hashes and byte lengths)
+
+## Steps
+
+| Step | Type | Purpose |
+|---|---|---|
+| `plan` | `plan.generate` | Product definition: title, promise, sections, voice and design direction. |
+| `draft` | `plan.generate` | Writes the six documents as one coordinated set. |
+| `review` | `plan.generate` | Editorial review for contradictions, gaps, duplication and unclear instructions. |
+| `revise` | `plan.generate` | Applies the review and returns the complete revised set. |
+| `design` | `plan.generate` | Palette, fonts and layout rules. |
+| `cover` | `text.generate` | Self-contained 1200x1600 SVG cover. |
+| `readme` | `text.generate` | Buyer-facing README. |
+| `approval` | `human.approval` | Pauses the run for a person to approve the revised documents. |
+| `bundle` | `bundle.package` | Zips the documents, cover, README and manifest. |
+
+The review and revision use `plan.generate` because `text.review` accepts one
+text input; the product is a set of documents. The package owns every prompt,
+model and step; the platform supplies only generic step types.
+
+## Run
+
+```bash
+StoryForge.App workflow validate --workflows workflows/freelancer-onboarding-kit
+StoryForge.App workflow run --id freelancer-onboarding-kit --version 1.0.0 \
+  --workflows workflows/freelancer-onboarding-kit \
+  --inputs workflows/freelancer-onboarding-kit/examples/brief.json \
+  --provider lmstudio --model <model-id> --out ./out --data ./data
+StoryForge.App workflow approve <run-id> approval --decision approved --data ./data
+```
+
+The revision step asks for up to 32768 output tokens, and the cover step asks
+for 16384. Use a model with a large output limit. If your model is smaller,
+lower `maxTokens` on `revise` and accept shorter documents, or split the step.
+
+The run pauses at `approval`. The approval covers the revised documents. Run
+the approve command. It records the decision and resumes the remaining steps. The final `bundle` output is a zip artifact
+reference; read `path` from the output and open it from the runtime artifact
+root. The `manifest` output lists every bundled file and its hash.

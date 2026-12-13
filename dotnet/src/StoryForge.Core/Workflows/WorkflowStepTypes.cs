@@ -6,6 +6,10 @@ namespace StoryForge.Core.Workflows;
 /// </summary>
 public static class WorkflowStepTypes
 {
+    private const string DefaultMaxTokens = "8192";
+    private const decimal MinimumMaxTokens = 256;
+    private const decimal MaximumMaxTokens = 65536;
+
     /// <summary>All supported step types, in declaration order.</summary>
     public static IReadOnlyList<WorkflowStepTypeDefinition> Platform { get; } =
     [
@@ -27,7 +31,8 @@ public static class WorkflowStepTypes
                 new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime."),
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
-                new("format", WorkflowFieldType.String, true, "Expected response format: json or text.")
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
+                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -49,7 +54,8 @@ public static class WorkflowStepTypes
                 new("instruction", WorkflowFieldType.String, true, "Instruction passed to the runtime."),
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
-                new("format", WorkflowFieldType.String, true, "Expected response format: json or text.")
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
+                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -73,7 +79,8 @@ public static class WorkflowStepTypes
                 new("rubric", WorkflowFieldType.String, true, "Rubric passed to the runtime."),
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
-                new("format", WorkflowFieldType.String, true, "Expected response format: json or text.")
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
+                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -200,6 +207,28 @@ public static class WorkflowStepTypes
             [
                 new("export-video", "The rendered video artifact must exist."),
                 new("export-manifest", "The manifest must list the exported video.")
+            ]),
+        new(
+            "bundle.package",
+            "1.0.0",
+            "Bundle named documents into one downloadable archive.",
+            "The runtime writes every named text file, an optional README and an optional cover into one zip archive with a JSON manifest of names, hashes and byte lengths.",
+            [
+                new("documents", WorkflowDataKind.Object, true, "Document set with a files array of name, mediaType and text."),
+                new("readme", WorkflowDataKind.Text, false, "Optional README text for the archive root."),
+                new("cover", WorkflowDataKind.Text, false, "Optional cover markup stored as cover.svg.")
+            ],
+            [
+                new("bundle", WorkflowDataKind.Binary, true, "Zip archive artifact."),
+                new("manifest", WorkflowDataKind.Binary, true, "Bundle manifest JSON artifact.")
+            ],
+            [
+                new("fileName", WorkflowFieldType.String, false, "Optional archive file name recorded in the manifest.")
+            ],
+            new("python", ["packaging"]),
+            [
+                new("bundle-documents", "The document set needs at least one named file with unique safe names and non-empty text."),
+                new("bundle-cover", "The optional cover must not collide with a document name.")
             ]),
         new(
             "human.approval",
