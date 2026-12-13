@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
@@ -478,6 +479,7 @@ public sealed class WebCommand
 
         WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
         ProjectEndpoints.Map(app, new ProjectApi(projects));
+        ArtifactEndpoints.Map(app, new ArtifactApi(store, projects));
         WorkflowRunEndpoints.Map(
             app,
             new WorkflowRunApi(runs, loader, projects),

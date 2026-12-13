@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, type ProjectDetail, type WorkflowRunSummary } from '../api/client';
+import {
+  api,
+  type ArtifactDiff,
+  type ArtifactFamily,
+  type ArtifactVersionDetail,
+  type ProjectDetail,
+  type WorkflowRunSummary,
+} from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { errorMessage, when } from '../lib/format';
 
@@ -8,17 +15,32 @@ export function ProjectPage() {
   const { projectId = '' } = useParams();
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
+  const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
+  const [selected, setSelected] = useState<{
+    artifactId: string;
+    version: number;
+  } | null>(null);
+  const [detail, setDetail] = useState<ArtifactVersionDetail | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [diff, setDiff] = useState<ArtifactDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [artifactError, setArtifactError] = useState<string | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.getProject(projectId), api.listRuns(500)])
-      .then(([detail, allRuns]) => {
+    Promise.all([
+      api.getProject(projectId),
+      api.listProjectRuns(projectId),
+      api.listProjectArtifacts(projectId),
+    ])
+      .then(([projectDetail, projectRuns, families]) => {
         if (!active) {
           return;
         }
-        setProject(detail);
-        setRuns(allRuns.filter((run) => run.projectId === projectId));
+        setProject(projectDetail);
+        setRuns(projectRuns);
+        setArtifacts(families);
       })
       .catch((cause) => {
         if (active) {
@@ -29,6 +51,76 @@ export function ProjectPage() {
       active = false;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    if (!selected) {
+      return;
+    }
+
+    let active = true;
+    api
+      .getArtifactVersion(projectId, selected.artifactId, selected.version)
+      .then((version) => {
+        if (active) {
+          setDetail(version);
+          setDiff(null);
+          setDiffError(null);
+        }
+      })
+      .catch((cause) => {
+        if (active) {
+          setArtifactError(errorMessage(cause));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, selected]);
+
+  useEffect(() => {
+    const link = detail?.contentLink;
+    if (
+      !detail ||
+      !link ||
+      !(
+        detail.mediaType.startsWith('application/json') ||
+        detail.mediaType.startsWith('text/')
+      )
+    ) {
+      setPreview(null);
+      return;
+    }
+
+    let active = true;
+    fetch(link)
+      .then(async (response) => (response.ok ? response.text() : null))
+      .then((text) => {
+        if (active) {
+          setPreview(text);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPreview(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [detail]);
+
+  const compare = async () => {
+    if (!detail) {
+      return;
+    }
+
+    try {
+      setDiff(await api.getArtifactDiff(projectId, detail.artifactId, detail.version));
+      setDiffError(null);
+    } catch (cause) {
+      setDiffError(errorMessage(cause));
+    }
+  };
 
   return (
     <section className="page">
@@ -89,11 +181,171 @@ export function ProjectPage() {
           )}
         </tbody>
       </table>
-      {runs.length === 500 && (
-        <p className="muted small">
-          Showing runs from the 500 most recent runs overall. Older runs of this
-          project are not listed.
+
+      <h2>Artifacts</h2>
+      {artifactError && <p className="error" role="alert">{artifactError}</p>}
+      {artifacts.length === 0 && (
+        <p className="muted">
+          No artifacts yet.{' '}
+          <Link to={`/?project=${encodeURIComponent(projectId)}`}>
+            Run a workflow
+          </Link>{' '}
+          to produce one.
         </p>
+      )}
+      {artifacts.reduce((sum, family) => sum + family.versions.length, 0) === 200 && (
+        <p className="muted small">Showing the first 200 artifact versions.</p>
+      )}
+      {artifacts.map((family) => (
+        <section key={family.artifactId} className="artifact-family">
+          <h3>
+            {family.artifactId}{' '}
+            <span className="muted small">{family.artifactType}</span>
+          </h3>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Status</th>
+                <th>Content hash</th>
+                <th>Bytes</th>
+                <th>Producing run</th>
+                <th>Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {family.versions.map((version) => (
+                <tr key={version.version}>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArtifactError(null);
+                        setSelected({
+                          artifactId: version.artifactId,
+                          version: version.version,
+                        });
+                      }}
+                    >
+                      Version {version.version}
+                    </button>
+                  </td>
+                  <td>
+                    <StatusBadge status={version.status} />
+                  </td>
+                  <td className="muted">
+                    {version.contentHash ? version.contentHash.slice(0, 12) : '—'}
+                  </td>
+                  <td className="muted">{version.byteLength}</td>
+                  <td>
+                    <Link to={`/runs/${version.runId}`}>{version.runId}</Link>
+                  </td>
+                  <td className="muted">{when(version.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+
+      {detail && (
+        <section className="artifact-detail">
+          <h3>
+            {detail.artifactId}@{detail.version}
+          </h3>
+          <p className="muted small">
+            {detail.artifactType} · {detail.mediaType} · {detail.byteLength} bytes ·{' '}
+            created {when(detail.createdAt)} · run{' '}
+            <Link to={`/runs/${detail.runId}`}>{detail.runId}</Link>
+          </p>
+          <p className="muted small">
+            Content hash {detail.contentHash ?? '—'}
+          </p>
+          {preview !== null && (
+            <pre className="artifact-preview">{preview}</pre>
+          )}
+
+          <p>
+            <strong>Parent:</strong>{' '}
+            {detail.parents.length === 0 ? (
+              <span className="muted">
+                This is the first version, so it has no parent.
+              </span>
+            ) : (
+              detail.parents.map((parent) => (
+                <button
+                  key={`${parent.artifactId}@${parent.version}`}
+                  type="button"
+                  onClick={() =>
+                    setSelected({
+                      artifactId: parent.artifactId,
+                      version: parent.version,
+                    })
+                  }
+                >
+                  {parent.artifactId}@{parent.version}
+                </button>
+              ))
+            )}
+          </p>
+          <p>
+            <strong>Children:</strong>{' '}
+            {detail.children.length === 0 ? (
+              <span className="muted">None yet.</span>
+            ) : (
+              detail.children.map((child) => (
+                <button
+                  key={`${child.artifactId}@${child.version}`}
+                  type="button"
+                  onClick={() =>
+                    setSelected({
+                      artifactId: child.artifactId,
+                      version: child.version,
+                    })
+                  }
+                >
+                  {child.artifactId}@{child.version}
+                </button>
+              ))
+            )}
+          </p>
+
+          {detail.parents.length > 0 && (
+            <button type="button" onClick={() => void compare()}>
+              Compare with parent
+            </button>
+          )}
+          {diffError && <p className="error" role="alert">{diffError}</p>}
+          {diff && (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th>Before</th>
+                  <th>After</th>
+                </tr>
+              </thead>
+              <tbody>
+                {diff.changes.map((change) => (
+                  <tr key={change.path}>
+                    <td>
+                      <code>{change.path}</code>
+                    </td>
+                    <td className="muted">{change.before ?? '—'}</td>
+                    <td>{change.after ?? '—'}</td>
+                  </tr>
+                ))}
+                {diff.changes.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="muted">
+                      No changes against the parent.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          )}
+        </section>
       )}
     </section>
   );

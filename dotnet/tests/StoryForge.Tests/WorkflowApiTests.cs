@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 
@@ -400,6 +401,12 @@ public sealed class WorkflowApiTests
         (typeof(ProjectUpdateRequestDto), "ProjectUpdateRequest"),
         (typeof(ProjectSummaryDto), "ProjectSummary"),
         (typeof(ProjectDetailDto), "ProjectDetail"),
+        (typeof(ArtifactVersionSummaryDto), "ArtifactVersionSummary"),
+        (typeof(ArtifactFamilyDto), "ArtifactFamily"),
+        (typeof(ArtifactLinkDto), "ArtifactLink"),
+        (typeof(ArtifactVersionDetailDto), "ArtifactVersionDetail"),
+        (typeof(ArtifactChangeDto), "ArtifactChange"),
+        (typeof(ArtifactDiffDto), "ArtifactDiff"),
     ];
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)

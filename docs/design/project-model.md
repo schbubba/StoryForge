@@ -343,6 +343,12 @@ add project-scoped artifact metadata and content:
 Do not expose absolute paths. Return artifact ids, versions, media types, byte
 lengths and relative links.
 
+Artifact family ids are `packageId:stepId`, so two packages with an `outline`
+step keep separate families. The same id can exist in two projects. The
+version, content and diff routes therefore take a required `projectId` query
+value; a version in another project returns 404. The diff returns 409 when the
+version has no recorded parent.
+
 ## 8. Persistence and migration
 
 ### 8.1 First slice
@@ -395,6 +401,11 @@ A run currently stores `package_path`. Add a package content hash to the run
 record before project-scoped runs depend on package history. A package edit
 must not silently change what an old run used. The target architecture already
 requires a content hash.
+
+Phase 2 implements the hash. It also stores `package_snapshot_path`, but the
+files are not copied yet, so that column holds the live package directory until
+P4.2 copies the snapshot. The hash, not the path, is the identity for
+reproduction.
 
 ## 9. Alternatives and trade-offs
 

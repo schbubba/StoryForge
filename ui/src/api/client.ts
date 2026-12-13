@@ -12,6 +12,11 @@ export type ProjectSummary = components['schemas']['ProjectSummary'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
+export type ArtifactVersionSummary = components['schemas']['ArtifactVersionSummary'];
+export type ArtifactFamily = components['schemas']['ArtifactFamily'];
+export type ArtifactVersionDetail = components['schemas']['ArtifactVersionDetail'];
+export type ArtifactDiff = components['schemas']['ArtifactDiff'];
+export type ArtifactLink = components['schemas']['ArtifactLink'];
 
 export class ApiError extends Error {
   readonly status: number;
@@ -121,6 +126,28 @@ export const api = {
     ),
 
   listRuns: (limit = 50) => request<WorkflowRunSummary[]>(`/api/runs?limit=${limit}`),
+
+  listProjectRuns: (projectId: string, limit = 200) =>
+    request<WorkflowRunSummary[]>(
+      `/api/projects/${encodeURIComponent(projectId)}/runs?limit=${limit}`,
+    ),
+
+  listProjectArtifacts: (projectId: string) =>
+    request<ArtifactFamily[]>(
+      `/api/projects/${encodeURIComponent(projectId)}/artifacts`,
+    ),
+
+  getArtifactVersion: (projectId: string, artifactId: string, version: number) =>
+    request<ArtifactVersionDetail>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}` +
+        `?projectId=${encodeURIComponent(projectId)}`,
+    ),
+
+  getArtifactDiff: (projectId: string, artifactId: string, version: number) =>
+    request<ArtifactDiff>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/diff` +
+        `?projectId=${encodeURIComponent(projectId)}`,
+    ),
 
   listProjects: (includeArchived = false, limit = 50) =>
     request<ProjectSummary[]>(

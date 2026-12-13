@@ -35,7 +35,9 @@ public sealed record WorkflowRunRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? OutPath = null,
-    string? ProjectId = null);
+    string? ProjectId = null,
+    string? PackageHash = null,
+    string? PackageSnapshotPath = null);
 
 /// <summary>One attempt at one step.</summary>
 public sealed record WorkflowRunStepRecord(
@@ -75,6 +77,34 @@ public sealed record WorkflowArtifactRecord(
     long ByteLength,
     string Source,
     DateTimeOffset CreatedAt);
+
+/// <summary>
+/// One project-owned artifact version and the run step that produced it.
+/// </summary>
+public sealed record ProjectArtifactRecord(
+    string ProjectId,
+    string ArtifactId,
+    int Version,
+    string ArtifactType,
+    string Status,
+    string? EpisodeId,
+    string? ContentHash,
+    string RunId,
+    string StepId,
+    int Attempt,
+    DateTimeOffset CreatedAt,
+    string MediaType,
+    long ByteLength,
+    string RelativePath);
+
+/// <summary>One recorded lineage edge between two artifact versions.</summary>
+public sealed record ProjectArtifactEdgeRecord(
+    string ProjectId,
+    string ChildArtifactId,
+    int ChildVersion,
+    string ParentArtifactId,
+    int ParentVersion,
+    string Role);
 
 /// <summary>One ordered run event.</summary>
 public sealed record WorkflowRunEventRecord(

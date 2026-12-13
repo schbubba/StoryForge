@@ -840,11 +840,36 @@
               "minimum": 1,
               "maximum": 500
             }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Recent runs, newest first.",
+            "description": "Runs newest first, optionally filtered.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1123,6 +1148,324 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/runs": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "listProjectRuns",
+        "summary": "List the runs of one project",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runs of the project, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowRunSummary"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/artifacts": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "listProjectArtifacts",
+        "summary": "List the artifact families of one project",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Artifact families with their versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ArtifactFamily"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artifacts/{artifactId}/versions/{version}": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "getArtifactVersion",
+        "summary": "Inspect one artifact version",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Version metadata with its parent and children.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactVersionDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The projectId query value is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, version or project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artifacts/{artifactId}/versions/{version}/content": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "getArtifactContent",
+        "summary": "Read the content of one artifact version",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored bytes with their media type.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The projectId query value is missing."
+          },
+          "404": {
+            "description": "The artifact, version or content was not found."
+          }
+        }
+      }
+    },
+    "/api/artifacts/{artifactId}/versions/{version}/diff": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "getArtifactDiff",
+        "summary": "Compare one artifact version with its parent",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Changed paths against the parent version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactDiff"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The version has no parent to compare with.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or version was not found."
           }
         }
       }
@@ -2013,6 +2356,10 @@
           "projectId": {
             "type": "string",
             "nullable": true
+          },
+          "packageHash": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -2170,6 +2517,135 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ArtifactVersionSummary": {
+        "type": "object",
+        "required": [
+          "artifactId",
+          "version",
+          "artifactType",
+          "status",
+          "runId",
+          "stepId",
+          "attempt",
+          "mediaType",
+          "byteLength",
+          "createdAt"
+        ],
+        "properties": {
+          "artifactId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "artifactType": { "type": "string" },
+          "status": { "type": "string" },
+          "episodeId": { "type": "string", "nullable": true },
+          "contentHash": { "type": "string", "nullable": true },
+          "runId": { "type": "string" },
+          "stepId": { "type": "string" },
+          "attempt": { "type": "integer", "minimum": 1 },
+          "mediaType": { "type": "string" },
+          "byteLength": { "type": "integer", "format": "int64" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArtifactFamily": {
+        "type": "object",
+        "required": [
+          "artifactId",
+          "artifactType",
+          "versions"
+        ],
+        "properties": {
+          "artifactId": { "type": "string" },
+          "artifactType": { "type": "string" },
+          "episodeId": { "type": "string", "nullable": true },
+          "versions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactVersionSummary" }
+          }
+        }
+      },
+      "ArtifactLink": {
+        "type": "object",
+        "required": [
+          "artifactId",
+          "version",
+          "role"
+        ],
+        "properties": {
+          "artifactId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "role": { "type": "string" }
+        }
+      },
+      "ArtifactVersionDetail": {
+        "type": "object",
+        "required": [
+          "artifactId",
+          "version",
+          "artifactType",
+          "status",
+          "runId",
+          "stepId",
+          "attempt",
+          "mediaType",
+          "byteLength",
+          "createdAt",
+          "parents",
+          "children"
+        ],
+        "properties": {
+          "artifactId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "artifactType": { "type": "string" },
+          "status": { "type": "string" },
+          "episodeId": { "type": "string", "nullable": true },
+          "contentHash": { "type": "string", "nullable": true },
+          "runId": { "type": "string" },
+          "stepId": { "type": "string" },
+          "attempt": { "type": "integer", "minimum": 1 },
+          "mediaType": { "type": "string" },
+          "byteLength": { "type": "integer", "format": "int64" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "parents": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactLink" }
+          },
+          "children": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactLink" }
+          },
+          "contentLink": { "type": "string" },
+          "diffLink": { "type": "string", "nullable": true }
+        }
+      },
+      "ArtifactChange": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": { "type": "string" },
+          "before": { "type": "string", "nullable": true },
+          "after": { "type": "string", "nullable": true }
+        }
+      },
+      "ArtifactDiff": {
+        "type": "object",
+        "required": [
+          "artifactId",
+          "version",
+          "parent",
+          "changes"
+        ],
+        "properties": {
+          "artifactId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "parent": { "$ref": "#/components/schemas/ArtifactLink" },
+          "changes": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactChange" }
           }
         }
       }

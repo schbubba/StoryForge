@@ -51,6 +51,20 @@ public sealed class WorkflowRunService
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
 
+        string packageHash;
+        try
+        {
+            packageHash = PackageContentHash.Compute(package.RootDirectory);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"Package '{package.Id}@{package.Version}' content could not be hashed: "
+                + exception.Message,
+                exception);
+        }
+
         var runId = $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
         _store.CreateRun(
             runId,
@@ -58,7 +72,9 @@ public sealed class WorkflowRunService
             JsonSerializer.Serialize(inputs, Json),
             provider,
             model,
-            projectId);
+            projectId,
+            packageHash,
+            package.RootDirectory);
         return runId;
     }
 

@@ -63,6 +63,51 @@ public sealed class ProjectStore : IProjectStore
         }
 
         BackfillLegacyProject(connection);
+        BackfillArtifacts(connection);
+    }
+
+    /// <summary>
+    /// Gives existing run artifacts one project-owned version through their run.
+    /// No lineage is invented: only the producing run and step are recorded.
+    /// </summary>
+    private static void BackfillArtifacts(SqliteConnection connection)
+    {
+        if (!TableExists(connection, "run_artifacts")
+            || !TableExists(connection, "project_artifacts"))
+        {
+            return;
+        }
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT OR IGNORE INTO project_artifacts (
+                project_id, artifact_id, version, artifact_type, status,
+                episode_id, content_hash, record_id, run_id, step_id, attempt,
+                created_at)
+            SELECT r.project_id, r.workflow_id || ':' || a.step_id,
+                COALESCE((
+                    SELECT MAX(p.version) FROM project_artifacts p
+                    WHERE p.project_id = r.project_id
+                      AND p.artifact_id = r.workflow_id || ':' || a.step_id
+                ), 0) + ROW_NUMBER() OVER (
+                    PARTITION BY r.project_id, r.workflow_id, a.step_id
+                    ORDER BY a.created_at, a.run_id, a.attempt),
+                'step-output', 'draft', NULL, a.artifact_id, NULL,
+                a.run_id, a.step_id, a.attempt, a.created_at
+            FROM run_artifacts a
+            JOIN runs r ON r.run_id = a.run_id
+            WHERE r.project_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM project_artifacts p
+                  WHERE p.run_id = a.run_id AND p.step_id = a.step_id
+                    AND p.attempt = a.attempt);
+
+            UPDATE run_artifacts
+            SET project_id = (
+                SELECT project_id FROM runs WHERE runs.run_id = run_artifacts.run_id)
+            WHERE project_id IS NULL;
+            """;
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Creates an active project and returns it.</summary>

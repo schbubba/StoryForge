@@ -70,7 +70,9 @@ package is invalid or no package is found.
 output plus `run.json` when `--out` is set. Every new run needs `--project`: an
 active project id from the Projects page of the web UI. Duplicate project names
 are allowed, so use the id, not the name. An unknown or archived project id is
-refused and creates no run. The run record holds the provider,
+refused and creates no run. A run also stores the SHA-256 content hash of the
+package directory it started from, so a later package edit does not change what
+an old run reports it used. The run record holds the provider,
 model and request id of every step. A run that reaches an approval step pauses
 and exits 0; approve it with `workflow approve`. The run stores its `--out`
 folder, so `workflow approve` and `workflow cancel` rewrite `run.json` there
@@ -182,7 +184,12 @@ Network mode every route needs a session or token, and the host adds the
 | `PATCH` | `/api/projects/{projectId}` | Change a project name or description. |
 | `POST` | `/api/projects/{projectId}/archive` | Archive an active project. |
 | `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |
-| `GET` | `/api/runs` | List recent runs. |
+| `GET` | `/api/runs` | List runs; filter with `projectId` and `status`, page with `limit` and `offset`. |
+| `GET` | `/api/projects/{projectId}/runs` | List the runs of one project. |
+| `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}` | Read version metadata and lineage; pass `projectId`. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}/content` | Read the stored bytes; pass `projectId`. |
+| `GET` | `/api/artifacts/{artifactId}/versions/{version}/diff` | Compare with the parent version; pass `projectId`. |
 | `POST` | `/api/runs` | Start a run; `projectId` names an active project. |
 | `GET` | `/api/runs/{runId}` | Inspect a run, its steps and approvals. |
 | `GET` | `/api/runs/{runId}/events` | Stream run events as SSE. |
