@@ -1,9 +1,11 @@
-"""Open one weekly review cycle: five tracking issues and a hand-off.
+"""Open one weekly review cycle and report its state.
 
-The scheduled workflow runs this script on the default branch. The script is
-idempotent for one cycle: a retry reuses the issues that already exist instead
-of creating duplicates. It sends the hand-off only after all five issues exist
-or are found.
+The scheduled workflow runs this script in ``open`` mode on Thursday and in
+``check`` mode on Friday. Opening is idempotent for one cycle: a retry reuses
+the issues that already exist instead of creating duplicates. It sends the
+hand-off only after all five issues exist or are found. Checking reports the
+closed and open tracks, an earlier open cycle, and any week with no tracking
+issues.
 
 The hand-off is one ``repository_dispatch`` event. The repository has no
 machine-to-machine Freebuff endpoint, so a listener must subscribe to the event;
@@ -22,7 +24,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
 API_URL = "https://api.github.com"
@@ -37,6 +39,8 @@ CYCLE_PATTERN = re.compile(r"^\d{4}-W\d{2}$")
 TITLE_PREFIX = "[review-cycle "
 CYCLE_IN_TITLE = re.compile(r"^\[review-cycle (\d{4}-W\d{2})\]")
 SHA_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
+# The gap scan is bounded so an old repository cannot produce a huge report.
+GAP_LOOKBACK_WEEKS = 52
 
 
 class CycleError(RuntimeError):
@@ -58,6 +62,64 @@ class Review:
 class Issue:
     number: int
     url: str
+    closed: bool = False
+
+
+@dataclass(frozen=True)
+class TrackStatus:
+    """One review track of one cycle, and the issue that carries it."""
+
+    review: Review
+    issue: Issue | None
+
+    @property
+    def closed(self) -> bool:
+        return self.issue is not None and self.issue.closed
+
+    @property
+    def open(self) -> bool:
+        return self.issue is not None and not self.issue.closed
+
+    @property
+    def missing(self) -> bool:
+        return self.issue is None
+
+
+@dataclass(frozen=True)
+class CycleStatus:
+    """The five tracks of one cycle and their issue states."""
+
+    cycle: str
+    tracks: tuple[TrackStatus, ...]
+
+    @property
+    def closed_count(self) -> int:
+        return sum(1 for track in self.tracks if track.closed)
+
+    @property
+    def open_count(self) -> int:
+        return sum(1 for track in self.tracks if track.open)
+
+    @property
+    def missing_count(self) -> int:
+        return sum(1 for track in self.tracks if track.missing)
+
+    @property
+    def complete(self) -> bool:
+        return self.missing_count == 0 and self.open_count == 0
+
+
+@dataclass(frozen=True)
+class StatusReport:
+    """What one status check knows: the cycle, earlier open cycles and gaps."""
+
+    current: CycleStatus
+    earlier_open: tuple[CycleStatus, ...]
+    missed_weeks: tuple[str, ...]
+
+    @property
+    def needs_attention(self) -> bool:
+        return self.current.missing_count > 0
 
 
 REVIEWS: tuple[Review, ...] = (
@@ -147,6 +209,8 @@ class Backend(Protocol):
     def open_cycles(self) -> set[str]: ...
 
     def cycle_issues(self, cycle: str) -> dict[str, Issue]: ...
+
+    def all_cycles(self) -> dict[str, dict[str, Issue]]: ...
 
     def create_issue(self, title: str, body: str) -> Issue: ...
 
@@ -293,6 +357,144 @@ def render_summary(outcome: CycleOutcome) -> str:
     return "\n".join(lines) + "\n"
 
 
+def status_for(cycle: str, issues: dict[str, Issue]) -> CycleStatus:
+    """Pair each review track with the issue that carries it, if any."""
+    return CycleStatus(
+        cycle=cycle,
+        tracks=tuple(
+            TrackStatus(review=review, issue=issues.get(issue_title(cycle, review)))
+            for review in REVIEWS
+        ),
+    )
+
+
+def monday_of(cycle: str) -> date:
+    """Return the Monday that starts one ISO-8601 week."""
+    year, week = cycle.split("-W")
+    return date.fromisocalendar(int(year), int(week), 1)
+
+
+def _earliest_cycle(tracked: set[str], target: date) -> date:
+    """Return the start of the earliest tracked week before ``target``."""
+    start = target
+    for cycle in tracked:
+        try:
+            monday = monday_of(cycle)
+        except ValueError:
+            continue
+        if monday < start:
+            start = monday
+    return start
+
+
+def missed_weeks(tracked: set[str], cycle: str) -> tuple[str, ...]:
+    """Return weeks before ``cycle`` that have no tracking issues.
+
+    The scan stops at the earliest tracked cycle and at ``GAP_LOOKBACK_WEEKS``,
+    so an old repository cannot produce an endless report.
+    """
+    target = monday_of(cycle)
+    start = max(target - timedelta(weeks=GAP_LOOKBACK_WEEKS), _earliest_cycle(tracked, target))
+    gaps: list[str] = []
+    day = start
+    while day < target:
+        week = cycle_for(day)
+        if week not in tracked:
+            gaps.append(week)
+        day += timedelta(weeks=1)
+    return tuple(gaps)
+
+
+def collect_status(backend: Backend, cycle: str) -> StatusReport:
+    """Read every cycle and report the current one, open cycles and gaps."""
+    cycles = backend.all_cycles()
+    return StatusReport(
+        current=status_for(cycle, cycles.get(cycle, {})),
+        earlier_open=tuple(
+            status_for(other, issues)
+            for other, issues in sorted(cycles.items())
+            if other < cycle and any(not issue.closed for issue in issues.values())
+        ),
+        missed_weeks=missed_weeks(set(cycles), cycle),
+    )
+
+
+def render_status(report: StatusReport) -> str:
+    """Return the Markdown status block for the log and the step summary."""
+    current = report.current
+    lines = [f"## Review cycle {current.cycle} status", ""]
+    if current.missing_count == len(REVIEWS):
+        lines.extend(["Status: no tracking issues. The weekly run did not open this cycle.", ""])
+    elif current.complete:
+        lines.extend([f"Status: complete. All {len(REVIEWS)} tracks are closed.", ""])
+    else:
+        lines.extend(
+            [
+                f"Status: {current.closed_count} of {len(REVIEWS)} tracks closed, "
+                f"{current.open_count} open, {current.missing_count} missing.",
+                "",
+            ]
+        )
+
+    lines.extend(["| Track | Issue | State |", "|---|---|---|"])
+    for track in current.tracks:
+        if track.issue is None:
+            lines.append(f"| {track.review.title} | - | missing |")
+            continue
+        state = "closed" if track.closed else "open"
+        lines.append(
+            f"| {track.review.title} | [#{track.issue.number}]({track.issue.url}) | {state} |"
+        )
+
+    if report.earlier_open:
+        lines.extend(["", "### Earlier cycles still open", ""])
+        for earlier in report.earlier_open:
+            lines.append(
+                f"- {earlier.cycle}: {earlier.open_count} open, "
+                f"{earlier.closed_count} closed, {earlier.missing_count} missing."
+            )
+
+    if report.missed_weeks:
+        lines.extend(["", "### Weeks with no tracking issues", ""])
+        for week in report.missed_weeks:
+            lines.append(f"- {week}: no tracking issues.")
+
+    if report.needs_attention:
+        lines.extend(["", "A missing track fails the Friday check."])
+    return "\n".join(lines) + "\n"
+
+
+def report_status(backend: Backend, cycle: str, *, strict: bool = True) -> int:
+    """Print the status, write the summary and annotate what needs attention.
+
+    ``strict`` is the Friday check: a missing track fails the run. The open run
+    passes ``strict=False`` because a skipped cycle is a known state, not a
+    defect in that run.
+    """
+    report = collect_status(backend, cycle)
+    text = render_status(report)
+    print(text)
+    write_step_summary(text)
+
+    # An open track is the normal state during the week. Only the Friday check
+    # warns about it; the Thursday run would warn about the issues it just made.
+    if strict:
+        for track in report.current.tracks:
+            if track.open:
+                print(f"::warning::cycle {cycle} track {track.review.title} is still open")
+    for week in report.missed_weeks:
+        print(f"::warning::cycle {week} has no tracking issues")
+    for earlier in report.earlier_open:
+        print(f"::warning::cycle {earlier.cycle} still has {earlier.open_count} open track(s)")
+    if report.needs_attention:
+        detail = f"cycle {cycle} has {report.current.missing_count} missing tracking issue(s)"
+        if strict:
+            print(f"::error::{detail}")
+            return 1
+        print(f"::warning::{detail}")
+    return 0
+
+
 class GitHubBackend:
     """The GitHub REST calls, with no third-party client."""
 
@@ -360,21 +562,26 @@ class GitHubBackend:
         # Closed issues are included, so a retry after a finished review reuses
         # its issue instead of creating a second one. The exact title is the
         # key, because a title cannot change without breaking that match.
-        wanted = f"{TITLE_PREFIX}{cycle}]"
-        found: dict[str, Issue] = {}
-        for issue in self._issues("all"):
-            self._remember(found, issue, wanted)
-        return found
+        return self.all_cycles().get(cycle, {})
 
-    def _remember(self, found: dict[str, Issue], issue: dict[str, Any], wanted: str) -> None:
-        title = issue.get("title") or ""
-        number = issue.get("number")
-        if "pull_request" in issue or not title.startswith(wanted) or not isinstance(number, int):
-            return
-        found.setdefault(
-            title,
-            Issue(number=number, url=issue.get("html_url") or self._issue_url(number)),
-        )
+    def all_cycles(self) -> dict[str, dict[str, Issue]]:
+        """Group every tracking issue by cycle, open and closed."""
+        cycles: dict[str, dict[str, Issue]] = {}
+        for issue in self._issues("all"):
+            title = issue.get("title") or ""
+            number = issue.get("number")
+            match = CYCLE_IN_TITLE.match(title)
+            if match is None or not isinstance(number, int):
+                continue
+            cycles.setdefault(match.group(1), {}).setdefault(
+                title,
+                Issue(
+                    number=number,
+                    url=issue.get("html_url") or self._issue_url(number),
+                    closed=issue.get("state") == "closed",
+                ),
+            )
+        return cycles
 
     def _issue_url(self, number: int) -> str:
         return f"https://github.com/{self.repository}/issues/{number}"
@@ -410,6 +617,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cycle", default=None, help="cycle id to retry; default is current week")
     parser.add_argument("--api-url", default=API_URL, help="GitHub API base URL")
     parser.add_argument(
+        "--mode",
+        choices=("open", "check"),
+        default="open",
+        help="open creates the issues; check only reports their state",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true", help="print the plan and change nothing"
     )
     return parser
@@ -430,10 +643,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     if args.dry_run:
-        print(f"cycle {cycle}, snapshot {args.sha}")
-        for index, review in enumerate(REVIEWS, start=1):
-            print(f"{index}. {issue_title(cycle, review)}")
-        print(f"hand-off: {DISPATCH_EVENT}")
+        print(f"mode {args.mode}, cycle {cycle}, snapshot {args.sha}")
+        if args.mode == "open":
+            for index, review in enumerate(REVIEWS, start=1):
+                print(f"{index}. {issue_title(cycle, review)}")
+            print(f"hand-off: {DISPATCH_EVENT}")
+        else:
+            print("check only: report the cycle state and create nothing")
         return 0
 
     token = os.environ.get("GITHUB_TOKEN")
@@ -442,6 +658,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     backend = GitHubBackend(args.repository, token, args.api_url)
+
+    if args.mode == "check":
+        try:
+            return report_status(backend, cycle)
+        except CycleError as exc:
+            print(f"::error::{exc}", file=sys.stderr)
+            return 1
+
     try:
         outcome = open_cycle(backend, cycle, args.sha)
     except CycleError as exc:
@@ -451,6 +675,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = render_summary(outcome)
     print(summary)
     write_step_summary(summary)
+
+    # The issues exist and the hand-off is sent. A failure to read the status
+    # back is a warning, not a reason to make the open run look failed.
+    try:
+        report_status(backend, cycle, strict=False)
+    except CycleError as exc:
+        print(f"::warning::the cycle status report failed: {exc}", file=sys.stderr)
     return 0
 
 

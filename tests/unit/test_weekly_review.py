@@ -8,12 +8,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import weekly_review
 from scripts.weekly_review import Issue, Review
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 CYCLE = "2026-W51"
+WORKFLOW = (
+    Path(__file__).resolve().parents[2] / ".github" / "workflows" / "weekly-review.yml"
+)
 
 
 class FakeBackend:
@@ -33,6 +37,14 @@ class FakeBackend:
     def cycle_issues(self, cycle: str) -> dict[str, Issue]:
         self.calls.append("list")
         return dict(self.existing)
+
+    def all_cycles(self) -> dict[str, dict[str, Issue]]:
+        cycles: dict[str, dict[str, Issue]] = {}
+        for title, issue in self.existing.items():
+            match = weekly_review.CYCLE_IN_TITLE.match(title)
+            if match is not None:
+                cycles.setdefault(match.group(1), {})[title] = issue
+        return cycles
 
     def create_issue(self, title: str, body: str) -> Issue:
         if self.fail_at is not None and len(self.titles) == self.fail_at:
@@ -327,3 +339,196 @@ def test_reviews_are_five_distinct_tracks() -> None:
     assert len(weekly_review.REVIEWS) == 5
     assert len({review.key for review in weekly_review.REVIEWS}) == 5
     assert all(isinstance(review, Review) for review in weekly_review.REVIEWS)
+
+
+def seed_cycle(backend: FakeBackend, cycle: str, closed: int) -> None:
+    for index, review in enumerate(weekly_review.REVIEWS):
+        number = 200 + index
+        backend.existing[weekly_review.issue_title(cycle, review)] = Issue(
+            number=number,
+            url=f"https://example.test/issues/{number}",
+            closed=index < closed,
+        )
+
+
+def test_status_counts_closed_open_and_missing_tracks() -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=3)
+
+    status = weekly_review.collect_status(backend, CYCLE).current
+
+    assert status.closed_count == 3
+    assert status.open_count == 2
+    assert status.missing_count == 0
+    assert status.complete is False
+
+
+def test_a_complete_cycle_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=5)
+
+    assert weekly_review.report_status(backend, CYCLE) == 0
+    assert "Status: complete" in capsys.readouterr().out
+
+
+def test_an_open_cycle_is_reported_but_not_a_failure(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=2)
+
+    assert weekly_review.report_status(backend, CYCLE) == 0
+
+    output = capsys.readouterr().out
+    assert "2 of 5 tracks closed, 3 open, 0 missing" in output
+    assert "::warning::cycle 2026-W51 track Documentation review is still open" in output
+
+
+def test_a_missing_cycle_fails_the_check(capsys: pytest.CaptureFixture[str]) -> None:
+    assert weekly_review.report_status(FakeBackend(), CYCLE) == 1
+
+    output = capsys.readouterr().out
+    assert "Status: no tracking issues" in output
+    assert "::error::cycle 2026-W51 has 5 missing tracking issue(s)" in output
+
+
+def test_the_open_run_does_not_fail_on_a_skipped_cycle(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert weekly_review.report_status(FakeBackend(), CYCLE, strict=False) == 0
+
+    output = capsys.readouterr().out
+    assert "::error::" not in output
+    assert "::warning::cycle 2026-W51 has 5 missing tracking issue(s)" in output
+
+
+def test_main_check_mode_fails_without_a_cycle(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    monkeypatch.setattr(weekly_review, "GitHubBackend", lambda *args: FakeBackend())
+
+    code = weekly_review.main(
+        ["--repository", "o/r", "--sha", SHA, "--cycle", CYCLE, "--mode", "check"]
+    )
+
+    assert code == 1
+    assert "::error::cycle 2026-W51 has 5 missing tracking issue(s)" in capsys.readouterr().out
+
+
+def test_main_check_mode_passes_a_complete_cycle(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=5)
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    monkeypatch.setattr(weekly_review, "GitHubBackend", lambda *args: backend)
+
+    code = weekly_review.main(
+        ["--repository", "o/r", "--sha", SHA, "--cycle", CYCLE, "--mode", "check"]
+    )
+
+    assert code == 0
+    output = capsys.readouterr().out
+    assert "Status: complete" in output
+    assert "is still open" not in output
+
+
+def test_a_fresh_open_run_is_quiet_about_its_new_tracks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    backend = FakeBackend()
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    monkeypatch.setattr(weekly_review, "GitHubBackend", lambda *args: backend)
+
+    code = weekly_review.main(["--repository", "o/r", "--sha", SHA])
+
+    assert code == 0
+    assert len(backend.titles) == 5
+    output = capsys.readouterr().out
+    assert "is still open" not in output
+    assert "::warning::" not in output
+
+
+def test_a_partial_cycle_fails_the_check(capsys: pytest.CaptureFixture[str]) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=4)
+    # Remove one track, as a failed create would leave it.
+    backend.existing.pop(weekly_review.issue_title(CYCLE, weekly_review.REVIEWS[0]))
+
+    assert weekly_review.report_status(backend, CYCLE) == 1
+    assert "1 missing" in capsys.readouterr().out
+
+
+def test_a_missed_week_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, "2026-W48", closed=5)
+    seed_cycle(backend, CYCLE, closed=5)
+
+    assert weekly_review.report_status(backend, CYCLE) == 0
+
+    output = capsys.readouterr().out
+    assert "- 2026-W49: no tracking issues." in output
+    assert "- 2026-W50: no tracking issues." in output
+    assert "::warning::cycle 2026-W49 has no tracking issues" in output
+
+
+def test_an_earlier_open_cycle_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, "2026-W50", closed=2)
+    seed_cycle(backend, CYCLE, closed=5)
+
+    report = weekly_review.collect_status(backend, CYCLE)
+
+    assert [status.cycle for status in report.earlier_open] == ["2026-W50"]
+    assert weekly_review.report_status(backend, CYCLE) == 0
+    assert "::warning::cycle 2026-W50 still has 3 open track(s)" in capsys.readouterr().out
+
+
+def test_the_gap_scan_is_bounded() -> None:
+    gaps = weekly_review.missed_weeks({"2020-W01"}, CYCLE)
+
+    assert len(gaps) == weekly_review.GAP_LOOKBACK_WEEKS
+    assert CYCLE not in gaps
+
+
+def test_a_malformed_tracked_week_is_ignored() -> None:
+    assert weekly_review.missed_weeks({"2026-W99", "2026-W50"}, CYCLE) == ()
+
+
+def test_all_cycles_reads_the_issue_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = weekly_review.GitHubBackend("o/r", "token")
+    monkeypatch.setattr(
+        backend,
+        "_issues",
+        lambda state: [
+            {
+                "number": 1,
+                "title": "[review-cycle 2026-W51] Code review",
+                "state": "closed",
+                "html_url": "https://example.test/issues/1",
+            },
+            {
+                "number": 2,
+                "title": "[review-cycle 2026-W51] Security review",
+                "state": "open",
+                "html_url": "https://example.test/issues/2",
+            },
+        ],
+    )
+
+    issues = backend.cycle_issues(CYCLE)
+
+    assert issues["[review-cycle 2026-W51] Code review"].closed is True
+    assert issues["[review-cycle 2026-W51] Security review"].closed is False
+
+
+def test_the_workflow_opens_and_checks() -> None:
+    document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    schedule = document[True]["schedule"]
+    text = WORKFLOW.read_text(encoding="utf-8")
+
+    assert schedule == [{"cron": "0 22 * * 4"}, {"cron": "0 12 * * 5"}]
+    assert '"0 12 * * 5"' in text
+    assert "--mode" in text
+    assert "mode=check" in text
