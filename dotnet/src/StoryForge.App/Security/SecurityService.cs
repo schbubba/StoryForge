@@ -37,6 +37,9 @@ internal sealed record CreatedToken(
     string Token,
     string[] Scopes);
 
+/// <summary>The scope one endpoint requires, independent of its path.</summary>
+internal sealed record RequiredScope(string Scope);
+
 /// <summary>
 /// The Network mode security service. It owns the owner account, sessions,
 /// CSRF, bearer tokens and pairing. LocalOwner mode uses none of it.
@@ -45,13 +48,14 @@ internal sealed class SecurityService
 {
     public const string SessionCookie = "sf_session";
     public const string CsrfCookie = "sf_csrf";
-    private static readonly string[] AllScopes = ["read", "run", "admin"];
+    private static readonly string[] AllScopes = ["read", "run", "approve", "admin"];
     private static readonly char[] CodeAlphabet =
         "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
 
     private readonly SecurityStore _store;
     private readonly LoginLimiter _limiter = new();
     private string? _setupToken;
+    private string? _setupTokenFile;
 
     public SecurityService(
         SecurityMode mode,
@@ -100,6 +104,26 @@ internal sealed class SecurityService
 
     public SecurityStore Store => _store;
 
+    /// <summary>
+    /// Write the setup token to an owner-only file when stdout is redirected into
+    /// a log, and return its path. A terminal gets the token directly, so the
+    /// return value is null. The file is deleted once setup succeeds.
+    /// </summary>
+    public string? PrepareSetupToken(string directory, bool outputRedirected)
+    {
+        if (_setupToken is null || !outputRedirected)
+        {
+            return null;
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        var path = Path.Combine(directory, "setup-token");
+        File.WriteAllText(path, _setupToken);
+        HostPermissions.RestrictFile(path);
+        _setupTokenFile = path;
+        return path;
+    }
+
     public string? TrySetup(string token, string name, string password, bool isLoopback)
     {
         if (!isLoopback)
@@ -133,6 +157,7 @@ internal sealed class SecurityService
         var (salt, hash) = PasswordHash.Create(password);
         _store.CreateOwner(name.Trim(), salt, hash);
         _setupToken = null;
+        RemoveSetupTokenFile();
         return null;
     }
 
@@ -237,9 +262,20 @@ internal sealed class SecurityService
         || HttpMethods.IsPatch(method)
         || HttpMethods.IsDelete(method);
 
-    /// <summary>Read for GET, run for run changes, admin for everything else.</summary>
-    public static bool Allows(AuthIdentity identity, string method, string path)
+    /// <summary>Endpoint metadata first, then read for GET and admin by default.</summary>
+    public static bool Allows(
+        AuthIdentity identity,
+        string method,
+        string path,
+        Endpoint? endpoint = null)
     {
+        // Workflow actions declare their scope on the endpoint, so a new route
+        // cannot inherit a broader scope because its path looks similar.
+        if (endpoint?.Metadata.GetMetadata<RequiredScope>() is { } required)
+        {
+            return HasScope(identity, required.Scope);
+        }
+
         var route = path.ToLowerInvariant();
         if (route is "/api/auth/me" or "/api/auth/logout")
         {
@@ -254,18 +290,6 @@ internal sealed class SecurityService
         if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
         {
             return identity.Has("read");
-        }
-
-        if (route.Equals("/api/runs", StringComparison.Ordinal))
-        {
-            return identity.Has("run");
-        }
-
-        if (route.StartsWith("/api/runs/", StringComparison.Ordinal)
-            && (route.EndsWith("/cancel", StringComparison.Ordinal)
-                || route.Contains("/decision", StringComparison.Ordinal)))
-        {
-            return identity.Has("run");
         }
 
         // Validation writes nothing, so it needs read only.
@@ -286,7 +310,8 @@ internal sealed class SecurityService
         var scopes = requestedScopes.Length == 0 ? ["read", "run"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
         {
-            throw new ArgumentException("A pairing scope must be read, run or admin.");
+            throw new ArgumentException(
+                "A pairing scope must be read, run, approve or admin.");
         }
 
         var code = NewCode();
@@ -342,7 +367,8 @@ internal sealed class SecurityService
         var scopes = requestedScopes.Length == 0 ? ["read"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
         {
-            throw new ArgumentException("A token scope must be read, run or admin.");
+            throw new ArgumentException(
+                "A token scope must be read, run, approve or admin.");
         }
 
         var token = "sf_" + NewSecret();
@@ -357,6 +383,37 @@ internal sealed class SecurityService
             null);
         _store.CreateToken(record, PasswordHash.Hash(token));
         return new CreatedToken(id, record.Name, prefix, token, scopes);
+    }
+
+    /// <summary>An admin credential satisfies every narrower scope.</summary>
+    private static bool HasScope(AuthIdentity identity, string scope) =>
+        identity.Has(scope)
+        || (!string.Equals(scope, "admin", StringComparison.Ordinal)
+            && identity.Has("admin"));
+
+    private void RemoveSetupTokenFile()
+    {
+        if (_setupTokenFile is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(_setupTokenFile);
+        }
+        catch (IOException)
+        {
+            // Setup succeeded; a stale 0600 file holds only an expired token.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The same: never fail a completed setup on cleanup.
+        }
+        finally
+        {
+            _setupTokenFile = null;
+        }
     }
 
     private static string NewSecret() =>

@@ -92,7 +92,7 @@ export interface paths {
         put?: never;
         /**
          * Create the owner account
-         * @description Loopback only, in the first 15 minutes after start. Needs the one-time setup token printed at startup.
+         * @description Loopback only, in the first 15 minutes after start. Needs the one-time setup token printed at startup, or written to data/setup-token when the host output is redirected.
          */
         post: operations["setupOwner"];
         delete?: never;
@@ -941,7 +941,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    scopes: ("read" | "run" | "admin")[];
+                    scopes: ("read" | "run" | "approve" | "admin")[];
                 };
             };
         };
@@ -999,7 +999,7 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
-                    scopes?: ("read" | "run" | "admin")[];
+                    scopes?: ("read" | "run" | "approve" | "admin")[];
                     deviceName?: string;
                 };
             };

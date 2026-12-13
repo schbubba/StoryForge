@@ -764,7 +764,9 @@ schema in `openapi.json`. Admission rejections are `429` with that envelope, a
 All routes are served under `/v1`, including the generated document and the
 interactive docs. `/v1/openapi.json` is the generated document;
 the committed `openapi.json` is the same schema. Swagger UI is at `/v1/docs`
-and ReDoc at `/v1/redoc`.
+and ReDoc at `/v1/redoc`. While authentication is enabled the three document
+routes do not exist and answer 404; they are served again when authentication is
+off.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -789,7 +791,8 @@ and ReDoc at `/v1/redoc`.
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
 | DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |
 
-All routes except `/v1/health` require a Bearer key when authentication is enabled.
+When authentication is enabled, all routes except `/v1/health` require a Bearer
+key, and the document routes are not served at all.
 Use `Authorization: Bearer <token>`; a missing or invalid token never falls back to
 anonymous access.
 

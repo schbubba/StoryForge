@@ -605,6 +605,10 @@ from the actor `system`. The `approvals` table keeps every round. A run that is
 `queued` or `running` resumes when the host starts. A waiting run does not block
 the worker.
 
+`POST /api/runs/{runId}/steps/{stepId}/decision` needs the `approve` scope;
+`run` covers start and cancel. A paired device has `run` by default, so it
+cannot approve a run unless the owner grants `approve` (or `admin`).
+
 `workflow batch` (alias `workflow season`) queues one production run per
 episode. It is a host command, not a package: the package format has no loop.
 It writes `batch.json` with each episode status and continues when one episode

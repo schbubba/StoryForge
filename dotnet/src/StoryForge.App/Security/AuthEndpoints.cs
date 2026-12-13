@@ -69,7 +69,11 @@ internal static class AuthEndpoints
                 return;
             }
 
-            if (!SecurityService.Allows(identity, context.Request.Method, path))
+            if (!SecurityService.Allows(
+                    identity,
+                    context.Request.Method,
+                    path,
+                    context.GetEndpoint()))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await context.Response.WriteAsJsonAsync(new { error = "The credential lacks this scope." })

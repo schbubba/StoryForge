@@ -150,7 +150,9 @@ output name the step declares.
 
 `--mode network --create-cert` makes a local CA and a certificate for the bind
 address under `data/certs`. The first start in local mode prints a one-time
-`setup token:` line; `POST /api/auth/setup` creates the owner over loopback.
+`setup token:` line. When its output is redirected to a log, the host writes the
+token to `data/setup-token` instead, with owner-only permissions, and removes it
+after setup. `POST /api/auth/setup` creates the owner over loopback.
 The owner then signs in and pairs devices from **Settings**. The QR code carries
 the certificate fingerprint. The trust boundary and the setup steps are in
 [Network security mode](../docs/security-network-mode.md).

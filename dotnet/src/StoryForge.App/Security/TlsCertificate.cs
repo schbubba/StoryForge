@@ -132,8 +132,8 @@ internal static class TlsCertificate
         File.WriteAllBytes(pfxPath, leaf.Export(X509ContentType.Pfx, password));
         File.WriteAllText(Path.Combine(directory, "host.pfx.password"), password);
         File.WriteAllText(Path.Combine(directory, "ca.crt"), ca.ExportCertificatePem());
-        Restrict(pfxPath);
-        Restrict(Path.Combine(directory, "host.pfx.password"));
+        HostPermissions.RestrictFile(pfxPath);
+        HostPermissions.RestrictFile(Path.Combine(directory, "host.pfx.password"));
 
         var certificate = new X509Certificate2(pfxPath, password);
         return (certificate, Fingerprint(certificate));
@@ -142,12 +142,4 @@ internal static class TlsCertificate
     public static string Fingerprint(X509Certificate2 certificate) =>
         Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256))
             .ToLowerInvariant();
-
-    private static void Restrict(string path)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-    }
 }

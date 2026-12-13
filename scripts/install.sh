@@ -7,6 +7,8 @@
 # Default root: ${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos
 # User data stays in <root>/data and is never inside a version folder.
 set -euo pipefail
+# Host state holds credential hashes and keys. New files are owner-only.
+umask 077
 
 default_root="${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos"
 root="$default_root"
@@ -54,6 +56,8 @@ while [ $# -gt 0 ]; do
 done
 
 mkdir -p "$root" "$root/versions" "$root/data" "$root/logs"
+# An earlier install may have used a wider umask; tighten the existing folders.
+chmod 700 "$root" "$root/data" "$root/logs"
 history="$root/history"
 current="$root/current"
 

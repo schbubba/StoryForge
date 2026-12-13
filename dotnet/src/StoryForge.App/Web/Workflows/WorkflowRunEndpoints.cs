@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Security;
 using StoryForge.Conductor.Workflows.Runs;
 
 namespace StoryForge.App.Web.Workflows;
@@ -31,7 +32,8 @@ internal static class WorkflowRunEndpoints
                 return response is null
                     ? Results.NotFound(new WorkflowErrorResponseDto(error!, []))
                     : Results.Accepted($"/api/runs/{response.RunId}", response);
-            });
+            })
+            .WithMetadata(new RequiredScope("run"));
 
         app.MapGet(
             "/api/runs/{runId}",
@@ -64,7 +66,8 @@ internal static class WorkflowRunEndpoints
                     ? Results.Ok(runs.Get(runId))
                     : Results.NotFound(new WorkflowErrorResponseDto(
                         $"Run '{runId}' was not found or has finished.",
-                        [])));
+                        [])))
+            .WithMetadata(new RequiredScope("run"));
 
         app.MapPost(
             "/api/runs/{runId}/steps/{stepId}/decision",
@@ -91,7 +94,8 @@ internal static class WorkflowRunEndpoints
                 {
                     return Results.BadRequest(new WorkflowErrorResponseDto(exception.Message, []));
                 }
-            });
+            })
+            .WithMetadata(new RequiredScope("approve"));
 
         app.MapGet(
             "/api/runs/{runId}/events",

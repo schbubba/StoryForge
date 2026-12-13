@@ -367,14 +367,19 @@ def create_app(
             await container.aclose()
             logger.info("Inference service stopped")
 
+    # The doc routes are anonymous by nature. A network service must not publish
+    # its schema, so they exist only while authentication is off. ``auth_enabled``
+    # is an infrastructure field: it always comes from the process environment,
+    # never from the runtime configuration document.
+    docs_visible = not settings.auth_enabled
     app = FastAPI(
         title="Python Inference Service",
         # Every route lives under `/v1`, including the generated schema and the
         # interactive docs, so an operator or tool that follows the service
         # documentation never lands on a FastAPI default path.
-        openapi_url="/v1/openapi.json",
-        docs_url="/v1/docs",
-        redoc_url="/v1/redoc",
+        openapi_url="/v1/openapi.json" if docs_visible else None,
+        docs_url="/v1/docs" if docs_visible else None,
+        redoc_url="/v1/redoc" if docs_visible else None,
         # The generated client is versioned by the wire contract, not the
         # service build version. OpenAPI 3.1 is pinned deliberately: FastAPI /
         # Pydantic v2 emit JSON Schema 2020-12, and Kiota consumes 3.1.
