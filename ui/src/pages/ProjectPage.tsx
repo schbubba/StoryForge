@@ -11,11 +11,42 @@ import {
 import { StatusBadge } from '../components/StatusBadge';
 import { errorMessage, when } from '../lib/format';
 
+function VersionCount(families: ArtifactFamily[]) {
+  return families.reduce((sum, family) => sum + family.versions.length, 0);
+}
+
+function MergeFamilies(
+  current: ArtifactFamily[],
+  next: ArtifactFamily[],
+): ArtifactFamily[] {
+  const merged = new Map(
+    current.map((family) => [family.artifactId, { ...family, versions: [...family.versions] }]),
+  );
+  for (const family of next) {
+    const existing = merged.get(family.artifactId);
+    if (!existing) {
+      merged.set(family.artifactId, family);
+      continue;
+    }
+    const known = new Set(existing.versions.map((version) => version.version));
+    for (const version of family.versions) {
+      if (!known.has(version.version)) {
+        existing.versions.push(version);
+      }
+    }
+    existing.versions.sort((left, right) => left.version - right.version);
+  }
+  return [...merged.values()];
+}
+
 export function ProjectPage() {
   const { projectId = '' } = useParams();
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
+  const [artifactOffset, setArtifactOffset] = useState(0);
+  const [artifactTotal, setArtifactTotal] = useState(0);
+  const [artifactHasMore, setArtifactHasMore] = useState(false);
   const [selected, setSelected] = useState<{
     artifactId: string;
     version: number;
@@ -34,13 +65,16 @@ export function ProjectPage() {
       api.listProjectRuns(projectId),
       api.listProjectArtifacts(projectId),
     ])
-      .then(([projectDetail, projectRuns, families]) => {
+      .then(([projectDetail, projectRuns, artifactPage]) => {
         if (!active) {
           return;
         }
         setProject(projectDetail);
         setRuns(projectRuns);
-        setArtifacts(families);
+        setArtifacts(artifactPage.families);
+        setArtifactOffset(artifactPage.offset + VersionCount(artifactPage.families));
+        setArtifactTotal(artifactPage.total);
+        setArtifactHasMore(artifactPage.hasMore);
       })
       .catch((cause) => {
         if (active) {
@@ -108,6 +142,19 @@ export function ProjectPage() {
       active = false;
     };
   }, [detail]);
+
+  const loadOlderArtifacts = async () => {
+    try {
+      const page = await api.listProjectArtifacts(projectId, 200, artifactOffset);
+      setArtifacts((current) => MergeFamilies(current, page.families));
+      setArtifactOffset(page.offset + VersionCount(page.families));
+      setArtifactTotal(page.total);
+      setArtifactHasMore(page.hasMore);
+      setArtifactError(null);
+    } catch (cause) {
+      setArtifactError(errorMessage(cause));
+    }
+  };
 
   const compare = async () => {
     if (!detail) {
@@ -193,8 +240,18 @@ export function ProjectPage() {
           to produce one.
         </p>
       )}
-      {artifacts.reduce((sum, family) => sum + family.versions.length, 0) === 200 && (
-        <p className="muted small">Showing the first 200 artifact versions.</p>
+      {artifacts.length > 0 && (
+        <p className="muted small">
+          Showing {VersionCount(artifacts)} of {artifactTotal} artifact versions.
+          {artifactHasMore && (
+            <>
+              {' '}
+              <button type="button" onClick={() => void loadOlderArtifacts()}>
+                Load older versions
+              </button>
+            </>
+          )}
+        </p>
       )}
       {artifacts.map((family) => (
         <section key={family.artifactId} className="artifact-family">

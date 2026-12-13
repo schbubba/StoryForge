@@ -15,6 +15,14 @@ public sealed record ArtifactVersionSummaryDto(
     long ByteLength,
     DateTimeOffset CreatedAt);
 
+/// <summary>One page of artifact families, with paging values.</summary>
+public sealed record ArtifactListDto(
+    IReadOnlyList<ArtifactFamilyDto> Families,
+    int Offset,
+    int Limit,
+    int Total,
+    bool HasMore);
+
 /// <summary>One artifact family with its versions, oldest first.</summary>
 public sealed record ArtifactFamilyDto(
     string ArtifactId,

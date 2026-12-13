@@ -52,6 +52,19 @@ const versionDetail = {
   diffLink: '/api/artifacts/outline/versions/2/diff?projectId=project_1',
 };
 
+const artifactsUrl = '/api/projects/project_1/artifacts?limit=200&offset=0';
+
+function page(families: unknown[], hasMore = false, total?: number) {
+  const items = families as { versions: unknown[] }[];
+  return {
+    families,
+    offset: 0,
+    limit: 200,
+    total: total ?? items.reduce((sum, family) => sum + family.versions.length, 0),
+    hasMore,
+  };
+}
+
 function renderPage() {
   render(
     <MemoryRouter initialEntries={['/projects/project_1']}>
@@ -77,8 +90,8 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (url === '/api/projects/project_1/runs?limit=200') {
       return Promise.resolve(reply([run]));
     }
-    if (url === '/api/projects/project_1/artifacts') {
-      return Promise.resolve(reply([]));
+    if (url === artifactsUrl) {
+      return Promise.resolve(reply(page([])));
     }
     return Promise.resolve(reply({ error: 'not found' }, 404));
   });
@@ -112,7 +125,7 @@ describe('ProjectPage', () => {
 
   it('groups artifact families by version', async () => {
     stubFetch({
-      '/api/projects/project_1/artifacts': [
+      [artifactsUrl]: page([
         {
           artifactId: 'outline',
           artifactType: 'step-output',
@@ -125,7 +138,7 @@ describe('ProjectPage', () => {
           episodeId: null,
           versions: [{ ...versionOne, artifactId: 'draft' }],
         },
-      ],
+      ]),
     });
 
     renderPage();
@@ -134,18 +147,58 @@ describe('ProjectPage', () => {
     expect(await screen.findByRole('heading', { name: /draft/ })).toBeInTheDocument();
     expect(screen.getAllByText('Version 1')).toHaveLength(2);
     expect(screen.getByText('Version 2')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 3 of 3 artifact versions/)).toBeInTheDocument();
+  });
+
+  it('loads older artifact pages', async () => {
+    stubFetch({
+      [artifactsUrl]: page(
+        [
+          {
+            artifactId: 'outline',
+            artifactType: 'step-output',
+            episodeId: null,
+            versions: [versionOne],
+          },
+        ],
+        true,
+        2,
+      ),
+      '/api/projects/project_1/artifacts?limit=200&offset=1': page(
+        [
+          {
+            artifactId: 'outline',
+            artifactType: 'step-output',
+            episodeId: null,
+            versions: [versionTwo],
+          },
+        ],
+        false,
+        2,
+      ),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Version 1')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 2 artifact versions/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Load older versions'));
+
+    expect(await screen.findByText('Version 2')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 2 of 2 artifact versions/)).toBeInTheDocument();
+    expect(screen.queryByText('Load older versions')).not.toBeInTheDocument();
   });
 
   it('opens a version and compares it with its parent', async () => {
     stubFetch({
-      '/api/projects/project_1/artifacts': [
+      [artifactsUrl]: page([
         {
           artifactId: 'outline',
           artifactType: 'step-output',
           episodeId: null,
           versions: [versionOne, versionTwo],
         },
-      ],
+      ]),
       '/api/artifacts/outline/versions/2?projectId=project_1': versionDetail,
       [contentLink]: new Response('{"title":"B"}', {
         status: 200,
@@ -173,18 +226,20 @@ describe('ProjectPage', () => {
 
   it('says when the first version has no parent', async () => {
     stubFetch({
-      '/api/projects/project_1/artifacts': [
+      [artifactsUrl]: page([
         {
           artifactId: 'outline',
           artifactType: 'step-output',
           episodeId: null,
           versions: [versionOne],
         },
-      ],
+      ]),
       '/api/artifacts/outline/versions/1?projectId=project_1': {
         ...versionOne,
         parents: [],
         children: [],
+        contentLink: '/api/artifacts/outline/versions/1/content?projectId=project_1',
+        diffLink: null,
       },
     });
 

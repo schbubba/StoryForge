@@ -26,8 +26,12 @@ public sealed class ArtifactApi
         _projects = projects;
     }
 
-    /// <summary>Artifact families of one project, oldest family first.</summary>
-    public IReadOnlyList<ArtifactFamilyDto>? List(
+    /// <summary>
+    /// One page of artifact families for a project, oldest family first. The
+    /// offset and limit select version rows, so callers append pages to see
+    /// every version.
+    /// </summary>
+    public ArtifactListDto? List(
         string projectId,
         int limit = 200,
         int offset = 0)
@@ -37,7 +41,10 @@ public sealed class ArtifactApi
             return null;
         }
 
-        return _store.ListProjectArtifacts(projectId, limit, offset)
+        var pageLimit = Math.Clamp(limit, 1, 500);
+        var pageOffset = Math.Max(offset, 0);
+        var total = _store.CountProjectArtifacts(projectId);
+        var families = _store.ListProjectArtifacts(projectId, pageLimit, pageOffset)
             .GroupBy(artifact => artifact.ArtifactId, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group =>
@@ -50,6 +57,13 @@ public sealed class ArtifactApi
                     versions.Select(Summary).ToArray());
             })
             .ToArray();
+
+        return new ArtifactListDto(
+            families,
+            pageOffset,
+            pageLimit,
+            total,
+            pageOffset + families.Sum(family => family.Versions.Count) < total);
     }
 
     /// <summary>One version with its lineage, or null when it is not in the project.</summary>

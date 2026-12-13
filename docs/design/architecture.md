@@ -602,7 +602,7 @@ The routes below exist today. Keep their shapes and add the run routes.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions. |
+| `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions. `limit`/`offset` page version rows, so a family can continue on the next page. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}` | Metadata and lineage. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}/content` | Content. Supports ranges for media. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}/diff` | Deterministic diff. |

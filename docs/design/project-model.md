@@ -343,6 +343,10 @@ add project-scoped artifact metadata and content:
 Do not expose absolute paths. Return artifact ids, versions, media types, byte
 lengths and relative links.
 
+The list is paged by version row. A page returns `families`, `offset`, `limit`,
+`total` and `hasMore`; a family can continue on the next page, so a client that
+shows every version appends pages.
+
 Artifact family ids are `packageId:stepId`, so two packages with an `outline`
 step keep separate families. The same id can exist in two projects. The
 version, content and diff routes therefore take a required `projectId` query
