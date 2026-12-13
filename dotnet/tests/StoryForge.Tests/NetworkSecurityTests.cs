@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using StoryForge.App.Security;
 using StoryForge.App.Web;
 
@@ -305,6 +308,143 @@ public sealed class NetworkSecurityTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_run_token_cannot_decide_a_run()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        var runToken = await CreateTokenAsync(owner, csrf, ["run"]);
+        var approveToken = await CreateTokenAsync(owner, csrf, ["approve"]);
+        var adminToken = await CreateTokenAsync(owner, csrf, ["admin"]);
+
+        using var denied = await DecideAsync(server, runToken);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        // The scope passes, so the request reaches the handler and the missing
+        // run is a 404. A 401/403 here would mean the decision was never checked.
+        using var allowed = await DecideAsync(server, approveToken);
+        Assert.Equal(HttpStatusCode.NotFound, allowed.StatusCode);
+        using var admin = await DecideAsync(server, adminToken);
+        Assert.Equal(HttpStatusCode.NotFound, admin.StatusCode);
+    }
+
+    [Fact]
+    public async Task Every_run_mutation_declares_its_scope()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        var endpoints = ((IEndpointRouteBuilder)server.App).DataSources
+            .SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>()
+            .ToList();
+
+        // Any new run write must declare a scope; a route added without one would
+        // otherwise fall back to admin and silently lose its intended gate.
+        var runWrites = endpoints
+            .Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty)
+                .StartsWith("/api/runs", StringComparison.Ordinal))
+            .Where(endpoint => endpoint.Metadata
+                .GetMetadata<HttpMethodMetadata>()?
+                .HttpMethods.Any(method => method != "GET") == true)
+            .ToList();
+        Assert.NotEmpty(runWrites);
+        Assert.All(runWrites, endpoint => Assert.NotNull(
+            endpoint.Metadata.GetMetadata<RequiredScope>()));
+
+        var routes = endpoints
+            .Select(endpoint => (
+                Pattern: endpoint.RoutePattern.RawText ?? string.Empty,
+                Scope: endpoint.Metadata.GetMetadata<RequiredScope>()?.Scope))
+            .ToList();
+
+        Assert.Contains(
+            routes,
+            route => route.Pattern == "/api/runs" && route.Scope == "run");
+        Assert.Contains(
+            routes,
+            route => route.Pattern == "/api/runs/{runId}/cancel" && route.Scope == "run");
+        Assert.Contains(
+            routes,
+            route => route.Pattern == "/api/runs/{runId}/steps/{stepId}/decision"
+                && route.Scope == "approve");
+        Assert.DoesNotContain(
+            routes,
+            route => route.Pattern.Contains("/decision", StringComparison.Ordinal)
+                && route.Scope != "approve");
+    }
+
+    [Fact]
+    public async Task Host_data_and_databases_are_private_on_unix()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+
+        Assert.Equal(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+            new DirectoryInfo(data.Path).UnixFileMode);
+        foreach (var name in new[] { "app.db", "runs.db" })
+        {
+            var path = Path.Combine(data.Path, name);
+            Assert.True(File.Exists(path), $"{name} was not created");
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                File.GetUnixFileMode(path));
+        }
+    }
+
+    [Fact]
+    public void The_setup_token_file_is_private_and_removed_after_setup()
+    {
+        using var data = new TempDirectory();
+        var security = new SecurityService(
+            SecurityMode.LocalOwner,
+            data.Path,
+            "127.0.0.1",
+            null,
+            null,
+            false);
+        Assert.Null(security.PrepareSetupToken(data.Path, outputRedirected: false));
+        var path = security.PrepareSetupToken(data.Path, outputRedirected: true);
+        Assert.NotNull(path);
+
+        Assert.True(File.Exists(path));
+        Assert.Equal(security.SetupToken, File.ReadAllText(path));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                File.GetUnixFileMode(path));
+        }
+
+        var error = security.TrySetup(
+            security.SetupToken!,
+            "owner",
+            "correct horse battery",
+            true);
+        Assert.Null(error);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void Setup_token_message_hides_the_token_when_a_file_is_used()
+    {
+        var logLine = WebCommand.SetupMessage("super-secret", "/data/setup-token");
+        Assert.DoesNotContain("super-secret", logLine, StringComparison.Ordinal);
+        Assert.Contains("/data/setup-token", logLine, StringComparison.Ordinal);
+
+        var terminal = WebCommand.SetupMessage("super-secret", null);
+        Assert.Contains("super-secret", terminal, StringComparison.Ordinal);
+    }
+
     private static WebCommandOptions NetworkOptions(string data) => new()
     {
         Host = "127.0.0.1",
@@ -381,6 +521,35 @@ public sealed class NetworkSecurityTests
         return pair[(pair.IndexOf('=') + 1)..];
     }
 
+    private static async Task<string> CreateTokenAsync(
+        HttpClient owner,
+        string csrf,
+        string[] scopes)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/tokens")
+        {
+            Content = JsonContent.Create(new { name = "test", scopes }),
+        };
+        request.Headers.Add("X-CSRF-Token", csrf);
+        var response = await owner.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<CreatedTokenResponse>();
+        Assert.NotNull(created);
+        return created!.Token;
+    }
+
+    private static async Task<HttpResponseMessage> DecideAsync(
+        WebServerHandle server,
+        string token)
+    {
+        using var client = Client(server);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        return await client.PostAsJsonAsync(
+            "/api/runs/missing/steps/review/decision",
+            new { decision = "approved" });
+    }
+
     private static string RepositoryPath(string relative)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -398,6 +567,8 @@ public sealed class NetworkSecurityTests
     private sealed record PairingResponse(string Code, string Url, string Fingerprint);
 
     private sealed record DeviceResponse(string Id, string Actor, string[] Scopes);
+
+    private sealed record CreatedTokenResponse(string Token);
 
     private sealed class TempDirectory : IDisposable
     {

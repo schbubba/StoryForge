@@ -79,15 +79,18 @@ The owner session lasts 12 hours. A paired device session lasts 30 days. The
 **Devices** list shows each session and can revoke it immediately.
 
 Bearer tokens for scripts are created at `POST /api/auth/tokens` with any
-`admin`-scoped session or token. A token carries `read`, `run` or `admin`:
+`admin`-scoped session or token. A token carries `read`, `run`, `approve` or
+`admin`:
 
 - `read`: list packages and runs.
-- `run`: start, cancel and decide a run. Also includes `read`.
-- `admin`: manage devices, tokens and pairing. Also includes `run`.
+- `run`: start and cancel a run. Also includes `read`.
+- `approve`: approve, reject or request changes at an approval gate.
+- `admin`: manage devices, tokens and pairing, and decide any run. Also includes
+  `run` and `approve`.
 
 A paired device gets the scopes the owner chooses. The default is `read` and
-`run`, so a tablet cannot create more devices or tokens unless the owner grants
-`admin` on purpose.
+`run`, so a tablet can start a run but cannot approve it, and cannot create more
+devices or tokens unless the owner grants `approve` or `admin` on purpose.
 
 ## Trust boundary
 
@@ -104,4 +107,6 @@ is not a public service:
   certificate password file. Treat it as private data.
 
 To reset access, stop the host and remove `data/app.db` and `data/certs`. The
-next start in local mode prints a new setup token.
+next start in local mode prints a new setup token. When its output is redirected
+to a log, the host writes the token to `data/setup-token` instead, with owner-only
+permissions, and removes the file after setup.

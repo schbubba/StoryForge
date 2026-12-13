@@ -272,8 +272,10 @@ Network mode needs an owner and TLS. The owner is created in `LocalOwner`
 before the switch. Use the setup page and Settings today.
 
 1. On every start while no owner exists, the host prints a new one-time setup
-   token and invalidates the previous token. The token expires after 15
-   minutes; a restart prints a new one.
+   token and invalidates the previous token. When its output is redirected to a
+   log, it writes the token to `data/setup-token` with owner-only permissions
+   instead, and removes the file after setup. The token expires after 15 minutes;
+   a restart prints a new one.
 2. The owner opens the setup page or runs `storyforge host setup` and sends the
    token, name and password to `POST /api/auth/setup`. This is loopback only.
    Owner setup is optional for `LocalOwner`, but Network mode needs it.
@@ -294,7 +296,8 @@ missing. The setup token is accepted only from a loopback client.
 - CSRF: a per-session token in a non-HttpOnly cookie and an `X-CSRF-Token`
   header on every unsafe request.
 - Bearer tokens: named API tokens for the CLI and automation, with scopes
-  `read`, `run`, `admin`. Store only a SHA-256 hash and a prefix for display.
+  `read`, `run`, `approve`, `admin`. Store only a SHA-256 hash and a prefix for
+  display.
 - Login limits: five failures per minute per address, then a short lockout.
 - Logout revokes the session. Revoking an API token stops its next request.
 
@@ -306,11 +309,13 @@ Scope rules:
 | Scope | Allows |
 |---|---|
 | `read` | Read projects, story bible, workflows, artifacts, runs, QA and redacted settings. |
-| `run` | Create and change project content, start and cancel runs, decide reviews, start exports, request revisions. |
-| `admin` | Change host settings, configure providers, manage devices and API tokens, create backups and diagnostics, and change the security mode. |
+| `run` | Create and change project content, start and cancel runs, start exports, request revisions. |
+| `approve` | Approve, reject or request changes at a run approval gate. |
+| `admin` | Change host settings, configure providers, manage devices and API tokens, create backups and diagnostics, change the security mode, and decide any run. |
 
 The owner session has all scopes. A paired device gets `read` and `run` by
-default. Granting `admin` to a device needs an owner confirmation at pairing.
+default, so it can start and cancel a run but cannot approve one. Granting
+`approve` or `admin` to a device needs an owner confirmation at pairing.
 Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
 public, rate-limited and needs a valid one-time code. The health, info, OpenAPI,
 login, setup and `/pair` routes are public. Every other API route needs a valid

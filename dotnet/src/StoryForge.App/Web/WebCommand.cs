@@ -171,6 +171,7 @@ public sealed class WebServerHandle : IAsyncDisposable
         Uri baseAddress,
         string? uiRoot,
         string? setupToken,
+        string? setupTokenFile,
         string? fingerprint,
         SecurityMode mode)
     {
@@ -178,9 +179,12 @@ public sealed class WebServerHandle : IAsyncDisposable
         BaseAddress = baseAddress;
         UiRoot = uiRoot;
         SetupToken = setupToken;
+        SetupTokenFile = setupTokenFile;
         Fingerprint = fingerprint;
         Mode = mode;
     }
+
+    internal WebApplication App => _app;
 
     public Uri BaseAddress { get; }
 
@@ -189,6 +193,12 @@ public sealed class WebServerHandle : IAsyncDisposable
 
     /// <summary>The one-time setup token, or null when an owner exists.</summary>
     public string? SetupToken { get; }
+
+    /// <summary>
+    /// The owner-only file that holds the setup token when stdout is redirected,
+    /// or null when the token went to the terminal or no owner is needed.
+    /// </summary>
+    public string? SetupTokenFile { get; }
 
     /// <summary>The leaf certificate SHA-256 fingerprint in Network mode.</summary>
     public string? Fingerprint { get; }
@@ -253,8 +263,7 @@ public sealed class WebCommand
         if (server.SetupToken is not null)
         {
             await output
-                .WriteLineAsync(
-                    $"setup token: {server.SetupToken} (expires in 15 minutes; loopback only)")
+                .WriteLineAsync(SetupMessage(server.SetupToken, server.SetupTokenFile))
                 .ConfigureAwait(false);
         }
 
@@ -298,6 +307,9 @@ public sealed class WebCommand
 
         var address = ParseAddress(options.Host);
         var port = options.Port == 0 ? FreePort() : options.Port;
+        // The data folder holds the owner password hash, sessions, token hashes
+        // and the provider key cache. Create it private before anything is written.
+        HostPermissions.RestrictDirectory(options.DataDirectory);
         var security = new SecurityService(
             options.Mode,
             options.DataDirectory,
@@ -305,6 +317,12 @@ public sealed class WebCommand
             options.CertificatePath,
             options.CertificatePassword,
             options.CreateCertificate);
+        HostPermissions.RestrictFile(security.Store.DatabasePath);
+
+        // A redirected stdout is a log file. Never put the setup token there.
+        var setupTokenFile = security.PrepareSetupToken(
+            options.DataDirectory,
+            Console.IsOutputRedirected);
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -374,6 +392,7 @@ public sealed class WebCommand
 
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
+        HostPermissions.RestrictFile(store.DatabasePath);
         var runtime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
@@ -412,9 +431,17 @@ public sealed class WebCommand
             new Uri($"{scheme}://{FormatHost(advertised)}:{port}"),
             uiRoot,
             security.SetupToken,
+            setupTokenFile,
             security.Fingerprint,
             security.Mode);
     }
+
+    /// <summary>The startup line for the setup token, never the token in a log.</summary>
+    internal static string SetupMessage(string? token, string? file) =>
+        file is null
+            ? $"setup token: {token} (expires in 15 minutes; loopback only)"
+            : $"setup token written to {file} "
+                + "(owner-only; expires in 15 minutes; removed after setup)";
 
     private static async Task RejectAsync(HttpContext context, string error)
     {

@@ -153,7 +153,7 @@
         ],
         "operationId": "setupOwner",
         "summary": "Create the owner account",
-        "description": "Loopback only, in the first 15 minutes after start. Needs the one-time setup token printed at startup.",
+        "description": "Loopback only, in the first 15 minutes after start. Needs the one-time setup token printed at startup, or written to data/setup-token when the host output is redirected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -348,6 +348,7 @@
                       "enum": [
                         "read",
                         "run",
+                        "approve",
                         "admin"
                       ]
                     }
@@ -417,6 +418,7 @@
                       "enum": [
                         "read",
                         "run",
+                        "approve",
                         "admin"
                       ]
                     }

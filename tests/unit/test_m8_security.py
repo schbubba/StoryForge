@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.routing import APIRoute
+from starlette.routing import Route
 
 from inference.configuration.runtime import (
     CONFIG_DOCUMENT_VERSION,
@@ -733,28 +734,35 @@ def test_health_stays_public_when_auth_is_enabled(tmp_path):
     assert response.status_code == 200
 
 
-#: The only API route a request may reach without a key; the docs routes are
-#: served outside ``/v1``. A new public route has to be added here on purpose,
-#: and the sweep below then proves it declares no scope and answers anonymously.
+#: The only route a request may reach without a key. The docs routes exist only
+#: while authentication is off, and are checked by their own tests. A new public
+#: route has to be added here on purpose, and the sweep below then proves it
+#: declares no scope and answers anonymously.
 PUBLIC_ROUTES = frozenset({"/v1/health"})
 
+#: Served by Starlette, not as ``APIRoute``, and absent when auth is on.
+DOC_ROUTES = frozenset({"/v1/docs", "/v1/openapi.json", "/v1/redoc"})
 
-def _served_api_routes(routes, prefix: str = "") -> list[tuple[str, APIRoute]]:
-    """Every API route with the path it is served under.
+
+def _served_api_routes(
+    routes, prefix: str = ""
+) -> list[tuple[str, APIRoute | Route]]:
+    """Every served route, API or plain, with the path it is served under.
 
     FastAPI keeps an included router nested: its ``original_router`` holds the
     routes and ``include_context`` holds the prefix they are mounted under. The
     walk is recursive so a router that includes another router cannot hide its
     routes from the sweep, and the test compares the result with the published
-    OpenAPI paths so a shape change fails instead of sweeping nothing.
+    OpenAPI paths so a shape change fails instead of sweeping nothing. A plain
+    Starlette route is collected too, so it cannot hide from the scope check.
     """
-    served: list[tuple[str, APIRoute]] = []
+    served: list[tuple[str, APIRoute | Route]] = []
     for route in routes:
         inner = getattr(route, "original_router", None)
         if inner is not None:
             mounted = getattr(getattr(route, "include_context", None), "prefix", "")
             served.extend(_served_api_routes(inner.routes, prefix + mounted))
-        elif isinstance(route, APIRoute):
+        elif isinstance(route, (APIRoute, Route)):
             served.append((prefix + route.path, route))
         else:
             # A mounted app holds its own routes and its own path prefix; a plain
@@ -798,27 +806,69 @@ def test_every_route_except_health_requires_a_key(tmp_path):
         assert all(path.startswith("/v1/") for path in swept)
 
         for path, route in routes:
-            scopes = _declared_scopes(route)
-            # One placeholder per path parameter: the guard answers before the
-            # handler looks the value up, so the value itself does not matter.
-            target = re.sub(r"\{[^}]*\}", "sweep-placeholder", path)
+            _assert_route_needs_a_key(client, path, route)
 
-            if path in PUBLIC_ROUTES:
-                assert not scopes, f"{path} is public but declares {scopes}"
-                for method in sorted(route.methods):
-                    response = client.request(method, target)
-                    assert response.status_code == 200, f"{method} {path} is not public"
-                continue
 
-            # A route that declares no scope is authenticated by omission, which
-            # is the regression this sweep exists to catch.
-            assert scopes, f"{path} declares no scope"
-            for method in sorted(route.methods):
-                response = client.request(method, target)
-                assert response.status_code == 401, (
-                    f"{method} {target} answered {response.status_code} without a key"
-                )
-                assert response.json()["error"]["code"] == "unauthorized"
+def _assert_route_needs_a_key(
+    client, path: str, route: APIRoute | Route
+) -> None:
+    scopes = _declared_scopes(route) if isinstance(route, APIRoute) else ()
+    # One placeholder per path parameter: the guard answers before the handler
+    # looks the value up, so the value itself does not matter.
+    target = re.sub(r"\{[^}]*\}", "sweep-placeholder", path)
+
+    # A plain route has no dependency to declare a scope. It is public only when
+    # named here, so a new one fails instead of leaking.
+    if not isinstance(route, APIRoute):
+        assert path in PUBLIC_ROUTES, (
+            f"{path} has no scope rule; add it to PUBLIC_ROUTES on purpose"
+        )
+
+    if path in PUBLIC_ROUTES:
+        assert not scopes, f"{path} is public but declares {scopes}"
+        for method in sorted(route.methods):
+            response = client.request(method, target)
+            assert response.status_code == 200, f"{method} {path} is not public"
+        return
+
+    # A route that declares no scope is authenticated by omission, which is the
+    # regression this sweep exists to catch.
+    assert scopes, f"{path} declares no scope"
+    for method in sorted(route.methods):
+        response = client.request(method, target)
+        assert response.status_code == 401, (
+            f"{method} {target} answered {response.status_code} without a key"
+        )
+        assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_the_sweep_rejects_a_plain_route_without_a_scope(tmp_path):
+    client, _, _, _ = _admin_client(tmp_path)
+    route = Route("/v1/extra", endpoint=lambda request: None)
+
+    with client, pytest.raises(AssertionError, match="no scope rule"):
+        _assert_route_needs_a_key(client, "/v1/extra", route)
+
+
+def test_docs_routes_are_absent_when_auth_is_on(tmp_path):
+    client, _, _, _ = _admin_client(tmp_path)
+
+    with client:
+        served = {path for path, _ in _served_api_routes(client.app.router.routes)}
+        assert not DOC_ROUTES & served
+        for path in sorted(DOC_ROUTES):
+            assert client.get(path).status_code == 404
+
+
+def test_docs_routes_are_served_when_auth_is_off():
+    app = create_app(make_settings(), [MockProvider()], enable_database=False)
+
+    with TestClient(app) as client:
+        served = {path for path, _ in _served_api_routes(client.app.router.routes)}
+        assert DOC_ROUTES <= served
+        assert client.get("/v1/openapi.json").status_code == 200
+        assert client.get("/v1/docs").status_code == 200
+        assert client.get("/v1/redoc").status_code == 200
 
 
 def test_missing_and_malformed_tokens_are_unauthorized(tmp_path):
