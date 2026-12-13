@@ -4,6 +4,9 @@ Status: design complete. This document is the target for StoryForge v1. It
 answers the open architecture questions in issue #386 and the runtime questions
 in `docs/design/declarative-workflows.md`. It does not implement the design.
 
+Commands shown as `storyforge host …` are target commands. The host today has
+`web`, `diagnostics` and the `workflow` group; it has no `host` group.
+
 Checked against the merged implementation on 2026-12-12. Phases 0, 2 and 3 are
 done; phase 1 is in progress.
 
@@ -266,7 +269,7 @@ These checks already exist in `WebRequestGuard`. Keep them.
 ### 5.4 Network mode authentication
 
 Network mode needs an owner and TLS. The owner is created in `LocalOwner`
-before the switch:
+before the switch. Use the setup page and Settings today.
 
 1. On every start while no owner exists, the host prints a new one-time setup
    token and invalidates the previous token. The token expires after 15
@@ -345,7 +348,7 @@ provider key.
   owner-only permissions.
 - A desktop browser trusts the local CA from `GET /api/settings/tls/ca` while
   in `LocalOwner`, by copying `data/certs/ca.crt`, or from the
-  `storyforge host tls create` instructions.
+  `storyforge host tls create` (target) instructions.
 - The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
   native TLS delegate. No user CA install is needed. A different leaf refuses
   the connection, and certificate rotation needs a new pairing.
@@ -1402,8 +1405,8 @@ A forced kill leaves interrupted runs for the next startup.
 
 While a host is active, CLI commands that start or change runs call the host
 API. Read-only CLI commands may open the project database read-only. This keeps
-one scheduler for one data directory. `storyforge host token create` calls
-`POST /api/auth/tokens` and prints the token once. It works in `LocalOwner`
+one scheduler for one data directory. `storyforge host token create` (target)
+calls `POST /api/auth/tokens` and prints the token once. It works in `LocalOwner`
 without a session, or with an existing admin token. Create the first CLI token
 before switching to `Network` mode.
 
