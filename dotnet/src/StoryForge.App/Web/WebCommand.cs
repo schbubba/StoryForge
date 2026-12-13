@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
@@ -210,6 +211,14 @@ public sealed class WebServerHandle : IAsyncDisposable
         return new HttpClient(handler) { BaseAddress = BaseAddress };
     }
 
+    /// <summary>
+    /// Completes when the host stops, for example on SIGTERM. The console
+    /// lifetime stops the application, so the command must wait for this rather
+    /// than for a token that only Ctrl+C cancels.
+    /// </summary>
+    public Task WaitForShutdownAsync(CancellationToken cancellationToken = default) =>
+        ((IHost)_app).WaitForShutdownAsync(cancellationToken);
+
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync().ConfigureAwait(false);
@@ -260,8 +269,7 @@ public sealed class WebCommand
 
         try
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
-                .ConfigureAwait(false);
+            await server.WaitForShutdownAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
