@@ -28,8 +28,8 @@ comes from `dotnet/src/StoryForge.App/StoryForge.App.csproj`, or is `1.0.0` when
 the project has no `<Version>`.
 
 A runtime-specific publish needs RID packages the repository lock files do not
-carry. The package script restores against a temporary lock file, so the
-checked-in `packages.lock.json` files cover normal builds and never change.
+carry. The package script writes a per-project publish lock under `obj/`, so
+the checked-in `packages.lock.json` files cover normal builds and never change.
 
 The result is `dist/storyforge-<version>-<runtime>.tar.gz` (or `.zip`) and an
 unpacked folder. The layout is:
