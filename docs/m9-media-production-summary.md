@@ -26,7 +26,7 @@ one or more artifacts with their media type, bytes and provenance.
   real engines, so every pipeline is testable without a GPU.
 - StoryForge stores each returned file append-only with a `manifest.json`, and
   records `image`, `audio` or `video` graph nodes linked to the input artifact;
-  see the [.NET application README](../dotnet/README.md#media-production) for the
+  see the [.NET application README](../dotnet/README.md) for the
   on-disk layout.
 
 ### Shot list and stills (#167)

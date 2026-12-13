@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "StorivaraOS Application API",
+    "title": "StoryForge Application API",
     "version": "1.0.0",
     "description": "Workflow package discovery, inspection, validation, durable runs and approvals. The host serves this document at /openapi.app.json."
   },

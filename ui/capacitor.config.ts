@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'dev.storivara.os',
-  appName: 'StorivaraOS',
+  appName: 'StoryForge',
   // Built by `npm run build:shell`; contains the connect screen only.
   webDir: 'dist-connect',
   plugins: {

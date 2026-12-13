@@ -66,7 +66,9 @@ The default install root is:
 - Linux: `${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos`
 - Windows: `%LOCALAPPDATA%\StorivaraOS`
 
-Pass `--root <dir>` or `-Root <dir>` to choose another root.
+Pass `--root <dir>` or `-Root <dir>` to choose another root. These folder
+names are historical. They stay unchanged so an existing installation
+keeps its data.
 
 The installer:
 

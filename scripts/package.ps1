@@ -1,4 +1,4 @@
-# Build one folder distribution of the StorivaraOS host.
+# Build one folder distribution of the StoryForge host.
 #
 # The package is:
 #   app/        self-contained .NET host (no .NET install needed)

@@ -23,7 +23,7 @@ export function LoginPage() {
 
   return (
     <main className="connect">
-      <h1>StorivaraOS</h1>
+      <h1>StoryForge</h1>
       <p className="muted">Sign in to this host.</p>
       <form onSubmit={(event) => void submit(event)}>
         <label className="field">

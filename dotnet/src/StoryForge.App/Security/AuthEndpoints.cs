@@ -337,7 +337,7 @@ internal static class AuthEndpoints
         return new StringBuilder()
             .Append("<!doctype html><html><head><meta charset=\"utf-8\">")
             .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-            .Append("<title>StorivaraOS pairing</title>")
+            .Append("<title>StoryForge pairing</title>")
             .Append("<style>body{font-family:system-ui;margin:2rem auto;max-width:32rem;padding:0 1rem}")
             .Append("input{display:block;width:100%;padding:.5rem;margin:.4rem 0 1rem}")
             .Append("button{padding:.6rem 1rem}.error{color:#a33a32}</style></head><body>")

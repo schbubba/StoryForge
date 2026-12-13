@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install, upgrade or roll back a StorivaraOS package.
+# Install, upgrade or roll back a StoryForge package.
 #
 # Usage:
 #   install.sh --package <dir-or-tar.gz> [--root <dir>] [--rollback] [--no-start]

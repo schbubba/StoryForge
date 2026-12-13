@@ -101,7 +101,7 @@ public sealed class WebCommandTests : IDisposable
         {
             await File.WriteAllTextAsync(
                 Path.Combine(ui.FullName, "index.html"),
-                "<!doctype html><title>StorivaraOS</title>");
+                "<!doctype html><title>StoryForge</title>");
             Directory.CreateDirectory(Path.Combine(ui.FullName, "assets"));
             await File.WriteAllTextAsync(
                 Path.Combine(ui.FullName, "assets", "app.js"),
@@ -113,7 +113,7 @@ public sealed class WebCommandTests : IDisposable
             var root = await client.GetAsync("/");
             Assert.Equal(HttpStatusCode.OK, root.StatusCode);
             Assert.Contains(
-                "StorivaraOS",
+                "StoryForge",
                 await root.Content.ReadAsStringAsync(),
                 StringComparison.Ordinal);
 
@@ -127,7 +127,7 @@ public sealed class WebCommandTests : IDisposable
             var route = await client.GetAsync("/runs/run_123");
             Assert.Equal(HttpStatusCode.OK, route.StatusCode);
             Assert.Contains(
-                "StorivaraOS",
+                "StoryForge",
                 await route.Content.ReadAsStringAsync(),
                 StringComparison.Ordinal);
 

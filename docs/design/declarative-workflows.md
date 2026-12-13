@@ -629,7 +629,7 @@ in a workflow package.
 ## Open decisions
 
 These are implementation follow-ups. The target design is in
-[StorivaraOS architecture](storivaraos-architecture.md).
+[StoryForge architecture](architecture.md).
 
 - Workflow-level run outputs. Schema v2 named inputs are implemented; named
   outputs are still open.
