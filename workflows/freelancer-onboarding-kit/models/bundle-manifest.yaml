@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: bundle-manifest
+name: Bundle manifest
+version: 1.0.0
+kind: binary
+description: One JSON manifest listing the archive contents.
+fields: []

@@ -1,0 +1,50 @@
+schema: storyforge.data-model/v1
+id: product-brief
+name: Product brief
+version: 1.0.0
+kind: object
+description: The short brief that defines a commercial digital product.
+fields:
+  - name: productName
+    type: string
+    required: true
+    description: Working product name.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: audience
+    type: string
+    required: true
+    description: The intended buyer.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: tone
+    type: string
+    required: true
+    description: Voice and register for the product.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: priceBand
+    type: string
+    required: false
+    description: Intended price band, for example "15-29 USD".
+    constraints:
+      max-length: 100
+  - name: differentiators
+    type: array
+    required: false
+    description: What should make the product worth buying.
+    constraints:
+      max-items: 20
+    items:
+      type: string
+  - name: constraints
+    type: array
+    required: false
+    description: Limits the product must respect.
+    constraints:
+      max-items: 20
+    items:
+      type: string

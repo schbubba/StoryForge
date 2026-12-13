@@ -1,0 +1,35 @@
+schema: storyforge.data-model/v1
+id: document-file
+name: Document file
+version: 1.0.0
+kind: object
+description: One named text document in the product.
+fields:
+  - name: name
+    type: string
+    required: true
+    description: File name inside the archive.
+    constraints:
+      min-length: 1
+      max-length: 80
+      pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+  - name: mediaType
+    type: string
+    required: true
+    description: Media type of the file.
+    constraints:
+      min-length: 3
+      max-length: 100
+  - name: title
+    type: string
+    required: false
+    description: Human title of the document.
+    constraints:
+      max-length: 200
+  - name: text
+    type: string
+    required: true
+    description: Full document text.
+    constraints:
+      min-length: 1
+      max-length: 20000

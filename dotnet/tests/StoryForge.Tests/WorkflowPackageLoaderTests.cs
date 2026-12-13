@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Workflows;
 
@@ -391,6 +392,50 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Contains(
             unknownResult.Diagnostics,
             diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConfigUnknown);
+    }
+
+    [Fact]
+    public void Loader_rejects_an_output_budget_outside_the_step_contract()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "      format: text",
+            "      format: text\n      maxTokens: 100");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        var diagnostic = Assert.Single(
+            result.Diagnostics,
+            item => item.Code == WorkflowDiagnosticCodes.StepConfigType);
+        Assert.Contains("between 256 and 65536", diagnostic.Message);
+    }
+
+    [Fact]
+    public void Session_fills_and_keeps_the_declared_output_budget()
+    {
+        var loaded = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "example-story"));
+        Assert.True(loaded.IsValid, Describe(loaded.Diagnostics));
+        var inputs = new Dictionary<string, JsonNode?>
+        {
+            ["request"] = new JsonObject { ["title"] = "T", ["premise"] = "P" },
+        };
+        var session = new WorkflowRunSession(loaded.Package!, inputs);
+        var step = session.Steps[0];
+
+        var withoutValue = session.CreateRequest(step, "run_test", null, null);
+        Assert.Equal("8192", withoutValue.Configuration["maxTokens"]);
+
+        using var package = new PackageDirectory();
+        package.Replace(
+            "      format: text",
+            "      format: text\n      maxTokens: 4096");
+        var custom = Loader.Load(package.Path);
+        Assert.True(custom.IsValid, Describe(custom.Diagnostics));
+        var customSession = new WorkflowRunSession(custom.Package!, inputs);
+        var customRequest = customSession.CreateRequest(customSession.Steps[0], "run_test", null, null);
+        Assert.Equal("4096", customRequest.Configuration["maxTokens"]);
     }
 
     [Fact]

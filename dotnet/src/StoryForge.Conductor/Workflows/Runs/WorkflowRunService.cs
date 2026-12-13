@@ -194,7 +194,7 @@ public sealed class WorkflowRunService
         var package = loaded.Package;
         var inputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(run.InputsJson, Json)
             ?? [];
-        var session = new WorkflowRunSession(package, inputs);
+        var session = new WorkflowRunSession(package, inputs, _loader.StepTypes);
         if (session.Diagnostics.Count > 0)
         {
             Fail(runId, session.Diagnostics, invalidInput: true);
@@ -459,7 +459,7 @@ public sealed class WorkflowRunService
 
         var inputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(run.InputsJson, Json)
             ?? [];
-        var session = new WorkflowRunSession(loaded.Package, inputs);
+        var session = new WorkflowRunSession(loaded.Package, inputs, _loader.StepTypes);
         foreach (var step in session.Steps.Where(step =>
                      step.TypeId == "human.approval" && step.TypeVersion == "1.0.0"))
         {

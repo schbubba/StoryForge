@@ -1,0 +1,35 @@
+schema: storyforge.data-model/v1
+id: product-section
+name: Product section
+version: 1.0.0
+kind: object
+description: One planned section of the product.
+fields:
+  - name: id
+    type: string
+    required: true
+    description: Lowercase slug id.
+    constraints:
+      min-length: 1
+      max-length: 80
+  - name: title
+    type: string
+    required: true
+    description: Section title.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: purpose
+    type: string
+    required: false
+    description: What the section achieves for the buyer.
+    constraints:
+      max-length: 1000
+  - name: keyPoints
+    type: array
+    required: false
+    description: Points the section must cover.
+    constraints:
+      max-items: 12
+    items:
+      type: string

@@ -6,10 +6,12 @@ import asyncio
 import base64
 import json
 import shutil
+import zipfile
 from datetime import UTC, datetime
 
 import pytest
 
+from inference.contracts.exceptions import ResourceExhaustedError
 from inference.contracts.media import (
     MediaArtifact,
     MediaExecution,
@@ -131,6 +133,7 @@ def test_every_declared_step_type_has_a_handler():
         "timeline.build@1.0.0",
         "timeline.render@1.0.0",
         "export.package@1.0.0",
+        "bundle.package@1.0.0",
         "human.approval@1.0.0",
     }
 
@@ -152,6 +155,32 @@ def test_text_returns_prose_and_renders_inputs(tmp_path):
     assert "a" in inference.requests[0].messages[-1].content
 
 
+def test_a_text_step_forwards_and_checks_the_output_budget(tmp_path):
+    inference = FakeInference(_response("The draft."))
+    service = _service(tmp_path, inference=inference)
+    forwarded = _run(
+        service,
+        _request(
+            "text.generate",
+            configuration={"template": "Write", "format": "text", "maxTokens": "4096"},
+            inputs={"request": {"brief": "a"}},
+        ),
+    )
+    rejected = _run(
+        _service(tmp_path),
+        _request(
+            "text.generate",
+            configuration={"template": "Write", "format": "text", "maxTokens": "10"},
+            inputs={"request": {"brief": "a"}},
+        ),
+    )
+
+    assert forwarded.status == "succeeded"
+    assert inference.requests[0].parameters.max_tokens == 4096
+    assert rejected.status == "failed"
+    assert "between 256 and 65536" in rejected.diagnostics[0]
+
+
 def test_text_parses_json_and_strips_a_fence(tmp_path):
     service = _service(
         tmp_path, inference=FakeInference(_response('```json\n{"score": 4}\n```'))
@@ -167,6 +196,37 @@ def test_text_parses_json_and_strips_a_fence(tmp_path):
 
     assert result.status == "succeeded"
     assert result.outputs == {"result": {"score": 4}}
+    assert service.inference.requests[0].parameters.response_format.type.value == (
+        "json_schema"
+    )
+
+
+class FlakyInference:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def infer(self, request):
+        self.calls += 1
+        if self.calls == 1:
+            raise ResourceExhaustedError("busy", retry_after_seconds=0)
+        return _response("after retry")
+
+
+def test_text_retries_a_retryable_provider_error(tmp_path):
+    inference = FlakyInference()
+    service = _service(tmp_path, inference=inference)
+    result = _run(
+        service,
+        _request(
+            "text.generate",
+            configuration={"template": "x", "format": "text"},
+            inputs={"request": {"brief": "a"}},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs == {"result": "after retry"}
+    assert inference.calls == 2
 
 
 def test_text_fails_when_the_model_hits_the_limit(tmp_path):
@@ -346,6 +406,88 @@ def test_timeline_refuses_a_cue_after_the_end(tmp_path):
 
     assert result.status == "failed"
     assert "longer than its shot" in result.diagnostics[0]
+
+
+def test_bundle_packages_documents_readme_cover_and_manifest(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "bundle.package",
+            configuration={"fileName": "kit.zip"},
+            inputs={
+                "documents": {
+                    "files": [
+                        {
+                            "name": "01-welcome.md",
+                            "mediaType": "text/markdown",
+                            "text": "# Welcome",
+                        }
+                    ]
+                },
+                "readme": "# Kit",
+                "cover": '<svg xmlns="http://www.w3.org/2000/svg"/>',
+            },
+        ),
+    )
+
+    assert result.status == "succeeded", result.diagnostics
+    bundle = result.outputs["bundle"]
+    manifest = result.outputs["manifest"]
+    assert bundle["mediaType"] == "application/zip"
+    with zipfile.ZipFile(tmp_path / bundle["path"]) as archive:
+        assert sorted(archive.namelist()) == [
+            "01-welcome.md",
+            "README.md",
+            "cover.svg",
+            "manifest.json",
+        ]
+        written = json.loads(archive.read("manifest.json"))
+    assert written["fileName"] == "kit.zip"
+    assert [item["name"] for item in written["files"]] == [
+        "01-welcome.md",
+        "README.md",
+        "cover.svg",
+    ]
+    assert len(written["files"][0]["sha256"]) == 64
+    assert json.loads((tmp_path / manifest["path"]).read_text())["fileCount"] == 3
+
+
+def test_bundle_refuses_duplicate_or_unsafe_names(tmp_path):
+    duplicate = _run(
+        _service(tmp_path),
+        _request(
+            "bundle.package",
+            inputs={
+                "documents": {
+                    "files": [
+                        {"name": "guide.md", "text": "a"},
+                        {"name": "guide.md", "text": "b"},
+                    ]
+                }
+            },
+        ),
+    )
+    unsafe = _run(
+        _service(tmp_path),
+        _request(
+            "bundle.package",
+            inputs={"documents": {"files": [{"name": "../escape.md", "text": "a"}]}},
+        ),
+    )
+    reserved = _run(
+        _service(tmp_path),
+        _request(
+            "bundle.package",
+            inputs={"documents": {"files": [{"name": "Manifest.json", "text": "a"}]}},
+        ),
+    )
+
+    assert duplicate.status == "failed"
+    assert "more than once" in duplicate.diagnostics[0]
+    assert unsafe.status == "failed"
+    assert "safe name" in unsafe.diagnostics[0]
+    assert reserved.status == "failed"
+    assert "reserved" in reserved.diagnostics[0]
 
 
 def test_approval_waits_for_a_person(tmp_path):

@@ -150,6 +150,30 @@ def _error_text(value: Any, limit: int = 512) -> str:
     return value.strip()[:limit] or "no error message"
 
 
+def _json_object(text: str) -> dict[str, Any] | None:
+    """Parse a JSON object, ignoring a code fence or light prose around it."""
+    candidates = [text.strip()]
+    if candidates[0].startswith("```"):
+        fenced = candidates[0].split("\n", 1)[1] if "\n" in candidates[0] else ""
+        if fenced.rstrip().endswith("```"):
+            fenced = fenced.rstrip()[:-3]
+        candidates.append(fenced.strip())
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(text[start : end + 1])
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
 def _parse_usage(payload: Any) -> Usage | None:
     if not isinstance(payload, dict):
         return None
@@ -918,17 +942,15 @@ class OpenAICompatibleProvider(InferenceProvider):
                 model_id=model.model_id,
                 details=details,
             )
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError as exc:
+        parsed = _json_object(text)
+        if parsed is None:
             raise ProviderProtocolError(
                 f"{self.display_name} returned text that is not valid JSON for a "
                 "structured-output request",
                 provider_id=self.provider_id,
                 model_id=model.model_id,
                 details=details,
-                cause=exc,
-            ) from exc
+            )
         if not isinstance(parsed, dict):
             raise ProviderProtocolError(
                 f"{self.display_name} returned JSON that is not an object for a "

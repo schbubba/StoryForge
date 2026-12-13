@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: cover-asset
+name: Cover asset
+version: 1.0.0
+kind: text
+description: One self-contained SVG cover.
+fields: []

@@ -1,0 +1,361 @@
+schema: storyforge.workflow/v2
+id: freelancer-onboarding-kit
+name: Freelancer client onboarding kit
+version: 1.0.0
+description: >
+  Turns a short product brief into six coordinated client-onboarding documents,
+  reviews and revises them, adds a visual identity, a cover and a README, takes a
+  human approval, and packages the result into one downloadable zip archive.
+metadata:
+  domain: commercial-digital-product
+  purpose: Produce a sellable freelancer onboarding kit from a brief.
+  classification: example
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+    - approval@1.0.0
+    - packaging@1.0.0
+inputs:
+  - name: brief
+    model: models/product-brief.yaml
+    required: true
+    description: The product brief.
+models:
+  - path: models/product-brief.yaml
+  - path: models/product-plan.yaml
+  - path: models/product-section.yaml
+  - path: models/document-file.yaml
+  - path: models/document-set.yaml
+  - path: models/qa-review.yaml
+  - path: models/design-spec.yaml
+  - path: models/palette-color.yaml
+  - path: models/cover-asset.yaml
+  - path: models/readme-document.yaml
+  - path: models/approval-decision.yaml
+  - path: models/bundle-asset.yaml
+  - path: models/bundle-manifest.yaml
+steps:
+  - id: plan
+    uses: plan.generate@1.0.0
+    description: Define the product structure, scope, tone and deliverables from the brief.
+    metadata:
+      role: planning
+    config:
+      instruction: Define a coherent product plan for the requested onboarding kit.
+      format: json
+      system: You define commercial digital products for independent professionals. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Decide the product title, the one-sentence promise, the audience, the tone,
+        the document set and the visual direction. Keep the product practical and
+        sellable as a downloadable kit.
+
+        Return one JSON object with title, promise, audience, tone, sections and
+        designDirection. title, promise, audience, tone and designDirection are
+        single strings; designDirection is one sentence, not an object. sections
+        is an array of 6 to 8 objects. Each section has id (a lowercase slug
+        string), title, purpose and keyPoints (an array of strings). The six required documents are: welcome guide, discovery
+        questionnaire, client information worksheet, project scope and
+        expectations template, communication and feedback guide, and project
+        kickoff checklist. Add at most two supporting sections. Return compact
+        JSON only, with no markdown.
+    inputs:
+      - name: request
+        model: models/product-brief.yaml
+        from: inputs.brief
+    outputs:
+      - name: plan
+        model: models/product-plan.yaml
+
+  - id: draft
+    uses: plan.generate@1.0.0
+    description: Write the six onboarding documents as one coordinated set.
+    metadata:
+      role: generation
+    depends-on:
+      - plan
+    config:
+      instruction: Write every document in the planned set so the documents work together. Stay inside the word limit.
+      format: json
+      system: You write polished client-facing documents for freelancers. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Product plan:
+        {{context}}
+
+        Write six complete Markdown documents. Each document must be 160 to 220
+        words, use clear headings, short paragraphs and concrete instructions.
+        They must share one tone, one set of definitions and no repeated sections.
+        Do not use placeholders such as "[insert name]" except where a blank must
+        be filled by the freelancer.
+
+        Use exactly these files, in this order:
+        01-welcome-guide.md - welcomes the client, sets expectations and explains how to use the kit.
+        02-discovery-questionnaire.md - questions the freelancer asks before work starts.
+        03-client-information-worksheet.md - a fill-in sheet for client and project details.
+        04-scope-and-expectations.md - a scope, deliverables, boundaries and change-request template.
+        05-communication-and-feedback-guide.md - channels, response times, review rounds and feedback rules.
+        06-project-kickoff-checklist.md - a step-by-step checklist for the first week.
+
+        Return one JSON object with productTitle, files and styleNotes. files is an
+        array of six objects. Each file has name, mediaType ("text/markdown"),
+        title and text (the full Markdown document). styleNotes is an array of
+        short strings that record the shared voice and formatting decisions.
+        Return compact JSON only, with no markdown fence.
+    inputs:
+      - name: request
+        model: models/product-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/product-plan.yaml
+        from: plan.plan
+    outputs:
+      - name: plan
+        model: models/document-set.yaml
+
+  - id: review
+    uses: plan.generate@1.0.0
+    description: Review the document set for coherence, contradictions, gaps, duplication and unclear instructions.
+    metadata:
+      role: evaluation
+    depends-on:
+      - draft
+    config:
+      instruction: Review the complete document set as one product.
+      format: json
+      system: You are a demanding product editor. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Document set:
+        {{context}}
+
+        Check that the six documents form one coherent product and that they
+        match the brief. Look for contradictions, missing sections, duplicated
+        content and unclear instructions. Judge whether a paying customer would
+        find the kit useful and professional.
+
+        Return one JSON object with score (an integer from 1 to 5), verdict,
+        summary, contradictions, missingSections, duplicateContent,
+        unclearInstructions and revisions. verdict is "ready", "revise" or
+        "reject". Every array contains short specific strings and may be empty.
+        revisions lists the concrete edits the writer must make. Return compact
+        JSON only, with no markdown.
+    inputs:
+      - name: request
+        model: models/product-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/document-set.yaml
+        from: draft.plan
+    outputs:
+      - name: plan
+        model: models/qa-review.yaml
+
+  - id: revise
+    uses: plan.generate@1.0.0
+    description: Apply the review and return the complete revised document set.
+    metadata:
+      role: revision
+    depends-on:
+      - draft
+      - review
+    config:
+      instruction: Revise the document set and return every document in full.
+      format: json
+      maxTokens: "32768"
+      system: You revise client-facing documents. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Current document set:
+        {{request}}
+
+        Review findings:
+        {{context}}
+
+        Apply every valid revision. Remove contradictions, gaps and duplicated
+        content. Keep the same six file names, the same order and the same shared
+        voice. Keep each document between 160 and 240 words. Do not drop a
+        document and do not shorten a document below 160 words.
+
+        Return one JSON object with productTitle, files and styleNotes. files is
+        the complete revised array of six objects, each with name, mediaType,
+        title and text. Return compact JSON only, with no markdown fence.
+    inputs:
+      - name: request
+        model: models/document-set.yaml
+        from: draft.plan
+      - name: context
+        model: models/qa-review.yaml
+        from: review.plan
+    outputs:
+      - name: plan
+        model: models/document-set.yaml
+
+  - id: design
+    uses: plan.generate@1.0.0
+    description: Define the visual identity shared by the cover and the documents.
+    metadata:
+      role: design
+    depends-on:
+      - plan
+    config:
+      instruction: Define one practical visual identity for the product.
+      format: json
+      system: You define visual systems for commercial documents. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Product plan:
+        {{request}}
+
+        The identity must suit a professional freelancer audience and work in
+        print and on screen. Choose a restrained palette with accessible
+        contrast, two widely available font families and simple layout rules.
+
+        Return one JSON object with palette, headingFont, bodyFont, coverConcept
+        and layoutRules. palette is an array of 4 to 6 objects, each with name,
+        hex (a six-digit hex colour such as "#1F2933") and usage. layoutRules is
+        an array of short strings. coverConcept describes the cover in two
+        sentences. Return compact JSON only, with no markdown.
+    inputs:
+      - name: request
+        model: models/product-plan.yaml
+        from: plan.plan
+    outputs:
+      - name: plan
+        model: models/design-spec.yaml
+
+  - id: cover
+    uses: text.generate@1.0.0
+    description: Draw the product cover as a self-contained SVG.
+    metadata:
+      role: design
+    depends-on:
+      - design
+    config:
+      instruction: Draw a 1200 by 1600 portrait cover as one self-contained SVG.
+      format: text
+      maxTokens: "16384"
+      system: You write clean SVG markup and nothing else.
+      template: |
+        {{instruction}}
+
+        Visual identity:
+        {{request}}
+
+        Use the palette hex values and the cover concept. Show the product title,
+        a short subtitle and a simple geometric composition. Use only SVG shapes,
+        rects and text with generic font families (for example Georgia or Arial).
+        Do not use external images, scripts, links or web fonts. Do not use
+        @import or url(). Use only generic font families. Keep the markup valid
+        and under 12000 characters. Return the SVG only, starting with <svg and
+        ending with </svg>, with no markdown fence.
+    inputs:
+      - name: request
+        model: models/design-spec.yaml
+        from: design.plan
+    outputs:
+      - name: text
+        model: models/cover-asset.yaml
+
+  - id: readme
+    uses: text.generate@1.0.0
+    description: Write the README that explains the kit and how to use it.
+    metadata:
+      role: documentation
+    depends-on:
+      - revise
+      - plan
+    config:
+      instruction: Write a README for the buyer of this kit.
+      format: text
+      system: You write clear product documentation. Return Markdown only.
+      template: |
+        {{instruction}}
+
+        Product plan:
+        {{plan}}
+
+        Final document set:
+        {{request}}
+
+        Write 250 to 350 words of Markdown with a title, a short description of
+        who the kit is for, a list of every included file with one sentence on
+        when to use it, a short getting-started sequence, and a licence note that
+        the buyer may use the kit in their own freelance business but may not
+        resell it. Match the voice of the documents. Return Markdown only.
+    inputs:
+      - name: plan
+        model: models/product-plan.yaml
+        from: plan.plan
+      - name: request
+        model: models/document-set.yaml
+        from: revise.plan
+    outputs:
+      - name: text
+        model: models/readme-document.yaml
+
+  - id: approval
+    uses: human.approval@1.0.0
+    description: Pause the run so a person can approve the revised documents before packaging.
+    metadata:
+      role: approval
+    depends-on:
+      - revise
+      - design
+      - cover
+      - readme
+    config:
+      prompt: Approve the revised documents before packaging?
+      allowReject: "true"
+      noteRequired: "false"
+    inputs:
+      - name: subject
+        model: models/document-set.yaml
+        from: revise.plan
+    outputs:
+      - name: decision
+        model: models/approval-decision.yaml
+
+  - id: bundle
+    uses: bundle.package@1.0.0
+    description: Package the revised documents, README and cover into one zip with a manifest.
+    metadata:
+      role: package
+    depends-on:
+      - approval
+      - revise
+      - cover
+      - readme
+    config:
+      fileName: freelancer-client-onboarding-kit.zip
+    inputs:
+      - name: documents
+        model: models/document-set.yaml
+        from: revise.plan
+      - name: cover
+        model: models/cover-asset.yaml
+        from: cover.text
+      - name: readme
+        model: models/readme-document.yaml
+        from: readme.text
+    outputs:
+      - name: bundle
+        model: models/bundle-asset.yaml
+      - name: manifest
+        model: models/bundle-manifest.yaml

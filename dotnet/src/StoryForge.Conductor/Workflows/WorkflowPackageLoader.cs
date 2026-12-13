@@ -17,6 +17,7 @@ public sealed class WorkflowPackageLoader
         .Build();
 
     private readonly WorkflowPackageValidator _validator;
+    private readonly WorkflowStepTypeCatalog _stepTypes;
 
     /// <summary>Creates a loader that accepts the supplied contracts.</summary>
     public WorkflowPackageLoader(
@@ -24,10 +25,14 @@ public sealed class WorkflowPackageLoader
         WorkflowCapabilityCatalog? capabilities = null)
     {
         ArgumentNullException.ThrowIfNull(stepTypes);
+        _stepTypes = stepTypes;
         _validator = new WorkflowPackageValidator(
             stepTypes,
             capabilities ?? WorkflowCapabilityCatalog.Platform);
     }
+
+    /// <summary>The step contracts this loader validates against.</summary>
+    public WorkflowStepTypeCatalog StepTypes => _stepTypes;
 
     /// <summary>Loads and validates one package directory.</summary>
     public WorkflowPackageLoadResult Load(string packageDirectory)

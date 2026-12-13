@@ -366,6 +366,32 @@ internal static class WorkflowStepValidator
                     + $"{definition.Type}.",
                     WorkflowPackageConstants.ManifestFileName);
             }
+            else
+            {
+                double? number = definition.Type switch
+                {
+                    WorkflowFieldType.Integer
+                        when WorkflowPackageRules.TryParseInteger(value, out var integer) => integer,
+                    WorkflowFieldType.Number
+                        when WorkflowPackageRules.TryParseNumber(value, out var real) => real,
+                    _ => null,
+                };
+                if (number is { } parsed
+                    && ((definition.Minimum is { } minimum && parsed < (double)minimum)
+                        || (definition.Maximum is { } maximum && parsed > (double)maximum)))
+                {
+                    var range = definition.Minimum is { } low && definition.Maximum is { } high
+                        ? $"between {low} and {high}"
+                        : definition.Minimum is { } onlyLow
+                            ? $"at least {onlyLow}"
+                            : $"at most {definition.Maximum}";
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConfigType,
+                        $"Step '{step.Id}' configuration '{definition.Name}' must be {range}.",
+                        WorkflowPackageConstants.ManifestFileName);
+                }
+            }
         }
 
         if (step.Configuration.TryGetValue("format", out var format)

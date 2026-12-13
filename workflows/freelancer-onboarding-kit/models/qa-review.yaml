@@ -1,0 +1,67 @@
+schema: storyforge.data-model/v1
+id: qa-review
+name: Product review
+version: 1.0.0
+kind: object
+description: Editorial review of the complete document set.
+fields:
+  - name: score
+    type: integer
+    required: true
+    description: Overall score from 1 to 5.
+    constraints:
+      minimum: 1
+      maximum: 5
+  - name: verdict
+    type: string
+    required: false
+    description: ready, revise or reject.
+    constraints:
+      max-length: 40
+  - name: summary
+    type: string
+    required: true
+    description: Short overall judgement.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: contradictions
+    type: array
+    required: false
+    description: Conflicting statements between documents.
+    constraints:
+      max-items: 50
+    items:
+      type: string
+  - name: missingSections
+    type: array
+    required: false
+    description: Required content that is absent.
+    constraints:
+      max-items: 50
+    items:
+      type: string
+  - name: duplicateContent
+    type: array
+    required: false
+    description: Content repeated across documents.
+    constraints:
+      max-items: 50
+    items:
+      type: string
+  - name: unclearInstructions
+    type: array
+    required: false
+    description: Instructions a buyer could misread.
+    constraints:
+      max-items: 50
+    items:
+      type: string
+  - name: revisions
+    type: array
+    required: false
+    description: Concrete edits to apply.
+    constraints:
+      max-items: 50
+    items:
+      type: string

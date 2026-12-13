@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import io
 import json
 import math
 import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +30,8 @@ from ..contracts.models import (
     FinishReason,
     GenerationParameters,
     MessageRole,
+    ResponseFormat,
+    ResponseFormatType,
     new_request_id,
 )
 from ..contracts.requests import InferenceRequest
@@ -35,6 +40,31 @@ from .contracts import WorkflowStepRequest, WorkflowStepResult
 
 _PLACEHOLDER = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}")
 _FENCE = re.compile(r"^```[A-Za-z0-9_-]*\s*|\s*```$")
+
+
+_MIN_OUTPUT_TOKENS = 256
+_MAX_OUTPUT_TOKENS = 65536
+
+
+def _max_tokens(request: WorkflowStepRequest) -> tuple[int | None, str | None]:
+    """Return the resolved output budget, or why the configured value is invalid."""
+    raw = request.configuration.get("maxTokens")
+    if raw is None or not str(raw).strip():
+        return None, None
+    try:
+        value = int(str(raw))
+    except ValueError:
+        return None, "maxTokens must be an integer."
+    if not _MIN_OUTPUT_TOKENS <= value <= _MAX_OUTPUT_TOKENS:
+        return None, "maxTokens must be between 256 and 65536."
+    return value, None
+
+
+def _outer_object(text: str) -> str:
+    """Return the first to last brace, so light prose around the JSON is ignored."""
+    start = text.find("{")
+    end = text.rfind("}")
+    return text[start : end + 1] if start != -1 and end > start else ""
 
 @dataclass(slots=True)
 class StepContext:
@@ -118,8 +148,24 @@ async def _text_step(
     if system.strip():
         messages.append(ChatMessage(role=MessageRole.SYSTEM, content=system))
     messages.append(ChatMessage(role=MessageRole.USER, content=_render(template, request)))
+    max_tokens, budget_error = _max_tokens(request)
+    if budget_error is not None:
+        return _failed(budget_error)
 
-    parameters = GenerationParameters(max_tokens=8192)
+    parameters = GenerationParameters(
+        max_tokens=max_tokens,
+        # A JSON step asks the provider to constrain the response to an object,
+        # so a decoder that supports the grammar cannot emit broken JSON. The
+        # schema stays permissive because the package owns the real model.
+        response_format=(
+            ResponseFormat(
+                type=ResponseFormatType.JSON_SCHEMA,
+                json_schema={"type": "object", "additionalProperties": True},
+            )
+            if response_format == "json"
+            else None
+        ),
+    )
     inference = InferenceRequest(
         provider=request.provider,
         model=request.model,
@@ -127,12 +173,44 @@ async def _text_step(
         parameters=parameters,
         request_id=request.request_id or new_request_id(),
     )
-    try:
-        response = await context.inference.infer(inference)
-    except InferenceError as exc:
-        return _failed(exc.message)
-    except Exception as exc:  # noqa: BLE001 - provider failures are step failures
-        return _failed(f"Step '{request.step_id}' could not call inference: {exc}")
+    attempts = 0
+    schema_dropped = False
+    while True:
+        try:
+            response = await context.inference.infer(inference)
+            break
+        except InferenceError as exc:
+            if (
+                response_format == "json"
+                and not schema_dropped
+                and (
+                    "capability" in exc.message.lower()
+                    or "does not support" in exc.message.lower()
+                )
+            ):
+                # Some chat providers cannot constrain a response to a JSON
+                # schema. Keep the package portable: ask again without the
+                # schema and let the prompt and the parser do the work.
+                schema_dropped = True
+                parameters = GenerationParameters(max_tokens=max_tokens)
+                inference = InferenceRequest(
+                    provider=request.provider,
+                    model=request.model,
+                    messages=messages,
+                    parameters=parameters,
+                    request_id=inference.request_id,
+                )
+                continue
+            delay = exc.retry_after_seconds
+            if exc.retryable and attempts < 2 and (delay is None or delay <= 60):
+                # A rate limit is a provider pause, not a bad package. Wait for
+                # the provider's own delay, then try the same step up to twice.
+                attempts += 1
+                await asyncio.sleep(min(delay if delay is not None else 15.0, 60.0))
+                continue
+            return _failed(exc.message)
+        except Exception as exc:  # noqa: BLE001 - provider failures are step failures
+            return _failed(f"Step '{request.step_id}' could not call inference: {exc}")
 
     if response.finish_reason not in (FinishReason.STOP, FinishReason.UNKNOWN):
         return _failed(
@@ -168,12 +246,20 @@ async def _text_step(
         )
 
     text = (response.output.text or "").strip()
-    candidate = _FENCE.sub("", text)
-    try:
-        parsed = json.loads(candidate)
-    except ValueError as exc:
+    candidate = _FENCE.sub("", text).strip()
+    parsed: object = None
+    last_error: ValueError | None = None
+    for part in (candidate, _outer_object(text)):
+        if not part:
+            continue
+        try:
+            parsed = json.loads(part)
+            break
+        except ValueError as exc:
+            last_error = exc
+    if parsed is None:
         return _failed(
-            f"The model returned invalid JSON: {exc}",
+            f"The model returned invalid JSON: {last_error}",
             provider=provider,
         )
     if not isinstance(parsed, dict):
@@ -878,6 +964,125 @@ async def export_package(
 
 
 # ---------------------------------------------------------------------------
+# Bundle
+# ---------------------------------------------------------------------------
+
+_BUNDLE_FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+
+
+def _bundle_entries(documents: Any) -> tuple[list[tuple[str, str, str]], str | None]:
+    """Collect the named text files a bundle may contain."""
+    if not isinstance(documents, dict):
+        return [], "bundle.package needs a document set object."
+    files = documents.get("files")
+    if not isinstance(files, list) or not files:
+        return [], "The document set needs a non-empty 'files' array."
+
+    entries: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(files):
+        if not isinstance(item, dict):
+            return [], f"Document file {index} is not an object."
+        name = str(item.get("name") or "").strip()
+        media_type = str(item.get("mediaType") or "text/markdown").strip().lower()
+        text = item.get("text")
+        if not _BUNDLE_FILE_NAME.fullmatch(name):
+            return [], (
+                f"Document file {index} needs a safe name of letters, digits, "
+                "dots, dashes or underscores."
+            )
+        if name.lower() == "manifest.json":
+            return [], "The name 'manifest.json' is reserved for the bundle manifest."
+        if name.lower() in seen:
+            return [], f"Document name '{name}' is used more than once."
+        if "/" not in media_type:
+            return [], f"Document '{name}' needs a media type."
+        if not isinstance(text, str) or not text.strip():
+            return [], f"Document '{name}' has no text."
+        seen.add(name.lower())
+        entries.append((name, media_type, text))
+    return entries, None
+
+
+async def bundle_package(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Write named text files, an optional README and cover, and a manifest into one zip."""
+    entries, error = _bundle_entries(request.inputs.get("documents"))
+    if error is not None:
+        return _failed(error)
+
+    names = {name.lower() for name, _, _ in entries}
+    readme = request.inputs.get("readme")
+    if readme is not None:
+        if not isinstance(readme, str) or not readme.strip():
+            return _failed("README text must be non-empty when supplied.")
+        if "readme.md" in names:
+            return _failed("The document set already contains README.md.")
+        names.add("readme.md")
+        entries.append(("README.md", "text/markdown", readme))
+
+    cover = request.inputs.get("cover")
+    if cover is not None:
+        if not isinstance(cover, str) or not cover.strip():
+            return _failed("Cover markup must be non-empty when supplied.")
+        if "cover.svg" in names:
+            return _failed("The document set already contains cover.svg.")
+        names.add("cover.svg")
+        entries.append(("cover.svg", "image/svg+xml", cover))
+
+    manifest_files = [
+        {
+            "name": name,
+            "mediaType": media_type,
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "byteLength": len(text.encode("utf-8")),
+        }
+        for name, media_type, text in entries
+    ]
+    manifest: dict[str, Any] = {
+        "schemaVersion": 1,
+        "createdAt": datetime.now(UTC).isoformat(),
+        "workflowId": request.workflow_id,
+        "workflowVersion": request.workflow_version,
+        "runId": request.run_id,
+        "stepId": request.step_id,
+        "fileCount": len(entries),
+        "files": manifest_files,
+    }
+    file_name = request.configuration.get("fileName", "").strip()
+    if file_name:
+        if not _BUNDLE_FILE_NAME.fullmatch(file_name):
+            return _failed("fileName must be a safe archive file name.")
+        manifest["fileName"] = file_name
+
+    archive = io.BytesIO()
+    try:
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for name, _, text in entries:
+                bundle.writestr(name, text.encode("utf-8"))
+            bundle.writestr(
+                "manifest.json",
+                json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"),
+            )
+        stored = context.artifacts.put_bytes(archive.getvalue(), "application/zip")
+        manifest_stored = context.artifacts.put_bytes(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"),
+            "application/json",
+        )
+    except ArtifactError as exc:
+        return _failed(f"The bundle cannot be stored: {exc}")
+
+    return WorkflowStepResult(
+        status="succeeded",
+        outputs={
+            "bundle": _artifact_value(stored),
+            "manifest": _artifact_value(manifest_stored),
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # Approval
 # ---------------------------------------------------------------------------
 
@@ -898,6 +1103,7 @@ HANDLERS = {
     "timeline.build@1.0.0": timeline_build,
     "timeline.render@1.0.0": timeline_render,
     "export.package@1.0.0": export_package,
+    "bundle.package@1.0.0": bundle_package,
     "human.approval@1.0.0": human_approval,
 }
 

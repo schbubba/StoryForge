@@ -1,0 +1,31 @@
+schema: storyforge.data-model/v1
+id: document-set
+name: Document set
+version: 1.0.0
+kind: object
+description: The complete set of coordinated documents that forms the product.
+fields:
+  - name: productTitle
+    type: string
+    required: true
+    description: Title shared by the set.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: files
+    type: array
+    required: true
+    description: Documents in delivery order.
+    constraints:
+      min-items: 1
+      max-items: 12
+    items:
+      model: models/document-file.yaml
+  - name: styleNotes
+    type: array
+    required: false
+    description: Shared voice and formatting decisions.
+    constraints:
+      max-items: 20
+    items:
+      type: string
