@@ -257,7 +257,7 @@ public sealed class WorkflowPackageLoaderTests
         using var condition = new PackageDirectory();
         condition.Replace(
             "    depends-on:\n      - draft",
-            "    depends-on:\n      - draft\n    when: draft.succeeded");
+            "    depends-on:\n      - draft\n    unless: draft.succeeded");
 
         var unknownResult = Loader.Load(unknown.Path);
 
@@ -736,6 +736,122 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Contains(
             result.Diagnostics,
             diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.InvalidPackage);
+    }
+
+    [Fact]
+    public void Conditional_steps_require_a_valid_condition_and_dependency()
+    {
+        const string description =
+            "    description: Review the draft against a clarity and pacing rubric.\n";
+
+        using var valid = new PackageDirectory();
+        valid.Replace(
+            description,
+            description + "    when: \"draft.text contains The\"\n");
+        var validResult = Loader.Load(valid.Path);
+        Assert.True(validResult.IsValid, Describe(validResult.Diagnostics));
+        Assert.Equal("draft.text contains The", validResult.Package!.Steps[1].When);
+
+        using var nested = new PackageDirectory();
+        nested.ReplaceIn(
+            "models/review.yaml",
+            "  - name: notes",
+            "  - name: tags\n    type: array\n    items:\n      type: string\n  - name: notes");
+        nested.Append(
+            "workflow.yaml",
+            """
+              - id: follow-up
+                uses: text.generate@1.0.0
+                description: Write a follow-up when the review score is low.
+                depends-on:
+                  - review
+                when: "review.result.score < 4"
+                config:
+                  instruction: Write a follow-up.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/review.yaml
+                    from: review.result
+                outputs:
+                  - name: text
+                    model: models/draft.yaml
+              - id: follow-up-2
+                uses: text.generate@1.0.0
+                description: Write a second follow-up.
+                depends-on:
+                  - follow-up
+                  - review
+                when: "review.result.tags.0 == 'a'"
+                config:
+                  instruction: Write a second follow-up.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/review.yaml
+                    from: review.result
+                outputs:
+                  - name: text
+                    model: models/draft.yaml
+            """);
+        var nestedResult = Loader.Load(nested.Path);
+        Assert.True(nestedResult.IsValid, Describe(nestedResult.Diagnostics));
+        Assert.Equal("review.result.score < 4", nestedResult.Package!.Steps[2].When);
+        Assert.Equal("review.result.tags.0 == 'a'", nestedResult.Package.Steps[3].When);
+
+        using var grammar = new PackageDirectory();
+        grammar.Replace(
+            description,
+            description + "    when: \"draft.text ~~ The\"\n");
+        var grammarResult = Loader.Load(grammar.Path);
+        Assert.Contains(
+            grammarResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepInvalid
+                && diagnostic.Message.Contains("must look like", StringComparison.Ordinal));
+
+        using var output = new PackageDirectory();
+        output.Replace(
+            description,
+            description + "    when: \"draft.missing == 1\"\n");
+        var outputResult = Loader.Load(output.Path);
+        Assert.Contains(
+            outputResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionMissing
+                && diagnostic.Message.Contains("missing output", StringComparison.Ordinal));
+
+        using var source = new PackageDirectory();
+        source.Replace(
+            description,
+            description + "    when: \"missing.text == 1\"\n");
+        var sourceResult = Loader.Load(source.Path);
+        Assert.Contains(
+            sourceResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionMissing
+                && diagnostic.Message.Contains("missing step", StringComparison.Ordinal));
+
+        using var path = new PackageDirectory();
+        path.Replace(
+            description,
+            description + "    when: \"draft.text.missing == 1\"\n");
+        var pathResult = Loader.Load(path.Path);
+        Assert.Contains(
+            pathResult.Diagnostics,
+            diagnostic => diagnostic.Message.Contains(
+                "goes through non-object model",
+                StringComparison.Ordinal));
+
+        using var dependency = new PackageDirectory();
+        dependency.Replace("    depends-on:\n      - draft\n", "    depends-on: []\n");
+        dependency.Replace(
+            description,
+            description + "    when: \"draft.text contains The\"\n");
+        var dependencyResult = Loader.Load(dependency.Path);
+        Assert.Contains(
+            dependencyResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionDependency
+                && diagnostic.Message.Contains("condition reads", StringComparison.Ordinal));
     }
 
     [Fact]

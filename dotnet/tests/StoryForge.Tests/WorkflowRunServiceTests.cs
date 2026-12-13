@@ -195,8 +195,340 @@ public sealed class WorkflowRunServiceTests
         }
     }
 
+    [Fact]
+    public async Task A_false_condition_skips_the_step_and_its_dependents()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadConditionalPackage(
+                root,
+                "draft.text != 'The switchboard hummed.'");
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var runId = service.Start(package, Inputs());
+
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal(1, runtime.Calls);
+
+            var resumedStore = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var resumedRuntime = new FakeRuntime();
+            var resumed = new WorkflowRunService(resumedStore, Loader(), resumedRuntime);
+            resumed.Decide(runId, "approve", "approved", "tester", null);
+            await resumed.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                resumedStore.GetRun(runId)!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Skipped,
+                resumedStore.GetStep(runId, "optional")!.Status);
+            resumed.Decide(runId, "final", "approved", "tester", null);
+            await resumed.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.Succeeded,
+                resumedStore.GetRun(runId)!.Status);
+            Assert.Equal(0, resumedRuntime.Calls);
+            Assert.Equal(
+                WorkflowRunStatuses.Skipped,
+                resumedStore.GetStep(runId, "revise")!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Skipped,
+                resumedStore.GetStep(runId, "finish")!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Skipped,
+                resumedStore.GetStep(runId, "review")!.Status);
+            Assert.Null(resumedStore.GetStep(runId, "revise")!.StartedAt);
+            var events = resumedStore.GetEvents(runId);
+            Assert.Contains(events, item => item.Type == "step.skipped");
+            Assert.DoesNotContain(
+                events,
+                item => item.Type == "step.started"
+                    && item.PayloadJson.Contains("revise", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_true_condition_runs_the_step()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadConditionalPackage(
+                root,
+                "draft.text == 'The switchboard hummed.'");
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var runId = service.Start(package, Inputs());
+
+            await service.ExecuteAsync(runId);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal(1, runtime.Calls);
+
+            service.Decide(runId, "approve", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Skipped,
+                store.GetStep(runId, "optional")!.Status);
+            service.Decide(runId, "final", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(WorkflowRunStatuses.Succeeded, store.GetRun(runId)!.Status);
+            Assert.Equal(4, runtime.Calls);
+            Assert.Equal(
+                ["draft", "approve", "revise", "finish", "review", "final"],
+                store.GetSteps(runId)
+                    .Where(step => step.Status == WorkflowRunStatuses.Succeeded)
+                    .Select(step => step.StepId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
     private static WorkflowPackageLoader Loader() =>
         new(WorkflowStepTypeCatalog.Platform);
+
+    private static WorkflowPackage LoadConditionalPackage(string root, string condition)
+    {
+        var directory = Path.Combine(root, "condition-test");
+        Directory.CreateDirectory(Path.Combine(directory, "models"));
+        File.WriteAllText(
+            Path.Combine(directory, "workflow.yaml"),
+            """
+            schema: storyforge.workflow/v2
+            id: condition-test
+            name: Condition test
+            version: 1.0.0
+            description: Generates text and skips a step on a condition.
+            runtime:
+              contract: storyforge.workflow-runtime/v1
+            requirements:
+              capabilities:
+                - text-generation@1.0.0
+                - approval@1.0.0
+            inputs:
+              - name: brief
+                model: models/brief.yaml
+                required: true
+                description: The brief.
+            models:
+              - path: models/brief.yaml
+              - path: models/text.yaml
+              - path: models/review.yaml
+              - path: models/decision.yaml
+            steps:
+              - id: draft
+                uses: text.generate@1.0.0
+                description: Draft the text.
+                config:
+                  instruction: Write one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: approve
+                uses: human.approval@1.0.0
+                description: Approve the draft.
+                depends-on:
+                  - draft
+                config:
+                  prompt: Approve the draft?
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+              - id: revise
+                uses: text.generate@1.0.0
+                description: Revise the draft.
+                depends-on:
+                  - draft
+                when: __WHEN__
+                config:
+                  instruction: Revise one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: finish
+                uses: text.generate@1.0.0
+                description: Finish after the revision.
+                depends-on:
+                  - revise
+                config:
+                  instruction: Finish one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: review
+                uses: text.review@1.0.0
+                description: Review the revision.
+                depends-on:
+                  - revise
+                config:
+                  rubric: Check one line.
+                  format: json
+                  template: |
+                    {{rubric}}
+                    {{text}}
+                inputs:
+                  - name: text
+                    model: models/text.yaml
+                    from: revise.text
+                outputs:
+                  - name: result
+                    model: models/review.yaml
+              - id: optional
+                uses: human.approval@1.0.0
+                description: Optional approval.
+                depends-on:
+                  - approve
+                  - draft
+                when: "draft.text == 'never'"
+                config:
+                  prompt: Optional approval?
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+              - id: final
+                uses: human.approval@1.0.0
+                description: Final approval.
+                depends-on:
+                  - approve
+                config:
+                  prompt: Final approval?
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+            """
+                .Replace("__WHEN__", condition, StringComparison.Ordinal));
+        File.WriteAllText(
+            Path.Combine(directory, "models", "brief.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: brief
+            name: Brief
+            version: 1.0.0
+            kind: object
+            description: A brief.
+            fields:
+              - name: title
+                type: string
+                required: true
+                description: The title.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "text.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: generated-text
+            name: Generated text
+            version: 1.0.0
+            kind: text
+            description: Generated text.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "review.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: review
+            name: Review
+            version: 1.0.0
+            kind: object
+            description: One review.
+            fields:
+              - name: score
+                type: integer
+                required: true
+                description: Score.
+                constraints:
+                  minimum: 1
+                  maximum: 5
+              - name: notes
+                type: string
+                required: true
+                description: Notes.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "decision.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: approval-decision
+            name: Approval decision
+            version: 1.0.0
+            kind: object
+            description: One decision.
+            fields:
+              - name: decision
+                type: string
+                required: true
+                description: approved or rejected.
+                constraints:
+                  pattern: "^(approved|rejected)$"
+              - name: actor
+                type: string
+                required: true
+                description: Who decided.
+              - name: note
+                type: string
+                required: false
+                description: Why.
+              - name: decidedAt
+                type: string
+                required: true
+                description: When.
+            """);
+
+        var loaded = Loader().Load(directory);
+        Assert.True(
+            loaded.IsValid,
+            string.Join(Environment.NewLine, loaded.Diagnostics.Select(item => item.Message)));
+        return loaded.Package!;
+    }
 
     private static WorkflowPackage LoadPackage(string root)
     {
@@ -334,7 +666,9 @@ public sealed class WorkflowRunServiceTests
                 "succeeded",
                 new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
                 {
-                    [request.OutputName] = JsonValue.Create("The switchboard hummed."),
+                    [request.OutputName] = request.TypeId == "text.review"
+                        ? JsonNode.Parse("""{"score":3,"notes":"Good."}""")
+                        : JsonValue.Create("The switchboard hummed."),
                 },
                 []));
         }

@@ -165,9 +165,35 @@ order explicit and prevents a hidden edge.
 `outputs` always name a package model. They are the typed values a later step
 can read.
 
-V1 does not accept conditional fields. The condition language is not defined
-yet, so a package that needs conditional execution is not ready for execution.
-An unknown `when` field is rejected like any other unknown YAML field.
+A step may have one `when` condition. It compares one field of an earlier step
+output with a literal. There is no expression language.
+
+```yaml
+  - id: revise
+    uses: text.generate@1.0.0
+    description: Revise the draft when the review score is low.
+    depends-on:
+      - review
+    when: "review.result.score < 4"
+```
+
+The left side is `<step>.<output>` with an optional dot path, such as
+`review.result.score` or `plan.items.0`. The operators are `==`, `!=`, `<`,
+`<=`, `>`, `>=` and `contains`. The right side is a number, text, `true`,
+`false` or `null`. Quote text that contains spaces. The two sides must have the
+same type: number with number, text with text, boolean with boolean. `contains`
+needs text on both sides, or an array of text. The condition is at most 512
+characters.
+
+The source step must be in `depends-on`. A false condition marks the step
+`skipped` and the run continues. A later step that depends on a skipped step,
+through `depends-on` or a `from` input, is also skipped. A skipped step writes a
+record with status `skipped` and no outputs. The event is `step.skipped`.
+
+The conductor checks the source step, the output and the dot path against the
+output model when it loads the package. A typo is a validation error. A
+condition that names a missing value at run time or compares two different
+types fails the run with a clear message.
 
 `requirements.capabilities` lists the runtime capabilities the package needs.
 Every capability required by a used step type must be listed. Capabilities are
@@ -557,8 +583,9 @@ document covers every workflow route and that the host serves each route.
 
 A run is durable. `workflow run` creates a row in `<data>/runs.db` and executes
 the steps in dependency order. Runs, step attempts, events and approvals are
-tables in that store; the host is the only writer. Statuses are `queued`,
-`running`, `waiting_for_approval`, `succeeded`, `failed` and `cancelled`.
+tables in that store; the host is the only writer. Run statuses are `queued`,
+`running`, `waiting_for_approval`, `succeeded`, `failed` and `cancelled`. A step
+can also be `skipped`.
 
 `human.approval` pauses the run before it writes a step result. The decision is
 immutable: `approved` releases the run, and `rejected` ends it as `cancelled`
@@ -591,7 +618,8 @@ in a workflow package.
 These are implementation follow-ups. The target design is in
 [StorivaraOS architecture](storivaraos-architecture.md).
 
-- The condition expression syntax and its allowed references.
+- The human change-request path. An approval can return `changes_requested`
+  with notes and resume a revision step.
 - Workflow-level run outputs. Schema v2 named inputs are implemented; named
   outputs are still open.
 - Configuration values are strings in v1. Typed configuration needs a runtime

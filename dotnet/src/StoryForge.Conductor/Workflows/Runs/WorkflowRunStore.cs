@@ -262,6 +262,42 @@ public sealed class WorkflowRunStore
         transaction.Commit();
     }
 
+    /// <summary>Records a skipped step without a start event or a start time.</summary>
+    public void SkipStep(string runId, string stepId, int attempt, string reason)
+    {
+        var now = Timestamp(DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO run_steps (
+                    run_id, step_id, attempt, status, outputs_json, diagnostics_json,
+                    provider, model, request_id, started_at, finished_at)
+                VALUES ($id, $step, $attempt, $status, NULL, $diagnostics,
+                    NULL, NULL, NULL, NULL, $now);
+                """;
+            command.Parameters.AddWithValue("$id", runId);
+            command.Parameters.AddWithValue("$step", stepId);
+            command.Parameters.AddWithValue("$attempt", attempt);
+            command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Skipped);
+            command.Parameters.AddWithValue(
+                "$diagnostics",
+                JsonSerializer.Serialize(new[] { reason }, Json));
+            command.Parameters.AddWithValue("$now", now);
+            command.ExecuteNonQuery();
+        }
+
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "step.skipped",
+            new { stepId, attempt, diagnostics = new[] { reason } });
+        transaction.Commit();
+    }
+
     /// <summary>Finishes one step attempt and records its outputs.</summary>
     public void FinishStep(
         string runId,

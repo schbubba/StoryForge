@@ -120,6 +120,7 @@ internal static class WorkflowStepValidator
         }
 
         ValidateConfiguration(step, type, diagnostics);
+        ValidateWhen(step, stepsById, modelsByPath, diagnostics);
         WorkflowValidatorSupport.ValidateMetadata(
             step.Metadata,
             $"Step '{step.Id}'",
@@ -298,6 +299,185 @@ internal static class WorkflowStepValidator
                 $"Step '{step.Id}' output '{output.Name}' needs {port.Kind} but model "
                 + $"'{model.Id}' is {model.Kind}.",
                 WorkflowPackageConstants.ManifestFileName);
+        }
+    }
+
+    private static void ValidateWhen(
+        WorkflowStepDefinition step,
+        IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (step.When is null)
+        {
+            return;
+        }
+
+        if (!WorkflowWhenCondition.TryParse(step.When, out var condition, out var error))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepInvalid,
+                $"Step '{step.Id}' condition '{step.When}' {error}",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
+        }
+
+        if (!stepsById.TryGetValue(condition!.SourceStep, out var source))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConnectionMissing,
+                $"Step '{step.Id}' condition reads missing step '{condition.SourceStep}'.",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
+        }
+
+        if (!step.DependsOn.Contains(condition.SourceStep, StringComparer.Ordinal))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConnectionDependency,
+                $"Step '{step.Id}' condition reads '{condition.SourceStep}' but does not "
+                + $"depend on '{condition.SourceStep}'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+
+        var output = source.Outputs.FirstOrDefault(item =>
+            string.Equals(item.Name, condition.SourceOutput, StringComparison.Ordinal));
+        if (output is null)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConnectionMissing,
+                $"Step '{step.Id}' condition reads missing output "
+                + $"'{condition.SourceStep}.{condition.SourceOutput}'.",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
+        }
+
+        ValidateWhenPath(step, condition, output, modelsByPath, diagnostics);
+    }
+
+    private static void ValidateWhenPath(
+        WorkflowStepDefinition step,
+        WorkflowWhenCondition condition,
+        WorkflowStepOutput output,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (condition.Path is null
+            || !modelsByPath.TryGetValue(output.ModelPath, out var model))
+        {
+            return;
+        }
+
+        var segments = condition.Path.Split('.');
+        for (var index = 0; index < segments.Length; index++)
+        {
+            var segment = segments[index];
+            var last = index == segments.Length - 1;
+            if (model.Kind != WorkflowDataKind.Object)
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Step '{step.Id}' condition path '{condition.Path}' goes through "
+                    + $"non-object model '{model.Id}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+                return;
+            }
+
+            var field = model.Fields.FirstOrDefault(item =>
+                string.Equals(item.Name, segment, StringComparison.Ordinal));
+            if (field is null)
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Step '{step.Id}' condition path '{condition.Path}' names field "
+                    + $"'{segment}', which model '{model.Id}' does not declare.",
+                    WorkflowPackageConstants.ManifestFileName);
+                return;
+            }
+
+            if (last)
+            {
+                return;
+            }
+
+            if (field.Type == WorkflowFieldType.Reference)
+            {
+                if (field.Reference is null
+                    || !modelsByPath.TryGetValue(field.Reference, out model))
+                {
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConnectionMissing,
+                        $"Step '{step.Id}' condition path '{condition.Path}' uses a "
+                        + $"missing model reference.",
+                        WorkflowPackageConstants.ManifestFileName);
+                    return;
+                }
+
+                continue;
+            }
+
+            if (field.Type == WorkflowFieldType.Array)
+            {
+                if (!int.TryParse(
+                    segments[index + 1],
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out _))
+                {
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConnectionMissing,
+                        $"Step '{step.Id}' condition path '{condition.Path}' needs an "
+                        + $"array index after '{segment}'.",
+                        WorkflowPackageConstants.ManifestFileName);
+                    return;
+                }
+
+                index++;
+                if (index == segments.Length - 1)
+                {
+                    return;
+                }
+
+                if (field.Items?.Reference is not { } itemReference)
+                {
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConnectionMissing,
+                        $"Step '{step.Id}' condition path '{condition.Path}' continues "
+                        + $"through array field '{field.Name}', which is not an object array.",
+                        WorkflowPackageConstants.ManifestFileName);
+                    return;
+                }
+
+                if (!modelsByPath.TryGetValue(itemReference, out model))
+                {
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConnectionMissing,
+                        $"Step '{step.Id}' condition path '{condition.Path}' uses a "
+                        + $"missing model reference.",
+                        WorkflowPackageConstants.ManifestFileName);
+                    return;
+                }
+
+                continue;
+            }
+
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConnectionMissing,
+                $"Step '{step.Id}' condition path '{condition.Path}' continues "
+                + $"through field '{field.Name}', which is not an object.",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
         }
     }
 

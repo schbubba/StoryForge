@@ -487,6 +487,8 @@ export interface components {
             inputs: components["schemas"]["WorkflowStepInput"][];
             outputs: components["schemas"]["WorkflowStepOutput"][];
             dependsOn: string[];
+            /** @description One constrained condition on the step. */
+            when?: string | null;
         };
         WorkflowStepInput: {
             name: string;

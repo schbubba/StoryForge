@@ -4,8 +4,25 @@ using StoryForge.App.Web;
 
 namespace StoryForge.Tests;
 
-public sealed class WebCommandTests
+public sealed class WebCommandTests : IDisposable
 {
+    private readonly string _data =
+        Directory.CreateTempSubdirectory("storyforge-web-").FullName;
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_data, true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     [Fact]
     public async Task Rejects_a_foreign_host_header()
     {
@@ -191,12 +208,13 @@ public sealed class WebCommandTests
     public void Only_loopback_hosts_are_accepted(string host, bool expected) =>
         Assert.Equal(expected, WebCommand.IsLoopback(host));
 
-    private static Task<WebServerHandle> StartAsync(string? uiDirectory = null) =>
+    private Task<WebServerHandle> StartAsync(string? uiDirectory = null) =>
         new WebCommand().StartAsync(new WebCommandOptions
         {
             Port = 0,
             WorkflowsDirectory = WorkflowsDirectory(),
             UiDirectory = uiDirectory ?? "ui/dist",
+            DataDirectory = _data,
         });
 
     private static string WorkflowsDirectory()

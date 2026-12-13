@@ -10,6 +10,9 @@ public static class WorkflowRunStatuses
     public const string Failed = "failed";
     public const string Cancelled = "cancelled";
 
+    /// <summary>A step that ran no work because its condition or a dependency skipped.</summary>
+    public const string Skipped = "skipped";
+
     /// <summary>True when the run will not change again.</summary>
     public static bool IsTerminal(string status) =>
         status is Succeeded or Failed or Cancelled;
