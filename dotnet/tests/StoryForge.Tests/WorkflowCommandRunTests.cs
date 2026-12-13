@@ -274,6 +274,53 @@ public sealed class WorkflowCommandRunTests
     }
 
     [Fact]
+    public void Store_adds_the_approval_round_to_an_older_database()
+    {
+        var directory = TemporaryDirectory();
+        var database = Path.Combine(directory, "data", "runs.db");
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+            using (var connection = new SqliteConnection($"Data Source={database};"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE approvals (
+                        run_id TEXT NOT NULL,
+                        step_id TEXT NOT NULL,
+                        decision TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        note TEXT NULL,
+                        decided_at TEXT NOT NULL,
+                        PRIMARY KEY (run_id, step_id)
+                    );
+                    INSERT INTO approvals VALUES (
+                        'run_old', 'approve', 'approved', 'tester', NULL,
+                        '2026-01-01T00:00:00.0000000+00:00');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var store = new WorkflowRunStore(database);
+            var approval = store.GetApproval("run_old", "approve");
+            Assert.NotNull(approval);
+            Assert.Equal(1, approval.Round);
+            Assert.Equal("approved", approval.Decision);
+
+            Assert.True(store.RecordApproval(
+                "run_old", "approve", 2, "changes_requested", "tester", "Again."));
+            Assert.Equal(2, store.GetApproval("run_old", "approve")!.Round);
+            Assert.Equal(2, store.GetApprovals("run_old").Count);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
     public async Task Run_returns_3_for_missing_inputs()
     {
         var directory = TemporaryDirectory();

@@ -378,7 +378,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve or reject a waiting step */
+        /** Approve, reject or request changes to a waiting step */
         post: operations["decideRunStep"];
         delete?: never;
         options?: never;
@@ -612,6 +612,11 @@ export interface components {
             note: string | null;
             /** Format: date-time */
             decidedAt: string;
+            /**
+             * Format: int32
+             * @description Decision round of this step; a change request opens the next round.
+             */
+            round: number;
         };
         WorkflowRunDetail: {
             runId: string;
@@ -636,7 +641,7 @@ export interface components {
         };
         WorkflowDecisionRequest: {
             /** @enum {string} */
-            decision: "approved" | "rejected";
+            decision: "approved" | "rejected" | "changes_requested";
             actor?: string | null;
             note?: string | null;
         };

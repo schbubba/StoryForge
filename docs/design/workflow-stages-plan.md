@@ -124,13 +124,17 @@ Pause a run for a person.
 
 - Inputs: `subject` (Object, required), `prompt` (Text, required).
 - Output: `decision` (Object, required).
-- Config: `allowReject` (default `true`), `noteRequired` (default `false`).
+- Config: `allowReject` (default `true`), `noteRequired` (default `false`),
+  `allowChanges` (default `true`), `reviseStep` (required for a change request).
 - Requirement: `python`, capabilities `["approval"]`.
 - Validation: `prompt` is not empty.
 
-The step returns `waiting_for_approval`. The run store records the pause. A
-decision releases the run. A rejection ends the run as `cancelled` with
-`approval.rejected`. This follows section 7.6 of
+The step returns `waiting_for_approval`. The run store records the pause. Each
+decision is kept per round. An approval releases the run. A rejection ends the
+run as `cancelled` with `approval.rejected`. A change request needs a note and a
+`reviseStep` that the approval depends on: the host marks that step and its
+dependents `superseded`, runs them again, and pauses at the same approval for a
+new round. This follows section 7.6 of
 [`storivaraos-architecture.md`](storivaraos-architecture.md).
 
 ### 3.6 New capabilities

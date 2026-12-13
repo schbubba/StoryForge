@@ -404,6 +404,8 @@ steps:
       prompt: Approve the revised documents before packaging?
       allowReject: "true"
       noteRequired: "false"
+      allowChanges: "true"
+      reviseStep: revise
     inputs:
       - name: subject
         model: models/collected-documents.yaml

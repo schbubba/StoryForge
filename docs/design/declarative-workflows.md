@@ -361,6 +361,9 @@ The built-in types are:
 | `bundle.package@1.0.0` | `documents` object, optional `readme` text and `cover` text | `bundle` binary, `manifest` binary | none |
 | `human.approval@1.0.0` | `subject` object | `decision` object | `prompt` |
 
+`human.approval` also accepts optional `allowChanges` (default true) and
+`reviseStep`, the earlier step that a change request runs again.
+
 Every text step type also accepts an optional `system` prompt.
 
 A `binary` value is an artifact reference, not bytes in the run record. It has
@@ -557,7 +560,7 @@ address:
 | `GET` | `/api/runs/{runId}` | Inspect a run, its steps and approvals. |
 | `GET` | `/api/runs/{runId}/events` | Stream run events as SSE. |
 | `POST` | `/api/runs/{runId}/cancel` | Cancel a run. |
-| `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve or reject a step. |
+| `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve, reject or request changes to a step. |
 | `GET` | `/openapi.app.json` | Read the application OpenAPI document. |
 
 The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
@@ -590,10 +593,17 @@ tables in that store; the host is the only writer. Run statuses are `queued`,
 `running`, `waiting_for_approval`, `succeeded`, `failed` and `cancelled`. A step
 can also be `skipped`.
 
-`human.approval` pauses the run before it writes a step result. The decision is
-immutable: `approved` releases the run, and `rejected` ends it as `cancelled`
-with `approval.rejected`. A run that is `queued` or `running` resumes when the
-host starts. A waiting run does not block the worker.
+`human.approval` pauses the run before it writes a step result. Each decision
+is recorded once per round and never changes: `approved` releases the run, and
+`rejected` ends it as `cancelled` with `approval.rejected`. A change request is
+`changes_requested` with a note. It needs the step's `reviseStep` configuration,
+which names an earlier step that the approval depends on. The host marks that
+step and every step that depends on it `superseded` and runs them again in
+dependency order; then the same approval pauses for a new round. An approval
+that already decided and sits in that set is re-opened with `changes_requested`
+from the actor `system`. The `approvals` table keeps every round. A run that is
+`queued` or `running` resumes when the host starts. A waiting run does not block
+the worker.
 
 `workflow batch` (alias `workflow season`) queues one production run per
 episode. It is a host command, not a package: the package format has no loop.
@@ -621,8 +631,6 @@ in a workflow package.
 These are implementation follow-ups. The target design is in
 [StorivaraOS architecture](storivaraos-architecture.md).
 
-- The human change-request path. An approval can return `changes_requested`
-  with notes and resume a revision step.
 - Workflow-level run outputs. Schema v2 named inputs are implemented; named
   outputs are still open.
 - Configuration values are strings in v1. Typed configuration needs a runtime
@@ -634,6 +642,8 @@ These are implementation follow-ups. The target design is in
 - Shared steps or package composition. The text and production packages
   duplicate the outline, draft and review steps.
 - A parallel scheduler. Runs execute one at a time from the store.
+- A change-request control in the web UI. The API and the CLI accept
+  `changes_requested`; the UI shows approve and reject only.
 - Approval identity. The actor is a free string until the host has sessions.
 
 ## Verification

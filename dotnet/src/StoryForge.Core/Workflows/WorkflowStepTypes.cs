@@ -376,8 +376,8 @@ public static class WorkflowStepTypes
         new(
             "human.approval",
             "1.0.0",
-            "Pause a run for a person to approve or reject.",
-            "The host records the pause, the decision and the resume. The runtime handler exists for contract completeness; a decision releases the run, and a rejection ends it as cancelled with approval.rejected.",
+            "Pause a run for a person to approve, reject or request changes.",
+            "The host records the pause, the decision and the resume. The runtime handler exists for contract completeness; an approval releases the run, a rejection ends it as cancelled with approval.rejected, and a change request runs the configured reviseStep and its dependents again before it pauses again.",
             [
                 new("subject", WorkflowDataKind.Object, true, "What the person is asked to approve.")
             ],
@@ -387,7 +387,9 @@ public static class WorkflowStepTypes
             [
                 new("prompt", WorkflowFieldType.String, true, "Question shown to the person."),
                 new("allowReject", WorkflowFieldType.Boolean, false, "Whether rejection is allowed; default true."),
-                new("noteRequired", WorkflowFieldType.Boolean, false, "Whether a rejection needs a note; default false.")
+                new("noteRequired", WorkflowFieldType.Boolean, false, "Whether a rejection needs a note; default false."),
+                new("allowChanges", WorkflowFieldType.Boolean, false, "Whether a change request is allowed; default true."),
+                new("reviseStep", WorkflowFieldType.String, false, "Step to run again when a person requests changes; required for a change request.")
             ],
             new("python", ["approval"]),
             [

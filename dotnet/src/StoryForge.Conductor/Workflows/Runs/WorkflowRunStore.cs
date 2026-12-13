@@ -83,11 +83,12 @@ public sealed class WorkflowRunStore
             CREATE TABLE IF NOT EXISTS approvals (
                 run_id TEXT NOT NULL,
                 step_id TEXT NOT NULL,
+                round INTEGER NOT NULL DEFAULT 1,
                 decision TEXT NOT NULL,
                 actor TEXT NOT NULL,
                 note TEXT NULL,
                 decided_at TEXT NOT NULL,
-                PRIMARY KEY (run_id, step_id)
+                PRIMARY KEY (run_id, step_id, round)
             );
             CREATE TABLE IF NOT EXISTS run_artifacts (
                 run_id TEXT NOT NULL,
@@ -104,12 +105,13 @@ public sealed class WorkflowRunStore
             """;
         command.ExecuteNonQuery();
         AddOutPathColumn(connection);
+        AddApprovalRoundColumn(connection);
     }
 
     /// <summary>Adds the output folder column to a store that predates it.</summary>
     private static void AddOutPathColumn(SqliteConnection connection)
     {
-        if (HasColumn(connection, "out_path"))
+        if (HasColumn(connection, "runs", "out_path"))
         {
             return;
         }
@@ -123,17 +125,65 @@ public sealed class WorkflowRunStore
         catch (SqliteException)
         {
             // A second process can add the column first; refuse only when it is still absent.
-            if (!HasColumn(connection, "out_path"))
+            if (!HasColumn(connection, "runs", "out_path"))
             {
                 throw;
             }
         }
     }
 
-    private static bool HasColumn(SqliteConnection connection, string name)
+    /// <summary>
+    /// Gives the approvals table a decision round. An older store holds one
+    /// decision per step, so it becomes round 1; the table is rebuilt because
+    /// the primary key changes.
+    /// </summary>
+    private static void AddApprovalRoundColumn(SqliteConnection connection)
+    {
+        if (HasColumn(connection, "approvals", "round"))
+        {
+            return;
+        }
+
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS approvals_round (
+                run_id TEXT NOT NULL,
+                step_id TEXT NOT NULL,
+                round INTEGER NOT NULL DEFAULT 1,
+                decision TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                note TEXT NULL,
+                decided_at TEXT NOT NULL,
+                PRIMARY KEY (run_id, step_id, round)
+            );
+            INSERT OR IGNORE INTO approvals_round (
+                run_id, step_id, round, decision, actor, note, decided_at)
+            SELECT run_id, step_id, 1, decision, actor, note, decided_at FROM approvals;
+            DROP TABLE approvals;
+            ALTER TABLE approvals_round RENAME TO approvals;
+            """;
+        try
+        {
+            command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+        catch (SqliteException)
+        {
+            // A second process can migrate first; refuse only when the column is still absent.
+            transaction.Rollback();
+            if (!HasColumn(connection, "approvals", "round"))
+            {
+                throw;
+            }
+        }
+    }
+
+    private static bool HasColumn(SqliteConnection connection, string table, string name)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA table_info(runs);";
+        command.CommandText = $"PRAGMA table_info({table});";
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -451,10 +501,14 @@ public sealed class WorkflowRunStore
         return steps;
     }
 
-    /// <summary>Records one decision. A second decision for the same step is refused.</summary>
+    /// <summary>
+    /// Records one decision for one round. Every round keeps its own row, so a
+    /// change request and the later approval both stay in the history.
+    /// </summary>
     public bool RecordApproval(
         string runId,
         string stepId,
+        int round,
         string decision,
         string actor,
         string? note)
@@ -466,11 +520,12 @@ public sealed class WorkflowRunStore
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT OR IGNORE INTO approvals (
-                    run_id, step_id, decision, actor, note, decided_at)
-                VALUES ($id, $step, $decision, $actor, $note, $now);
+                    run_id, step_id, round, decision, actor, note, decided_at)
+                VALUES ($id, $step, $round, $decision, $actor, $note, $now);
                 """;
             command.Parameters.AddWithValue("$id", runId);
             command.Parameters.AddWithValue("$step", stepId);
+            command.Parameters.AddWithValue("$round", round);
             command.Parameters.AddWithValue("$decision", decision);
             command.Parameters.AddWithValue("$actor", actor);
             command.Parameters.AddWithValue("$note", (object?)note ?? DBNull.Value);
@@ -482,7 +537,71 @@ public sealed class WorkflowRunStore
             }
         }
 
-        InsertEvent(connection, transaction, runId, "approval.recorded", new { stepId, decision, actor });
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "approval.recorded",
+            new { stepId, round, decision, actor });
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>The next decision round for one step. The first round is 1.</summary>
+    public int NextApprovalRound(string runId, string stepId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COALESCE(MAX(round), 0) + 1 FROM approvals
+            WHERE run_id = $id AND step_id = $step;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$step", stepId);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Marks the last attempt of one step as out of date, so a change request
+    /// runs that step again as the next attempt. The outputs stay as history.
+    /// </summary>
+    public bool SupersedeStep(string runId, string stepId, string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        var latest = GetStep(runId, stepId);
+        if (latest is null)
+        {
+            return false;
+        }
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE run_steps SET status = $status, diagnostics_json = $diagnostics
+                WHERE run_id = $id AND step_id = $step AND attempt = $attempt;
+                """;
+            command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Superseded);
+            command.Parameters.AddWithValue(
+                "$diagnostics",
+                JsonSerializer.Serialize(new[] { reason }, Json));
+            command.Parameters.AddWithValue("$id", runId);
+            command.Parameters.AddWithValue("$step", stepId);
+            command.Parameters.AddWithValue("$attempt", latest.Attempt);
+            command.ExecuteNonQuery();
+        }
+
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "step.superseded",
+            new { stepId, attempt = latest.Attempt, diagnostics = new[] { reason } });
         transaction.Commit();
         return true;
     }
@@ -528,8 +647,8 @@ public sealed class WorkflowRunStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT run_id, step_id, decision, actor, note, decided_at
-            FROM approvals WHERE run_id = $id ORDER BY decided_at;
+            SELECT run_id, step_id, decision, actor, note, decided_at, round
+            FROM approvals WHERE run_id = $id ORDER BY decided_at, round;
             """;
         command.Parameters.AddWithValue("$id", runId);
         using var reader = command.ExecuteReader();
@@ -542,20 +661,22 @@ public sealed class WorkflowRunStore
                 reader.GetString(2),
                 reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                ParseTimestamp(reader.GetString(5))));
+                ParseTimestamp(reader.GetString(5)),
+                reader.GetInt32(6)));
         }
 
         return approvals;
     }
 
-    /// <summary>One recorded decision, or null.</summary>
+    /// <summary>The latest recorded decision for one step, or null.</summary>
     public WorkflowApprovalRecord? GetApproval(string runId, string stepId)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT run_id, step_id, decision, actor, note, decided_at
-            FROM approvals WHERE run_id = $id AND step_id = $step;
+            SELECT run_id, step_id, decision, actor, note, decided_at, round
+            FROM approvals WHERE run_id = $id AND step_id = $step
+            ORDER BY round DESC LIMIT 1;
             """;
         command.Parameters.AddWithValue("$id", runId);
         command.Parameters.AddWithValue("$step", stepId);
@@ -567,7 +688,8 @@ public sealed class WorkflowRunStore
                 reader.GetString(2),
                 reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                ParseTimestamp(reader.GetString(5)))
+                ParseTimestamp(reader.GetString(5)),
+                reader.GetInt32(6))
             : null;
     }
 

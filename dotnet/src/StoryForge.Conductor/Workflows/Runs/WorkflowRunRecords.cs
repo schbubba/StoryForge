@@ -13,6 +13,9 @@ public static class WorkflowRunStatuses
     /// <summary>A step that ran no work because its condition or a dependency skipped.</summary>
     public const string Skipped = "skipped";
 
+    /// <summary>A step result that a change request made out of date; the step runs again.</summary>
+    public const string Superseded = "superseded";
+
     /// <summary>True when the run will not change again.</summary>
     public static bool IsTerminal(string status) =>
         status is Succeeded or Failed or Cancelled;
@@ -47,14 +50,15 @@ public sealed record WorkflowRunStepRecord(
     DateTimeOffset? StartedAt,
     DateTimeOffset? FinishedAt);
 
-/// <summary>One immutable approval decision.</summary>
+/// <summary>One immutable approval decision for one round of one step.</summary>
 public sealed record WorkflowApprovalRecord(
     string RunId,
     string StepId,
     string Decision,
     string Actor,
     string? Note,
-    DateTimeOffset DecidedAt);
+    DateTimeOffset DecidedAt,
+    int Round = 1);
 
 /// <summary>
 /// One content-addressed step result. The bytes live under the artifact

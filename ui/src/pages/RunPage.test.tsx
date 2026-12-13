@@ -41,6 +41,7 @@ const running: WorkflowRunDetail = {
       actor: 'local',
       note: null,
       decidedAt: '2026-12-12T00:02:00Z',
+      round: 1,
     },
   ],
 };

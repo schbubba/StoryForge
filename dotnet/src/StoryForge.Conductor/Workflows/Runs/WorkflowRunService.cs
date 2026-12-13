@@ -87,9 +87,11 @@ public sealed class WorkflowRunService
         ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
 
-        if (decision is not ("approved" or "rejected"))
+        if (decision is not ("approved" or "rejected" or "changes_requested"))
         {
-            throw new ArgumentException("decision must be 'approved' or 'rejected'.", nameof(decision));
+            throw new ArgumentException(
+                "decision must be 'approved', 'rejected' or 'changes_requested'.",
+                nameof(decision));
         }
 
         var run = _store.GetRun(runId)
@@ -115,10 +117,37 @@ public sealed class WorkflowRunService
             throw new ArgumentException("A rejection needs a note.", nameof(note));
         }
 
-        if (!_store.RecordApproval(runId, stepId, decision, actor, note))
+        if (decision == "changes_requested" && string.IsNullOrWhiteSpace(note))
+        {
+            throw new ArgumentException("A change request needs a note.", nameof(note));
+        }
+
+        string? reviseStepId = null;
+        var resetSteps = Array.Empty<string>();
+        if (decision == "changes_requested")
+        {
+            if (!AllowsChanges(pending))
+            {
+                throw new InvalidOperationException(
+                    $"Step '{stepId}' does not accept change requests.");
+            }
+
+            if (!pending.Configuration.TryGetValue("reviseStep", out var reviseStep)
+                || string.IsNullOrWhiteSpace(reviseStep))
+            {
+                throw new InvalidOperationException(
+                    $"Step '{stepId}' has no 'reviseStep', so it cannot accept a change request.");
+            }
+
+            reviseStepId = reviseStep.Trim();
+            resetSteps = ResetSteps(run, stepId, reviseStepId);
+        }
+
+        var round = _store.NextApprovalRound(runId, stepId);
+        if (!_store.RecordApproval(runId, stepId, round, decision, actor, note))
         {
             throw new InvalidOperationException(
-                $"Step '{stepId}' of run '{runId}' already has a decision.");
+                $"Step '{stepId}' of run '{runId}' already has a decision for round {round}.");
         }
 
         if (decision == "approved")
@@ -130,7 +159,7 @@ public sealed class WorkflowRunService
                 "run.resumed",
                 new { stepId, actor });
         }
-        else
+        else if (decision == "rejected")
         {
             _store.Transition(
                 runId,
@@ -138,6 +167,16 @@ public sealed class WorkflowRunService
                 "approval.rejected",
                 "run.cancelled",
                 new { stepId, reason = "approval.rejected", actor });
+        }
+        else
+        {
+            var reset = ApplyChangeRequest(runId, stepId, resetSteps, note!);
+            _store.Transition(
+                runId,
+                WorkflowRunStatuses.Running,
+                null,
+                "run.changes_requested",
+                new { stepId, reviseStep = reviseStepId, note, resetSteps = reset });
         }
 
         return _store.GetRun(runId)!;
@@ -292,7 +331,7 @@ public sealed class WorkflowRunService
             if (step.TypeId == "human.approval" && step.TypeVersion == "1.0.0")
             {
                 var approval = _store.GetApproval(runId, step.Id);
-                if (approval is null)
+                if (approval is null || approval.Decision == "changes_requested")
                 {
                     _store.Transition(
                         runId,
@@ -506,6 +545,146 @@ public sealed class WorkflowRunService
 
     private WorkflowStepDefinition? PendingApprovalStep(WorkflowRunRecord run)
     {
+        var session = SessionOf(run);
+        if (session is null)
+        {
+            return null;
+        }
+
+        foreach (var step in session.Steps.Where(IsApprovalStep))
+        {
+            if (_store.GetStep(run.RunId, step.Id)?.Status == WorkflowRunStatuses.Skipped)
+            {
+                continue;
+            }
+
+            var approval = _store.GetApproval(run.RunId, step.Id);
+            if (approval is null || approval.Decision == "changes_requested")
+            {
+                return step;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The steps a change request must run again: the named revision step and
+    /// every step that depends on it, in dependency order.
+    /// </summary>
+    private string[] ResetSteps(WorkflowRunRecord run, string approvalStepId, string reviseStepId)
+    {
+        var session = SessionOf(run)
+            ?? throw new InvalidOperationException(
+                $"Package '{run.PackagePath}' no longer loads, so the change request cannot resume a step.");
+        if (!session.Steps.Any(step => string.Equals(step.Id, reviseStepId, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"Package '{run.WorkflowId}' has no step '{reviseStepId}'.");
+        }
+
+        if (!DependsOn(session, approvalStepId, reviseStepId))
+        {
+            throw new InvalidOperationException(
+                $"Step '{approvalStepId}' does not depend on '{reviseStepId}', "
+                + "so a change request has nothing to resume.");
+        }
+
+        var reset = new HashSet<string>(StringComparer.Ordinal) { reviseStepId };
+        var ordered = new List<string>();
+        foreach (var step in session.Steps)
+        {
+            if (reset.Contains(step.Id))
+            {
+                ordered.Add(step.Id);
+            }
+            else if (step.Dependencies().Any(reset.Contains))
+            {
+                reset.Add(step.Id);
+                ordered.Add(step.Id);
+            }
+        }
+
+        return [.. ordered];
+    }
+
+    /// <summary>
+    /// Marks every step already run in the reset set as out of date. A step
+    /// that never ran needs no reset; it runs on the resume as usual. An
+    /// approval in the set needs a new decision, so a system note re-opens it.
+    /// </summary>
+    private string[] ApplyChangeRequest(
+        string runId,
+        string approvalStepId,
+        IReadOnlyList<string> resetSteps,
+        string note)
+    {
+        var reset = new List<string>();
+        var reason = $"Step '{approvalStepId}' asked for changes: {note}";
+        foreach (var stepId in resetSteps)
+        {
+            if (_store.GetStep(runId, stepId) is null)
+            {
+                continue;
+            }
+
+            _store.SupersedeStep(runId, stepId, reason);
+            reset.Add(stepId);
+            if (_store.GetApproval(runId, stepId) is null)
+            {
+                continue;
+            }
+
+            _store.RecordApproval(
+                runId,
+                stepId,
+                _store.NextApprovalRound(runId, stepId),
+                "changes_requested",
+                "system",
+                $"Re-opened by the change request on step '{approvalStepId}'.");
+        }
+
+        return [.. reset];
+    }
+
+    /// <summary>True when one step depends on another, directly or through other steps.</summary>
+    private static bool DependsOn(
+        WorkflowRunSession session,
+        string stepId,
+        string ancestorId)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<string>();
+        pending.Enqueue(stepId);
+        while (pending.Count > 0)
+        {
+            var id = pending.Dequeue();
+            var current = session.Steps.FirstOrDefault(step =>
+                string.Equals(step.Id, id, StringComparison.Ordinal));
+            if (current is null)
+            {
+                continue;
+            }
+
+            foreach (var dependency in current.Dependencies())
+            {
+                if (string.Equals(dependency, ancestorId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (seen.Add(dependency))
+                {
+                    pending.Enqueue(dependency);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private WorkflowRunSession? SessionOf(WorkflowRunRecord run)
+    {
         var loaded = _loader.Load(run.PackagePath);
         if (!loaded.IsValid || loaded.Package is null)
         {
@@ -514,23 +693,16 @@ public sealed class WorkflowRunService
 
         var inputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(run.InputsJson, Json)
             ?? [];
-        var session = new WorkflowRunSession(loaded.Package, inputs, _loader.StepTypes);
-        foreach (var step in session.Steps.Where(step =>
-                     step.TypeId == "human.approval" && step.TypeVersion == "1.0.0"))
-        {
-            if (_store.GetStep(run.RunId, step.Id)?.Status == WorkflowRunStatuses.Skipped)
-            {
-                continue;
-            }
-
-            if (_store.GetApproval(run.RunId, step.Id) is null)
-            {
-                return step;
-            }
-        }
-
-        return null;
+        return new WorkflowRunSession(loaded.Package, inputs, _loader.StepTypes);
     }
+
+    private static bool IsApprovalStep(WorkflowStepDefinition step) =>
+        step.TypeId == "human.approval" && step.TypeVersion == "1.0.0";
+
+    private static bool AllowsChanges(WorkflowStepDefinition step) =>
+        !step.Configuration.TryGetValue("allowChanges", out var value)
+        || !bool.TryParse(value, out var allowed)
+        || allowed;
 
     private void Skip(string runId, WorkflowStepDefinition step, string reason)
     {
