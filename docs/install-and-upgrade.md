@@ -27,6 +27,10 @@ Add `--version 1.2.3` or `-Version 1.2.3` to override the version. The default
 comes from `dotnet/src/StoryForge.App/StoryForge.App.csproj`, or is `1.0.0` when
 the project has no `<Version>`.
 
+A runtime-specific publish needs RID packages the repository lock files do not
+carry. The package script writes a per-project publish lock under `obj/`, so
+the checked-in `packages.lock.json` files cover normal builds and never change.
+
 The result is `dist/storyforge-<version>-<runtime>.tar.gz` (or `.zip`) and an
 unpacked folder. The layout is:
 
@@ -132,6 +136,21 @@ start with `--mode network --create-cert` writes `data/certs/ca.crt`,
 certificate warning. The QR pairing link carries the leaf fingerprint. See
 [Network security mode](security-network-mode.md).
 
+## Test the package
+
+`scripts/smoke-package.sh` and `scripts/smoke-package.ps1` build a real package,
+unpack it into a temporary directory, run `diagnostics`, start `web`, and load
+the UI index and its main script. They exit non-zero when a step fails.
+
+```bash
+scripts/smoke-package.sh --python-runtime /opt/python-3.11
+powershell -File scripts/smoke-package.ps1 -PythonRuntime C:\Python311
+```
+
+Use `--port` or `-Port` when port 5199 is busy. Add `--keep` or `-Keep` to
+keep the built package. The CI job `Package smoke` runs the same test on a
+fresh Linux and Windows runner for every pull request.
+
 ## Signing
 
 Code signing is an operator step. Sign `app/StoryForge.App` (or `.exe`) and the
@@ -140,9 +159,9 @@ signing key and the packaging scripts do not sign anything.
 
 ## Limits
 
-- No clean-machine install was run for this change. The scripts were
-  syntax-checked and the package script was dry-run only. A real install,
-  upgrade, rollback and start was not executed here.
+- The package smoke test builds, unpacks and starts a real package with its UI
+  on Windows and on Linux CI runners. It does not test a physical clean
+  machine, a Windows service, or a certificate in network mode.
 - No code signing key is available, so the artifacts are unsigned.
 - The Python runtime is not downloaded or built by the scripts. The operator
   supplies a Python 3.11 runtime and installs the inference dependencies.
@@ -150,6 +169,5 @@ signing key and the packaging scripts do not sign anything.
   rule, or a desktop shortcut.
 - `install.sh` needs real symbolic links. On Windows use `install.ps1`, which
   uses a junction.
-- Upgrade and rollback were exercised with fake packages and the real scripts
-  on Windows PowerShell and Git Bash (with native symlinks). A real published
-  package was not installed or started.
+- Upgrade and rollback are tested with fake packages and the real scripts. The
+  smoke test does not upgrade or roll back a real package.

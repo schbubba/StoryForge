@@ -91,11 +91,17 @@ New-Item -ItemType Directory -Path (Join-Path $stage 'workflows') -Force | Out-N
 New-Item -ItemType Directory -Path (Join-Path $stage 'python') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $repoRoot $Output) -Force | Out-Null
 
+# A runtime-specific publish needs RID packages the repository lock file does
+# not carry, and writing them back would break a plain locked build. The
+# UsePublishLockFile property points each project at a lock under obj/, so the
+# checked-in locks stay untouched and CI can still build with locked mode on.
 & dotnet publish $project `
     --configuration Release `
     --runtime $Runtime `
     --self-contained true `
-    --output (Join-Path $stage 'app')
+    --output (Join-Path $stage 'app') `
+    -p:UsePublishLockFile=true `
+    -p:RestoreLockedMode=false
 if ($LASTEXITCODE -ne 0) {
     Stop-Package "dotnet publish failed with exit code $LASTEXITCODE."
 }

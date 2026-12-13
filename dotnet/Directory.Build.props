@@ -12,6 +12,10 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- CI fails on a stale lock file instead of silently rewriting it. -->
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+    <!-- A runtime-specific package publish needs RID packages the committed
+         lock files do not carry. Give each project its own lock under obj/ so
+         the publish does not rewrite or share the checked-in files. -->
+    <NuGetLockFilePath Condition="'$(UsePublishLockFile)' == 'true'">$(MSBuildProjectDirectory)/obj/packages.publish.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
 </Project>
