@@ -194,6 +194,27 @@ public sealed class WebCommandTests : IDisposable
     }
 
     [Fact]
+    public void Parses_the_certificate_password_file()
+    {
+        var options = WebCommandOptions.Parse(["--cert-password-file", "secret"]);
+
+        Assert.Equal("secret", options.CertificatePasswordFile);
+    }
+
+    [Fact]
+    public void Refuses_a_certificate_password_on_the_command_line() =>
+        Assert.Throws<ArgumentException>(
+            () => WebCommandOptions.Parse(["--cert-password", "secret"]));
+
+    [Fact]
+    public void Parses_the_owner_reset_flag()
+    {
+        var options = WebCommandOptions.Parse(["--reset-owner"]);
+
+        Assert.True(options.ResetOwner);
+    }
+
+    [Fact]
     public void Reports_the_attempted_ui_path_when_no_build_is_present() =>
         Assert.Equal(
             $"none ({Path.GetFullPath("missing-ui")})",

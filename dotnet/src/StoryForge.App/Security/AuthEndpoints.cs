@@ -14,6 +14,8 @@ internal sealed record PairingRequest(string[]? Scopes, string? DeviceName);
 
 internal sealed record TokenRequest(string Name, string[]? Scopes, int? ExpiresInDays);
 
+internal sealed record PasswordRequest(string? CurrentPassword, string? NewPassword);
+
 /// <summary>Auth, devices, tokens and the pairing page.</summary>
 internal static class AuthEndpoints
 {
@@ -173,6 +175,41 @@ internal static class AuthEndpoints
                     identity?.Actor,
                     remoteAddress: context.Connection.RemoteIpAddress?.ToString());
                 ClearSession(context, security);
+                return Results.NoContent();
+            });
+
+        app.MapPost(
+            "/api/auth/password",
+            (PasswordRequest request, HttpContext context) =>
+            {
+                var identity = context.Items["storivara.identity"] as AuthIdentity;
+                var next = request.NewPassword ?? string.Empty;
+                if (next.Length < 12)
+                {
+                    return Results.BadRequest(
+                        new { error = "The new password must be at least 12 characters." });
+                }
+
+                if (!security.ChangePassword(
+                        request.CurrentPassword ?? string.Empty,
+                        next,
+                        identity?.SessionId))
+                {
+                    security.Events.Write(
+                        "password_change",
+                        "failure",
+                        identity?.Actor,
+                        remoteAddress: Remote(context));
+                    return Results.Json(
+                        new { error = "The current password is wrong." },
+                        statusCode: StatusCodes.Status401Unauthorized);
+                }
+
+                security.Events.Write(
+                    "password_change",
+                    "success",
+                    identity?.Actor,
+                    remoteAddress: Remote(context));
                 return Results.NoContent();
             });
 

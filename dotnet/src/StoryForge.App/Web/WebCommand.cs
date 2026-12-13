@@ -43,8 +43,20 @@ public sealed record WebCommandOptions
     /// <summary>A PFX certificate for Network mode. Defaults to data/certs/host.pfx.</summary>
     public string? CertificatePath { get; init; }
 
-    /// <summary>The PFX password, when the certificate was supplied.</summary>
+    /// <summary>The PFX password, when the certificate was supplied in code.</summary>
     public string? CertificatePassword { get; init; }
+
+    /// <summary>
+    /// A 0600 file that holds the PFX password. The command line has no
+    /// password option, so the secret never reaches the process list.
+    /// </summary>
+    public string? CertificatePasswordFile { get; init; }
+
+    /// <summary>
+    /// Remove the owner, sessions, tokens and pairings, then print a new setup
+    /// token. Local mode only; the run database and artifacts are kept.
+    /// </summary>
+    public bool ResetOwner { get; init; }
 
     /// <summary>Create a local CA and leaf certificate for the bind address.</summary>
     public bool CreateCertificate { get; init; }
@@ -61,7 +73,8 @@ public sealed record WebCommandOptions
     /// <summary>
     /// Parses <c>web [--workflows &lt;dir&gt;] [--data &lt;dir&gt;] [--ui &lt;dir&gt;]
     /// [--mode local|network] [--host &lt;addr&gt;] [--port &lt;n&gt;]
-    /// [--cert &lt;pfx&gt;] [--cert-password &lt;pw&gt;] [--create-cert]</c>.
+    /// [--cert &lt;pfx&gt;] [--cert-password-file &lt;path&gt;] [--create-cert]
+    /// [--reset-owner]</c>.
     /// </summary>
     public static WebCommandOptions Parse(IReadOnlyList<string> args)
     {
@@ -124,15 +137,18 @@ public sealed record WebCommandOptions
                     };
                     index++;
                     break;
-                case "--cert-password":
+                case "--cert-password-file":
                     options = options with
                     {
-                        CertificatePassword = RequireValue(argument, value),
+                        CertificatePasswordFile = RequireValue(argument, value),
                     };
                     index++;
                     break;
                 case "--create-cert":
                     options = options with { CreateCertificate = true };
+                    break;
+                case "--reset-owner":
+                    options = options with { ResetOwner = true };
                     break;
                 default:
                     throw new ArgumentException($"Unknown web option '{argument}'.");
@@ -251,6 +267,15 @@ public sealed class WebCommand
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(output);
 
+        if (options.ResetOwner)
+        {
+            return await ResetOwnerAsync(
+                    options,
+                    output,
+                    Console.IsOutputRedirected)
+                .ConfigureAwait(false);
+        }
+
         await using var server = await StartAsync(options, cancellationToken)
             .ConfigureAwait(false);
         var uiStatus = UiHosting.Describe(server.UiRoot, options.UiDirectory);
@@ -289,6 +314,50 @@ public sealed class WebCommand
     }
 
     /// <summary>
+    /// Local recovery without a server: remove the owner, sessions, tokens and
+    /// pairings, then print a setup token. Runs and artifacts are kept.
+    /// </summary>
+    internal static async Task<int> ResetOwnerAsync(
+        WebCommandOptions options,
+        TextWriter output,
+        bool outputRedirected)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(output);
+        if (options.Mode != SecurityMode.LocalOwner || !IsLoopback(options.Host))
+        {
+            throw new ArgumentException(
+                "--reset-owner is local only. Stop Network mode and run it again "
+                + "in local mode.",
+                nameof(options));
+        }
+
+        HostPermissions.RestrictDirectory(options.DataDirectory);
+        var security = new SecurityService(
+            SecurityMode.LocalOwner,
+            options.DataDirectory,
+            options.Host,
+            certificatePath: null,
+            certificatePassword: null,
+            createCertificate: false);
+        security.ResetOwner();
+        HostPermissions.RestrictFile(security.Store.DatabasePath);
+        var setupTokenFile = security.PrepareSetupToken(
+            options.DataDirectory,
+            outputRedirected);
+
+        await output
+            .WriteLineAsync(
+                "owner reset: sessions, tokens and pairings removed; "
+                + "runs and artifacts kept. Start the host again to set up.")
+            .ConfigureAwait(false);
+        await output
+            .WriteLineAsync(SetupMessage(security.SetupToken, setupTokenFile))
+            .ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>
     /// Starts a server. Tests pass port zero; the returned handle exposes the
     /// actual address, the setup token and the certificate fingerprint.
     /// </summary>
@@ -315,7 +384,7 @@ public sealed class WebCommand
             options.DataDirectory,
             options.Host,
             options.CertificatePath,
-            options.CertificatePassword,
+            ResolveCertificatePassword(options),
             options.CreateCertificate);
         HostPermissions.RestrictFile(security.Store.DatabasePath);
 
@@ -350,6 +419,7 @@ public sealed class WebCommand
         });
 
         var app = builder.Build();
+        SecurityHeaders.Use(app, security.Mode == SecurityMode.Network);
         var scheme = security.Mode == SecurityMode.Network ? "https" : "http";
         var allowedHosts = security.Mode == SecurityMode.Network
             ? WebRequestGuard.AllowedHosts(options.Host)
@@ -434,6 +504,56 @@ public sealed class WebCommand
             setupTokenFile,
             security.Fingerprint,
             security.Mode);
+    }
+
+    /// <summary>
+    /// Reads the PFX password from a private file or the environment, so it is
+    /// never an argument. A file on Unix must not be readable by other users.
+    /// </summary>
+    internal static string? ResolveCertificatePassword(WebCommandOptions options)
+    {
+        if (!string.IsNullOrEmpty(options.CertificatePassword))
+        {
+            return options.CertificatePassword;
+        }
+
+        var path = options.CertificatePasswordFile;
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            if (!File.Exists(path))
+            {
+                throw new ArgumentException(
+                    $"The certificate password file '{path}' was not found.");
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                const UnixFileMode shared =
+                    UnixFileMode.GroupRead
+                    | UnixFileMode.GroupWrite
+                    | UnixFileMode.GroupExecute
+                    | UnixFileMode.OtherRead
+                    | UnixFileMode.OtherWrite
+                    | UnixFileMode.OtherExecute;
+                if ((File.GetUnixFileMode(path) & shared) != 0)
+                {
+                    throw new ArgumentException(
+                        "The certificate password file must be owner-only (0600).");
+                }
+            }
+
+            // Only the file's newline is noise; a password may contain spaces.
+            var password = File.ReadAllText(path).TrimEnd('\r', '\n');
+            if (password.Length == 0)
+            {
+                throw new ArgumentException("The certificate password file is empty.");
+            }
+
+            return password;
+        }
+
+        var environment = Environment.GetEnvironmentVariable("STORYFORGE_CERT_PASSWORD");
+        return string.IsNullOrWhiteSpace(environment) ? null : environment;
     }
 
     /// <summary>The startup line for the setup token, never the token in a log.</summary>

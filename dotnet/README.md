@@ -56,7 +56,8 @@ StoryForge.App workflow batch --inputs <json> [--episodes <n>]
 StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
-    [--cert <pfx>] [--cert-password <pw>] [--create-cert]
+    [--cert <pfx>] [--cert-password-file <path>] [--create-cert]
+    [--reset-owner]
 ```
 
 `workflow types` prints the supported step types and capabilities with their

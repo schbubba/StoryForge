@@ -102,7 +102,7 @@ internal sealed class SecurityService
     /// <summary>The one-time token printed at startup; null once an owner exists.</summary>
     public string? SetupToken => _setupToken;
 
-    public DateTimeOffset? SetupTokenExpiresAt { get; }
+    public DateTimeOffset? SetupTokenExpiresAt { get; private set; }
 
     public SecurityStore Store => _store;
 
@@ -186,6 +186,48 @@ internal sealed class SecurityService
 
         _limiter.Succeed(remoteAddress);
         return (CreateSession(owner.Name, AllScopes, "owner", TimeSpan.FromHours(12)), null);
+    }
+
+    /// <summary>
+    /// Change the owner password and revoke every other session and device.
+    /// False means the current password is wrong and nothing changed.
+    /// </summary>
+    public bool ChangePassword(
+        string currentPassword,
+        string newPassword,
+        string? keepSessionId)
+    {
+        var owner = _store.GetOwner();
+        if (owner is null
+            || !PasswordHash.Verify(currentPassword, owner.Salt, owner.Hash))
+        {
+            return false;
+        }
+
+        var (salt, hash) = PasswordHash.Create(newPassword);
+        _store.ChangeOwnerPassword(salt, hash, keepSessionId);
+        return true;
+    }
+
+    /// <summary>
+    /// Local recovery: remove the owner, sessions, tokens and pairings, then
+    /// issue a fresh setup token. Runs and artifacts are kept.
+    /// </summary>
+    public void ResetOwner()
+    {
+        if (Mode != SecurityMode.LocalOwner)
+        {
+            throw new InvalidOperationException(
+                "Owner reset is local only. Stop Network mode first.");
+        }
+
+        _store.ResetSecurity();
+        _setupToken = NewSecret();
+        SetupTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
+        Events.Write(
+            "owner_reset",
+            "success",
+            detail: "local CLI");
     }
 
     public SessionGrant CreateSession(

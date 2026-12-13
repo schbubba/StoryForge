@@ -137,9 +137,13 @@ Windows) to check the version, paths, ports and provider state.
 
 Network mode uses a local CA and a self-signed leaf certificate. The first
 start with `--mode network --create-cert` writes `data/certs/ca.crt`,
-`host.pfx` and the PFX password. A tablet must trust `ca.crt` or show a
-certificate warning. The QR pairing link carries the leaf fingerprint. See
-[Network security mode](security-network-mode.md).
+`host.pfx` and the PFX password file. A tablet must trust `ca.crt` or show a
+certificate warning. The QR pairing link carries the leaf fingerprint.
+
+To use your own PFX, pass `--cert <pfx>` and set the password in a 0600 file
+with `--cert-password-file <path>` or in `STORYFORGE_CERT_PASSWORD`. Never put
+the password on the command line. On Windows the file depends on the profile
+folder ACL. See [Network security mode](security-network-mode.md).
 
 ## Test the package
 
