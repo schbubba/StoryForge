@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -671,6 +672,285 @@ public sealed class NetworkSecurityTests
         }
 
         Assert.True(File.ReadAllLines(path).Length >= lines.Length);
+    }
+
+    [Fact]
+    public async Task Html_responses_get_security_headers_and_api_json_does_not()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        var page = await client.GetAsync("/pair?code=invalid");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal(
+            "max-age=31536000",
+            page.Headers.GetValues("Strict-Transport-Security").Single());
+        Assert.Equal(
+            "nosniff",
+            page.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("DENY", page.Headers.GetValues("X-Frame-Options").Single());
+        var policy = page.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
+        Assert.Contains("script-src 'self'", policy, StringComparison.Ordinal);
+
+        var api = await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, api.StatusCode);
+        Assert.Equal(
+            "max-age=31536000",
+            api.Headers.GetValues("Strict-Transport-Security").Single());
+        Assert.False(api.Headers.Contains("X-Frame-Options"));
+        Assert.False(api.Headers.Contains("X-Content-Type-Options"));
+        Assert.False(api.Headers.Contains("Content-Security-Policy"));
+    }
+
+    [Fact]
+    public async Task Local_owner_sends_no_hsts()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        var response = await client.GetAsync("/api/auth/me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.Contains("Strict-Transport-Security"));
+    }
+
+    [Fact]
+    public async Task A_password_file_loads_an_encrypted_certificate()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+
+        string fingerprint;
+        await using (var first = await StartNetworkAsync(data.Path))
+        {
+            fingerprint = first.Fingerprint!;
+        }
+
+        var certificate = Path.Combine(data.Path, "certs", "host.pfx");
+        var password = File
+            .ReadAllText(certificate + ".password")
+            .Trim();
+        var passwordFile = Path.Combine(data.Path, "cert-password");
+        File.WriteAllText(passwordFile, password + Environment.NewLine);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                passwordFile,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        await using var server = await new WebCommand().StartAsync(
+            NetworkOptions(data.Path) with
+            {
+                CertificatePath = certificate,
+                CertificatePasswordFile = passwordFile,
+            });
+
+        Assert.Equal(fingerprint, server.Fingerprint);
+    }
+
+    [Fact]
+    public async Task A_shared_certificate_password_file_is_refused()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using (var first = await StartNetworkAsync(data.Path))
+        {
+            Assert.NotNull(first.Fingerprint);
+        }
+
+        var certificate = Path.Combine(data.Path, "certs", "host.pfx");
+        var passwordFile = Path.Combine(data.Path, "shared-password");
+        File.WriteAllText(passwordFile, "secret");
+        File.SetUnixFileMode(
+            passwordFile,
+            UnixFileMode.UserRead
+            | UnixFileMode.UserWrite
+            | UnixFileMode.GroupRead
+            | UnixFileMode.OtherRead);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => new WebCommand().StartAsync(
+                NetworkOptions(data.Path) with
+                {
+                    CertificatePath = certificate,
+                    CertificatePasswordFile = passwordFile,
+                }));
+    }
+
+    [Fact]
+    public async Task The_owner_can_change_the_password_and_other_sessions_stop()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        using var other = Client(server);
+        var (otherLogin, _) = await LoginAsync(other);
+        Assert.Equal(HttpStatusCode.OK, otherLogin.StatusCode);
+
+        var now = DateTimeOffset.UtcNow;
+        var store = new SecurityStore(Path.Combine(data.Path, "app.db"));
+        store.CreateSession(new SessionRecord(
+            PasswordHash.Hash("device-cookie"),
+            "tablet",
+            ["read"],
+            PasswordHash.Hash("device-csrf"),
+            "device",
+            now,
+            now.AddDays(1),
+            null));
+        using var device = Client(server);
+        device.DefaultRequestHeaders.Add("Cookie", "sf_session=device-cookie");
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await device.GetAsync("/api/workflows")).StatusCode);
+
+        using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password")
+        {
+            Content = JsonContent.Create(new
+            {
+                currentPassword = "correct horse battery",
+                newPassword = "new correct horse battery",
+            }),
+        };
+        change.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.SendAsync(change)).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await other.GetAsync("/api/workflows")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await device.GetAsync("/api/workflows")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await owner.GetAsync("/api/workflows")).StatusCode);
+
+        using var oldLogin = Client(server);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await oldLogin.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = "correct horse battery" })).StatusCode);
+        using var newLogin = Client(server);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await newLogin.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = "new correct horse battery" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_wrong_current_password_changes_nothing()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        using var other = Client(server);
+        await LoginAsync(other);
+
+        using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password")
+        {
+            Content = JsonContent.Create(new
+            {
+                currentPassword = "wrong password",
+                newPassword = "new correct horse battery",
+            }),
+        };
+        change.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await owner.SendAsync(change)).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await other.GetAsync("/api/workflows")).StatusCode);
+        using var oldLogin = Client(server);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await oldLogin.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = "correct horse battery" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_owner_keeps_runs_and_prints_a_new_setup_token()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        var runs = Path.Combine(data.Path, "runs.db");
+        Assert.True(File.Exists(runs));
+
+        using var output = new StringWriter();
+        var code = await WebCommand.ResetOwnerAsync(
+            new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                DataDirectory = data.Path,
+                ResetOwner = true,
+            },
+            output,
+            outputRedirected: false);
+
+        Assert.Equal(0, code);
+        Assert.Contains("owner reset", output.ToString(), StringComparison.Ordinal);
+        Assert.True(File.Exists(runs));
+        Assert.Contains(
+            "\"owner_reset\"",
+            File.ReadAllText(Path.Combine(data.Path, "auth.log")),
+            StringComparison.Ordinal);
+
+        await using var local = await StartLocalAsync(data.Path);
+        Assert.False(string.IsNullOrWhiteSpace(local.SetupToken));
+        using var client = local.CreateClient();
+        var setup = await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new
+            {
+                token = local.SetupToken,
+                name = "owner",
+                password = "a different password",
+            });
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_owner_from_the_cli_returns_after_reset()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        using var output = new StringWriter();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var busyPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var code = await new WebCommand().RunAsync(
+            new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                Port = busyPort,
+                DataDirectory = data.Path,
+                WorkflowsDirectory = RepositoryPath("workflows"),
+                UiDirectory = Path.Combine(data.Path, "no-ui"),
+                ResetOwner = true,
+            },
+            output);
+
+        Assert.Equal(0, code);
+        Assert.Contains("owner reset", output.ToString(), StringComparison.Ordinal);
     }
 
     private static WebCommandOptions NetworkOptions(string data) => new()

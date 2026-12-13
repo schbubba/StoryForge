@@ -26,6 +26,9 @@ Network mode is stricter:
   `sf_csrf` cookie and the session.
 - Request bodies are limited to 1 MiB.
 - A failed login locks that client address for a short time.
+- Responses carry HSTS, and HTML also carries `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY` and a CSP that blocks framing, objects and foreign
+  scripts.
 
 ## First setup
 
@@ -63,8 +66,19 @@ token is printed at startup and expires after 15 minutes.
 
 4. Open `https://192.168.1.20:5180`, sign in, and go to **Settings**.
 
-To use an existing certificate instead, pass `--cert <pfx>` and
-`--cert-password <pw>`.
+To use an existing certificate instead, pass `--cert <pfx>` and put the PFX
+password in an owner-only (0600) file:
+
+```bash
+chmod 600 data/cert-password
+StoryForge.App web --data data --mode network --host 192.168.1.20 \
+  --cert data/certs/host.pfx --cert-password-file data/cert-password
+```
+
+The host also reads `STORYFORGE_CERT_PASSWORD`. There is no password argument,
+so the secret does not appear in the process list or the shell history. On
+Windows the file relies on the profile folder ACL; the host does not add a
+separate ACL or DPAPI protection.
 
 ## Pair a device
 
@@ -97,9 +111,26 @@ when creating it to choose another period. A token issued before expiry was adde
 has no expiry and does not expire. The token list shows `expiresAt` and
 `lastUsedAt`, so an unused token is easy to find. An expired token gets 401.
 
+## Change the owner password
+
+The owner can change the password without deleting data:
+
+```bash
+curl -sS -X POST https://192.168.1.20:5180/api/auth/password \
+  -H "Content-Type: application/json" \
+  -H "X-CSRF-Token: <csrf>" \
+  --cookie "sf_session=<session>; sf_csrf=<csrf>" \
+  -d '{"currentPassword":"<old>","newPassword":"<12+ characters>"}'
+```
+
+A wrong current password returns 401 and changes nothing. A new password shorter
+than 12 characters returns 400. On success the host keeps the caller's session,
+revokes every other owner session and paired device, and writes a
+`password_change` line to `data/auth.log`. Bearer tokens are not revoked.
+
 Authentication events go to `data/auth.log` as JSON lines: time, event, actor or
-device, remote address and result. Owner setup, login, lockout, token creation
-and revocation, and pairing each write a line. No password, token, cookie or key
+device, remote address and result. Owner setup, login, lockout, password change,
+owner reset, token creation and revocation, and pairing each write a line. No password, token, cookie or key
 is recorded. The file survives a restart, and it rotates to `auth.log.1` at 1 MB
 so a noisy client cannot fill the disk.
 
@@ -119,7 +150,15 @@ authentication log keeps the earlier failures.
 - The `data` directory holds the owner password hash, sessions, tokens and the
   certificate password file. Treat it as private data.
 
-To reset access, stop the host and remove `data/app.db` and `data/certs`. The
-next start in local mode prints a new setup token. When its output is redirected
-to a log, the host writes the token to `data/setup-token` instead, with owner-only
-permissions, and removes the file after setup.
+To reset access, stop the host and run:
+
+```bash
+StoryForge.App web --data data --reset-owner
+```
+
+This removes the owner, sessions, tokens and pairings, keeps `runs.db` and the
+artifacts, prints a new setup token and exits. Start the host normally to
+complete setup. Remove `data/certs` only when the certificate must change. When
+stdout is redirected to a log, the host writes the setup token to
+`data/setup-token` instead, with owner-only permissions, and removes the file
+after setup.

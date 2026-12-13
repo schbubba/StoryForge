@@ -176,6 +176,61 @@ internal sealed class SecurityStore
         }
     }
 
+    /// <summary>
+    /// Replace the owner hash and revoke every other session in one transaction.
+    /// A failure cannot leave the new password with the old sessions still live.
+    /// </summary>
+    public void ChangeOwnerPassword(string salt, string hash, string? keepIdHash)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction();
+            using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText =
+                "UPDATE owners SET salt = $salt, hash = $hash WHERE id = 1";
+            Add(update, "$salt", salt);
+            Add(update, "$hash", hash);
+            update.ExecuteNonQuery();
+
+            using var revoke = connection.CreateCommand();
+            revoke.Transaction = transaction;
+            revoke.CommandText = """
+                UPDATE sessions SET revoked_at = $now
+                WHERE revoked_at IS NULL
+                  AND ($keep IS NULL OR id_hash <> $keep)
+                """;
+            Add(revoke, "$now", DateTimeOffset.UtcNow);
+            Add(revoke, "$keep", keepIdHash);
+            revoke.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Remove the security state so setup can run again. The run database and
+    /// artifacts are separate files and are not touched.
+    /// </summary>
+    public void ResetSecurity()
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                DELETE FROM owners;
+                DELETE FROM sessions;
+                DELETE FROM api_tokens;
+                DELETE FROM pairing_codes;
+                """;
+            command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
     public void CreateSession(SessionRecord session)
     {
         lock (_gate)

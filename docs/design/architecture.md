@@ -363,6 +363,9 @@ provider key.
   the connection, and certificate rotation needs a new pairing.
 - The host can import a certificate and key from Settings.
 - HSTS is on in `Network` mode. It is off in `LocalOwner` mode.
+- HTML responses also send `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'` and
+  `script-src 'self'`. JSON responses carry HSTS only.
 - TLS 1.2 is the minimum. TLS 1.3 is preferred.
 - The host does not accept `X-Forwarded-*` headers in v1. A reverse proxy must
   forward HTTPS to the host.

@@ -34,7 +34,11 @@ internal static class TlsCertificate
         if (File.Exists(certificatePath))
         {
             var stored = Path.Combine(dataDirectory, "certs", "host.pfx.password");
-            return new X509Certificate2(certificatePath, File.ReadAllText(stored).Trim());
+            // An older file may have been written with a wider mode.
+            HostPermissions.RestrictFile(stored);
+            return new X509Certificate2(
+                certificatePath,
+                File.ReadAllText(stored).TrimEnd('\r', '\n'));
         }
 
         if (!create)

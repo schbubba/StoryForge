@@ -246,6 +246,49 @@
         }
       }
     },
+    "/api/auth/password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "changeOwnerPassword",
+        "summary": "Change the owner password",
+        "description": "Needs the admin scope and a CSRF token. Other sessions and paired devices are revoked.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The password changed and other sessions were revoked."
+          },
+          "400": {
+            "description": "The new password is shorter than 12 characters."
+          },
+          "401": {
+            "description": "The current password is wrong."
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [
