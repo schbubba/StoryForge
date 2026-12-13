@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   api,
   type Diagnostic,
+  type ProjectSummary,
   type WorkflowDetail,
   type WorkflowSummary,
 } from '../api/client';
@@ -10,7 +11,10 @@ import { errorMessage } from '../lib/format';
 
 export function CatalogPage() {
   const navigate = useNavigate();
+  const [search] = useSearchParams();
   const [packages, setPackages] = useState<WorkflowSummary[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectId, setProjectId] = useState(search.get('project') ?? '');
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [selected, setSelected] = useState<WorkflowDetail | null>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -23,6 +27,15 @@ export function CatalogPage() {
       .then((response) => {
         setPackages(response.packages);
         setDiagnostics(response.diagnostics);
+      })
+      .catch((cause) => setError(errorMessage(cause)));
+    api
+      .listProjects(false, 200)
+      .then((list) => {
+        setProjects(list);
+        setProjectId((current) =>
+          list.some((project) => project.projectId === current) ? current : '',
+        );
       })
       .catch((cause) => setError(errorMessage(cause)));
   }, []);
@@ -40,6 +53,11 @@ export function CatalogPage() {
 
   const start = async () => {
     if (!selected) {
+      return;
+    }
+
+    if (!projectId) {
+      setError('Select a project before you start a run.');
       return;
     }
 
@@ -69,6 +87,7 @@ export function CatalogPage() {
         workflowId: selected.id,
         version: selected.version,
         inputs: values,
+        projectId,
       });
       navigate(`/runs/${run.runId}`);
     } catch (cause) {
@@ -122,6 +141,27 @@ export function CatalogPage() {
             </p>
             <p>{selected.description}</p>
 
+            <label className="field">
+              <span>Project</span>
+              <select
+                value={projectId}
+                onChange={(event) => setProjectId(event.target.value)}
+              >
+                <option value="">Select a project</option>
+                {projects.map((project) => (
+                  <option key={project.projectId} value={project.projectId}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {projects.length === 0 && (
+              <p className="muted small">
+                No active projects. <Link to="/projects">Create one</Link> before you
+                start a run.
+              </p>
+            )}
+
             <h3>Inputs</h3>
             {selected.inputs.length === 0 ? (
               <p className="muted">This package takes no inputs.</p>
@@ -157,7 +197,7 @@ export function CatalogPage() {
             <button
               type="button"
               className="primary"
-              disabled={busy}
+              disabled={busy || !projectId}
               onClick={() => void start()}
             >
               {busy ? 'Starting…' : 'Start run'}

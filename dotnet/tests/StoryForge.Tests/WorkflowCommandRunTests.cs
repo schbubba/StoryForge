@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using StoryForge.App;
+using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
+using StoryForge.Core.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Workflows;
 
@@ -41,7 +43,7 @@ public sealed class WorkflowCommandRunTests
         try
         {
             var service = Service(directory, runtime);
-            var command = new WorkflowCommand(service);
+            var (command, projectId) = Command(directory, runtime);
             using var standardOutput = new StringWriter();
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
@@ -51,7 +53,8 @@ public sealed class WorkflowCommandRunTests
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
                     OutPath: output,
-                    DataDirectory: Path.Combine(directory, "data")),
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
                 standardOutput,
                 new StringWriter());
 
@@ -122,7 +125,7 @@ public sealed class WorkflowCommandRunTests
 
         try
         {
-            var command = new WorkflowCommand(Service(directory, runtime));
+            var (command, projectId) = Command(directory, runtime);
             using var runOutput = new StringWriter();
             var runExit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
@@ -132,7 +135,8 @@ public sealed class WorkflowCommandRunTests
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
                     OutPath: output,
-                    DataDirectory: data),
+                    DataDirectory: data,
+                    ProjectId: projectId),
                 runOutput,
                 new StringWriter());
 
@@ -181,7 +185,7 @@ public sealed class WorkflowCommandRunTests
 
         try
         {
-            var command = new WorkflowCommand(Service(directory, new FakeStepRuntime()));
+            var (command, projectId) = Command(directory, new FakeStepRuntime());
             using var runOutput = new StringWriter();
             var runExit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
@@ -191,7 +195,8 @@ public sealed class WorkflowCommandRunTests
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
                     OutPath: output,
-                    DataDirectory: data),
+                    DataDirectory: data,
+                    ProjectId: projectId),
                 runOutput,
                 new StringWriter());
 
@@ -332,7 +337,8 @@ public sealed class WorkflowCommandRunTests
         {
             using var output = new StringWriter();
             using var error = new StringWriter();
-            var exit = await new WorkflowCommand(Service(directory, runtime)).ExecuteAsync(
+            var (command, projectId) = Command(directory, runtime);
+            var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Run,
                     Path.Combine(RepositoryRoot(), "workflows"),
@@ -340,7 +346,8 @@ public sealed class WorkflowCommandRunTests
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
                     OutPath: null,
-                    DataDirectory: Path.Combine(directory, "data")),
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
                 output,
                 error);
 
@@ -405,9 +412,10 @@ public sealed class WorkflowCommandRunTests
         try
         {
             var service = Service(directory, runtime);
+            var (command, projectId) = Command(directory, runtime);
             using var standardOutput = new StringWriter();
             using var standardError = new StringWriter();
-            var exit = await new WorkflowCommand(service).ExecuteAsync(
+            var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
                     Path.Combine(RepositoryRoot(), "workflows"),
@@ -415,7 +423,8 @@ public sealed class WorkflowCommandRunTests
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
                     OutPath: output,
-                    DataDirectory: Path.Combine(directory, "data")),
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
                 standardOutput,
                 standardError);
 
@@ -548,6 +557,64 @@ public sealed class WorkflowCommandRunTests
                 required: true
                 description: When.
             """);
+    }
+
+    [Fact]
+    public async Task Run_refuses_unknown_and_archived_projects()
+    {
+        var directory = TemporaryDirectory();
+        var runtime = new FakeStepRuntime();
+        var database = Path.Combine(directory, "data", "runs.db");
+        var projects = new ProjectStore(database);
+        var archived = projects.Create("Archived project", null);
+        projects.SetStatus(archived.ProjectId, ProjectStatuses.Archived);
+
+        try
+        {
+            foreach (var (projectId, expected) in new[]
+            {
+                ("project_missing", "was not found"),
+                (archived.ProjectId, "is archived"),
+            })
+            {
+                using var output = new StringWriter();
+                using var error = new StringWriter();
+                var exit = await new WorkflowCommand(
+                        Service(directory, runtime),
+                        projects: projects)
+                    .ExecuteAsync(
+                        new WorkflowCommandArguments(
+                            WorkflowAction.Run,
+                            Path.Combine(RepositoryRoot(), "workflows"),
+                            PackageId: "short-drama-episode",
+                            PackageVersion: "1.0.0",
+                            InputsPath: "missing.json",
+                            DataDirectory: Path.Combine(directory, "data"),
+                            ProjectId: projectId),
+                        output,
+                        error);
+
+                Assert.Equal(3, exit);
+                Assert.Contains(expected, error.ToString(), StringComparison.Ordinal);
+            }
+
+            Assert.Empty(new WorkflowRunStore(database).ListRuns());
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    private static (WorkflowCommand Command, string ProjectId) Command(
+        string directory,
+        IWorkflowStepRuntime runtime)
+    {
+        var projects = new ProjectStore(Path.Combine(directory, "data", "runs.db"));
+        var project = projects.Create("Test project", null);
+        return (
+            new WorkflowCommand(Service(directory, runtime), projects: projects),
+            project.ProjectId);
     }
 
     private static WorkflowRunService Service(string directory, IWorkflowStepRuntime runtime) =>

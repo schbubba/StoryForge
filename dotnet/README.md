@@ -43,16 +43,16 @@ StoryForge.App workflow types
 StoryForge.App workflow list [--workflows <dir>]
 StoryForge.App workflow validate [--workflows <dir>]
 StoryForge.App workflow run --id <id> --version <v> --inputs <json>
-    [--workflows <dir>] [--provider <id>] [--model <id>] [--out <dir>]
-    [--data <dir>]
+    --project <projectId> [--workflows <dir>] [--provider <id>] [--model <id>]
+    [--out <dir>] [--data <dir>]
 StoryForge.App workflow runs [--data <dir>] [--limit <n>]
 StoryForge.App workflow approve <runId> <stepId> --decision <approved|rejected>
     [--note <text>] [--actor <name>] [--data <dir>]
 StoryForge.App workflow cancel <runId> [--data <dir>]
 StoryForge.App workflow artifacts <runId> [--data <dir>]
-StoryForge.App workflow batch --inputs <json> [--episodes <n>]
-    [--id <id>] [--version <v>] [--provider <id>] [--model <id>]
-    [--out <dir>] [--data <dir>]
+StoryForge.App workflow batch --inputs <json> --project <projectId>
+    [--episodes <n>] [--id <id>] [--version <v>] [--provider <id>]
+    [--model <id>] [--out <dir>] [--data <dir>]
 StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
@@ -67,13 +67,17 @@ package is invalid or no package is found.
 
 `workflow run` reads a JSON object of named inputs, creates a run in
 `<data>/runs.db`, executes the steps in dependency order and writes each step
-output plus `run.json` when `--out` is set. The run record holds the provider,
+output plus `run.json` when `--out` is set. Every new run needs `--project`: an
+active project id from the Projects page of the web UI. Duplicate project names
+are allowed, so use the id, not the name. An unknown or archived project id is
+refused and creates no run. The run record holds the provider,
 model and request id of every step. A run that reaches an approval step pauses
 and exits 0; approve it with `workflow approve`. The run stores its `--out`
 folder, so `workflow approve` and `workflow cancel` rewrite `run.json` there
 with the final status, even without the flag.
 
-`workflow batch` (alias `workflow season`) reads
+`workflow batch` (alias `workflow season`) also needs `--project`, and files
+every episode run under that project. It reads
 `{ "episodes": [{ "brief", "context" }] }` and queues one
 `short-drama-production` run per episode. It runs them one at a time and stops
 at each approval. A failed episode does not stop the batch; it writes
@@ -89,7 +93,7 @@ the byte length and a `source` link such as `step:outline#1`.
 
 | Command | Work |
 |---|---|
-| `workflow run --id <package>` | Runs every step of the package in dependency order. |
+| `workflow run --id <package> --project <projectId>` | Runs every step of the package in dependency order. |
 | `workflow approve` | Records a `human.approval` step decision and rewrites the run snapshot. |
 | `workflow batch` | Runs the whole package once per episode and reports each result. |
 | `workflow artifacts` | Lists the stored result of every succeeded step. |
@@ -133,6 +137,7 @@ host serves the API only.
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
   --id short-drama-episode --version 1.0.0 \
   --inputs .experiments/workflow-run-e2e/inputs.json \
+  --project <projectId> \
   --out out \
   --provider lmstudio \
   --model 'ae8045ac2bd216293ca49a3065da2c942dde4b68@q4_k_m'
@@ -171,8 +176,14 @@ Network mode every route needs a session or token, and the host adds the
 | `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
 | `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
 | `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
+| `GET` | `/api/projects` | List projects, with run counts. |
+| `POST` | `/api/projects` | Create a project. |
+| `GET` | `/api/projects/{projectId}` | Inspect one project. |
+| `PATCH` | `/api/projects/{projectId}` | Change a project name or description. |
+| `POST` | `/api/projects/{projectId}/archive` | Archive an active project. |
+| `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |
 | `GET` | `/api/runs` | List recent runs. |
-| `POST` | `/api/runs` | Start a run. |
+| `POST` | `/api/runs` | Start a run; `projectId` names an active project. |
 | `GET` | `/api/runs/{runId}` | Inspect a run, its steps and approvals. |
 | `GET` | `/api/runs/{runId}/events` | Stream run events as SSE. |
 | `POST` | `/api/runs/{runId}/cancel` | Cancel a run. |
@@ -182,6 +193,11 @@ Network mode every route needs a session or token, and the host adds the
 The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
 read YAML or repeat validation. Package and model paths in responses are
 relative to the package root. The absolute package directory is not returned.
+
+A new run needs a `projectId` and is refused when the project is missing or
+archived. Runs that predate projects are filed into one `Unfiled runs` project
+when the host starts, so they stay visible without inventing one project per
+run. Project responses never carry the host storage path.
 
 ## Configuration
 

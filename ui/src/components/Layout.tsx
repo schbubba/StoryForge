@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 
 const links = [
   { to: '/', label: 'Workflows', end: true },
+  { to: '/projects', label: 'Projects' },
   { to: '/runs', label: 'Runs' },
   { to: '/settings', label: 'Settings' },
 ];

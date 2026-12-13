@@ -47,7 +47,7 @@ render step read them by id.
 ```bash
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
   --id short-drama-production --version 1.0.0 \
-  --inputs inputs.json --data data
+  --inputs inputs.json --project <projectId> --data data
 ```
 
 The run pauses at `outline-approval`. Approve it with `workflow approve` and

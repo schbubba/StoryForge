@@ -149,7 +149,8 @@ Start a run, list it and approve a waiting step:
 
 ```bash
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
-  --id short-drama-production --version 1.0.0 --inputs inputs.json --data data
+  --id short-drama-production --version 1.0.0 --inputs inputs.json \
+  --project <projectId> --data data
 dotnet run --project dotnet/src/StoryForge.App -- workflow runs --data data
 dotnet run --project dotnet/src/StoryForge.App -- workflow approve <runId> <stepId> \
   --decision approved --data data

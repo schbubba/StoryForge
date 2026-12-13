@@ -99,6 +99,7 @@ public sealed class TerminalTextTests
                 {
                     "workflow", "run", "--id", "bad\u001b]0;pwned\u0007id",
                     "--inputs", "missing.json", "--workflows", root,
+                    "--project", "project_test",
                 },
                 output,
                 error);

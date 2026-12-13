@@ -55,6 +55,21 @@ describe('CatalogPage', () => {
       if (url === '/api/workflows/short-drama-episode/1.0.0') {
         return Promise.resolve(reply(detail));
       }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(
+          reply([
+            {
+              projectId: 'project_1',
+              name: 'First project',
+              description: null,
+              status: 'active',
+              runCount: 0,
+              createdAt: '2026-12-13T00:00:00Z',
+              updatedAt: '2026-12-13T00:00:00Z',
+            },
+          ]),
+        );
+      }
       if (url === '/api/runs') {
         return Promise.resolve(reply({ runId: 'run_9', status: 'queued' }, 202));
       }
@@ -74,6 +89,10 @@ describe('CatalogPage', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: /short-drama episode/i }),
     );
+    await userEvent.selectOptions(
+      await screen.findByLabelText(/^project$/i),
+      'project_1',
+    );
     const brief = await screen.findByLabelText(/brief/i);
     fireEvent.change(brief, { target: { value: '{"title":"The Quiet Part"}' } });
     await userEvent.click(screen.getByRole('button', { name: /start run/i }));
@@ -86,6 +105,12 @@ describe('CatalogPage', () => {
           body: expect.stringContaining('"workflowId":"short-drama-episode"'),
         }),
       ),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/runs',
+      expect.objectContaining({
+        body: expect.stringContaining('"projectId":"project_1"'),
+      }),
     );
     expect(await screen.findByText('run started')).toBeInTheDocument();
   });

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Workflows;
 
@@ -10,18 +11,22 @@ public sealed class WorkflowRunApi
 {
     private readonly WorkflowRunService _runs;
     private readonly WorkflowPackageLoader _loader;
+    private readonly IProjectStore _projects;
     private readonly bool _autoRun;
 
     public WorkflowRunApi(
         WorkflowRunService runs,
         WorkflowPackageLoader loader,
+        IProjectStore projects,
         bool autoRun = true)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(loader);
+        ArgumentNullException.ThrowIfNull(projects);
 
         _runs = runs;
         _loader = loader;
+        _projects = projects;
         _autoRun = autoRun;
     }
 
@@ -61,7 +66,28 @@ public sealed class WorkflowRunApi
                 StringComparer.Ordinal);
         }
 
-        var runId = _runs.Start(package, inputs, request.Provider, request.Model);
+        if (string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw new ArgumentException(
+                "A projectId is required to start a run.",
+                nameof(request));
+        }
+
+        var projectId = request.ProjectId.Trim();
+        var project = _projects.Get(projectId)
+            ?? throw new KeyNotFoundException($"Project '{projectId}' was not found.");
+        if (project.Status != ProjectStatuses.Active)
+        {
+            throw new InvalidOperationException(
+                $"Project '{projectId}' is archived, so it cannot start a run.");
+        }
+
+        var runId = _runs.Start(
+            package,
+            inputs,
+            request.Provider,
+            request.Model,
+            projectId);
         if (_autoRun)
         {
             RunInBackground(runId);
@@ -164,7 +190,8 @@ public sealed class WorkflowRunApi
         run.Status,
         run.Error,
         run.CreatedAt,
-        run.UpdatedAt);
+        run.UpdatedAt,
+        run.ProjectId);
 
     private WorkflowRunDetailDto Detail(WorkflowRunRecord run)
     {
@@ -217,7 +244,8 @@ public sealed class WorkflowRunApi
             approvals,
             pendingStepId,
             pendingPrompt,
-            pendingInputs);
+            pendingInputs,
+            run.ProjectId);
     }
 
     private static IReadOnlyList<string> OutputNames(string? outputsJson)

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.Tests;
@@ -176,6 +177,10 @@ public sealed class WorkflowApiTests
             "/api/runs/{runId}/artifacts",
             "/api/runs/{runId}/steps/{stepId}/decision",
             "/api/runs/{runId}/events",
+            "/api/projects",
+            "/api/projects/{projectId}",
+            "/api/projects/{projectId}/archive",
+            "/api/projects/{projectId}/restore",
             "/api/auth/setup",
             "/api/auth/login",
             "/api/auth/logout",
@@ -203,6 +208,8 @@ public sealed class WorkflowApiTests
             "WorkflowValidationResponse",
             "WorkflowContractsResponse",
             "WorkflowErrorResponse",
+            "ProjectSummary",
+            "ProjectDetail",
         })
         {
             Assert.True(schemas.TryGetProperty(schema, out _), schema);
@@ -389,6 +396,10 @@ public sealed class WorkflowApiTests
         (typeof(WorkflowRunDetailDto), "WorkflowRunDetail"),
         (typeof(WorkflowRunEventDto), "WorkflowRunEvent"),
         (typeof(WorkflowDecisionRequestDto), "WorkflowDecisionRequest"),
+        (typeof(ProjectCreateRequestDto), "ProjectCreateRequest"),
+        (typeof(ProjectUpdateRequestDto), "ProjectUpdateRequest"),
+        (typeof(ProjectSummaryDto), "ProjectSummary"),
+        (typeof(ProjectDetailDto), "ProjectDetail"),
     ];
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)

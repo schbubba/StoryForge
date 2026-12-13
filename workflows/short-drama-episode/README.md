@@ -60,7 +60,7 @@ Run the package from the console host:
 ```bash
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
    --id short-drama-episode --version 1.0.0 \
-   --inputs inputs.json --out out
+   --inputs inputs.json --project <projectId> --out out
 ```
 
 `inputs.json` is an object with `brief` and `context` values. `--provider` and

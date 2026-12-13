@@ -34,7 +34,8 @@ public sealed record WorkflowRunRecord(
     string? Error,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? OutPath = null);
+    string? OutPath = null,
+    string? ProjectId = null);
 
 /// <summary>One attempt at one step.</summary>
 public sealed record WorkflowRunStepRecord(

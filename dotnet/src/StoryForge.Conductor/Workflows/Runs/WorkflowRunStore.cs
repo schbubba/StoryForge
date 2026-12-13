@@ -106,6 +106,7 @@ public sealed class WorkflowRunStore
         command.ExecuteNonQuery();
         AddOutPathColumn(connection);
         AddApprovalRoundColumn(connection);
+        AddProjectColumn(connection);
     }
 
     /// <summary>Adds the output folder column to a store that predates it.</summary>
@@ -180,6 +181,33 @@ public sealed class WorkflowRunStore
         }
     }
 
+    /// <summary>
+    /// Adds the project column to a store that predates projects. The column
+    /// stays nullable, so a run that predates projects can be backfilled.
+    /// </summary>
+    private static void AddProjectColumn(SqliteConnection connection)
+    {
+        if (HasColumn(connection, "runs", "project_id"))
+        {
+            return;
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = "ALTER TABLE runs ADD COLUMN project_id TEXT NULL;";
+        try
+        {
+            alter.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            // A second process can add the column first; refuse only when it is still absent.
+            if (!HasColumn(connection, "runs", "project_id"))
+            {
+                throw;
+            }
+        }
+    }
+
     private static bool HasColumn(SqliteConnection connection, string table, string name)
     {
         using var command = connection.CreateCommand();
@@ -202,7 +230,8 @@ public sealed class WorkflowRunStore
         WorkflowPackage package,
         string inputsJson,
         string? provider,
-        string? model)
+        string? model,
+        string? projectId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(package);
@@ -217,9 +246,10 @@ public sealed class WorkflowRunStore
             command.CommandText = """
                 INSERT INTO runs (
                     run_id, workflow_id, workflow_version, package_path, status,
-                    provider, model, inputs_json, error, created_at, updated_at)
+                    provider, model, inputs_json, error, created_at, updated_at,
+                    project_id)
                 VALUES ($id, $workflow, $version, $path, $status, $provider,
-                    $model, $inputs, NULL, $now, $now);
+                    $model, $inputs, NULL, $now, $now, $project);
                 """;
             command.Parameters.AddWithValue("$id", runId);
             command.Parameters.AddWithValue("$workflow", package.Id);
@@ -229,6 +259,7 @@ public sealed class WorkflowRunStore
             command.Parameters.AddWithValue("$provider", (object?)provider ?? DBNull.Value);
             command.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
             command.Parameters.AddWithValue("$inputs", inputsJson);
+            command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
             command.Parameters.AddWithValue("$now", now);
             command.ExecuteNonQuery();
         }
@@ -760,7 +791,8 @@ public sealed class WorkflowRunStore
         reader.IsDBNull(8) ? null : reader.GetString(8),
         ParseTimestamp(reader.GetString(9)),
         ParseTimestamp(reader.GetString(10)),
-        reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : null);
+        reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : null,
+        reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null);
 
     private SqliteConnection Open()
     {

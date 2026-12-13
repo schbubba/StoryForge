@@ -20,7 +20,7 @@ public sealed class WorkflowRunServiceTests
             var runtime = new FakeRuntime();
             var service = new WorkflowRunService(store, Loader(), runtime);
 
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             var waiting = store.GetRun(runId)!;
@@ -70,7 +70,7 @@ public sealed class WorkflowRunServiceTests
             var runtime = new FakeRuntime(["font family 'Roboto' -> sans-serif"]);
             var service = new WorkflowRunService(store, Loader(), runtime);
 
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             var draft = store.GetStep(runId, "draft")!;
@@ -95,7 +95,7 @@ public sealed class WorkflowRunServiceTests
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var runtime = new BlockingRuntime();
             var service = new WorkflowRunService(store, Loader(), runtime);
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
 
             var execution = service.ExecuteAsync(runId);
             await runtime.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -121,7 +121,7 @@ public sealed class WorkflowRunServiceTests
             var package = LoadPackage(root);
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             var decided = service.Decide(runId, "approve", "rejected", "tester", "Not yet.");
@@ -147,7 +147,7 @@ public sealed class WorkflowRunServiceTests
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var runtime = new FakeRuntime();
             var service = new WorkflowRunService(store, Loader(), runtime);
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             Assert.Equal(
@@ -200,7 +200,7 @@ public sealed class WorkflowRunServiceTests
             var package = LoadPackage(root);
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             Assert.Throws<ArgumentException>(
@@ -233,7 +233,7 @@ public sealed class WorkflowRunServiceTests
             var missing = LoadChangeRequestPackage(root, "missing", "-missing");
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
-            var runId = service.Start(missing, Inputs());
+            var runId = service.Start(missing, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             Assert.Throws<InvalidOperationException>(
@@ -245,7 +245,7 @@ public sealed class WorkflowRunServiceTests
                     "Shorter."));
 
             var aside = LoadChangeRequestPackage(root, "approve", "-self");
-            var second = service.Start(aside, Inputs());
+            var second = service.Start(aside, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(second);
 
             Assert.Throws<InvalidOperationException>(
@@ -276,7 +276,7 @@ public sealed class WorkflowRunServiceTests
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var runtime = new FakeRuntime();
             var service = new WorkflowRunService(store, Loader(), runtime);
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             Assert.Equal("gate-one", store.GetPendingStepId(runId));
@@ -331,7 +331,7 @@ public sealed class WorkflowRunServiceTests
                 new WorkflowRunStore(database),
                 Loader(),
                 new FakeRuntime());
-            var runId = first.Start(package, Inputs());
+            var runId = first.Start(package, Inputs(), projectId: "project_test");
             await first.ExecuteAsync(runId);
             Assert.Equal(
                 WorkflowRunStatuses.WaitingForApproval,
@@ -363,7 +363,7 @@ public sealed class WorkflowRunServiceTests
             var package = LoadPackage(root);
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             Assert.Equal(WorkflowRunStatuses.Queued, store.GetRun(runId)!.Status);
 
             await service.ResumeAsync();
@@ -387,7 +387,7 @@ public sealed class WorkflowRunServiceTests
             var package = LoadPackage(root);
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
             service.Decide(runId, "approve", "approved", "tester", null);
@@ -416,7 +416,7 @@ public sealed class WorkflowRunServiceTests
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var runtime = new FakeRuntime();
             var service = new WorkflowRunService(store, Loader(), runtime);
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
 
             await service.ExecuteAsync(runId);
 
@@ -479,7 +479,7 @@ public sealed class WorkflowRunServiceTests
             var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
             var runtime = new FakeRuntime();
             var service = new WorkflowRunService(store, Loader(), runtime);
-            var runId = service.Start(package, Inputs());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
 
             await service.ExecuteAsync(runId);
             Assert.Equal(
