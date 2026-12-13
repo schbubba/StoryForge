@@ -147,6 +147,7 @@ public sealed class WorkflowCommand
         }
 
         var runId = _runs.Start(package, inputs, arguments.Provider, arguments.Model);
+        _runs.Store.SetOutPath(runId, OutPathOf(arguments.OutPath));
         await output.WriteLineAsync($"run={runId}").ConfigureAwait(false);
 
         try
@@ -220,6 +221,10 @@ public sealed class WorkflowCommand
             return 3;
         }
 
+        string? OutPathFor(string runId) => string.IsNullOrWhiteSpace(arguments.OutPath)
+            ? null
+            : Path.Combine(arguments.OutPath, runId);
+
         var (inputObject, inputError) = await ReadInputsAsync(
                 arguments.InputsPath!,
                 cancellationToken)
@@ -259,7 +264,9 @@ public sealed class WorkflowCommand
                 ["brief"] = episodeObject["brief"]!.DeepClone(),
                 ["context"] = episodeObject["context"]!.DeepClone(),
             };
-            runIds.Add(_runs.Start(package, inputs, arguments.Provider, arguments.Model));
+            var runId = _runs.Start(package, inputs, arguments.Provider, arguments.Model);
+            _runs.Store.SetOutPath(runId, OutPathOf(OutPathFor(runId)));
+            runIds.Add(runId);
         }
 
         foreach (var runId in runIds)
@@ -285,9 +292,9 @@ public sealed class WorkflowCommand
                 return 130;
             }
 
-            var reportArguments = string.IsNullOrWhiteSpace(arguments.OutPath)
-                ? arguments
-                : arguments with { OutPath = Path.Combine(arguments.OutPath, runId) };
+            var reportArguments = OutPathFor(runId) is { } runOutPath
+                ? arguments with { OutPath = runOutPath }
+                : arguments;
             code = await ReportAsync(runId, reportArguments, output, error, cancellationToken)
                 .ConfigureAwait(false);
             var result = Result(index, runId);
@@ -390,6 +397,17 @@ public sealed class WorkflowCommand
                     return 3;
                 }
 
+                var cancelledRun = _runs.Store.GetRun(arguments.RunId!);
+                if (cancelledRun is not null)
+                {
+                    await WriteSnapshotAsync(
+                            cancelledRun,
+                            _runs.Store.GetSteps(cancelledRun.RunId),
+                            cancelledRun.OutPath,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
                 await output.WriteLineAsync(
                         $"run={arguments.RunId} status={WorkflowRunStatuses.Cancelled}")
                     .ConfigureAwait(false);
@@ -438,6 +456,7 @@ public sealed class WorkflowCommand
         var run = _runs!.Store.GetRun(runId)
             ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
         var steps = _runs.Store.GetSteps(runId);
+        var stepOutPath = OutPathOf(arguments.OutPath);
 
         foreach (var step in steps)
         {
@@ -448,7 +467,7 @@ public sealed class WorkflowCommand
                 await error.WriteLineAsync($"  {diagnostic}").ConfigureAwait(false);
             }
 
-            if (!string.IsNullOrWhiteSpace(arguments.OutPath)
+            if (!string.IsNullOrWhiteSpace(stepOutPath)
                 && !string.IsNullOrWhiteSpace(step.OutputsJson))
             {
                 var outputs = JsonSerializer.Deserialize<Dictionary<string, JsonNode?>>(
@@ -456,41 +475,18 @@ public sealed class WorkflowCommand
                     Json);
                 foreach (var item in outputs ?? [])
                 {
-                    await WriteOutputAsync(arguments.OutPath, step.StepId, item.Key, item.Value, output)
+                    await WriteOutputAsync(stepOutPath, step.StepId, item.Key, item.Value, output)
                         .ConfigureAwait(false);
                 }
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(arguments.OutPath))
-        {
-            Directory.CreateDirectory(arguments.OutPath);
-            await File.WriteAllTextAsync(
-                    Path.Combine(arguments.OutPath, "run.json"),
-                    JsonSerializer.Serialize(new
-                    {
-                        run.RunId,
-                        workflow = new { run.WorkflowId, run.WorkflowVersion },
-                        run.Status,
-                        run.Error,
-                        steps = steps.Select(step => new
-                        {
-                            step.StepId,
-                            step.Attempt,
-                            step.Status,
-                            step.Provider,
-                            step.Model,
-                            step.RequestId,
-                            diagnostics = ReadDiagnostics(step.DiagnosticsJson),
-                        }),
-                    }, new JsonSerializerOptions
-                    {
-                        WriteIndented = true,
-                        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    }),
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
+        await WriteSnapshotAsync(
+                run,
+                steps,
+                stepOutPath ?? run.OutPath,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         if (run.Status == WorkflowRunStatuses.WaitingForApproval)
         {
@@ -551,6 +547,53 @@ public sealed class WorkflowCommand
         }
 
         return null;
+    }
+
+    /// <summary>The folder to write run files to, or null when none was asked for.</summary>
+    private static string? OutPathOf(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
+
+    /// <summary>
+    /// Writes the run snapshot to one folder. A later command that resumes the
+    /// run writes it again, so it always shows the current status.
+    /// </summary>
+    private static async Task WriteSnapshotAsync(
+        WorkflowRunRecord run,
+        IReadOnlyList<WorkflowRunStepRecord> steps,
+        string? outPath,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(outPath))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(outPath);
+        await File.WriteAllTextAsync(
+                Path.Combine(outPath, "run.json"),
+                JsonSerializer.Serialize(new
+                {
+                    run.RunId,
+                    workflow = new { run.WorkflowId, run.WorkflowVersion },
+                    run.Status,
+                    run.Error,
+                    steps = steps.Select(step => new
+                    {
+                        step.StepId,
+                        step.Attempt,
+                        step.Status,
+                        step.Provider,
+                        step.Model,
+                        step.RequestId,
+                        diagnostics = ReadDiagnostics(step.DiagnosticsJson),
+                    }),
+                }, new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                }),
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static async Task<(Dictionary<string, JsonNode?>? Inputs, string? Error)> ReadInputsAsync(

@@ -68,7 +68,9 @@ package is invalid or no package is found.
 `<data>/runs.db`, executes the steps in dependency order and writes each step
 output plus `run.json` when `--out` is set. The run record holds the provider,
 model and request id of every step. A run that reaches an approval step pauses
-and exits 0; approve it with `workflow approve`.
+and exits 0; approve it with `workflow approve`. The run stores its `--out`
+folder, so `workflow approve` and `workflow cancel` rewrite `run.json` there
+with the final status, even without the flag.
 
 `workflow batch` (alias `workflow season`) reads
 `{ "episodes": [{ "brief", "context" }] }` and queues one
@@ -87,7 +89,7 @@ the byte length and a `source` link such as `step:outline#1`.
 | Command | Work |
 |---|---|
 | `workflow run --id <package>` | Runs every step of the package in dependency order. |
-| `workflow approve` | Records a `human.approval` step decision. |
+| `workflow approve` | Records a `human.approval` step decision and rewrites the run snapshot. |
 | `workflow batch` | Runs the whole package once per episode and reports each result. |
 | `workflow artifacts` | Lists the stored result of every succeeded step. |
 | `workflow runs` | Lists recent runs. |
