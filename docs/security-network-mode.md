@@ -92,6 +92,17 @@ A paired device gets the scopes the owner chooses. The default is `read` and
 `run`, so a tablet can start a run but cannot approve it, and cannot create more
 devices or tokens unless the owner grants `approve` or `admin` on purpose.
 
+A new token expires after 90 days by default. Pass `expiresInDays` (1 to 3650)
+when creating it to choose another period. A token issued before expiry was added
+has no expiry and does not expire. The token list shows `expiresAt` and
+`lastUsedAt`, so an unused token is easy to find. An expired token gets 401.
+
+Authentication events go to `data/auth.log` as JSON lines: time, event, actor or
+device, remote address and result. Owner setup, login, lockout, token creation
+and revocation, and pairing each write a line. No password, token, cookie or key
+is recorded. The file survives a restart, and it rotates to `auth.log.1` at 1 MB
+so a noisy client cannot fill the disk.
+
 ## Trust boundary
 
 The host is meant for a trusted local network such as a home or studio LAN. It
@@ -101,6 +112,8 @@ is not a public service:
   it without a warning. The fingerprint in the QR identifies the leaf
   certificate, but the native shell does not enforce pinning yet.
 - There is one owner account. There are no roles, sharing or per-user data.
+- The login limiter is in memory. A host restart clears every lockout; the
+authentication log keeps the earlier failures.
 - Cloud access, a public CA and remote access from outside the LAN are out of
   scope for this release.
 - The `data` directory holds the owner password hash, sessions, tokens and the

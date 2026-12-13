@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
 using StoryForge.App.Web;
 
@@ -246,7 +248,7 @@ public sealed class NetworkSecurityTests
 
         var devices = await owner.GetFromJsonAsync<DeviceResponse[]>("/api/auth/devices");
         Assert.NotNull(devices);
-        var tablet = Assert.Single(devices!.Where(item => item.Actor == "tablet"));
+        var tablet = Assert.Single(devices!, item => item.Actor == "tablet");
         using var revoke = new HttpRequestMessage(
             HttpMethod.Delete,
             $"/api/auth/devices/{tablet.Id}");
@@ -445,6 +447,233 @@ public sealed class NetworkSecurityTests
         Assert.Contains("super-secret", terminal, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_token_can_be_created_with_a_chosen_lifetime()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/tokens")
+        {
+            Content = JsonContent.Create(
+                new { name = "week", scopes = new[] { "read" }, expiresInDays = 7 }),
+        };
+        request.Headers.Add("X-CSRF-Token", csrf);
+        var response = await owner.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<CreatedTokenResponse>();
+        Assert.NotNull(created);
+        Assert.InRange(
+            created!.ExpiresAt,
+            DateTimeOffset.UtcNow.AddDays(6),
+            DateTimeOffset.UtcNow.AddDays(8));
+
+        using var invalid = new HttpRequestMessage(HttpMethod.Post, "/api/auth/tokens")
+        {
+            Content = JsonContent.Create(
+                new { name = "bad", scopes = new[] { "read" }, expiresInDays = 0 }),
+        };
+        invalid.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await owner.SendAsync(invalid)).StatusCode);
+    }
+
+    [Fact]
+    public void A_token_expires_and_last_use_is_recorded()
+    {
+        using var data = new TempDirectory();
+        var security = new SecurityService(
+            SecurityMode.LocalOwner,
+            data.Path,
+            "127.0.0.1",
+            null,
+            null,
+            false);
+
+        var lasting = security.CreateToken("long", ["read"]);
+        Assert.InRange(
+            lasting.ExpiresAt,
+            DateTimeOffset.UtcNow.AddDays(89),
+            DateTimeOffset.UtcNow.AddDays(91));
+
+        var usedToken = security.CreateToken(
+            "used",
+            ["read"],
+            TimeSpan.FromMinutes(1));
+        var usedContext = new DefaultHttpContext();
+        usedContext.Request.Headers.Authorization = $"Bearer {usedToken.Token}";
+        Assert.NotNull(security.Authenticate(usedContext));
+        var firstUse = security.Store.ListTokens()
+            .Single(token => token.TokenId == usedToken.TokenId)
+            .LastUsedAt;
+
+        Thread.Sleep(30);
+        Assert.NotNull(security.Authenticate(usedContext));
+        var secondUse = security.Store.ListTokens()
+            .Single(token => token.TokenId == usedToken.TokenId)
+            .LastUsedAt;
+        Assert.NotNull(firstUse);
+        Assert.NotNull(secondUse);
+        Assert.True(secondUse > firstUse);
+
+        var shortLived = security.CreateToken(
+            "short",
+            ["read"],
+            TimeSpan.FromMilliseconds(20));
+        var shortContext = new DefaultHttpContext();
+        shortContext.Request.Headers.Authorization = $"Bearer {shortLived.Token}";
+        Assert.NotNull(security.Authenticate(shortContext));
+
+        Thread.Sleep(60);
+        Assert.Null(security.Authenticate(shortContext));
+    }
+
+    [Fact]
+    public async Task An_expired_token_is_refused_by_the_host()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        var store = new SecurityStore(Path.Combine(data.Path, "app.db"));
+        var now = DateTimeOffset.UtcNow;
+        store.CreateToken(
+            new TokenRecord(
+                "expired",
+                "expired",
+                "sf_expired",
+                ["read"],
+                now.AddDays(-2),
+                now.AddDays(-1),
+                null,
+                null),
+            PasswordHash.Hash("expired-secret"));
+
+        using var client = Client(server);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", "expired-secret");
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await client.GetAsync("/api/workflows")).StatusCode);
+    }
+
+    [Fact]
+    public void An_older_token_table_gains_the_expiry_columns()
+    {
+        using var data = new TempDirectory();
+        var path = Path.Combine(data.Path, "app.db");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE api_tokens (
+                    token_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    prefix TEXT NOT NULL,
+                    hash TEXT NOT NULL UNIQUE,
+                    scopes TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    revoked_at TEXT NULL
+                );
+                INSERT INTO api_tokens
+                    (token_id, name, prefix, hash, scopes, created_at)
+                VALUES ('old', 'old', 'sf_old', 'hash', 'read',
+                    '2026-01-01T00:00:00.0000000+00:00');
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var store = new SecurityStore(path);
+        var token = store.FindToken("hash");
+
+        Assert.NotNull(token);
+        Assert.Null(token!.ExpiresAt);
+        Assert.Null(token.LastUsedAt);
+    }
+
+    [Fact]
+    public async Task Authentication_events_are_written_without_secrets()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        string token;
+        string csrf;
+
+        await using (var server = await StartNetworkAsync(data.Path))
+        {
+            using var client = Client(server);
+            var failed = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = "wrong-password" });
+            Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
+
+            var (login, csrfValue) = await LoginAsync(client);
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            csrf = csrfValue;
+            token = await CreateTokenAsync(client, csrf, ["read"]);
+
+            using var pairing = new HttpRequestMessage(
+                HttpMethod.Post,
+                "/api/auth/pairing-codes")
+            {
+                Content = JsonContent.Create(
+                    new { scopes = new[] { "read" }, deviceName = "tablet" }),
+            };
+            pairing.Headers.Add("X-CSRF-Token", csrf);
+            Assert.Equal(
+                HttpStatusCode.OK,
+                (await client.SendAsync(pairing)).StatusCode);
+
+            using var revoke = new HttpRequestMessage(
+                HttpMethod.Delete,
+                "/api/auth/tokens/missing");
+            revoke.Headers.Add("X-CSRF-Token", csrf);
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await client.SendAsync(revoke)).StatusCode);
+        }
+
+        var path = Path.Combine(data.Path, "auth.log");
+        var lines = File.ReadAllLines(path);
+        var names = lines
+            .Select(line => JsonDocument.Parse(line).RootElement)
+            .Select(element => element.GetProperty("event").GetString())
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("setup", names);
+        Assert.Contains("login", names);
+        Assert.Contains("token_create", names);
+        Assert.Contains("token_revoke", names);
+        Assert.Contains("pairing_code", names);
+
+        var failure = lines
+            .Select(line => JsonDocument.Parse(line).RootElement)
+            .Single(element => element.GetProperty("event").GetString() == "login"
+                && element.GetProperty("result").GetString() == "failure");
+        Assert.Equal("owner", failure.GetProperty("actor").GetString());
+        Assert.False(
+            string.IsNullOrWhiteSpace(
+                failure.GetProperty("remoteAddress").GetString()));
+
+        var text = string.Join('\n', lines);
+        Assert.DoesNotContain("wrong-password", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("correct horse battery", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(csrf, text, StringComparison.Ordinal);
+
+        await using (var restarted = await StartNetworkAsync(data.Path))
+        {
+            Assert.NotNull(restarted.BaseAddress);
+        }
+
+        Assert.True(File.ReadAllLines(path).Length >= lines.Length);
+    }
+
     private static WebCommandOptions NetworkOptions(string data) => new()
     {
         Host = "127.0.0.1",
@@ -568,7 +797,7 @@ public sealed class NetworkSecurityTests
 
     private sealed record DeviceResponse(string Id, string Actor, string[] Scopes);
 
-    private sealed record CreatedTokenResponse(string Token);
+    private sealed record CreatedTokenResponse(string Token, DateTimeOffset ExpiresAt);
 
     private sealed class TempDirectory : IDisposable
     {

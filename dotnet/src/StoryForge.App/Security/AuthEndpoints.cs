@@ -12,7 +12,7 @@ internal sealed record LoginRequest(string Name, string Password);
 
 internal sealed record PairingRequest(string[]? Scopes, string? DeviceName);
 
-internal sealed record TokenRequest(string Name, string[]? Scopes);
+internal sealed record TokenRequest(string Name, string[]? Scopes, int? ExpiresInDays);
 
 /// <summary>Auth, devices, tokens and the pairing page.</summary>
 internal static class AuthEndpoints
@@ -95,6 +95,7 @@ internal static class AuthEndpoints
             {
                 var remote = context.Connection.RemoteIpAddress;
                 var loopback = remote is not null && System.Net.IPAddress.IsLoopback(remote);
+                var name = (request.Name ?? string.Empty).Trim();
                 var error = security.TrySetup(
                     request.Token ?? string.Empty,
                     request.Name ?? string.Empty,
@@ -102,10 +103,21 @@ internal static class AuthEndpoints
                     loopback);
                 if (error is not null)
                 {
+                    security.Events.Write(
+                        "setup",
+                        "failure",
+                        name,
+                        remoteAddress: remote?.ToString(),
+                        detail: error);
                     return Results.BadRequest(new { error });
                 }
 
-                return Results.Ok(new { actor = (request.Name ?? string.Empty).Trim() });
+                security.Events.Write(
+                    "setup",
+                    "success",
+                    name,
+                    remoteAddress: remote?.ToString());
+                return Results.Ok(new { actor = name });
             });
 
         app.MapPost(
@@ -120,15 +132,23 @@ internal static class AuthEndpoints
                 }
 
                 var remote = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                var actor = (request.Name ?? string.Empty).Trim();
                 var (grant, error) = security.Login(
                     request.Name ?? string.Empty,
                     request.Password ?? string.Empty,
                     remote);
                 if (grant is null)
                 {
+                    security.Events.Write(
+                        "login",
+                        "failure",
+                        actor,
+                        remoteAddress: remote,
+                        detail: error);
                     return Results.Json(new { error }, statusCode: StatusCodes.Status401Unauthorized);
                 }
 
+                security.Events.Write("login", "success", actor, remoteAddress: remote);
                 SetSession(context, security, grant);
                 return Results.Ok(new
                 {
@@ -147,6 +167,11 @@ internal static class AuthEndpoints
                     security.Store.RevokeSession(identity.SessionId);
                 }
 
+                security.Events.Write(
+                    "logout",
+                    "success",
+                    identity?.Actor,
+                    remoteAddress: context.Connection.RemoteIpAddress?.ToString());
                 ClearSession(context, security);
                 return Results.NoContent();
             });
@@ -201,29 +226,65 @@ internal static class AuthEndpoints
                     prefix = token.Prefix,
                     scopes = token.Scopes,
                     createdAt = token.CreatedAt,
+                    expiresAt = token.ExpiresAt,
+                    lastUsedAt = token.LastUsedAt,
                     revokedAt = token.RevokedAt,
                 })));
 
         app.MapPost(
             "/api/auth/tokens",
-            (TokenRequest request) =>
+            (TokenRequest request, HttpContext context) =>
             {
+                if (request.ExpiresInDays is <= 0 or > 3650)
+                {
+                    return Results.BadRequest(
+                        new { error = "expiresInDays must be between 1 and 3650." });
+                }
+
                 try
                 {
-                    var created = security.CreateToken(request.Name, request.Scopes ?? []);
+                    var lifetime = request.ExpiresInDays is null
+                        ? (TimeSpan?)null
+                        : TimeSpan.FromDays(request.ExpiresInDays.Value);
+                    var created = security.CreateToken(
+                        request.Name,
+                        request.Scopes ?? [],
+                        lifetime);
+                    security.Events.Write(
+                        "token_create",
+                        "success",
+                        Actor(context),
+                        remoteAddress: Remote(context),
+                        detail: created.Name);
                     return Results.Ok(created);
                 }
                 catch (ArgumentException exception)
                 {
+                    security.Events.Write(
+                        "token_create",
+                        "failure",
+                        Actor(context),
+                        remoteAddress: Remote(context),
+                        detail: exception.Message);
                     return Results.BadRequest(new { error = exception.Message });
                 }
             });
 
         app.MapDelete(
             "/api/auth/tokens/{id}",
-            (string id) => security.Store.RevokeToken(id)
-                ? Results.NoContent()
-                : Results.NotFound(new { error = "The token was not found." }));
+            (string id, HttpContext context) =>
+            {
+                var revoked = security.Store.RevokeToken(id);
+                security.Events.Write(
+                    "token_revoke",
+                    revoked ? "success" : "failure",
+                    Actor(context),
+                    remoteAddress: Remote(context),
+                    detail: id);
+                return revoked
+                    ? Results.NoContent()
+                    : Results.NotFound(new { error = "The token was not found." });
+            });
 
         app.MapPost(
             "/api/auth/pairing-codes",
@@ -242,10 +303,23 @@ internal static class AuthEndpoints
                         request.DeviceName ?? "device",
                         host,
                         security.Fingerprint);
+                    security.Events.Write(
+                        "pairing_code",
+                        "success",
+                        Actor(context),
+                        request.DeviceName ?? "device",
+                        Remote(context));
                     return Results.Ok(grant);
                 }
                 catch (ArgumentException exception)
                 {
+                    security.Events.Write(
+                        "pairing_code",
+                        "failure",
+                        Actor(context),
+                        request.DeviceName ?? "device",
+                        Remote(context),
+                        exception.Message);
                     return Results.BadRequest(new { error = exception.Message });
                 }
             });
@@ -272,13 +346,32 @@ internal static class AuthEndpoints
                 var (grant, error) = security.ConfirmPairing(code, device);
                 if (grant is null)
                 {
+                    security.Events.Write(
+                        "pairing",
+                        "failure",
+                        device,
+                        device,
+                        context.Connection.RemoteIpAddress?.ToString(),
+                        error);
                     return Results.Content(PairPage(error), "text/html");
                 }
 
+                security.Events.Write(
+                    "pairing",
+                    "success",
+                    device,
+                    device,
+                    context.Connection.RemoteIpAddress?.ToString());
                 SetSession(context, security, grant);
                 return Results.Redirect("/");
             });
     }
+
+    private static string? Actor(HttpContext context) =>
+        (context.Items["storivara.identity"] as AuthIdentity)?.Actor;
+
+    private static string? Remote(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString();
 
     private static void SetSession(HttpContext context, SecurityService security, SessionGrant grant)
     {
