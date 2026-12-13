@@ -9,6 +9,8 @@ public static class WorkflowStepTypes
     private const string DefaultMaxTokens = "8192";
     private const decimal MinimumMaxTokens = 256;
     private const decimal MaximumMaxTokens = 65536;
+    private const string MaxTokensDescription =
+        "Output token budget; default 8192 in a conductor run. A direct step call uses the provider default when this is absent.";
 
     /// <summary>All supported step types, in declaration order.</summary>
     public static IReadOnlyList<WorkflowStepTypeDefinition> Platform { get; } =
@@ -32,7 +34,7 @@ public static class WorkflowStepTypes
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
                 new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
-                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+                new("maxTokens", WorkflowFieldType.Integer, false, MaxTokensDescription, DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -55,7 +57,7 @@ public static class WorkflowStepTypes
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
                 new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
-                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+                new("maxTokens", WorkflowFieldType.Integer, false, MaxTokensDescription, DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -80,7 +82,7 @@ public static class WorkflowStepTypes
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
                 new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
-                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+                new("maxTokens", WorkflowFieldType.Integer, false, MaxTokensDescription, DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -106,7 +108,7 @@ public static class WorkflowStepTypes
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
                 new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
                 new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
-                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+                new("maxTokens", WorkflowFieldType.Integer, false, MaxTokensDescription, DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [
@@ -154,6 +156,23 @@ public static class WorkflowStepTypes
                 new("template-non-empty", "The template must render to non-empty text.")
             ]),
         new(
+            "svg.sanitize",
+            "1.0.0",
+            "Make an SVG self-contained.",
+            "The runtime removes scripts, external links, images and font URLs, maps font families to generic families, and reports each replacement. An external reference is not a failure.",
+            [
+                new("svg", WorkflowDataKind.Text, true, "SVG markup.")
+            ],
+            [
+                new("svg", WorkflowDataKind.Text, true, "Self-contained SVG."),
+                new("replacements", WorkflowDataKind.Object, true, "Object with an items array of replacement notes.")
+            ],
+            [],
+            new("python", ["deterministic-transform"]),
+            [
+                new("svg-document", "The input must contain one complete SVG document.")
+            ]),
+        new(
             "foreach.generate",
             "1.1.0",
             "Generate one text result per item.",
@@ -168,7 +187,7 @@ public static class WorkflowStepTypes
             [
                 new("template", WorkflowFieldType.String, true, "Prompt template with {{item}}, {{index}} and optional {{context}} placeholders."),
                 new("system", WorkflowFieldType.String, false, "Optional system prompt."),
-                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget per item; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+                new("maxTokens", WorkflowFieldType.Integer, false, MaxTokensDescription, DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
             ],
             new("python", ["text-generation"]),
             [

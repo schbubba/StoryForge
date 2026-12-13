@@ -1,0 +1,13 @@
+schema: storyforge.data-model/v1
+id: svg-replacements
+name: SVG replacements
+version: 1.0.0
+kind: object
+description: Rewrites applied to make the cover self-contained.
+fields:
+  - name: items
+    type: array
+    required: true
+    description: One sentence per replacement.
+    items:
+      type: string

@@ -30,15 +30,20 @@ one downloadable zip archive.
 | `promo` | `text.generate` | Writes short sales copy, only when `review.plan.score >= 4`. |
 | `design` | `plan.generate` | Palette, fonts and layout rules. |
 | `cover` | `text.generate` | Self-contained 1200x1600 SVG cover. |
+| `sanitize` | `svg.sanitize` | Removes external SVG references and maps web fonts to generic families. |
 | `readme` | `text.generate` | Buyer-facing README. |
 | `approval` | `human.approval` | Pauses the run for a person to approve the revised documents. A change request runs `revise` again. |
-| `bundle` | `bundle.package` | Zips the documents, cover, README and manifest. |
+| `bundle` | `bundle.package` | Zips the documents, sanitized cover, README and manifest. |
 
 The review uses `plan.generate` because `text.review` accepts one text input;
 the product is a set of documents. The revision uses `foreach.generate`, so
 each document gets its own model call and the output stays inside one context
 window. `data.collect` turns the `{id, text}` results into the collected
 document shape that `text.validate`, `readme` and `bundle.package` read.
+
+`sanitize` runs after `cover` and before `bundle`. It rewrites an external font
+reference instead of failing the run, so the packaged `cover.svg` stays
+self-contained. Its `replacements` output lists each rewrite.
 
 `promo` is a side step. Its `when` expression reads the review score. A score
 below 4 marks the step `skipped`, writes a `step.skipped` event and does not

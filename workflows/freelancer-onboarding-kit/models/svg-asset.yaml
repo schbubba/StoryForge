@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: svg-asset
+name: Sanitized SVG
+version: 1.0.0
+kind: text
+description: One self-contained SVG cover with no external references.
+fields: []

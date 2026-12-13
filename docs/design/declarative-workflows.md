@@ -349,6 +349,7 @@ The built-in types are:
 | `text.review@1.1.0` | optional `text` text or `documents` object, plus optional `criteria`, `brief` and `context` objects | `result` object | `rubric`, `template`, `format` |
 | `text.validate@1.0.0` | optional `text` text or `documents` object | `report` object | none |
 | `template.render@1.0.0` | optional `data` object and `text` text | `text` text | `template` |
+| `svg.sanitize@1.0.0` | `svg` text | `svg` text, `replacements` object | none |
 | `foreach.generate@1.1.0` | `items` object, optional `context` object | `results` object | `template` |
 | `data.select@1.0.0` | `source` object | `result` object | `fields` |
 | `data.collect@1.0.0` | `source` object with `items` | `result` object with `files` | `nameField`, `mediaType` |
@@ -409,6 +410,17 @@ declares in `outputs`; the runtime does not choose the name.
 a range of 256 to 65536. The conductor fills the default when a package leaves
 the value out, and a package may set its own value. The runtime reads the
 resolved value and holds no default of its own.
+
+A direct `POST /v1/workflow/steps/execute` call does not pass through the
+conductor. If its configuration leaves `maxTokens` out, the provider default
+applies. Send `maxTokens` on a direct call when the step must match a conductor
+run.
+
+`svg.sanitize` makes an SVG self-contained without failing the run. It removes
+`@import`, external font URLs, external images, links and scripts. It maps each
+requested font family to `serif`, `sans-serif` or `monospace` and keeps shapes,
+colours, text and internal `url(#...)` references. Each rewrite is returned in
+the `replacements` output and as a diagnostic note.
 
 The step-type contract describes the platform operation. It does not contain
 the Python implementation, a provider id, a model id or a route. Python maps

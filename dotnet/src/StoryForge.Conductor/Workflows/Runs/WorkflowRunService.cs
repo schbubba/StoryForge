@@ -461,19 +461,21 @@ public sealed class WorkflowRunService
             }
 
             var diagnostics = session.Accept(step, response);
+            var succeeded = diagnostics.Count == 0;
             _store.FinishStep(
                 runId,
                 step.Id,
                 nextAttempt,
-                diagnostics.Count == 0
+                succeeded
                     ? WorkflowRunStatuses.Succeeded
                     : WorkflowRunStatuses.Failed,
                 response.Outputs,
-                diagnostics,
+                // A successful step may carry notes, such as an SVG rewrite.
+                succeeded ? response.Diagnostics : diagnostics,
                 response.Provider,
                 response.Model,
                 response.RequestId);
-            if (diagnostics.Count > 0)
+            if (!succeeded)
             {
                 Fail(runId, diagnostics);
                 return;
