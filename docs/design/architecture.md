@@ -981,7 +981,8 @@ A batch is a parent run with child runs.
 
 Approval is a step type, not a special run flag:
 
-- `human.approval@1.0.0` has input `subject`, configuration `prompt`, and output
+- `human.approval@1.0.0` has input `subject` plus optional `cover` and
+  `readme` text inputs, configuration `prompt`, and output
   `decision`.
 - When the step runs, the run enters `waiting_for_approval`.
 - The UI lists it in the review inbox.

@@ -328,6 +328,7 @@ steps:
       role: design
     depends-on:
       - design
+      - revise
     config:
       instruction: Draw a 1200 by 1600 portrait cover as one self-contained SVG.
       format: text
@@ -410,7 +411,7 @@ steps:
 
   - id: approval
     uses: human.approval@1.0.0
-    description: Pause the run so a person can approve the revised documents before packaging.
+    description: Pause the run so a person can approve the revised documents, cover and README before packaging.
     metadata:
       role: approval
     depends-on:
@@ -420,7 +421,7 @@ steps:
       - sanitize
       - readme
     config:
-      prompt: Approve the revised documents before packaging?
+      prompt: Approve the revised documents, cover and README before packaging?
       allowReject: "true"
       noteRequired: "false"
       allowChanges: "true"
@@ -429,6 +430,12 @@ steps:
       - name: subject
         model: models/collected-documents.yaml
         from: collect.result
+      - name: cover
+        model: models/svg-asset.yaml
+        from: sanitize.svg
+      - name: readme
+        model: models/readme-document.yaml
+        from: readme.text
     outputs:
       - name: decision
         model: models/approval-decision.yaml

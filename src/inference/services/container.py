@@ -140,7 +140,11 @@ async def build_container(
     workflow = WorkflowStepService(
         inference=inference,
         media=media,
-        artifacts=WorkflowArtifactStore(settings.artifact_root),
+        artifacts=WorkflowArtifactStore(
+            settings.artifact_root,
+            max_bytes=settings.artifact_max_bytes,
+            max_total_bytes=settings.artifact_store_max_bytes,
+        ),
     )
     container = ServiceContainer(
         settings=settings,

@@ -28,6 +28,8 @@ const waiting: WorkflowRunDetail = {
   ],
   approvals: [],
   pendingStepId: 'review',
+  pendingPrompt: 'Approve the draft?',
+  pendingInputs: ['subject'],
 };
 
 const running: WorkflowRunDetail = {
@@ -66,6 +68,8 @@ describe('RunPage', () => {
 
     expect(await screen.findByText('draft')).toBeInTheDocument();
     expect(screen.getByText('Approval needed')).toBeInTheDocument();
+    expect(screen.getByText('Approve the draft?')).toBeInTheDocument();
+    expect(screen.getByText('Covers: subject.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
     expect(screen.getByText('text')).toBeInTheDocument();

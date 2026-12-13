@@ -188,6 +188,23 @@ public sealed class WorkflowRunApi
                 approval.DecidedAt,
                 approval.Round))
             .ToArray();
+        var pendingStepId = run.Status == WorkflowRunStatuses.WaitingForApproval
+            ? _runs.Store.GetPendingStepId(run.RunId)
+            : null;
+        string? pendingPrompt = null;
+        IReadOnlyList<string>? pendingInputs = null;
+        if (pendingStepId is not null)
+        {
+            var loaded = _loader.Load(run.PackagePath);
+            var pending = loaded.Package?.Steps.FirstOrDefault(step =>
+                string.Equals(step.Id, pendingStepId, StringComparison.Ordinal));
+            if (pending is not null)
+            {
+                pending.Configuration.TryGetValue("prompt", out pendingPrompt);
+                pendingInputs = pending.Inputs.Select(input => input.Name).ToArray();
+            }
+        }
+
         return new(
             run.RunId,
             run.WorkflowId,
@@ -198,9 +215,9 @@ public sealed class WorkflowRunApi
             run.UpdatedAt,
             steps,
             approvals,
-            run.Status == WorkflowRunStatuses.WaitingForApproval
-                ? _runs.Store.GetPendingStepId(run.RunId)
-                : null);
+            pendingStepId,
+            pendingPrompt,
+            pendingInputs);
     }
 
     private static IReadOnlyList<string> OutputNames(string? outputsJson)

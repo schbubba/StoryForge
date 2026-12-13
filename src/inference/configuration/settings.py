@@ -644,6 +644,10 @@ class ServiceSettings(BaseSettings):
     #: Largest accepted request body in bytes, checked before parsing. Message
     #: count and content length are fixed contract limits (see contracts/models).
     max_request_bytes: int = Field(default=1_048_576, ge=1)
+    #: Artifact limits are read when the store is built at startup. A change
+    #: through /v1/admin/config therefore needs a restart.
+    artifact_max_bytes: int = Field(default=67_108_864, ge=1)
+    artifact_store_max_bytes: int = Field(default=1_073_741_824, ge=1)
 
     #: Per-definition enablement, managed through the runtime configuration and
     #: the admin API: definition id -> enabled. This is the supported way to

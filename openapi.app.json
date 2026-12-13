@@ -1705,6 +1705,17 @@
           "pendingStepId": {
             "type": "string",
             "nullable": true
+          },
+          "pendingPrompt": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingInputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
           }
         }
       },

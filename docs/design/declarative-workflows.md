@@ -360,10 +360,12 @@ The built-in types are:
 | `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
 | `export.package@1.0.0` | `video` binary | `video` binary, `manifest` binary | `fileName` |
 | `bundle.package@1.0.0` | `documents` object, optional `readme` text and `cover` text | `bundle` binary, `manifest` binary | none |
-| `human.approval@1.0.0` | `subject` object | `decision` object | `prompt` |
+| `human.approval@1.0.0` | `subject` object; optional `cover` and `readme` text | `decision` object | `prompt` |
 
 `human.approval` also accepts optional `allowChanges` (default true) and
-`reviseStep`, the earlier step that a change request runs again.
+`reviseStep`, the earlier step that a change request runs again. Optional
+`cover` and `readme` inputs let one approval cover every file a later bundle
+packages, not only the main subject.
 
 A numeric configuration can declare a default and a minimum and maximum. The
 catalog refuses a contract when the minimum is above the maximum, or when the
@@ -373,13 +375,24 @@ package runs.
 
 `bundle.package` writes `manifest.json` after the content files. Its
 `fileCount` counts the content files only and does not include `manifest.json`,
-so the zip has one more entry than `fileCount`.
+so the zip has one more entry than `fileCount`. A bundle must depend on a
+`human.approval` step, and every bundle input must also be an input to that
+approval. Package validation refuses a bundle that packages an input no
+approval names, and refuses an approval whose `reviseStep` does not re-run a
+bundled input it names.
 
 Every text step type also accepts an optional `system` prompt.
 
 A `binary` value is an artifact reference, not bytes in the run record. It has
 `artifactId`, `sha256`, `mediaType`, `path` and `byteLength`; the path is
-relative to the runtime artifact root. `media.generate` accepts a shot plan, a
+relative to the runtime artifact root.
+
+Artifact writes are capped. `artifact_max_bytes` limits one artifact and
+`artifact_store_max_bytes` limits the whole artifact directory. The defaults are
+64 MiB and 1 GiB. A step that crosses either limit fails with a diagnostic that
+names the limit, and the store writes no new file. Both values are in
+`/v1/admin/config`; the store reads them at startup, so a change needs a
+restart. `media.generate` accepts a shot plan, a
 voice-line list, a cue sheet or an `items` list and returns one asset per item.
 
 ### Prompt templates

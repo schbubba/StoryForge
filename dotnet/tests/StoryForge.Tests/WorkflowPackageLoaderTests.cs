@@ -105,6 +105,106 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Freelancer_kit_approval_names_every_bundled_input()
+    {
+        var result = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "freelancer-onboarding-kit"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var steps = result.Package!.Steps;
+        var approval = steps.Single(step => step.Id == "approval");
+        var bundle = steps.Single(step => step.Id == "bundle");
+        var approved = approval.Inputs.Select(input => input.From)
+            .ToHashSet(StringComparer.Ordinal);
+        var bundled = bundle.Inputs.Select(input => input.From)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.True(approved.SetEquals(bundled));
+        Assert.Contains(
+            approval.Inputs,
+            input => input.Name == "cover" && input.From == "sanitize.svg");
+        Assert.Contains(
+            approval.Inputs,
+            input => input.Name == "readme" && input.From == "readme.text");
+        Assert.Contains("revise", steps.Single(step => step.Id == "cover").DependsOn);
+        Assert.Contains("revise", steps.Single(step => step.Id == "collect").DependsOn);
+        Assert.Contains("collect", steps.Single(step => step.Id == "readme").DependsOn);
+    }
+
+    [Fact]
+    public void Freelancer_kit_refuses_a_bundle_input_the_approval_does_not_name()
+    {
+        using var package = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "freelancer-onboarding-kit"));
+        package.ReplaceIn(
+            "workflow.yaml",
+            "      - name: documents\n"
+            + "        model: models/collected-documents.yaml\n"
+            + "        from: collect.result\n"
+            + "      - name: cover",
+            "      - name: documents\n"
+            + "        model: models/document-set.yaml\n"
+            + "        from: draft.plan\n"
+            + "      - name: cover");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Message.Contains("draft.plan", StringComparison.Ordinal)
+                && diagnostic.Message.Contains("approval", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Freelancer_kit_refuses_a_change_request_that_does_not_rerun_an_approval_input()
+    {
+        using var package = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "freelancer-onboarding-kit"));
+        package.ReplaceIn(
+            "workflow.yaml",
+            "    depends-on:\n      - design\n      - revise",
+            "    depends-on:\n      - design");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Message.Contains("reviseStep", StringComparison.Ordinal)
+                && diagnostic.Message.Contains("sanitize", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Freelancer_kit_accepts_an_approval_input_the_bundle_does_not_package()
+    {
+        using var package = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "freelancer-onboarding-kit"));
+        package.ReplaceIn(
+            "workflow.yaml",
+            "      - name: cover\n"
+            + "        model: models/svg-asset.yaml\n"
+            + "        from: sanitize.svg\n"
+            + "      - name: readme\n"
+            + "        model: models/readme-document.yaml\n"
+            + "        from: readme.text\n"
+            + "    outputs:\n"
+            + "      - name: bundle",
+            "    outputs:\n      - name: bundle");
+        package.ReplaceIn(
+            "workflow.yaml",
+            "    depends-on:\n      - design\n      - revise",
+            "    depends-on:\n      - design");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+    }
+
+    [Fact]
     public void Copied_package_resolves_relative_paths()
     {
         using var package = new PackageDirectory();

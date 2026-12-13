@@ -80,6 +80,8 @@ class RuntimeConfig(InferenceBaseModel):
     admission_wait_seconds: float = Field(default=5.0, gt=0)
     admission_retry_after_seconds: float = Field(default=5.0, gt=0)
     max_request_bytes: int = Field(default=1_048_576, ge=1)
+    artifact_max_bytes: int = Field(default=67_108_864, ge=1)
+    artifact_store_max_bytes: int = Field(default=1_073_741_824, ge=1)
     #: Definition id -> enabled. The supported way to turn a provider on or off;
     #: an id without an entry falls back to its settings group and definition.
     providers: dict[str, bool] = Field(default_factory=dict)
