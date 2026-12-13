@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
@@ -51,6 +52,32 @@ public sealed class WorkflowRunServiceTests
                 store.GetSteps(runId)
                     .Where(step => step.Status == WorkflowRunStatuses.Succeeded)
                     .Select(step => step.StepId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_successful_step_keeps_replacement_notes()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime(["font family 'Roboto' -> sans-serif"]);
+            var service = new WorkflowRunService(store, Loader(), runtime);
+
+            var runId = service.Start(package, Inputs());
+            await service.ExecuteAsync(runId);
+
+            var draft = store.GetStep(runId, "draft")!;
+            Assert.Equal(WorkflowRunStatuses.Succeeded, draft.Status);
+            Assert.NotNull(draft.DiagnosticsJson);
+            using var diagnostics = JsonDocument.Parse(draft.DiagnosticsJson!);
+            Assert.Contains("Roboto", diagnostics.RootElement[0].GetString());
         }
         finally
         {
@@ -1095,6 +1122,13 @@ public sealed class WorkflowRunServiceTests
 
     private sealed class FakeRuntime : IWorkflowStepRuntime
     {
+        private readonly string[] _diagnostics;
+
+        public FakeRuntime(string[]? diagnostics = null)
+        {
+            _diagnostics = diagnostics ?? [];
+        }
+
         public int Calls { get; private set; }
 
         public Task<WorkflowStepResponse> ExecuteAsync(
@@ -1110,7 +1144,7 @@ public sealed class WorkflowRunServiceTests
                         ? JsonNode.Parse("""{"score":3,"notes":"Good."}""")
                         : JsonValue.Create("The switchboard hummed."),
                 },
-                []));
+                _diagnostics));
         }
     }
 

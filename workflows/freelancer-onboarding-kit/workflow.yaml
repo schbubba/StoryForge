@@ -40,6 +40,8 @@ models:
   - path: models/design-spec.yaml
   - path: models/palette-color.yaml
   - path: models/cover-asset.yaml
+  - path: models/svg-asset.yaml
+  - path: models/svg-replacements.yaml
   - path: models/readme-document.yaml
   - path: models/approval-decision.yaml
   - path: models/bundle-asset.yaml
@@ -352,6 +354,23 @@ steps:
       - name: text
         model: models/cover-asset.yaml
 
+  - id: sanitize
+    uses: svg.sanitize@1.0.0
+    description: Make the cover self-contained before packaging.
+    metadata:
+      role: packaging
+    depends-on:
+      - cover
+    inputs:
+      - name: svg
+        model: models/cover-asset.yaml
+        from: cover.text
+    outputs:
+      - name: svg
+        model: models/svg-asset.yaml
+      - name: replacements
+        model: models/svg-replacements.yaml
+
   - id: readme
     uses: text.generate@1.0.0
     description: Write the README that explains the kit and how to use it.
@@ -398,7 +417,7 @@ steps:
       - validate
       - collect
       - design
-      - cover
+      - sanitize
       - readme
     config:
       prompt: Approve the revised documents before packaging?
@@ -423,7 +442,7 @@ steps:
       - approval
       - validate
       - collect
-      - cover
+      - sanitize
       - readme
     config:
       fileName: freelancer-client-onboarding-kit.zip
@@ -432,8 +451,8 @@ steps:
         model: models/collected-documents.yaml
         from: collect.result
       - name: cover
-        model: models/cover-asset.yaml
-        from: cover.text
+        model: models/svg-asset.yaml
+        from: sanitize.svg
       - name: readme
         model: models/readme-document.yaml
         from: readme.text
