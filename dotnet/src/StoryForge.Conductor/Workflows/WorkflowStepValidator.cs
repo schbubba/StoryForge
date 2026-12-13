@@ -6,7 +6,7 @@ namespace StoryForge.Conductor.Workflows;
 internal static class WorkflowStepValidator
 {
     private static readonly Regex PlaceholderPattern = new(
-        "\\{\\{([A-Za-z_][A-Za-z0-9_-]*)\\}\\}",
+        "\\{\\{([A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*)\\}\\}",
         RegexOptions.CultureInvariant);
 
     public static void Validate(
@@ -413,7 +413,8 @@ internal static class WorkflowStepValidator
             foreach (Match match in PlaceholderPattern.Matches(template))
             {
                 var name = match.Groups[1].Value;
-                if (!names.Contains(name))
+                var root = name.Split('.')[0];
+                if (!names.Contains(root))
                 {
                     WorkflowValidatorSupport.Add(
                         diagnostics,

@@ -87,6 +87,129 @@ public static class WorkflowStepTypes
                 new("text-non-empty", "The reviewed text must not be empty.")
             ]),
         new(
+            "text.review",
+            "1.1.0",
+            "Review text or a document set against a rubric.",
+            "The runtime reviews one text or a whole document set with the configured rubric and returns a structured result.",
+            [
+                new("text", WorkflowDataKind.Text, false, "Text to review."),
+                new("documents", WorkflowDataKind.Object, false, "Optional document set to review as one product."),
+                new("criteria", WorkflowDataKind.Object, false, "Optional structured criteria."),
+                new("brief", WorkflowDataKind.Object, false, "Optional structured brief."),
+                new("context", WorkflowDataKind.Object, false, "Optional structured context.")
+            ],
+            [
+                new("result", WorkflowDataKind.Object, true, "Structured review result.")
+            ],
+            [
+                new("rubric", WorkflowFieldType.String, true, "Rubric passed to the runtime."),
+                new("system", WorkflowFieldType.String, false, "Optional system prompt."),
+                new("template", WorkflowFieldType.String, true, "User prompt template with {{name}} placeholders."),
+                new("format", WorkflowFieldType.String, true, "Expected response format: json or text."),
+                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+            ],
+            new("python", ["text-generation"]),
+            [
+                new("text-non-empty", "The reviewed text or document set must not be empty.")
+            ]),
+        new(
+            "text.validate",
+            "1.0.0",
+            "Check text against declared rules.",
+            "The runtime checks word counts and regular expressions on one text or every file in a document set, and fails the step with a report of each failure.",
+            [
+                new("text", WorkflowDataKind.Text, false, "Text to check."),
+                new("documents", WorkflowDataKind.Object, false, "Optional document set to check file by file.")
+            ],
+            [
+                new("report", WorkflowDataKind.Object, true, "Word counts and pass state.")
+            ],
+            [
+                new("minWords", WorkflowFieldType.Integer, false, "Minimum words per text or file."),
+                new("maxWords", WorkflowFieldType.Integer, false, "Maximum words per text or file."),
+                new("requiredPatterns", WorkflowFieldType.String, false, "Regular expressions that must match; one per line."),
+                new("forbiddenPatterns", WorkflowFieldType.String, false, "Regular expressions that must not match; one per line.")
+            ],
+            new("python", ["validation"]),
+            [
+                new("validate-input", "Provide text or a document set.")
+            ]),
+        new(
+            "template.render",
+            "1.0.0",
+            "Fill a text template without a model.",
+            "The runtime fills each {{name}} and {{name.path}} placeholder from the step configuration and inputs and returns the text.",
+            [
+                new("data", WorkflowDataKind.Object, false, "Optional structured values for placeholders."),
+                new("text", WorkflowDataKind.Text, false, "Optional text for placeholders.")
+            ],
+            [
+                new("text", WorkflowDataKind.Text, true, "Rendered text.")
+            ],
+            [
+                new("template", WorkflowFieldType.String, true, "Template with {{name}} or {{name.path}} placeholders.")
+            ],
+            new("python", ["templating"]),
+            [
+                new("template-non-empty", "The template must render to non-empty text.")
+            ]),
+        new(
+            "foreach.generate",
+            "1.0.0",
+            "Generate one text result per item.",
+            "The runtime renders the template once per item, calls the model for each item and returns one result per item in order.",
+            [
+                new("items", WorkflowDataKind.Object, true, "Array of items, or an object with an items array."),
+                new("context", WorkflowDataKind.Object, false, "Optional shared context for every item.")
+            ],
+            [
+                new("results", WorkflowDataKind.Object, true, "One {id, text} result per item, in order.")
+            ],
+            [
+                new("template", WorkflowFieldType.String, true, "Prompt template with {{item}}, {{index}} and optional {{context}} placeholders."),
+                new("system", WorkflowFieldType.String, false, "Optional system prompt."),
+                new("maxTokens", WorkflowFieldType.Integer, false, "Output token budget per item; default 8192.", DefaultMaxTokens, MinimumMaxTokens, MaximumMaxTokens)
+            ],
+            new("python", ["text-generation"]),
+            [
+                new("foreach-items", "items must be a non-empty array of objects.")
+            ]),
+        new(
+            "data.select",
+            "1.0.0",
+            "Pick fields from one object.",
+            "The runtime reads each dot path from the source object and returns a flat object keyed by the last path segment.",
+            [
+                new("source", WorkflowDataKind.Object, true, "Object to read.")
+            ],
+            [
+                new("result", WorkflowDataKind.Object, true, "Selected fields.")
+            ],
+            [
+                new("fields", WorkflowFieldType.String, true, "Comma-separated dot paths.")
+            ],
+            new("python", ["deterministic-transform"]),
+            [
+                new("select-fields", "Every field must resolve, and the last path segments must be unique.")
+            ]),
+        new(
+            "data.merge",
+            "1.0.0",
+            "Merge two objects into one.",
+            "The runtime deep-merges the overlay into the base object; arrays and scalars replace the base value.",
+            [
+                new("base", WorkflowDataKind.Object, true, "Object to merge into."),
+                new("overlay", WorkflowDataKind.Object, true, "Object whose values win.")
+            ],
+            [
+                new("result", WorkflowDataKind.Object, true, "Merged object.")
+            ],
+            [],
+            new("python", ["deterministic-transform"]),
+            [
+                new("merge-objects", "Both inputs must be JSON objects.")
+            ]),
+        new(
             "shots.plan",
             "1.0.0",
             "Turn an outline into a shot list.",

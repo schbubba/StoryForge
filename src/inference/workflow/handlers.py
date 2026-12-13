@@ -38,7 +38,9 @@ from ..contracts.requests import InferenceRequest
 from .artifacts import ArtifactError, WorkflowArtifactStore
 from .contracts import WorkflowStepRequest, WorkflowStepResult
 
-_PLACEHOLDER = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}")
+_PLACEHOLDER = re.compile(
+    r"\{\{([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*)\}\}"
+)
 _FENCE = re.compile(r"^```[A-Za-z0-9_-]*\s*|\s*```$")
 
 
@@ -120,9 +122,14 @@ def _render(template: str, request: WorkflowStepRequest) -> str:
         name = match.group(1)
         if name in request.configuration:
             return request.configuration[name]
-        if name not in request.inputs or request.inputs[name] is None:
+        root, _, rest = name.partition(".")
+        if root not in request.inputs or request.inputs[root] is None:
             return ""
-        value = request.inputs[name]
+        value = request.inputs[root]
+        if rest:
+            value = _path_get(value, rest)
+            if value is _MISSING:
+                raise ValueError(f"Placeholder '{{{{{name}}}}}' names no value.")
         if isinstance(value, str):
             return value
         return json.dumps(value, indent=2, ensure_ascii=False)
@@ -147,7 +154,11 @@ async def _text_step(
     system = request.configuration.get("system", "")
     if system.strip():
         messages.append(ChatMessage(role=MessageRole.SYSTEM, content=system))
-    messages.append(ChatMessage(role=MessageRole.USER, content=_render(template, request)))
+    try:
+        prompt = _render(template, request)
+    except ValueError as exc:
+        return _failed(str(exc))
+    messages.append(ChatMessage(role=MessageRole.USER, content=prompt))
     max_tokens, budget_error = _max_tokens(request)
     if budget_error is not None:
         return _failed(budget_error)
@@ -289,6 +300,192 @@ async def text_review(
     request: WorkflowStepRequest, context: StepContext
 ) -> WorkflowStepResult:
     return await _text_step(request, context)
+
+
+async def template_render(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Fill a template from the step values without a provider."""
+    template = request.configuration.get("template", "")
+    if not template.strip():
+        return _failed(f"Step '{request.step_id}' has no 'template' configuration.")
+    try:
+        text = _render(template, request).strip()
+    except ValueError as exc:
+        return _failed(str(exc))
+    if not text:
+        return _failed("The template renders to empty text.")
+    return _succeeded(request.output_name, text)
+
+
+def _optional_integer(request: WorkflowStepRequest, name: str) -> int | None:
+    raw = request.configuration.get(name)
+    if raw is None or not str(raw).strip():
+        return None
+    return int(str(raw))
+
+
+def _patterns(request: WorkflowStepRequest, name: str) -> list[re.Pattern[str]]:
+    raw = request.configuration.get(name, "")
+    return [re.compile(line.strip()) for line in raw.splitlines() if line.strip()]
+
+
+async def text_validate(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Check word counts and patterns on one text or every file in a set."""
+    targets: list[tuple[str, str]] = []
+    text = request.inputs.get("text")
+    if isinstance(text, str) and text.strip():
+        targets.append(("text", text))
+
+    documents = request.inputs.get("documents")
+    if documents is not None:
+        files = documents.get("files") if isinstance(documents, dict) else None
+        if not isinstance(files, list) or not files:
+            return _failed("The document set needs a non-empty 'files' array.")
+        for index, item in enumerate(files):
+            if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+                return _failed(f"Document file {index} has no text.")
+            targets.append((str(item.get("name") or f"file-{index + 1}"), item["text"]))
+
+    if not targets:
+        return _failed("Provide text or a document set to check.")
+
+    try:
+        min_words = _optional_integer(request, "minWords")
+        max_words = _optional_integer(request, "maxWords")
+        required = _patterns(request, "requiredPatterns")
+        forbidden = _patterns(request, "forbiddenPatterns")
+    except ValueError as exc:
+        return _failed(f"The validation rules are invalid: {exc}")
+    except re.error as exc:
+        return _failed(f"The validation pattern is invalid: {exc}")
+
+    if min_words is not None and min_words < 0:
+        return _failed("minWords must not be negative.")
+    if max_words is not None and max_words < 1:
+        return _failed("maxWords must be at least 1.")
+    if min_words is not None and max_words is not None and min_words > max_words:
+        return _failed("minWords must not be greater than maxWords.")
+
+    report: list[dict[str, Any]] = []
+    failures: list[str] = []
+    for name, value in targets:
+        words = len(value.split())
+        report.append({"name": name, "words": words})
+        if min_words is not None and words < min_words:
+            failures.append(f"{name}: {words} words, minimum {min_words}.")
+        if max_words is not None and words > max_words:
+            failures.append(f"{name}: {words} words, maximum {max_words}.")
+        for pattern in required:
+            if not pattern.search(value):
+                failures.append(f"{name}: missing required pattern '{pattern.pattern}'.")
+        for pattern in forbidden:
+            match = pattern.search(value)
+            if match:
+                failures.append(
+                    f"{name}: forbidden pattern '{pattern.pattern}' matched "
+                    f"'{match.group(0)}'."
+                )
+
+    if failures:
+        return _failed("Validation failed.", *failures)
+    return _succeeded(request.output_name, {"files": report, "passed": True})
+
+
+async def foreach_generate(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Run the text step once per item and return one result per item."""
+    items = request.inputs.get("items")
+    if isinstance(items, dict):
+        items = items.get("items")
+    if not isinstance(items, list) or not items:
+        return _failed("foreach.generate needs a non-empty items array.")
+
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            return _failed(f"Item {index} is not an object.")
+        item_id = str(item.get("id") or index)
+        inputs: dict[str, Any] = {"item": item, "index": index}
+        if request.inputs.get("context") is not None:
+            inputs["context"] = request.inputs["context"]
+        child = request.model_copy(
+            update={
+                "inputs": inputs,
+                "output_name": "text",
+                "request_id": None,
+                "configuration": {**request.configuration, "format": "text"},
+            }
+        )
+        result = await _text_step(child, context)
+        if result.status != "succeeded":
+            detail = result.diagnostics[0] if result.diagnostics else "unknown error"
+            return _failed(f"Item '{item_id}' failed: {detail}")
+        results.append({"id": item_id, "text": result.outputs.get("text", "")})
+
+    return _succeeded(request.output_name, results)
+
+
+_MISSING = object()
+
+
+def _path_get(value: Any, path: str) -> Any:
+    for key in path.split("."):
+        if isinstance(value, dict) and key in value:
+            value = value[key]
+        elif isinstance(value, list) and key.isdigit() and int(key) < len(value):
+            value = value[int(key)]
+        else:
+            return _MISSING
+    return value
+
+
+async def data_select(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Return selected fields keyed by the last path segment."""
+    source = request.inputs.get("source")
+    if not isinstance(source, dict):
+        return _failed("data.select needs a source object.")
+    paths = [item.strip() for item in request.configuration.get("fields", "").split(",")]
+    paths = [item for item in paths if item]
+    if not paths:
+        return _failed("data.select needs a 'fields' list.")
+
+    result: dict[str, Any] = {}
+    for path in paths:
+        value = _path_get(source, path)
+        if value is _MISSING:
+            return _failed(f"Field '{path}' is missing.")
+        key = path.split(".")[-1]
+        if key in result:
+            return _failed(f"Field name '{key}' is selected more than once.")
+        result[key] = value
+    return _succeeded(request.output_name, result)
+
+
+def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in overlay.items():
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+async def data_merge(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Deep-merge the overlay into the base object."""
+    base = request.inputs.get("base")
+    overlay = request.inputs.get("overlay")
+    if not isinstance(base, dict) or not isinstance(overlay, dict):
+        return _failed("data.merge needs base and overlay objects.")
+    return _succeeded(request.output_name, _deep_merge(base, overlay))
 
 
 # ---------------------------------------------------------------------------
@@ -1098,6 +1295,12 @@ HANDLERS = {
     "text.generate@1.0.0": text_generate,
     "plan.generate@1.0.0": plan_generate,
     "text.review@1.0.0": text_review,
+    "text.review@1.1.0": text_review,
+    "text.validate@1.0.0": text_validate,
+    "template.render@1.0.0": template_render,
+    "foreach.generate@1.0.0": foreach_generate,
+    "data.select@1.0.0": data_select,
+    "data.merge@1.0.0": data_merge,
     "shots.plan@1.0.0": shots_plan,
     "media.generate@1.0.0": media_generate,
     "timeline.build@1.0.0": timeline_build,

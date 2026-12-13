@@ -319,7 +319,13 @@ The built-in types are:
 |---|---|---|---|
 | `text.generate@1.0.0` | `request` object, optional `plan` object, `context` text and `structuredContext` object | `text` text | `instruction`, `template`, `format` |
 | `plan.generate@1.0.0` | `request` object, optional `context` object | `plan` object | `instruction`, `template`, `format` |
-| `text.review@1.0.0` | `text` text, optional `criteria` object, `brief` object and `context` object | `result` object | `rubric`, `template`, `format` |
+| `text.review@1.0.0` | `text` text, optional `criteria`, `brief` and `context` objects | `result` object | `rubric`, `template`, `format` |
+| `text.review@1.1.0` | optional `text` text or `documents` object, plus optional `criteria`, `brief` and `context` objects | `result` object | `rubric`, `template`, `format` |
+| `text.validate@1.0.0` | optional `text` text or `documents` object | `report` object | none |
+| `template.render@1.0.0` | optional `data` object and `text` text | `text` text | `template` |
+| `foreach.generate@1.0.0` | `items` object, optional `context` object | `results` object | `template` |
+| `data.select@1.0.0` | `source` object | `result` object | `fields` |
+| `data.merge@1.0.0` | `base` object, `overlay` object | `result` object | none |
 | `shots.plan@1.0.0` | `outline` object, optional `style` object | `shots` object | none |
 | `media.generate@1.0.0` | `items` object, optional `reference` binary | `assets` object | `modality` |
 | `timeline.build@1.0.0` | `shots` object, optional `stills`, `voice`, `music`, `effects` and `style` objects | `timeline` object | none |
@@ -344,6 +350,10 @@ calls the model, so it holds no domain prompt text.
 `template` uses `{{name}}` placeholders. A placeholder resolves from the step
 configuration first, so `{{instruction}}` and `{{rubric}}` work, and then from
 the step inputs by port name, so `{{request}}`, `{{plan}}` and `{{text}}` work.
+A dot path reads a field or an array index, so `{{data.title}}` and
+`{{plan.items.0}}` work. `text.validate` checks word counts and regular
+expressions on one text or every file in a document set. `foreach.generate`
+runs the same text step once per item and returns one result per item.
 A text input renders as its own text. An object or array input renders as
 indented JSON. The loader rejects a placeholder that names no configuration
 value and no input, so a typo cannot reach the model.

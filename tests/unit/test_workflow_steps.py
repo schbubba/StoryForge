@@ -128,6 +128,12 @@ def test_every_declared_step_type_has_a_handler():
         "text.generate@1.0.0",
         "plan.generate@1.0.0",
         "text.review@1.0.0",
+        "text.review@1.1.0",
+        "text.validate@1.0.0",
+        "template.render@1.0.0",
+        "foreach.generate@1.0.0",
+        "data.select@1.0.0",
+        "data.merge@1.0.0",
         "shots.plan@1.0.0",
         "media.generate@1.0.0",
         "timeline.build@1.0.0",
@@ -199,6 +205,135 @@ def test_text_parses_json_and_strips_a_fence(tmp_path):
     assert service.inference.requests[0].parameters.response_format.type.value == (
         "json_schema"
     )
+
+
+def test_text_validate_checks_each_file_and_pattern(tmp_path):
+    short = _run(
+        _service(tmp_path),
+        _request(
+            "text.validate",
+            configuration={"minWords": "2"},
+            inputs={
+                "documents": {
+                    "files": [
+                        {"name": "a.md", "text": "one two"},
+                        {"name": "b.md", "text": "one"},
+                    ]
+                }
+            },
+        ),
+    )
+    external = _run(
+        _service(tmp_path),
+        _request(
+            "text.validate",
+            configuration={"forbiddenPatterns": "@import"},
+            inputs={"text": "body { @import url(font); }"},
+        ),
+    )
+    passed = _run(
+        _service(tmp_path),
+        _request(
+            "text.validate",
+            configuration={"minWords": "2", "maxWords": "3"},
+            inputs={"text": "one two"},
+        ),
+    )
+
+    assert short.status == "failed"
+    assert "b.md: 1 words, minimum 2." in short.diagnostics
+    assert external.status == "failed"
+    assert "forbidden pattern" in external.diagnostics[1]
+    assert passed.status == "succeeded"
+    assert passed.outputs["result"]["passed"] is True
+    assert passed.outputs["result"]["files"] == [{"name": "text", "words": 2}]
+
+
+def test_review_accepts_a_document_set(tmp_path):
+    inference = FakeInference(_response('{"score": 4}'))
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "text.review",
+            configuration={"template": "Review:\n{{documents}}", "format": "json"},
+            inputs={"documents": {"files": [{"name": "a.md", "text": "A"}]}},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs["result"] == {"score": 4}
+    assert "a.md" in inference.requests[0].messages[-1].content
+
+
+def test_template_render_rejects_a_missing_path(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "template.render",
+            configuration={"template": "X {{data.nope}}"},
+            inputs={"data": {"title": "T"}},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "names no value" in result.diagnostics[0]
+
+
+def test_template_render_fills_nested_paths(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "template.render",
+            configuration={"template": "Title: {{data.title}} / {{data.items.0}}"},
+            inputs={"data": {"title": "Kit", "items": ["First"]}},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs["result"] == "Title: Kit / First"
+
+
+def test_foreach_generate_calls_the_model_once_per_item(tmp_path):
+    inference = FakeInference(_response("Item text."))
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "foreach.generate",
+            configuration={"template": "Write {{item.name}} at {{index}}"},
+            inputs={"items": [{"id": "one", "name": "A"}, {"id": "two", "name": "B"}]},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs["result"] == [
+        {"id": "one", "text": "Item text."},
+        {"id": "two", "text": "Item text."},
+    ]
+    assert len(inference.requests) == 2
+    assert "Write A at 0" in inference.requests[0].messages[-1].content
+
+
+def test_data_select_and_merge_shape_objects(tmp_path):
+    selected = _run(
+        _service(tmp_path),
+        _request(
+            "data.select",
+            configuration={"fields": "plan.title,score"},
+            inputs={"source": {"plan": {"title": "Kit"}, "score": 4}},
+        ),
+    )
+    merged = _run(
+        _service(tmp_path),
+        _request(
+            "data.merge",
+            inputs={"base": {"a": 1, "nested": {"x": 1}}, "overlay": {"nested": {"y": 2}}},
+        ),
+    )
+
+    assert selected.status == "succeeded"
+    assert selected.outputs["result"] == {"title": "Kit", "score": 4}
+    assert merged.status == "succeeded"
+    assert merged.outputs["result"] == {"a": 1, "nested": {"x": 1, "y": 2}}
 
 
 class FlakyInference:
