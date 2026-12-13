@@ -171,6 +171,7 @@ openapi.json            Checked-in inference wire contract
 ## Documentation
 
 - [StoryForge target architecture](docs/design/architecture.md)
+- [Weekly review cycle](docs/design/weekly-review-cycle.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)

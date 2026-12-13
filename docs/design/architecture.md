@@ -8,8 +8,11 @@ Commands shown as `storyforge host …` are target commands. The host today has
 `web`, `diagnostics` and the `workflow` group; it has no `host` group.
 
 Related research: [`project-model.md`](project-model.md) covers the project
-boundary, and [`protected-workflows.md`](protected-workflows.md) covers package
-trust and privileged step access.
+boundary, [`protected-workflows.md`](protected-workflows.md) covers package
+trust and privileged step access, [`resource-aware-scheduling.md`](resource-aware-scheduling.md)
+covers deferred work and resource limits, [`provider-specialization.md`](provider-specialization.md)
+covers domain metadata and evaluation, and [`vocabulary-frequency.md`](vocabulary-frequency.md)
+covers usage word counts.
 
 Checked against the merged implementation on 2026-12-12. Phases 0, 2 and 3 are
 done; phase 1 is in progress.

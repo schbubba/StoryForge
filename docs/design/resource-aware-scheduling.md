@@ -1,0 +1,328 @@
+# Resource-aware scheduling research
+
+Status: research and design only. This report does not implement a scheduler or
+change runtime behavior. It answers issue #286.
+
+## 1. Executive summary
+
+StoryForge executes one workflow run at a time. A step that fails ends the run as
+`failed`, and a failed run is terminal. The Python runtime retries a rate-limited
+text call twice inside the step handler, but the host never sees a typed
+"resource unavailable" signal from the workflow-step path. A run therefore cannot
+wait for a quota reset, and the operator cannot see why a call is worth retrying.
+
+The recommendation is one deferred run state, a durable wait record, and a host
+scheduler loop that reads due retries from the run store. The scheduler handles a
+generic resource constraint, not a named vendor. Alternative provider selection is
+a separate, explicit policy and is never silent. The work is additive.
+
+## 2. What exists today
+
+All statements in this section come from the files named.
+
+### 2.1 Run lifecycle
+
+`dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunRecords.cs:6-20`
+defines the run states and `IsTerminal`.
+
+| Status | Meaning | Terminal |
+|---|---|---|
+| `queued` | The run record exists and no step has started. | No |
+| `running` | A step is executing, or the run is between steps. | No |
+| `waiting_for_approval` | A `human.approval` step waits for a decision. | No |
+| `succeeded` | Every step finished. | Yes |
+| `failed` | A step or the plan failed. | Yes |
+| `cancelled` | The operator cancelled the run, or an approval was rejected. | Yes |
+
+`skipped` and `superseded` are step states. There is no `interrupted` state and no
+resource wait state. `architecture.md` §7.1 shows `interrupted`; the code does not.
+
+### 2.2 Durable store
+
+`WorkflowRunStore` (`WorkflowRunStore.cs:11`) is the only writer of run state. It
+creates five tables from `WorkflowRunStore.cs:47`: `runs`, `run_steps`,
+`run_events`, `approvals` and `run_artifacts`. `Transition` changes the run
+status and appends one `run_events` row in one transaction. Every event has a
+per-run sequence number, and `GetEvents` returns events after a sequence. A
+deferred state can use the same mechanism: one transition plus a typed event, no
+new writer.
+
+### 2.3 Execution order and concurrency
+
+`WorkflowRunService.ExecuteAsync` (`WorkflowRunService.cs:63`) takes a
+process-wide semaphore (`WorkflowRunService.cs:23`: `new SemaphoreSlim(1, 1)`).
+One run executes at a time per host process.
+
+- `workflow run` executes the run before it returns. The web host starts a run
+  from `POST /api/runs` and executes it in the background
+  (`WorkflowRunApi.cs:151`).
+- A second request waits on the semaphore in memory. The wait is not durable, and
+  a host restart loses it.
+- `ResumeAsync` (`WorkflowRunService.cs:199`) re-executes every `queued` or
+  `running` run, up to 500 rows, once at web startup (`WebCommand.cs:486`).
+
+There is no claim of the next run, no queue table and no ordering or fairness
+rule. The architecture document names `RunStore.ClaimNextStep`, but the store has
+no such method.
+
+### 2.4 Failure and retry today
+
+A failed step fails the run at once. `ExecuteCoreAsync` records the failed
+attempt, then `Fail` (`WorkflowRunService.cs:715`) moves the run to `failed`.
+`ExecuteCoreAsync` returns early for a terminal run (`WorkflowRunService.cs:214`),
+so a failed run is not executed again. The only retry is a new run.
+
+One text step handler retries (`src/inference/workflow/text_handlers.py:129-155`):
+
+- A retryable `InferenceError` is retried up to two times.
+- The delay is the error's `retry_after_seconds`, or 15 seconds when the error
+  has none, capped at 60 seconds.
+- An error whose delay is above 60 seconds is not retried.
+- After the last try, the handler returns a failed step response. The host sees
+  a diagnostic string, not a resource error.
+
+The transport client has no retry policy by design.
+`dotnet/src/InferencePlatform.Contracts/InferenceServiceOptions.cs:7-11` states
+that retrying, degrading or substituting an engine belongs to orchestration, not
+to the transport.
+
+### 2.5 Provider resource signals
+
+The Python runtime normalises provider failures into typed errors
+(`src/inference/contracts/exceptions.py`). The resource-relevant ones are:
+
+| Error | Code | HTTP status | Retryable | Retry delay |
+|---|---|---|---|---|
+| `ResourceExhaustedError` (`exceptions.py:235`) | `provider_resource_exhausted` | 503 | Yes | None by default |
+| `ProviderUnavailableError` (`exceptions.py:197`) | `provider_unavailable` | 503 | Yes | None |
+| `ProviderTimeoutError` (`exceptions.py:216`) | `provider_timeout` | 504 | Yes | None |
+| `AdmissionRejectedError` (`exceptions.py:260`) | `admission_rejected` | 429 | Yes | The admission setting |
+
+Provider clients map a 429 to `ResourceExhaustedError` without reading the
+upstream `Retry-After` header
+(`src/inference/providers/openai_compatible/client.py:359` and
+`src/inference/providers/anthropic/client.py:393`). The error therefore carries
+no reset time unless the caller supplies one. Admission rejection supplies a
+delay: `services/admission.py` sets `retry_after_seconds` from the admission
+configuration, and `src/inference/main.py:491-492` turns it into an HTTP
+`Retry-After` header.
+
+### 2.6 Where the signal is lost
+
+`WorkflowStepRuntimeClient.ExecuteAsync`
+(`dotnet/src/StoryForge.App/Workflows/WorkflowStepRuntimeClient.cs`) turns a
+non-success HTTP response into a failed `WorkflowStepResponse` with a short text
+diagnostic. The typed error code, the `retryable` flag and the `Retry-After`
+value do not reach the conductor.
+
+The direct inference client is different: `InferenceServiceException` exposes
+`Retryable` and `RetryAfter`
+(`dotnet/src/InferencePlatform.Contracts/InferenceServiceException.cs:50-60`).
+The workflow-step path does not use that client. So the host can see "step
+failed"; it cannot see "the provider is out of quota until 14:20 UTC". A
+scheduler cannot be built on the current signal.
+
+## 3. Gaps
+
+1. No durable queue: waiting work lives in an in-memory semaphore.
+2. No deferred state: a temporary constraint and a bad package both end `failed`.
+3. No resource identity: nothing records the constrained provider, model or engine.
+4. No reset time: the upstream `Retry-After` is dropped at two client boundaries.
+5. No host retry policy: the single retry covers text steps only.
+6. No visibility: a failed run does not separate "wait" from "fix the input".
+7. No safe substitute decision: provider and model are fixed on the run record.
+
+## 4. Proposed deferred execution
+
+This section is a proposal. Nothing here exists today unless a file is cited.
+
+### 4.1 Terms
+
+| Term | Meaning |
+|---|---|
+| **Resource kind** | A provider-neutral category: cloud quota, request rate, token rate, concurrency limit, local engine capacity, local memory, provider outage. |
+| **Resource key** | The concrete subject of a constraint: provider id, model id, engine id or host. |
+| **Constraint** | A resource key plus a kind, a reason, and an optional availability time. |
+| **Deferral** | A run state and a due time, recorded so the run can continue later. |
+| **Resume check** | A cheap probe before a retry. It proves the resource is likely available, or it moves the due time. |
+
+A constraint must not name a vendor in the scheduler. The provider adapter or the
+runtime maps a vendor response to a generic kind and key.
+
+### 4.2 New run state
+
+Add one run state, `waiting_for_resource`. Do not add one state per cause.
+
+```text
+queued -> running
+running -> waiting_for_resource -> running
+running -> waiting_for_approval -> running
+waiting_for_resource -> cancelled
+waiting_for_resource -> failed        (deadline passed, or the operator gives up)
+```
+
+Keep `IsTerminal` unchanged: only `succeeded`, `failed` and `cancelled` are
+terminal. A waiting run is not terminal, so cancel, list and event streaming keep
+their current behaviour. Use one state and one due time, not a second
+`scheduled` state: a second name would only duplicate the same wait.
+
+### 4.3 Durable record
+
+Add one table, for example `run_waits`, with these fields:
+
+| Field | Purpose |
+|---|---|
+| `run_id`, `step_id`, `attempt` | The step attempt that was deferred. |
+| `resource_kind` | Generic kind from §4.1. |
+| `resource_key` | Provider, model, engine or host id. |
+| `reason` | Stable code such as `quota_exhausted` or `rate_limited`. |
+| `available_at` | Expected availability in UTC, or null when unknown. |
+| `attempts` | Number of deferrals for this step. |
+| `created_at`, `updated_at` | History and ordering. |
+
+The alternative is to extend `runs` with a due time and a constraint JSON
+column. The table is better because one run can be deferred more than once and
+the history stays queryable. A deferral writes the run status change and the
+wait row in one transaction, plus a `run.deferred` event with the kind, key,
+reason and due time. That event is what the UI and CLI show.
+
+### 4.4 Scheduler loop
+
+The host owns one scheduler loop. It is not a second execution system. It asks
+the run store for due work and then calls the existing `ExecuteAsync`.
+
+1. Read runs in `waiting_for_resource` with `available_at` at or before now.
+2. For each one, run a resume check when the resource is local or cheap to probe.
+3. On success, set the run to `queued` and execute it through the existing gate.
+4. On failure, compute the next due time and update the wait row.
+
+The loop must respect the current one-run gate. Parallel execution is a separate
+change and is out of scope for this issue. On host start, the loop reads waiting
+runs as well as the existing `queued` and `running` runs. A wait that passed
+while the host was down is due at once. This extends `ResumeAsync`; it does not
+replace it.
+
+## 5. Retry and availability policy
+
+### 5.1 Delay rules
+
+1. If the provider gives a reset time (`Retry-After` or a reset header), use it.
+   Do not add jitter to a fixed reset.
+2. If the provider gives no time, use exponential backoff from a configured base
+   delay: 30 seconds, 2 minutes, 8 minutes, then a cap.
+3. Cap the wait per attempt, for example one hour, and cap the total deferral,
+   for example 24 hours. A run that passes either cap becomes `failed` with a
+   clear reason.
+4. Never retry a validation error, a policy refusal, an authentication error or
+   a cancelled step. Do not poll a provider before its due time.
+
+### 5.2 Quota shapes
+
+| Shape | Signal | Deferral |
+|---|---|---|
+| Fixed window (daily or monthly) | Reset time or a period in the error | Wait to the reset, then retry once. |
+| Replenishing rate limit | Retry delay or a rate header | Wait the delay, then retry with backoff. |
+| Concurrency limit | Local admission rejection | Wait for a slot, then retry with a short delay. |
+| Local memory or GPU | Local check before the call | Wait for capacity; never preload a model to force a fit. |
+| Provider outage | 503 or a health check | Back off; do not treat it as a quota. |
+
+A fixed window with no reset time is the hard case. Treat it as unknown, back off
+to the cap, and show the operator that the reset time is unknown. Do not guess a
+daily reset from the local clock.
+
+### 5.3 Attempts, cancellation and manual control
+
+A deferred step must not overwrite its earlier attempt. The store keeps one row
+per `(run_id, step_id, attempt)`, and a deferral is not a failed attempt: keep the
+attempt open and let the existing cancel and timeout paths close it.
+
+- Cancel works on a waiting run: it writes `cancelled` and clears the wait.
+- "Retry now" sets the due time to now and runs the resume check.
+- "Give up" moves a waiting run to `failed` with an operator note.
+- A reschedule never changes the step inputs; new inputs are a new run.
+
+## 6. Alternative provider selection
+
+Provider substitution is a production decision, not a retry. It is allowed only
+when all of these gates pass:
+
+1. **Capability:** the alternative advertises the same step capability and
+   version.
+2. **Model compatibility:** the alternative supports the model's input and output
+   contract, context size and response format.
+3. **Quality:** the alternative meets the quality tier the run asked for. A cheap
+   fallback that changes output quality is not equivalent.
+4. **Authorization:** the owner allowed substitution for this run or workflow. A
+   new provider or model is never selected silently.
+5. **Cost:** the alternative stays inside the configured budget.
+6. **Visibility:** the run records the original provider, the substitute and the
+   reason. The substitute is never reported as the original.
+
+If a gate fails, the run waits or fails. It does not guess. The run record
+already stores `provider` and `model`, so a substitution needs one additional
+record for the requested and the actual pair; the step attempt already stores the
+actual pair.
+
+## 7. Visibility and user control
+
+The operator sees a run through `GET /api/runs`, `GET /api/runs/{runId}`,
+`GET /api/runs/{runId}/events` (SSE) and `GET /api/runs/{runId}/artifacts`, and
+through the CLI commands `workflow runs`, `workflow artifacts`, `workflow cancel`
+and `workflow approve`.
+
+A waiting run should add `statusReason` and the `wait.*` fields (resource kind,
+key, available time, attempts, last check) to the run detail and list. SSE emits
+`run.deferred` and `run.resumed` per deferral. The UI shows what is constrained,
+since when, the next try, and the actions "retry now" and "cancel". A failed run
+must separate "the resource never came back" from "the request was invalid".
+
+## 8. API and configuration
+
+Existing routes stay as they are. The additions are proposals:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/runs/{runId}/retry` | Retry a waiting run now. |
+| `POST` | `/api/runs/{runId}/give-up` | End a waiting run as failed with a note. |
+| `GET` | `/api/runs/{runId}/waits` | The wait history of one run. |
+
+Do not add a general job-scheduling endpoint. The run endpoints already own the
+run lifecycle. Configuration, all with defaults and validation:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `scheduler.enabled` | `true` | Read due waits and resume them. |
+| `scheduler.pollSeconds` | `30` | How often to look for due work. |
+| `scheduler.baseDelaySeconds` | `30` | First backoff when no reset time is known. |
+| `scheduler.maxDelaySeconds` | `3600` | Cap for one deferral. |
+| `scheduler.maxWaitHours` | `24` | Cap for the total wait of one run. |
+| `scheduler.allowProviderSubstitution` | `false` | The default for new runs. |
+
+Provider-specific reset parsing belongs in the provider adapter or the runtime,
+not in the scheduler. The adapter returns a generic constraint; the scheduler
+reads only the generic fields.
+
+## 9. Phased plan
+
+| Phase | Work | Depends on | Proof |
+|---|---|---|---|
+| 1 | Carry the typed error across the workflow-step boundary: `code`, `retryable`, `retryAfter` and the resource key in the step response and the C# client. Read the upstream `Retry-After` header in both provider clients. | Nothing | Unit tests for both provider clients and the step client. No behaviour change in the runner. |
+| 2 | Add `waiting_for_resource`, the wait table, the `run.deferred` event and the run detail fields. No scheduler yet. | Phase 1 | Store tests for the new state and event. |
+| 3 | Add the scheduler loop with backoff, caps and the startup due check. Keep the one-run gate. | Phase 2 | A fake runtime that returns a resource error, then succeeds, proves defer and resume. A restart test proves the wait survives. |
+| 4 | Add manual retry and give-up endpoints, the CLI forms and the UI line. | Phase 3 | API tests; one UI test for the waiting state. |
+| 5 | Add the alternative provider policy and the requested-versus-actual record. | Phases 1-4 and a quality tier per workflow | A policy test that refuses a lower quality tier and allows an approved substitute. |
+| 6 | Optional: parallel execution and a real queue. | Phase 3 | Out of scope here. |
+
+Phase 1 is the cheapest and gives value alone: an operator sees "rate limited,
+retry after 40 s" instead of a generic failure.
+
+## Open questions
+
+1. What is the exact availability time for a fixed-window quota when the provider
+   sends no reset header?
+2. Should a deferral keep the step attempt open, or close it and open a new
+   attempt on resume?
+3. Who may approve a provider substitution: the owner per run, or a workflow
+   policy set at package level?
+4. Does the quality tier per workflow belong in this design or in the provider
+   specialization research (#301)?
