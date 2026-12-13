@@ -6,21 +6,29 @@ machine-to-machine Freebuff endpoint, so the last step is a GitHub
 rely on the hand-off.
 
 `.github/workflows/weekly-review.yml` runs `scripts/weekly_review.py`. The
-script opens the five tracking issues for one cycle and sends the hand-off.
+script opens the five tracking issues for one cycle, sends the hand-off, and
+reports the cycle's state.
 
 ## 1. Schedule
 
 | Item | Value |
 |---|---|
 | Workflow | `Weekly review cycle` |
-| Cron | `0 22 * * 4` (Thursday 22:00 UTC) |
+| Open run | `0 22 * * 4` (Thursday 22:00 UTC) |
+| Check run | `0 12 * * 5` (Friday 12:00 UTC) |
 | Timezone | UTC. GitHub schedules use UTC and ignore daylight saving. |
 | Goal | The reviews are ready for review on Friday morning. |
-| Manual run | `workflow_dispatch`, optional cycle id, from `main`. |
+| Manual run | `workflow_dispatch`, mode `open` or `check`, optional cycle id, from `main`. |
 
 A manual run from a branch reviews that branch's commit. Run it from `main` for
 a normal cycle. A scheduled run uses the tip of the default branch, which is the
 snapshot commit.
+
+The Friday check is the earliest automatic signal that this week has no cycle.
+It reads the issues and does not create them. If the open run failed before it
+created the five issues, the Friday run is red and says which tracks are
+missing. The check reads issues only: it cannot see whether the hand-off was
+sent, so a dispatch failure is red on Thursday and green on Friday.
 
 ## 2. Cycle id and snapshot
 
@@ -67,15 +75,40 @@ The script acts in this order:
 A retry for the same cycle reuses the existing issues. It never creates a
 duplicate, and it does not reopen a closed review.
 
-## 5. Failure visibility
+## 5. Failure visibility and completion
+
+Every run writes a status block to the log and the step summary:
+
+- the five tracks of the current cycle, each with its issue link and `open`,
+  `closed` or `missing` state;
+- the count of closed, open and missing tracks;
+- every earlier cycle that still has an open track;
+- every week with no tracking issues, from the earliest recorded cycle and at
+  most 52 weeks back.
+
+A cycle is complete when all five issues are closed. The check reports
+`complete`, or the counts. Completion is not stored anywhere else: the five
+issue states are the record.
+
+| Situation | Check result |
+|---|---|
+| Five issues, all closed | `Status: complete`, exit 0. |
+| Five issues, some open | Counts and a warning per open track; exit 0. |
+| A track is missing | `::error::` with the count; exit 1 in check mode. The open run reports a warning, because a blocked cycle is expected. |
+| An earlier cycle is open | A warning and a summary row; exit 0. |
+| A past week has no issues | A warning and a summary row; exit 0. |
 
 - A failed GitHub call exits non-zero and adds an `::error::` annotation.
-- A skipped run prints the open earlier cycle, writes it to the step summary and
-  exits 0. The open issues are the visible signal; the run is not a failure.
-- The step summary lists all five issue links, the snapshot and whether the
-  hand-off was sent.
+- A skipped open run prints the open earlier cycle, writes it to the step
+  summary and exits 0. The Friday check reports the same cycle with detail.
 - Each issue says to keep it open until the review is done or reported as
-  incomplete. A cycle is not complete while an issue is open.
+  incomplete.
+- A run that never starts cannot report itself. The Friday check is the first
+  signal. After the first recorded cycle, the next run reports the missed week
+  in the gap list.
+- A week before the earliest recorded cycle has no reference point. The gap list
+  starts at the earliest cycle, so it cannot say whether that earlier week should
+  have had a run. The Friday check covers a failed Thursday of the same week.
 
 The workflow has a 10-minute timeout and a `weekly-review` concurrency group
 with `cancel-in-progress: false`, so a second run waits instead of replacing the
@@ -108,9 +141,11 @@ stores no new secret.
 - Closing the tracking issues. The reviews close their own issue.
 - Checking that a review produced good findings. A human review of the cycle
   results remains the gate.
+- A run that never reaches GitHub Actions, such as a disabled workflow. The
+  Friday check covers a failed or skipped open run, not a disabled workflow.
 
 ## Open questions
 
 - Which Freebuff listener will subscribe to `storyforge-review-cycle`?
-- Should a missed cycle (no run for a week) raise an alert?
 - Should the cycle record its completion in one place instead of five issue states?
+- Should a missing track fail a pull request check as well as the weekly run?

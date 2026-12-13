@@ -1,20 +1,31 @@
 name: Weekly review cycle
 
-# Opens the five review tracking issues once a week. The cycle starts on
-# Thursday at 22:00 UTC, so the results are ready by Friday morning. See
-# docs/design/weekly-review-cycle.md for the schedule, the gates and the
-# hand-off.
+# Opens the five review tracking issues once a week and checks their state the
+# next day. The cycle starts on Thursday at 22:00 UTC, so the results are ready
+# by Friday morning. The Friday check reports the tracks that are still open
+# and any week with no tracking issues. See docs/design/weekly-review-cycle.md.
 #
 # A manual run must start from main: github.sha is the commit the reviews use.
 on:
   schedule:
+    # Thursday 22:00 UTC: open the cycle.
     - cron: "0 22 * * 4"
+    # Friday 12:00 UTC: check the cycle that should exist this week.
+    - cron: "0 12 * * 5"
   workflow_dispatch:
     inputs:
       cycle:
         description: "Cycle id to retry (YYYY-Www). Leave empty for the current ISO week."
         required: false
         type: string
+      mode:
+        description: "open creates the issues; check only reports their state."
+        required: false
+        default: open
+        type: choice
+        options:
+          - open
+          - check
 
 permissions:
   # A repository dispatch needs contents: write; the issues need issues: write.
@@ -27,8 +38,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  open-cycle:
-    name: Open review cycle
+  review-cycle:
+    name: Run review cycle
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -46,11 +57,26 @@ jobs:
           echo "::error::Run this workflow from main. github.sha would be a branch commit."
           exit 1
 
+      # The schedule has two crons and GitHub does not give the job a mode, so
+      # the event's cron selects it. A manual run uses the input.
+      - name: Choose open or check
+        id: mode
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 12 * * 5" ]; then
+            echo "mode=check" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=${{ inputs.mode || 'open' }}" >> "$GITHUB_OUTPUT"
+          fi
+
       # The script has no third-party dependency, so the pinned CI set is not
-      # installed here. It creates missing issues, reuses existing ones for the
-      # same cycle, blocks a new cycle while an earlier one is open, and sends
-      # the dispatch only after all five issues exist.
-      - name: Create the five tracking issues
+      # installed here. In open mode it creates missing issues, reuses existing
+      # ones for the same cycle, blocks a new cycle while an earlier one is
+      # open, and sends the dispatch only after all five issues exist. In check
+      # mode it writes the status and fails when this week's issues are missing.
+      # In check mode a missing issue fails the run, so a week with no cycle is
+      # a red run on Friday. The open run treats the same state as a warning,
+      # because a blocked cycle is expected.
+      - name: Open the cycle or check its status
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -58,4 +84,5 @@ jobs:
             --repository "${{ github.repository }}" \
             --api-url "${{ github.api_url }}" \
             --sha "${{ github.sha }}" \
-            --cycle "${{ inputs.cycle }}"
+            --cycle "${{ inputs.cycle }}" \
+            --mode "${{ steps.mode.outputs.mode }}"
