@@ -30,7 +30,8 @@ public sealed record WorkflowRunRecord(
     string InputsJson,
     string? Error,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? OutPath = null);
 
 /// <summary>One attempt at one step.</summary>
 public sealed record WorkflowRunStepRecord(

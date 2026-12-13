@@ -55,7 +55,8 @@ public sealed class WorkflowRunStore
                 inputs_json TEXT NOT NULL,
                 error TEXT NULL,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                out_path TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS run_steps (
                 run_id TEXT NOT NULL,
@@ -102,6 +103,47 @@ public sealed class WorkflowRunStore
             );
             """;
         command.ExecuteNonQuery();
+        AddOutPathColumn(connection);
+    }
+
+    /// <summary>Adds the output folder column to a store that predates it.</summary>
+    private static void AddOutPathColumn(SqliteConnection connection)
+    {
+        if (HasColumn(connection, "out_path"))
+        {
+            return;
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = "ALTER TABLE runs ADD COLUMN out_path TEXT NULL;";
+        try
+        {
+            alter.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            // A second process can add the column first; refuse only when it is still absent.
+            if (!HasColumn(connection, "out_path"))
+            {
+                throw;
+            }
+        }
+    }
+
+    private static bool HasColumn(SqliteConnection connection, string name)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA table_info(runs);";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Inserts a queued run and its first event.</summary>
@@ -143,6 +185,22 @@ public sealed class WorkflowRunStore
 
         InsertEvent(connection, transaction, runId, "run.queued", new { });
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// Remembers the folder that holds the run's output files and snapshot, so a
+    /// later command that resumes the run can rewrite them.
+    /// </summary>
+    public void SetOutPath(string runId, string? outPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE runs SET out_path = $path WHERE run_id = $id;";
+        command.Parameters.AddWithValue("$path", (object?)outPath ?? DBNull.Value);
+        command.Parameters.AddWithValue("$id", runId);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Reads one run, or null.</summary>
@@ -579,7 +637,8 @@ public sealed class WorkflowRunStore
         reader.GetString(7),
         reader.IsDBNull(8) ? null : reader.GetString(8),
         ParseTimestamp(reader.GetString(9)),
-        ParseTimestamp(reader.GetString(10)));
+        ParseTimestamp(reader.GetString(10)),
+        reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : null);
 
     private SqliteConnection Open()
     {

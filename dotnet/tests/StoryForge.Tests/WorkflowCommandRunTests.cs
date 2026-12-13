@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using StoryForge.App;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
@@ -100,6 +101,171 @@ public sealed class WorkflowCommandRunTests
             Assert.Equal(0, listExit);
             Assert.Contains("artifact=", listing.ToString(), StringComparison.Ordinal);
             Assert.Contains("source=step:", listing.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Approve_rewrites_the_run_snapshot_with_the_final_status()
+    {
+        var directory = TemporaryDirectory();
+        var workflows = Path.Combine(directory, "workflows");
+        WritePendingPackage(workflows);
+        var inputs = Path.Combine(directory, "inputs.json");
+        await File.WriteAllTextAsync(inputs, "{ \"brief\": { \"title\": \"The Quiet Part\" } }");
+        var output = Path.Combine(directory, "out");
+        var data = Path.Combine(directory, "data");
+        var runtime = new FakeStepRuntime();
+
+        try
+        {
+            var command = new WorkflowCommand(Service(directory, runtime));
+            using var runOutput = new StringWriter();
+            var runExit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Run,
+                    workflows,
+                    PackageId: "pending-approval",
+                    PackageVersion: "1.0.0",
+                    InputsPath: inputs,
+                    OutPath: output,
+                    DataDirectory: data),
+                runOutput,
+                new StringWriter());
+
+            Assert.Equal(0, runExit);
+            var runId = runOutput.ToString()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .First(line => line.StartsWith("run=", StringComparison.Ordinal))[4..]
+                .Trim();
+            var snapshotPath = Path.Combine(output, "run.json");
+            var paused = await File.ReadAllTextAsync(snapshotPath);
+            Assert.Contains("\"status\": \"waiting_for_approval\"", paused, StringComparison.Ordinal);
+
+            using var approveOutput = new StringWriter();
+            var approveExit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Approve,
+                    RunId: runId,
+                    StepId: "approval",
+                    Decision: "approved",
+                    DataDirectory: data),
+                approveOutput,
+                new StringWriter());
+
+            Assert.Equal(0, approveExit);
+            var finished = await File.ReadAllTextAsync(snapshotPath);
+            Assert.Contains("\"status\": \"succeeded\"", finished, StringComparison.Ordinal);
+            Assert.DoesNotContain("waiting_for_approval", finished, StringComparison.Ordinal);
+            Assert.Contains("\"stepId\": \"approval\"", finished, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Cancel_rewrites_the_run_snapshot_with_the_final_status()
+    {
+        var directory = TemporaryDirectory();
+        var workflows = Path.Combine(directory, "workflows");
+        WritePendingPackage(workflows);
+        var inputs = Path.Combine(directory, "inputs.json");
+        await File.WriteAllTextAsync(inputs, "{ \"brief\": { \"title\": \"The Quiet Part\" } }");
+        var output = Path.Combine(directory, "out");
+        var data = Path.Combine(directory, "data");
+
+        try
+        {
+            var command = new WorkflowCommand(Service(directory, new FakeStepRuntime()));
+            using var runOutput = new StringWriter();
+            var runExit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Run,
+                    workflows,
+                    PackageId: "pending-approval",
+                    PackageVersion: "1.0.0",
+                    InputsPath: inputs,
+                    OutPath: output,
+                    DataDirectory: data),
+                runOutput,
+                new StringWriter());
+
+            Assert.Equal(0, runExit);
+            var runId = runOutput.ToString()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .First(line => line.StartsWith("run=", StringComparison.Ordinal))[4..]
+                .Trim();
+
+            using var cancelOutput = new StringWriter();
+            var cancelExit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Cancel,
+                    RunId: runId,
+                    DataDirectory: data),
+                cancelOutput,
+                new StringWriter());
+
+            Assert.Equal(0, cancelExit);
+            var snapshot = await File.ReadAllTextAsync(Path.Combine(output, "run.json"));
+            Assert.Contains("\"status\": \"cancelled\"", snapshot, StringComparison.Ordinal);
+            Assert.DoesNotContain("waiting_for_approval", snapshot, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void Store_adds_the_output_column_to_an_older_database()
+    {
+        var directory = TemporaryDirectory();
+        var database = Path.Combine(directory, "data", "runs.db");
+        var outPath = Path.Combine(directory, "out");
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+            using (var connection = new SqliteConnection($"Data Source={database};"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE runs (
+                        run_id TEXT PRIMARY KEY,
+                        workflow_id TEXT NOT NULL,
+                        workflow_version TEXT NOT NULL,
+                        package_path TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        provider TEXT NULL,
+                        model TEXT NULL,
+                        inputs_json TEXT NOT NULL,
+                        error TEXT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    INSERT INTO runs VALUES (
+                        'run_old', 'demo', '1.0.0', 'workflows/demo', 'succeeded',
+                        NULL, NULL, '{}', NULL,
+                        '2026-01-01T00:00:00.0000000+00:00',
+                        '2026-01-01T00:00:00.0000000+00:00');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var store = new WorkflowRunStore(database);
+            var run = store.GetRun("run_old");
+            Assert.NotNull(run);
+            Assert.Equal(WorkflowRunStatuses.Succeeded, run.Status);
+            Assert.Null(run.OutPath);
+
+            store.SetOutPath("run_old", outPath);
+            Assert.Equal(outPath, store.GetRun("run_old")!.OutPath);
         }
         finally
         {
@@ -222,6 +388,119 @@ public sealed class WorkflowCommandRunTests
         {
             Delete(directory);
         }
+    }
+
+    private static void WritePendingPackage(string workflows)
+    {
+        var directory = Path.Combine(workflows, "pending-approval");
+        Directory.CreateDirectory(Path.Combine(directory, "models"));
+        File.WriteAllText(
+            Path.Combine(directory, "workflow.yaml"),
+            """
+            schema: storyforge.workflow/v2
+            id: pending-approval
+            name: Pending approval
+            version: 1.0.0
+            description: Generates text and waits for one approval.
+            runtime:
+              contract: storyforge.workflow-runtime/v1
+            requirements:
+              capabilities:
+                - text-generation@1.0.0
+                - approval@1.0.0
+            inputs:
+              - name: brief
+                model: models/brief.yaml
+                required: true
+                description: The brief.
+            models:
+              - path: models/brief.yaml
+              - path: models/text.yaml
+              - path: models/decision.yaml
+            steps:
+              - id: draft
+                uses: text.generate@1.0.0
+                description: Draft the text.
+                config:
+                  instruction: Write one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: approval
+                uses: human.approval@1.0.0
+                description: Approve the draft.
+                depends-on:
+                  - draft
+                config:
+                  prompt: Approve the draft?
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "brief.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: brief
+            name: Brief
+            version: 1.0.0
+            kind: object
+            description: A brief.
+            fields:
+              - name: title
+                type: string
+                required: true
+                description: The title.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "text.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: generated-text
+            name: Generated text
+            version: 1.0.0
+            kind: text
+            description: Generated text.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "decision.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: approval-decision
+            name: Approval decision
+            version: 1.0.0
+            kind: object
+            description: One decision.
+            fields:
+              - name: decision
+                type: string
+                required: true
+                description: approved or rejected.
+                constraints:
+                  pattern: "^(approved|rejected)$"
+              - name: actor
+                type: string
+                required: true
+                description: Who decided.
+              - name: note
+                type: string
+                required: false
+                description: Why.
+              - name: decidedAt
+                type: string
+                required: true
+                description: When.
+            """);
     }
 
     private static WorkflowRunService Service(string directory, IWorkflowStepRuntime runtime) =>
