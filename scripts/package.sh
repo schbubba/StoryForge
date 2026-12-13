@@ -118,11 +118,20 @@ rm -rf "$stage"
 mkdir -p "$stage/app" "$stage/ui" "$stage/workflows" "$stage/python" \
   "$repo_root/$output"
 
+# A runtime-specific publish needs RID packages the repository lock file does
+# not carry, and writing them back would break a plain locked build. Restore
+# against a temporary lock file instead: the checked-in locks stay untouched
+# and CI can still build the package with locked mode on.
+publish_lock_dir="$(mktemp -d)"
+trap 'rm -rf "$publish_lock_dir"' EXIT
+publish_lock="$publish_lock_dir/packages.lock.json"
 dotnet publish "$repo_root/dotnet/src/StoryForge.App" \
   --configuration Release \
   --runtime "$runtime" \
   --self-contained true \
-  --output "$stage/app"
+  --output "$stage/app" \
+  -p:NuGetLockFilePath="$publish_lock" \
+  -p:RestoreLockedMode=false
 
 cp -R "$repo_root/ui/dist/." "$stage/ui/"
 cp -R "$repo_root/workflows/." "$stage/workflows/"
