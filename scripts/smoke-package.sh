@@ -62,8 +62,11 @@ tmp="$(mktemp -d)"
 host_pid=""
 
 cleanup() {
-  if [ -n "$host_pid" ] && kill -0 "$host_pid" 2>/dev/null; then
-    kill "$host_pid" 2>/dev/null || true
+  if [ -n "$host_pid" ]; then
+    echo "smoke: stopping the host"
+    # SIGKILL, not SIGTERM: the test already has what it needs, and SIGTERM did
+    # not complete within 16 minutes on the Linux CI runner.
+    kill -9 "$host_pid" 2>/dev/null || true
     wait "$host_pid" 2>/dev/null || true
   fi
   rm -rf "$tmp"
@@ -119,7 +122,7 @@ host_pid=$!
 index="$tmp/index.html"
 loaded=0
 for _ in $(seq 1 60); do
-  if curl -fsS "http://127.0.0.1:$port/" -o "$index" 2>/dev/null; then
+  if curl -fsS --max-time 5 "http://127.0.0.1:$port/" -o "$index" 2>/dev/null; then
     loaded=1
     break
   fi
@@ -138,7 +141,7 @@ grep -q '<div id="root">' "$index" || fail "the served page is not the UI index.
 
 asset="$(grep -o 'src="/assets/[^"]*\.js"' "$index" | head -n 1 | sed 's/^src="//; s/"$//')"
 [ -n "$asset" ] || fail "the UI index has no script tag."
-curl -fsS "http://127.0.0.1:$port$asset" -o "$tmp/app.js" ||
+curl -fsS --max-time 30 "http://127.0.0.1:$port$asset" -o "$tmp/app.js" ||
   fail "the UI script '$asset' did not load."
 [ -s "$tmp/app.js" ] || fail "the UI script '$asset' is empty."
 kill -0 "$host_pid" 2>/dev/null || fail "the host exited during the UI check."
