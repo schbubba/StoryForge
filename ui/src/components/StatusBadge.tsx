@@ -9,6 +9,7 @@ const labels: Record<string, string> = {
   succeeded: 'Succeeded',
   failed: 'Failed',
   cancelled: 'Cancelled',
+  skipped: 'Skipped',
   approved: 'Approved',
   rejected: 'Rejected',
 };

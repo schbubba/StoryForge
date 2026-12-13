@@ -1102,6 +1102,11 @@
             "items": {
               "type": "string"
             }
+          },
+          "when": {
+            "type": "string",
+            "nullable": true,
+            "description": "One constrained condition on the step."
           }
         }
       },

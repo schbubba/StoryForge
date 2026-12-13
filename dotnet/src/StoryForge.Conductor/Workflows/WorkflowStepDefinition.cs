@@ -10,4 +10,28 @@ public sealed record WorkflowStepDefinition(
     IReadOnlyList<WorkflowStepInput> Inputs,
     IReadOnlyList<WorkflowStepOutput> Outputs,
     IReadOnlyList<string> DependsOn,
-    IReadOnlyDictionary<string, string> Metadata);
+    IReadOnlyDictionary<string, string> Metadata,
+    string? When)
+{
+    /// <summary>Every step this step reads, declared or through an input.</summary>
+    public IEnumerable<string> Dependencies()
+    {
+        var dependencies = new HashSet<string>(DependsOn, StringComparer.Ordinal);
+        foreach (var input in Inputs)
+        {
+            if (input.From is null
+                || input.From.StartsWith("inputs.", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var dot = input.From.IndexOf('.', StringComparison.Ordinal);
+            if (dot > 0)
+            {
+                dependencies.Add(input.From[..dot]);
+            }
+        }
+
+        return dependencies;
+    }
+}

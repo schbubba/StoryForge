@@ -329,6 +329,11 @@ button.danger {
   color: var(--accent);
 }
 
+.badge-skipped {
+  border-color: #8a8f98;
+  color: #6b7078;
+}
+
 .badge-failed,
 .badge-rejected,
 .badge-cancelled {

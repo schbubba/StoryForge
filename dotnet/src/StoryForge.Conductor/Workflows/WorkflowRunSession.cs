@@ -128,6 +128,14 @@ public sealed class WorkflowRunSession
             model);
     }
 
+    /// <summary>Reads a recorded output for a condition on a later step.</summary>
+    public bool TryGetOutput(string stepId, string outputName, out JsonNode? value)
+    {
+        value = null;
+        return _outputs.TryGetValue(stepId, out var outputs)
+            && outputs.TryGetValue(outputName, out value);
+    }
+
     /// <summary>Validates one step response and records its outputs for later steps.</summary>
     public IReadOnlyList<string> Accept(
         WorkflowStepDefinition step,
@@ -237,23 +245,7 @@ public sealed class WorkflowRunSession
         }
 
         state[step.Id] = 1;
-        var dependencies = step.DependsOn.ToList();
-        foreach (var input in step.Inputs)
-        {
-            if (input.From is null
-                || input.From.StartsWith("inputs.", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var dot = input.From.IndexOf('.', StringComparison.Ordinal);
-            if (dot > 0)
-            {
-                dependencies.Add(input.From[..dot]);
-            }
-        }
-
-        foreach (var dependency in dependencies.Distinct(StringComparer.Ordinal))
+        foreach (var dependency in step.Dependencies())
         {
             if (!byId.TryGetValue(dependency, out var source))
             {

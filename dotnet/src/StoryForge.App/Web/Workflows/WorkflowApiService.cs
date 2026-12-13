@@ -152,7 +152,8 @@ public sealed class WorkflowApiService
         step.Outputs.Select(output => new WorkflowStepOutputDto(
             output.Name,
             output.ModelPath)).ToArray(),
-        step.DependsOn);
+        step.DependsOn,
+        step.When);
 
     private static WorkflowPortDto Port(WorkflowPortDefinition port) => new(
         port.Name,

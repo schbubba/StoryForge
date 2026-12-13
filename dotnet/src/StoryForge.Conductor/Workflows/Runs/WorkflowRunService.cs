@@ -201,6 +201,7 @@ public sealed class WorkflowRunService
             return;
         }
 
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             foreach (var step in session.Steps)
@@ -216,6 +217,12 @@ public sealed class WorkflowRunService
             }
 
             var completed = _store.GetStep(runId, step.Id);
+            if (completed is not null && completed.Status == WorkflowRunStatuses.Skipped)
+            {
+                skipped.Add(step.Id);
+                continue;
+            }
+
             if (completed is not null && completed.Status == WorkflowRunStatuses.Succeeded)
             {
                 var restored = ReadOutputs(completed.OutputsJson);
@@ -232,6 +239,54 @@ public sealed class WorkflowRunService
                 }
 
                 continue;
+            }
+
+            var skippedDependency = step.Dependencies()
+                .FirstOrDefault(dependency => skipped.Contains(dependency));
+            if (skippedDependency is not null)
+            {
+                Skip(
+                    runId,
+                    step,
+                    $"Step '{skippedDependency}' was skipped, so this step was skipped.");
+                skipped.Add(step.Id);
+                continue;
+            }
+
+            if (step.When is not null)
+            {
+                if (!WorkflowWhenCondition.TryParse(step.When, out var condition, out var parseError))
+                {
+                    Fail(runId, [$"Step '{step.Id}' condition '{step.When}' {parseError}"]);
+                    return;
+                }
+
+                if (!session.TryGetOutput(
+                        condition!.SourceStep,
+                        condition.SourceOutput,
+                        out var sourceValue))
+                {
+                    Fail(
+                        runId,
+                        [$"Step '{step.Id}' condition reads missing output "
+                            + $"'{condition.SourceStep}.{condition.SourceOutput}'."]);
+                    return;
+                }
+
+                if (!condition.TryEvaluate(sourceValue, out var matches, out var conditionError))
+                {
+                    Fail(
+                        runId,
+                        [$"Step '{step.Id}' condition '{step.When}' cannot run: {conditionError}"]);
+                    return;
+                }
+
+                if (!matches)
+                {
+                    Skip(runId, step, $"Condition '{step.When}' was false.");
+                    skipped.Add(step.Id);
+                    continue;
+                }
             }
 
             if (step.TypeId == "human.approval" && step.TypeVersion == "1.0.0")
@@ -463,6 +518,11 @@ public sealed class WorkflowRunService
         foreach (var step in session.Steps.Where(step =>
                      step.TypeId == "human.approval" && step.TypeVersion == "1.0.0"))
         {
+            if (_store.GetStep(run.RunId, step.Id)?.Status == WorkflowRunStatuses.Skipped)
+            {
+                continue;
+            }
+
             if (_store.GetApproval(run.RunId, step.Id) is null)
             {
                 return step;
@@ -470,6 +530,12 @@ public sealed class WorkflowRunService
         }
 
         return null;
+    }
+
+    private void Skip(string runId, WorkflowStepDefinition step, string reason)
+    {
+        var attempt = _store.NextAttempt(runId, step.Id);
+        _store.SkipStep(runId, step.Id, attempt, reason);
     }
 
     private void Fail(string runId, IReadOnlyList<string> diagnostics, bool invalidInput = false)

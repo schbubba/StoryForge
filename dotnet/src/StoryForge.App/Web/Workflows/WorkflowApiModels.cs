@@ -66,7 +66,8 @@ public sealed record WorkflowStepDto(
     IReadOnlyDictionary<string, string> Configuration,
     IReadOnlyList<WorkflowStepInputDto> Inputs,
     IReadOnlyList<WorkflowStepOutputDto> Outputs,
-    IReadOnlyList<string> DependsOn);
+    IReadOnlyList<string> DependsOn,
+    string? When);
 
 /// <summary>One input of a configured step.</summary>
 public sealed record WorkflowStepInputDto(
