@@ -1,0 +1,61 @@
+name: Weekly review cycle
+
+# Opens the five review tracking issues once a week. The cycle starts on
+# Thursday at 22:00 UTC, so the results are ready by Friday morning. See
+# docs/design/weekly-review-cycle.md for the schedule, the gates and the
+# hand-off.
+#
+# A manual run must start from main: github.sha is the commit the reviews use.
+on:
+  schedule:
+    - cron: "0 22 * * 4"
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "Cycle id to retry (YYYY-Www). Leave empty for the current ISO week."
+        required: false
+        type: string
+
+permissions:
+  # A repository dispatch needs contents: write; the issues need issues: write.
+  contents: write
+  issues: write
+
+# One cycle at a time. A queued run waits; it does not cancel the active one.
+concurrency:
+  group: weekly-review
+  cancel-in-progress: false
+
+jobs:
+  open-cycle:
+    name: Open review cycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      # A manual run from a branch would record that branch as the snapshot and
+      # then create issues that name it. Only main is a valid snapshot source.
+      - name: Refuse a manual run from a branch
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main. github.sha would be a branch commit."
+          exit 1
+
+      # The script has no third-party dependency, so the pinned CI set is not
+      # installed here. It creates missing issues, reuses existing ones for the
+      # same cycle, blocks a new cycle while an earlier one is open, and sends
+      # the dispatch only after all five issues exist.
+      - name: Create the five tracking issues
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/weekly_review.py \
+            --repository "${{ github.repository }}" \
+            --api-url "${{ github.api_url }}" \
+            --sha "${{ github.sha }}" \
+            --cycle "${{ inputs.cycle }}"
