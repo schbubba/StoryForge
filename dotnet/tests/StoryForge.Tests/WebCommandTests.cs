@@ -32,18 +32,24 @@ public sealed class WebCommandTests : IDisposable
         request.Headers.Host = "attacker.example";
 
         var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Contains(
-            "Host",
-            await response.Content.ReadAsStringAsync(),
-            StringComparison.Ordinal);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Forbidden,
+            $"Foreign Host was not rejected. Host={request.Headers.Host}; "
+            + $"server={server.BaseAddress}; mode={server.Mode}; "
+            + $"status={(int)response.StatusCode}; body={body}");
+        Assert.Contains("Host", body, StringComparison.Ordinal);
 
         using var ipv6 = new HttpRequestMessage(HttpMethod.Get, "/api/workflows");
         ipv6.Headers.Host = $"[::1]:{server.BaseAddress.Port}";
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await client.SendAsync(ipv6)).StatusCode);
+        var ipv6Response = await client.SendAsync(ipv6);
+        var ipv6Body = await ipv6Response.Content.ReadAsStringAsync();
+        Assert.True(
+            ipv6Response.StatusCode == HttpStatusCode.OK,
+            $"Loopback IPv6 Host was rejected. Host={ipv6.Headers.Host}; "
+            + $"server={server.BaseAddress}; mode={server.Mode}; "
+            + $"status={(int)ipv6Response.StatusCode}; body={ipv6Body}");
     }
 
     [Fact]
