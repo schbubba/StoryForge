@@ -23,6 +23,7 @@ internal sealed class WorkflowPackageValidator
         ValidateInputs(package, modelsByPath, diagnostics);
         var stepsById = ValidateSteps(package, modelsByPath, diagnostics);
         ValidateDependencies(package.Steps, stepsById, diagnostics);
+        ValidateBundleApproval(stepsById, diagnostics);
         ValidateRuntimeRequirements(package, capabilities, diagnostics);
     }
 
@@ -261,6 +262,131 @@ internal sealed class WorkflowPackageValidator
         }
 
         return stepsById;
+    }
+
+    private static void ValidateBundleApproval(
+        IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        foreach (var bundle in stepsById.Values.Where(step =>
+            step.TypeId == "bundle.package" && step.TypeVersion == "1.0.0"))
+        {
+            var approvals = Dependencies(bundle, stepsById)
+                .Select(id => stepsById[id])
+                .Where(step => step.TypeId == "human.approval"
+                    && step.TypeVersion == "1.0.0")
+                .ToArray();
+            if (approvals.Length == 0)
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepInvalid,
+                    $"Step '{bundle.Id}' packages files but does not depend on a "
+                    + "human.approval step.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            var bundled = bundle.Inputs
+                .Where(input => input.From is not null)
+                .Select(input => input.From!)
+                .ToHashSet(StringComparer.Ordinal);
+            var named = approvals
+                .SelectMany(approval => approval.Inputs)
+                .Where(input => input.From is not null)
+                .Select(input => input.From!)
+                .ToHashSet(StringComparer.Ordinal);
+            if (!bundled.IsSubsetOf(named))
+            {
+                var missing = bundled
+                    .Except(named)
+                    .OrderBy(value => value, StringComparer.Ordinal)
+                    .ToArray();
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepInvalid,
+                    $"Step '{bundle.Id}' packages {string.Join(", ", missing)}, but no "
+                    + "approval it depends on names them.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            foreach (var approval in approvals)
+            {
+                if (!approval.Configuration.TryGetValue("reviseStep", out var reviseStep)
+                    || string.IsNullOrWhiteSpace(reviseStep))
+                {
+                    continue;
+                }
+
+                var reset = ResetClosure(reviseStep.Trim(), stepsById);
+                var stale = approval.Inputs
+                    .Where(input => input.From is not null && bundled.Contains(input.From))
+                    .Select(input => SourceStep(input.From!))
+                    .Where(source => source is not null && !reset.Contains(source))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(source => source, StringComparer.Ordinal)
+                    .ToArray();
+                if (stale.Length > 0)
+                {
+                    WorkflowValidatorSupport.Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepInvalid,
+                        $"Step '{approval.Id}' names {string.Join(", ", stale)}, but its "
+                        + "reviseStep does not re-run them.",
+                        WorkflowPackageConstants.ManifestFileName);
+                }
+            }
+        }
+    }
+
+    private static string? SourceStep(string from) =>
+        from.StartsWith("inputs.", StringComparison.Ordinal)
+            ? null
+            : from.Split('.')[0];
+
+    private static HashSet<string> ResetClosure(
+        string reviseStep,
+        IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById)
+    {
+        var reset = new HashSet<string>(StringComparer.Ordinal) { reviseStep };
+        var queue = new Queue<string>([reviseStep]);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var step in stepsById.Values)
+            {
+                if (step.DependsOn.Contains(current, StringComparer.Ordinal)
+                    && reset.Add(step.Id))
+                {
+                    queue.Enqueue(step.Id);
+                }
+            }
+        }
+
+        return reset;
+    }
+
+    private static IEnumerable<string> Dependencies(
+        WorkflowStepDefinition step,
+        IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<string>(step.DependsOn);
+        while (queue.Count > 0)
+        {
+            var id = queue.Dequeue();
+            if (!seen.Add(id) || !stepsById.TryGetValue(id, out var dependency))
+            {
+                continue;
+            }
+
+            yield return id;
+            foreach (var next in dependency.DependsOn)
+            {
+                queue.Enqueue(next);
+            }
+        }
     }
 
     private void ValidateRuntimeRequirements(

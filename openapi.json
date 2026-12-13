@@ -2366,6 +2366,18 @@
             "title": "Admission Wait Seconds",
             "type": "number"
           },
+          "artifact_max_bytes": {
+            "default": 67108864,
+            "minimum": 1.0,
+            "title": "Artifact Max Bytes",
+            "type": "integer"
+          },
+          "artifact_store_max_bytes": {
+            "default": 1073741824,
+            "minimum": 1.0,
+            "title": "Artifact Store Max Bytes",
+            "type": "integer"
+          },
           "auto_load_models": {
             "default": false,
             "title": "Auto Load Models",

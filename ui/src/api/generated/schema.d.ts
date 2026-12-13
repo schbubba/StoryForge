@@ -651,6 +651,8 @@ export interface components {
             steps: components["schemas"]["WorkflowRunStep"][];
             approvals: components["schemas"]["WorkflowApproval"][];
             pendingStepId?: string | null;
+            pendingPrompt?: string | null;
+            pendingInputs?: string[] | null;
         };
         WorkflowRunEvent: {
             sequence: number;

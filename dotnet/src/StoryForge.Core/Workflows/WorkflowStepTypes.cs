@@ -275,7 +275,7 @@ public static class WorkflowStepTypes
             "media.generate",
             "1.0.0",
             "Generate one or more media assets for a list of items.",
-            "The runtime calls a media engine once per item and stores each result as an artifact. One step covers image, speech, music, effect and video.",
+            "The runtime calls a media engine once per item and stores each result as an artifact. One step covers image, speech, music, effect and video. Artifact writes are capped; a cap failure names the limit.",
             [
                 new("items", WorkflowDataKind.Object, true, "Items to generate, each with an id and a prompt."),
                 new("reference", WorkflowDataKind.Binary, false, "Optional stored artifact the engine may read.")
@@ -333,7 +333,7 @@ public static class WorkflowStepTypes
             "timeline.render",
             "1.0.0",
             "Render a timeline to one video file.",
-            "The runtime runs ffmpeg over the timeline artifacts and stores one MP4.",
+            "The runtime runs ffmpeg over the timeline artifacts and stores one MP4. Artifact writes are capped; a cap failure names the limit.",
             [
                 new("timeline", WorkflowDataKind.Object, true, "Timeline with artifact references.")
             ],
@@ -354,7 +354,7 @@ public static class WorkflowStepTypes
             "export.package",
             "1.0.0",
             "Package a rendered episode and its manifest.",
-            "The runtime copies the rendered MP4 into the artifact store and writes one JSON manifest with the hashes and source ids.",
+            "The runtime copies the rendered MP4 into the artifact store and writes one JSON manifest with the hashes and source ids. Artifact writes are capped; a cap failure names the limit.",
             [
                 new("video", WorkflowDataKind.Binary, true, "Rendered video artifact.")
             ],
@@ -374,7 +374,7 @@ public static class WorkflowStepTypes
             "bundle.package",
             "1.0.0",
             "Bundle named documents into one downloadable archive.",
-            "The runtime writes every named text file, an optional README and an optional cover into one zip archive with a JSON manifest of names, hashes and byte lengths. The manifest fileCount counts the content files and excludes manifest.json.",
+            "The runtime writes every named text file, an optional README and an optional cover into one zip archive with a JSON manifest of names, hashes and byte lengths. The manifest fileCount counts the content files and excludes manifest.json. Artifact writes are capped; a cap failure names the limit.",
             [
                 new("documents", WorkflowDataKind.Object, true, "Document set with a files array of name, mediaType and text."),
                 new("readme", WorkflowDataKind.Text, false, "Optional README text for the archive root."),
@@ -396,9 +396,11 @@ public static class WorkflowStepTypes
             "human.approval",
             "1.0.0",
             "Pause a run for a person to approve, reject or request changes.",
-            "The host records the pause, the decision and the resume. The runtime handler exists for contract completeness; an approval releases the run, a rejection ends it as cancelled with approval.rejected, and a change request runs the configured reviseStep and its dependents again before it pauses again.",
+            "The host records the pause, the decision and the resume. The runtime handler exists for contract completeness; an approval releases the run, a rejection ends it as cancelled with approval.rejected, and a change request runs the configured reviseStep and its dependents again before it pauses again. Optional cover and readme inputs let one approval cover every file a later bundle packages.",
             [
-                new("subject", WorkflowDataKind.Object, true, "What the person is asked to approve.")
+                new("subject", WorkflowDataKind.Object, true, "What the person is asked to approve."),
+                new("cover", WorkflowDataKind.Text, false, "Optional cover the approval also covers."),
+                new("readme", WorkflowDataKind.Text, false, "Optional README the approval also covers.")
             ],
             [
                 new("decision", WorkflowDataKind.Object, true, "The recorded decision.")

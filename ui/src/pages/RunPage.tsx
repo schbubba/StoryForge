@@ -150,6 +150,10 @@ export function RunPage() {
           <p>
             Step <strong>{run.pendingStepId}</strong> is waiting for a decision.
           </p>
+          {run.pendingPrompt && <p>{run.pendingPrompt}</p>}
+          {run.pendingInputs && run.pendingInputs.length > 0 && (
+            <p className="muted">Covers: {run.pendingInputs.join(', ')}.</p>
+          )}
           <label className="field">
             <span>Note (optional)</span>
             <textarea

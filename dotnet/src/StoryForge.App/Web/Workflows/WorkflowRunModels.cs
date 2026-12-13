@@ -54,7 +54,9 @@ public sealed record WorkflowRunDetailDto(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<WorkflowRunStepDto> Steps,
     IReadOnlyList<WorkflowApprovalDto> Approvals,
-    string? PendingStepId);
+    string? PendingStepId,
+    string? PendingPrompt = null,
+    IReadOnlyList<string>? PendingInputs = null);
 
 /// <summary>One content-addressed step result.</summary>
 public sealed record WorkflowRunArtifactDto(

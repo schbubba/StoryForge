@@ -32,7 +32,7 @@ one downloadable zip archive.
 | `cover` | `text.generate` | Self-contained 1200x1600 SVG cover. |
 | `sanitize` | `svg.sanitize` | Removes external SVG references and maps web fonts to generic families. |
 | `readme` | `text.generate` | Buyer-facing README. |
-| `approval` | `human.approval` | Pauses the run for a person to approve the revised documents. A change request runs `revise` again. |
+| `approval` | `human.approval` | Pauses the run for a person to approve the revised documents, sanitized cover and README. A change request runs `revise` again, then `cover`, `sanitize`, `readme` and the approval. |
 | `bundle` | `bundle.package` | Zips the documents, sanitized cover, README and manifest. |
 
 The review uses `plan.generate` because `text.review` accepts one text input;
@@ -68,8 +68,15 @@ documents, or split the step. A provider with a low token-per-minute limit can
 reject the draft request because the prompt and the output budget count
 together. Lower `maxTokens` or use a provider with a larger limit.
 
-The run pauses at `approval`. The approval covers the revised documents. Run
-the approve command. It records the decision and resumes the remaining steps. The final `bundle` output is a zip artifact
+The run pauses at `approval`. The approval covers the revised documents, the
+sanitized cover and the README. It receives the same three values that `bundle`
+packages: `collect.result`, `sanitize.svg` and `readme.text`. The run page and
+the CLI show the approval prompt and these input names. The bundle cannot
+include a file the approval did not name. A change request runs `revise` again;
+`cover` depends on `revise`, and `readme` depends on `collect`, which depends on
+`revise`, so both run again with `sanitize` before the run pauses at the
+approval again. Run the approve command. It records the
+decision and resumes the remaining steps. The final `bundle` output is a zip artifact
 reference; read `path` from the output and open it under the runtime artifact
 root (`<artifact root>/<path>`). The `manifest` output lists every bundled file
 and its hash. Its `fileCount` counts the bundled content files only. It does not

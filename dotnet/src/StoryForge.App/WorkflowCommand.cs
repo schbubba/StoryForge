@@ -494,6 +494,25 @@ public sealed class WorkflowCommand
             await output.WriteLineAsync(
                     $"run={run.RunId} status={run.Status} step={pendingStep}")
                 .ConfigureAwait(false);
+            var loaded = _loader.Load(run.PackagePath);
+            var pending = loaded.Package?.Steps.FirstOrDefault(step =>
+                string.Equals(step.Id, pendingStep, StringComparison.Ordinal));
+            if (pending?.Configuration.TryGetValue("prompt", out var prompt) == true
+                && !string.IsNullOrWhiteSpace(prompt))
+            {
+                await output.WriteLineAsync(prompt).ConfigureAwait(false);
+            }
+
+            if (pending is not null)
+            {
+                var inputs = pending.Inputs.Select(input => input.Name).ToArray();
+                if (inputs.Length > 0)
+                {
+                    await output.WriteLineAsync($"Covers: {string.Join(", ", inputs)}.")
+                        .ConfigureAwait(false);
+                }
+            }
+
             await output.WriteLineAsync(
                     $"Approve with: workflow approve {run.RunId} {pendingStep} "
                     + $"--decision approved --data {arguments.DataDirectory}")

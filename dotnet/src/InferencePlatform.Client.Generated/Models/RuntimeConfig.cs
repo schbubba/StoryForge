@@ -19,6 +19,10 @@ namespace InferencePlatform.Generated.Models
         public double? AdmissionRetryAfterSeconds { get; set; }
         /// <summary>The admission_wait_seconds property</summary>
         public double? AdmissionWaitSeconds { get; set; }
+        /// <summary>The artifact_max_bytes property</summary>
+        public int? ArtifactMaxBytes { get; set; }
+        /// <summary>The artifact_store_max_bytes property</summary>
+        public int? ArtifactStoreMaxBytes { get; set; }
         /// <summary>The auto_load_models property</summary>
         public bool? AutoLoadModels { get; set; }
         /// <summary>Colibri&apos;s settings group: the shared HTTP adapter tuned for a local engine.</summary>
@@ -93,6 +97,8 @@ namespace InferencePlatform.Generated.Models
             AdmissionQueueDepth = 2;
             AdmissionRetryAfterSeconds = 5.0;
             AdmissionWaitSeconds = 5.0;
+            ArtifactMaxBytes = 67108864;
+            ArtifactStoreMaxBytes = 1073741824;
             AutoLoadModels = false;
             ExposeMetrics = true;
             MaxRequestBytes = 1048576;
@@ -121,6 +127,8 @@ namespace InferencePlatform.Generated.Models
                 { "admission_queue_depth", n => { AdmissionQueueDepth = n.GetIntValue(); } },
                 { "admission_retry_after_seconds", n => { AdmissionRetryAfterSeconds = n.GetDoubleValue(); } },
                 { "admission_wait_seconds", n => { AdmissionWaitSeconds = n.GetDoubleValue(); } },
+                { "artifact_max_bytes", n => { ArtifactMaxBytes = n.GetIntValue(); } },
+                { "artifact_store_max_bytes", n => { ArtifactStoreMaxBytes = n.GetIntValue(); } },
                 { "auto_load_models", n => { AutoLoadModels = n.GetBoolValue(); } },
                 { "colibri", n => { Colibri = n.GetObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>(global::InferencePlatform.Generated.Models.ColibriSettings.CreateFromDiscriminatorValue); } },
                 { "cors_allowed_origins", n => { CorsAllowedOrigins = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
@@ -145,6 +153,8 @@ namespace InferencePlatform.Generated.Models
             writer.WriteIntValue("admission_queue_depth", AdmissionQueueDepth);
             writer.WriteDoubleValue("admission_retry_after_seconds", AdmissionRetryAfterSeconds);
             writer.WriteDoubleValue("admission_wait_seconds", AdmissionWaitSeconds);
+            writer.WriteIntValue("artifact_max_bytes", ArtifactMaxBytes);
+            writer.WriteIntValue("artifact_store_max_bytes", ArtifactStoreMaxBytes);
             writer.WriteBoolValue("auto_load_models", AutoLoadModels);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>("colibri", Colibri);
             writer.WriteCollectionOfPrimitiveValues<string>("cors_allowed_origins", CorsAllowedOrigins);

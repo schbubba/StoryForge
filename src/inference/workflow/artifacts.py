@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -53,9 +54,18 @@ class ArtifactReference(BaseModel):
 class WorkflowArtifactStore:
     """A content-addressed directory of artifacts and their manifests."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        max_bytes: int | None = None,
+        max_total_bytes: int | None = None,
+    ) -> None:
         self.root = Path(root).expanduser()
+        self.max_bytes = max_bytes
+        self.max_total_bytes = max_total_bytes
         self._ready = False
+        self._lock = threading.Lock()
 
     def _ensure(self) -> None:
         if not self._ready:
@@ -72,46 +82,67 @@ class WorkflowArtifactStore:
         """Write one file and return its reference, reusing equal content."""
         if not data:
             raise ArtifactError("An artifact must contain at least one byte")
+        if self.max_bytes is not None and len(data) > self.max_bytes:
+            raise ArtifactError(
+                f"An artifact is {len(data)} bytes; the limit is {self.max_bytes} bytes"
+            )
         media_type = media_type.strip().lower()
         if not media_type or "/" not in media_type:
             raise ArtifactError(f"Unsupported media type '{media_type}'")
         self._ensure()
 
-        sha256 = hashlib.sha256(data).hexdigest()
-        identifier = artifact_id or sha256
-        if artifact_id is not None and not _ID_PATTERN.fullmatch(artifact_id):
-            raise ArtifactError("An artifact id must be a 64-character hex hash")
+        with self._lock:
+            sha256 = hashlib.sha256(data).hexdigest()
+            identifier = artifact_id or sha256
+            if artifact_id is not None and not _ID_PATTERN.fullmatch(artifact_id):
+                raise ArtifactError("An artifact id must be a 64-character hex hash")
 
-        extension = _EXTENSIONS.get(media_type, ".bin")
-        file_name = f"{sha256}{extension}"
-        # A JSON file would share its content path with its own artifact
-        # manifest (both "<hash>.json"), so keep the content beside it.
-        if file_name == f"{identifier}.json":
-            file_name = f"{sha256}.data{extension}"
-        target = self.root / file_name
-        if not target.exists():
-            temporary = target.with_suffix(target.suffix + ".tmp")
-            temporary.write_bytes(data)
-            os.replace(temporary, target)
+            extension = _EXTENSIONS.get(media_type, ".bin")
+            file_name = f"{sha256}{extension}"
+            # A JSON file would share its content path with its own artifact
+            # manifest (both "<hash>.json"), so keep the content beside it.
+            if file_name == f"{identifier}.json":
+                file_name = f"{sha256}.data{extension}"
+            target = self.root / file_name
+            manifest = {
+                "artifactId": identifier,
+                "sha256": sha256,
+                "mediaType": media_type,
+                "byteLength": len(data),
+                "fileName": file_name,
+                "createdAt": datetime.now(UTC).isoformat(),
+            }
+            manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
+            manifest_path = self.root / f"{identifier}.json"
+            if self.max_total_bytes is not None:
+                used = sum(
+                    path.stat().st_size
+                    for path in self.root.iterdir()
+                    if path.is_file() and not path.name.endswith(".tmp")
+                )
+                projected = used + (0 if target.exists() else len(data))
+                if manifest_path.exists():
+                    projected -= manifest_path.stat().st_size
+                projected += len(manifest_bytes)
+                if projected > self.max_total_bytes:
+                    raise ArtifactError(
+                        "The artifact store would use "
+                        f"{projected} bytes; the limit is "
+                        f"{self.max_total_bytes} bytes"
+                    )
 
-        manifest = {
-            "artifactId": identifier,
-            "sha256": sha256,
-            "mediaType": media_type,
-            "byteLength": len(data),
-            "fileName": file_name,
-            "createdAt": datetime.now(UTC).isoformat(),
-        }
-        (self.root / f"{identifier}.json").write_text(
-            json.dumps(manifest, indent=2), encoding="utf-8"
-        )
-        return ArtifactReference(
-            artifact_id=identifier,
-            sha256=sha256,
-            media_type=media_type,
-            path=file_name,
-            byte_length=len(data),
-        )
+            if not target.exists():
+                temporary = target.with_suffix(target.suffix + ".tmp")
+                temporary.write_bytes(data)
+                os.replace(temporary, target)
+            manifest_path.write_bytes(manifest_bytes)
+            return ArtifactReference(
+                artifact_id=identifier,
+                sha256=sha256,
+                media_type=media_type,
+                path=file_name,
+                byte_length=len(data),
+            )
 
     def put_text(self, text: str, *, artifact_id: str | None = None) -> ArtifactReference:
         """Write UTF-8 text as ``text/plain``."""
