@@ -17,6 +17,8 @@ requirements:
     - text-generation@1.0.0
     - approval@1.0.0
     - packaging@1.0.0
+    - validation@1.0.0
+    - deterministic-transform@1.0.0
 inputs:
   - name: brief
     model: models/product-brief.yaml
@@ -29,6 +31,12 @@ models:
   - path: models/document-file.yaml
   - path: models/document-set.yaml
   - path: models/qa-review.yaml
+  - path: models/collected-documents.yaml
+  - path: models/revision-results.yaml
+  - path: models/revision-item.yaml
+  - path: models/validation-report.yaml
+  - path: models/validation-file.yaml
+  - path: models/promo-copy.yaml
   - path: models/design-spec.yaml
   - path: models/palette-color.yaml
   - path: models/cover-asset.yaml
@@ -83,6 +91,7 @@ steps:
     config:
       instruction: Write every document in the planned set so the documents work together. Stay inside the word limit.
       format: json
+      maxTokens: "16384"
       system: You write polished client-facing documents for freelancers. Return JSON only.
       template: |
         {{instruction}}
@@ -133,6 +142,7 @@ steps:
     config:
       instruction: Review the complete document set as one product.
       format: json
+      maxTokens: "8192"
       system: You are a demanding product editor. Return JSON only.
       template: |
         {{instruction}}
@@ -166,45 +176,114 @@ steps:
         model: models/qa-review.yaml
 
   - id: revise
-    uses: plan.generate@1.0.0
-    description: Apply the review and return the complete revised document set.
+    uses: foreach.generate@1.1.0
+    description: Revise each document with one model call per document.
     metadata:
       role: revision
     depends-on:
       - draft
       - review
     config:
-      instruction: Revise the document set and return every document in full.
-      format: json
-      maxTokens: "32768"
-      system: You revise client-facing documents. Return JSON only.
+      maxTokens: "8192"
+      system: You revise one client-facing document. Return Markdown only.
       template: |
-        {{instruction}}
+        Revise one document in a coordinated client onboarding kit.
 
-        Current document set:
-        {{request}}
+        Current document:
+        {{item.text}}
 
-        Review findings:
+        Review findings for the whole set:
         {{context}}
 
-        Apply every valid revision. Remove contradictions, gaps and duplicated
-        content. Keep the same six file names, the same order and the same shared
-        voice. Keep each document between 160 and 240 words. Do not drop a
-        document and do not shorten a document below 160 words.
-
-        Return one JSON object with productTitle, files and styleNotes. files is
-        the complete revised array of six objects, each with name, mediaType,
-        title and text. Return compact JSON only, with no markdown fence.
+        Apply every valid revision that concerns this document. Remove
+        contradictions, gaps and repeated content. Keep the same voice and keep
+        the document between 160 and 240 words. Do not add a title block that
+        repeats the product name. Return the complete revised Markdown document
+        only, with no fence.
     inputs:
-      - name: request
+      - name: items
         model: models/document-set.yaml
         from: draft.plan
       - name: context
         model: models/qa-review.yaml
         from: review.plan
     outputs:
-      - name: plan
-        model: models/document-set.yaml
+      - name: results
+        model: models/revision-results.yaml
+
+  - id: collect
+    uses: data.collect@1.0.0
+    description: Assemble the per-document revisions into one document set.
+    metadata:
+      role: assembly
+    depends-on:
+      - revise
+    config:
+      nameField: id
+      mediaType: text/markdown
+    inputs:
+      - name: source
+        model: models/revision-results.yaml
+        from: revise.results
+    outputs:
+      - name: result
+        model: models/collected-documents.yaml
+
+  - id: validate
+    uses: text.validate@1.0.0
+    description: Check every revised document for length and external content.
+    metadata:
+      role: validation
+    depends-on:
+      - collect
+    config:
+      minWords: "150"
+      maxWords: "260"
+      forbiddenPatterns: |
+        @import
+        url\(
+    inputs:
+      - name: documents
+        model: models/collected-documents.yaml
+        from: collect.result
+    outputs:
+      - name: report
+        model: models/validation-report.yaml
+
+  - id: promo
+    uses: text.generate@1.0.0
+    description: Write short sales copy only when the review score is at least 4.
+    metadata:
+      role: marketing
+    depends-on:
+      - plan
+      - review
+    when: "review.plan.score >= 4"
+    config:
+      instruction: Write 30 to 50 words of sales copy for the kit.
+      format: text
+      system: You write short, honest product copy. Return plain text only.
+      template: |
+        {{instruction}}
+
+        Product plan:
+        {{request}}
+
+        Review:
+        {{structuredContext}}
+
+        Say who the kit is for and the promise in one paragraph. No hype, no
+        price and no list. Return the paragraph only.
+    inputs:
+      - name: request
+        model: models/product-plan.yaml
+        from: plan.plan
+      - name: structuredContext
+        model: models/qa-review.yaml
+        from: review.plan
+    outputs:
+      - name: text
+        model: models/promo-copy.yaml
 
   - id: design
     uses: plan.generate@1.0.0
@@ -279,7 +358,7 @@ steps:
     metadata:
       role: documentation
     depends-on:
-      - revise
+      - collect
       - plan
     config:
       instruction: Write a README for the buyer of this kit.
@@ -304,8 +383,8 @@ steps:
         model: models/product-plan.yaml
         from: plan.plan
       - name: request
-        model: models/document-set.yaml
-        from: revise.plan
+        model: models/collected-documents.yaml
+        from: collect.result
     outputs:
       - name: text
         model: models/readme-document.yaml
@@ -316,7 +395,8 @@ steps:
     metadata:
       role: approval
     depends-on:
-      - revise
+      - validate
+      - collect
       - design
       - cover
       - readme
@@ -326,8 +406,8 @@ steps:
       noteRequired: "false"
     inputs:
       - name: subject
-        model: models/document-set.yaml
-        from: revise.plan
+        model: models/collected-documents.yaml
+        from: collect.result
     outputs:
       - name: decision
         model: models/approval-decision.yaml
@@ -339,15 +419,16 @@ steps:
       role: package
     depends-on:
       - approval
-      - revise
+      - validate
+      - collect
       - cover
       - readme
     config:
       fileName: freelancer-client-onboarding-kit.zip
     inputs:
       - name: documents
-        model: models/document-set.yaml
-        from: revise.plan
+        model: models/collected-documents.yaml
+        from: collect.result
       - name: cover
         model: models/cover-asset.yaml
         from: cover.text

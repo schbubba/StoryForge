@@ -1,0 +1,17 @@
+schema: storyforge.data-model/v1
+id: validation-file
+name: Validation file
+version: 1.0.0
+kind: object
+description: One checked document.
+fields:
+  - name: name
+    type: string
+    required: true
+    description: File name.
+  - name: words
+    type: integer
+    required: true
+    description: Word count.
+    constraints:
+      minimum: 0

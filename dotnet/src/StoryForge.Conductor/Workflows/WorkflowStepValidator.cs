@@ -590,6 +590,10 @@ internal static class WorkflowStepValidator
             var names = new HashSet<string>(
                 step.Configuration.Keys.Concat(step.Inputs.Select(input => input.Name)),
                 StringComparer.Ordinal);
+            foreach (var name in type.TemplateNames ?? [])
+            {
+                names.Add(name);
+            }
             foreach (Match match in PlaceholderPattern.Matches(template))
             {
                 var name = match.Groups[1].Value;

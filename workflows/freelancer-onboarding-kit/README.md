@@ -24,16 +24,26 @@ one downloadable zip archive.
 | `plan` | `plan.generate` | Product definition: title, promise, sections, voice and design direction. |
 | `draft` | `plan.generate` | Writes the six documents as one coordinated set. |
 | `review` | `plan.generate` | Editorial review for contradictions, gaps, duplication and unclear instructions. |
-| `revise` | `plan.generate` | Applies the review and returns the complete revised set. |
+| `revise` | `foreach.generate` | Revises each document with one model call per document. |
+| `collect` | `data.collect` | Assembles the per-document revisions into one document set. |
+| `validate` | `text.validate` | Checks every document for 150 to 260 words and no external content. |
+| `promo` | `text.generate` | Writes short sales copy, only when `review.plan.score >= 4`. |
 | `design` | `plan.generate` | Palette, fonts and layout rules. |
 | `cover` | `text.generate` | Self-contained 1200x1600 SVG cover. |
 | `readme` | `text.generate` | Buyer-facing README. |
 | `approval` | `human.approval` | Pauses the run for a person to approve the revised documents. |
 | `bundle` | `bundle.package` | Zips the documents, cover, README and manifest. |
 
-The review and revision use `plan.generate` because `text.review` accepts one
-text input; the product is a set of documents. The package owns every prompt,
-model and step; the platform supplies only generic step types.
+The review uses `plan.generate` because `text.review` accepts one text input;
+the product is a set of documents. The revision uses `foreach.generate`, so
+each document gets its own model call and the output stays inside one context
+window. `data.collect` turns the `{id, text}` results into the collected
+document shape that `text.validate`, `readme` and `bundle.package` read.
+
+`promo` is a side step. Its `when` expression reads the review score. A score
+below 4 marks the step `skipped`, writes a `step.skipped` event and does not
+block the rest of the run. The package owns every prompt, model and step; the
+platform supplies only generic step types.
 
 ## Run
 
@@ -46,11 +56,15 @@ StoryForge.App workflow run --id freelancer-onboarding-kit --version 1.0.0 \
 StoryForge.App workflow approve <run-id> approval --decision approved --data ./data
 ```
 
-The revision step asks for up to 32768 output tokens, and the cover step asks
-for 16384. Use a model with a large output limit. If your model is smaller,
-lower `maxTokens` on `revise` and accept shorter documents, or split the step.
+`draft` asks for up to 16384 output tokens and the cover step asks for 16384.
+The per-document revision asks for 8192. Use a model with a large output limit.
+If your model is smaller, lower `maxTokens` on `draft` and accept shorter
+documents, or split the step. A provider with a low token-per-minute limit can
+reject the draft request because the prompt and the output budget count
+together. Lower `maxTokens` or use a provider with a larger limit.
 
 The run pauses at `approval`. The approval covers the revised documents. Run
 the approve command. It records the decision and resumes the remaining steps. The final `bundle` output is a zip artifact
-reference; read `path` from the output and open it from the runtime artifact
-root. The `manifest` output lists every bundled file and its hash.
+reference; read `path` from the output and open it under the runtime artifact
+root (`<artifact root>/<path>`). The `manifest` output lists every bundled file
+and its hash.

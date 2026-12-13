@@ -155,15 +155,15 @@ public static class WorkflowStepTypes
             ]),
         new(
             "foreach.generate",
-            "1.0.0",
+            "1.1.0",
             "Generate one text result per item.",
             "The runtime renders the template once per item, calls the model for each item and returns one result per item in order.",
             [
-                new("items", WorkflowDataKind.Object, true, "Array of items, or an object with an items array."),
+                new("items", WorkflowDataKind.Object, true, "Array of items, or an object with an items or files array."),
                 new("context", WorkflowDataKind.Object, false, "Optional shared context for every item.")
             ],
             [
-                new("results", WorkflowDataKind.Object, true, "One {id, text} result per item, in order.")
+                new("results", WorkflowDataKind.Object, true, "Object with an items array of {id, text}, one per item.")
             ],
             [
                 new("template", WorkflowFieldType.String, true, "Prompt template with {{item}}, {{index}} and optional {{context}} placeholders."),
@@ -173,7 +173,8 @@ public static class WorkflowStepTypes
             new("python", ["text-generation"]),
             [
                 new("foreach-items", "items must be a non-empty array of objects.")
-            ]),
+            ],
+            new[] { "item", "index" }),
         new(
             "data.select",
             "1.0.0",
@@ -191,6 +192,25 @@ public static class WorkflowStepTypes
             new("python", ["deterministic-transform"]),
             [
                 new("select-fields", "Every field must resolve, and the last path segments must be unique.")
+            ]),
+        new(
+            "data.collect",
+            "1.0.0",
+            "Collect per-item results into a file set.",
+            "The runtime maps each item with a name and text into one files array, so a per-item loop can feed a later step.",
+            [
+                new("source", WorkflowDataKind.Object, true, "Object with an items array of objects that have a name and text.")
+            ],
+            [
+                new("result", WorkflowDataKind.Object, true, "Object with a files array of {name, mediaType, text}.")
+            ],
+            [
+                new("nameField", WorkflowFieldType.String, false, "Item field to use as the file name; default id."),
+                new("mediaType", WorkflowFieldType.String, false, "Media type for every file; default text/markdown.")
+            ],
+            new("python", ["deterministic-transform"]),
+            [
+                new("collect-items", "source.items must be a non-empty array of objects with a name and text.")
             ]),
         new(
             "data.merge",
