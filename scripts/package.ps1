@@ -95,15 +95,25 @@ New-Item -ItemType Directory -Path (Join-Path $repoRoot $Output) -Force | Out-Nu
 # not carry, and writing them back would break a plain locked build. The
 # UsePublishLockFile property points each project at a lock under obj/, so the
 # checked-in locks stay untouched and CI can still build with locked mode on.
-& dotnet publish $project `
-    --configuration Release `
-    --runtime $Runtime `
-    --self-contained true `
-    --output (Join-Path $stage 'app') `
-    -p:UsePublishLockFile=true `
-    -p:RestoreLockedMode=false
-if ($LASTEXITCODE -ne 0) {
-    Stop-Package "dotnet publish failed with exit code $LASTEXITCODE."
+# Run from dotnet/ so MSBuild resolves the SDK pinned in global.json, not the
+# newest SDK on the machine.
+Push-Location (Join-Path $repoRoot 'dotnet')
+try {
+    Write-Host "sdk: $(& dotnet --version)"
+    & dotnet publish 'src/StoryForge.App' `
+        --configuration Release `
+        --runtime $Runtime `
+        --self-contained true `
+        --output (Join-Path $stage 'app') `
+        -p:UsePublishLockFile=true `
+        -p:RestoreLockedMode=false
+    $publishCode = $LASTEXITCODE
+}
+finally {
+    Pop-Location
+}
+if ($publishCode -ne 0) {
+    Stop-Package "dotnet publish failed with exit code $publishCode."
 }
 
 Copy-Item -Path (Join-Path $repoRoot 'ui/dist/*') -Destination (Join-Path $stage 'ui') -Recurse -Force

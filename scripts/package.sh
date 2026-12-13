@@ -122,13 +122,19 @@ mkdir -p "$stage/app" "$stage/ui" "$stage/workflows" "$stage/python" \
 # not carry, and writing them back would break a plain locked build. The
 # UsePublishLockFile property points each project at a lock under obj/, so the
 # checked-in locks stay untouched and CI can still build with locked mode on.
-dotnet publish "$repo_root/dotnet/src/StoryForge.App" \
-  --configuration Release \
-  --runtime "$runtime" \
-  --self-contained true \
-  --output "$stage/app" \
-  -p:UsePublishLockFile=true \
-  -p:RestoreLockedMode=false
+# Run from dotnet/ so MSBuild resolves the SDK pinned in global.json, not the
+# newest SDK on the machine.
+(
+  cd "$repo_root/dotnet"
+  echo "sdk: $(dotnet --version)"
+  dotnet publish src/StoryForge.App \
+    --configuration Release \
+    --runtime "$runtime" \
+    --self-contained true \
+    --output "$stage/app" \
+    -p:UsePublishLockFile=true \
+    -p:RestoreLockedMode=false
+)
 
 cp -R "$repo_root/ui/dist/." "$stage/ui/"
 cp -R "$repo_root/workflows/." "$stage/workflows/"
