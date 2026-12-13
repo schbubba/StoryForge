@@ -400,7 +400,7 @@ async def foreach_generate(
     """Run the text step once per item and return one result per item."""
     items = request.inputs.get("items")
     if isinstance(items, dict):
-        items = items.get("items")
+        items = items.get("items") or items.get("files")
     if not isinstance(items, list) or not items:
         return _failed("foreach.generate needs a non-empty items array.")
 
@@ -408,7 +408,7 @@ async def foreach_generate(
     for index, item in enumerate(items):
         if not isinstance(item, dict):
             return _failed(f"Item {index} is not an object.")
-        item_id = str(item.get("id") or index)
+        item_id = str(item.get("id") or item.get("name") or index)
         inputs: dict[str, Any] = {"item": item, "index": index}
         if request.inputs.get("context") is not None:
             inputs["context"] = request.inputs["context"]
@@ -426,7 +426,7 @@ async def foreach_generate(
             return _failed(f"Item '{item_id}' failed: {detail}")
         results.append({"id": item_id, "text": result.outputs.get("text", "")})
 
-    return _succeeded(request.output_name, results)
+    return _succeeded(request.output_name, {"items": results})
 
 
 _MISSING = object()
@@ -475,6 +475,49 @@ def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]
         else:
             merged[key] = value
     return merged
+
+
+async def data_collect(
+    request: WorkflowStepRequest, context: StepContext
+) -> WorkflowStepResult:
+    """Map per-item results into one files array."""
+    source = request.inputs.get("source")
+    items = source.get("items") if isinstance(source, dict) else None
+    if not isinstance(items, list) or not items:
+        return _failed("data.collect needs a non-empty source.items array.")
+
+    name_field = request.configuration.get("nameField", "id").strip() or "id"
+    media_type = (
+        request.configuration.get("mediaType", "text/markdown").strip()
+        or "text/markdown"
+    )
+    if "/" not in media_type:
+        return _failed("data.collect mediaType must look like 'text/markdown'.")
+
+    files: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            return _failed(f"data.collect item {index} is not an object.")
+        name = str(item.get(name_field) or "").strip()
+        text = item.get("text")
+        if not name:
+            return _failed(f"data.collect item {index} has no '{name_field}' value.")
+        if not _BUNDLE_FILE_NAME.fullmatch(name):
+            return _failed(
+                f"data.collect name '{name}' must use letters, digits, dots, "
+                "dashes or underscores."
+            )
+        if name.lower() in {"manifest.json", "readme.md", "cover.svg"}:
+            return _failed(f"data.collect name '{name}' is reserved for the bundle.")
+        if not isinstance(text, str) or not text.strip():
+            return _failed(f"data.collect item '{name}' has no text.")
+        if name.lower() in seen:
+            return _failed(f"data.collect name '{name}' is used more than once.")
+        seen.add(name.lower())
+        files.append({"name": name, "mediaType": media_type, "text": text})
+
+    return _succeeded(request.output_name, {"files": files})
 
 
 async def data_merge(
@@ -1298,8 +1341,9 @@ HANDLERS = {
     "text.review@1.1.0": text_review,
     "text.validate@1.0.0": text_validate,
     "template.render@1.0.0": template_render,
-    "foreach.generate@1.0.0": foreach_generate,
+    "foreach.generate@1.1.0": foreach_generate,
     "data.select@1.0.0": data_select,
+    "data.collect@1.0.0": data_collect,
     "data.merge@1.0.0": data_merge,
     "shots.plan@1.0.0": shots_plan,
     "media.generate@1.0.0": media_generate,

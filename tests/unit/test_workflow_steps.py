@@ -131,8 +131,9 @@ def test_every_declared_step_type_has_a_handler():
         "text.review@1.1.0",
         "text.validate@1.0.0",
         "template.render@1.0.0",
-        "foreach.generate@1.0.0",
+        "foreach.generate@1.1.0",
         "data.select@1.0.0",
+        "data.collect@1.0.0",
         "data.merge@1.0.0",
         "shots.plan@1.0.0",
         "media.generate@1.0.0",
@@ -299,18 +300,83 @@ def test_foreach_generate_calls_the_model_once_per_item(tmp_path):
         _service(tmp_path, inference=inference),
         _request(
             "foreach.generate",
+            type_version="1.1.0",
             configuration={"template": "Write {{item.name}} at {{index}}"},
-            inputs={"items": [{"id": "one", "name": "A"}, {"id": "two", "name": "B"}]},
+            inputs={"items": [{"name": "A"}, {"id": "two", "name": "B"}]},
         ),
     )
 
     assert result.status == "succeeded"
-    assert result.outputs["result"] == [
-        {"id": "one", "text": "Item text."},
-        {"id": "two", "text": "Item text."},
-    ]
+    assert result.outputs["result"] == {
+        "items": [
+            {"id": "A", "text": "Item text."},
+            {"id": "two", "text": "Item text."},
+        ]
+    }
     assert len(inference.requests) == 2
     assert "Write A at 0" in inference.requests[0].messages[-1].content
+
+
+def test_data_collect_turns_items_into_a_file_set(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "data.collect",
+            configuration={"nameField": "id"},
+            inputs={
+                "source": {
+                    "items": [
+                        {"id": "01-a.md", "text": "# A"},
+                        {"id": "02-b.md", "text": "# B"},
+                    ]
+                }
+            },
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs["result"] == {
+        "files": [
+            {"name": "01-a.md", "mediaType": "text/markdown", "text": "# A"},
+            {"name": "02-b.md", "mediaType": "text/markdown", "text": "# B"},
+        ]
+    }
+
+
+def test_data_collect_rejects_unsafe_and_reserved_names(tmp_path):
+    service = _service(tmp_path)
+    unsafe = _run(
+        service,
+        _request(
+            "data.collect",
+            inputs={"source": {"items": [{"id": "../x.md", "text": "# X"}]}},
+        ),
+    )
+    reserved = _run(
+        service,
+        _request(
+            "data.collect",
+            inputs={"source": {"items": [{"id": "manifest.json", "text": "# X"}]}},
+        ),
+    )
+    duplicate = _run(
+        service,
+        _request(
+            "data.collect",
+            inputs={
+                "source": {
+                    "items": [
+                        {"id": "a.md", "text": "# A"},
+                        {"id": "A.md", "text": "# B"},
+                    ]
+                }
+            },
+        ),
+    )
+
+    assert unsafe.status == "failed"
+    assert reserved.status == "failed"
+    assert duplicate.status == "failed"
 
 
 def test_data_select_and_merge_shape_objects(tmp_path):

@@ -349,8 +349,9 @@ The built-in types are:
 | `text.review@1.1.0` | optional `text` text or `documents` object, plus optional `criteria`, `brief` and `context` objects | `result` object | `rubric`, `template`, `format` |
 | `text.validate@1.0.0` | optional `text` text or `documents` object | `report` object | none |
 | `template.render@1.0.0` | optional `data` object and `text` text | `text` text | `template` |
-| `foreach.generate@1.0.0` | `items` object, optional `context` object | `results` object | `template` |
+| `foreach.generate@1.1.0` | `items` object, optional `context` object | `results` object | `template` |
 | `data.select@1.0.0` | `source` object | `result` object | `fields` |
+| `data.collect@1.0.0` | `source` object with `items` | `result` object with `files` | `nameField`, `mediaType` |
 | `data.merge@1.0.0` | `base` object, `overlay` object | `result` object | none |
 | `shots.plan@1.0.0` | `outline` object, optional `style` object | `shots` object | none |
 | `media.generate@1.0.0` | `items` object, optional `reference` binary | `assets` object | `modality` |
@@ -379,7 +380,9 @@ the step inputs by port name, so `{{request}}`, `{{plan}}` and `{{text}}` work.
 A dot path reads a field or an array index, so `{{data.title}}` and
 `{{plan.items.0}}` work. `text.validate` checks word counts and regular
 expressions on one text or every file in a document set. `foreach.generate`
-runs the same text step once per item and returns one result per item.
+runs the same text step once per item and returns an `items` array of
+`{id, text}`, in order. `data.collect` maps that array to a `files` array of
+`{name, mediaType, text}`.
 A text input renders as its own text. An object or array input renders as
 indented JSON. The loader rejects a placeholder that names no configuration
 value and no input, so a typo cannot reach the model.

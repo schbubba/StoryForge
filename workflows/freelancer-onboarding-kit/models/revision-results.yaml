@@ -1,0 +1,16 @@
+schema: storyforge.data-model/v1
+id: revision-results
+name: Revision results
+version: 1.0.0
+kind: object
+description: One revised text per source document.
+fields:
+  - name: items
+    type: array
+    required: true
+    description: Revised documents in source order.
+    constraints:
+      min-items: 1
+      max-items: 12
+    items:
+      model: models/revision-item.yaml
