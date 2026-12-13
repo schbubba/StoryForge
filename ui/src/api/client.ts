@@ -8,6 +8,10 @@ export type WorkflowRunEvent = components['schemas']['WorkflowRunEvent'];
 export type Diagnostic = components['schemas']['WorkflowDiagnostic'];
 export type StartRunRequest = components['schemas']['WorkflowRunStartRequest'];
 export type DecisionRequest = components['schemas']['WorkflowDecisionRequest'];
+export type ProjectSummary = components['schemas']['ProjectSummary'];
+export type ProjectDetail = components['schemas']['ProjectDetail'];
+export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
+export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
 
 export class ApiError extends Error {
   readonly status: number;
@@ -117,6 +121,36 @@ export const api = {
     ),
 
   listRuns: (limit = 50) => request<WorkflowRunSummary[]>(`/api/runs?limit=${limit}`),
+
+  listProjects: (includeArchived = false, limit = 50) =>
+    request<ProjectSummary[]>(
+      `/api/projects?includeArchived=${includeArchived}&limit=${limit}`,
+    ),
+
+  getProject: (projectId: string) =>
+    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`),
+
+  createProject: (project: ProjectCreateRequest) =>
+    request<ProjectDetail>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify(project),
+    }),
+
+  updateProject: (projectId: string, project: ProjectUpdateRequest) =>
+    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(project),
+    }),
+
+  archiveProject: (projectId: string) =>
+    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}/archive`, {
+      method: 'POST',
+    }),
+
+  restoreProject: (projectId: string) =>
+    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}/restore`, {
+      method: 'POST',
+    }),
 
   startRun: (start: StartRunRequest) =>
     request<components['schemas']['WorkflowRunStartResponse']>('/api/runs', {

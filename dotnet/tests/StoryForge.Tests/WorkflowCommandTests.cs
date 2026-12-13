@@ -75,9 +75,15 @@ public sealed class WorkflowCommandTests
         Assert.Equal("run_1", cancel.RunId);
 
         var season = WorkflowCommandArguments.Parse(
-            ["workflow", "season", "--inputs", "episodes.json", "--episodes", "2"]);
+        [
+            "workflow", "season",
+            "--inputs", "episodes.json",
+            "--episodes", "2",
+            "--project", "project_test",
+        ]);
         Assert.Equal(WorkflowAction.Season, season.Action);
         Assert.Equal(2, season.Episodes);
+        Assert.Equal("project_test", season.ProjectId);
         Assert.Equal("short-drama-production", season.PackageId);
     }
 
@@ -93,9 +99,11 @@ public sealed class WorkflowCommandTests
             "--provider", "local",
             "--model", "model-1",
             "--out", "out",
+            "--project", "project_test",
         ]);
 
         Assert.Equal(WorkflowAction.Run, parsed.Action);
+        Assert.Equal("project_test", parsed.ProjectId);
         Assert.Equal("short-drama-episode", parsed.PackageId);
         Assert.Equal("1.0.0", parsed.PackageVersion);
         Assert.Equal("inputs.json", parsed.InputsPath);
@@ -124,6 +132,51 @@ public sealed class WorkflowCommandTests
 
             Assert.Equal(3, exitCode);
             Assert.Contains("package.manifest-missing", error.ToString());
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Batch_stops_before_a_run_when_the_project_is_unknown()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), $"storyforge-batch-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+
+            var exit = await Application.RunAsync(
+            [
+                "workflow", "batch",
+                "--id", "short-drama-episode",
+                "--workflows", Path.Combine(RepositoryRoot(), "workflows"),
+                "--inputs", "missing.json",
+                "--project", "project_missing",
+                "--data", root,
+            ],
+            output,
+            error);
+
+            Assert.Equal(3, exit);
+            Assert.Contains(
+                "Project 'project_missing' was not found.",
+                error.ToString(),
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("needs a run service", error.ToString(), StringComparison.Ordinal);
         }
         finally
         {

@@ -356,6 +356,7 @@ CREATE TABLE projects (
     description TEXT NULL,
     status TEXT NOT NULL,
     settings_json TEXT NOT NULL,
+    root_directory TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

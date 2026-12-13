@@ -57,7 +57,7 @@ StoryForge.App workflow validate --workflows workflows/freelancer-onboarding-kit
 StoryForge.App workflow run --id freelancer-onboarding-kit --version 1.0.0 \
   --workflows workflows/freelancer-onboarding-kit \
   --inputs workflows/freelancer-onboarding-kit/examples/brief.json \
-  --provider lmstudio --model <model-id> --out ./out --data ./data
+  --project <projectId> --provider lmstudio --model <model-id> --out ./out --data ./data
 StoryForge.App workflow approve <run-id> approval --decision approved --data ./data
 ```
 

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Web;
 using StoryForge.App.Workflows;
+using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Workflows;
@@ -26,17 +27,17 @@ public static class Application
         + "  StoryForge.App workflow list [--workflows <dir>]\n"
         + "  StoryForge.App workflow validate [--workflows <dir>]\n"
         + "  StoryForge.App workflow run --id <id> --version <v> --inputs <json>\n"
-        + "      [--workflows <dir>] [--provider <id>] [--model <id>] [--out <dir>]\n"
-        + "      [--data <dir>]\n"
+        + "      --project <projectId> [--workflows <dir>] [--provider <id>]\n"
+        + "      [--model <id>] [--out <dir>] [--data <dir>]\n"
         + "  StoryForge.App workflow runs [--data <dir>] [--limit <n>]\n"
         + "  StoryForge.App workflow approve <runId> <stepId>\n"
         + "      --decision <approved|rejected|changes_requested>\n"
         + "      [--note <text>] [--actor <name>] [--data <dir>]\n"
         + "  StoryForge.App workflow cancel <runId> [--data <dir>]\n"
         + "  StoryForge.App workflow artifacts <runId> [--data <dir>]\n"
-        + "  StoryForge.App workflow batch --inputs <json> [--episodes <n>]\n"
-        + "      [--id <id>] [--version <v>] [--provider <id>] [--model <id>]\n"
-        + "      [--out <dir>] [--data <dir>]\n"
+        + "  StoryForge.App workflow batch --inputs <json> --project <projectId>\n"
+        + "      [--episodes <n>] [--id <id>] [--version <v>] [--provider <id>]\n"
+        + "      [--model <id>] [--out <dir>] [--data <dir>]\n"
         + "      ('workflow season' is an alias of 'workflow batch')\n"
         + "  StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
@@ -164,7 +165,8 @@ public static class Application
         try
         {
             if (parsed.Action is WorkflowAction.Run or WorkflowAction.Runs
-                or WorkflowAction.Approve or WorkflowAction.Cancel or WorkflowAction.Season)
+                or WorkflowAction.Approve or WorkflowAction.Cancel
+                or WorkflowAction.Season or WorkflowAction.Batch)
             {
                 using var cancellation = new CancellationTokenSource();
                 ConsoleCancelEventHandler handler = (_, eventArgs) =>
@@ -181,10 +183,11 @@ public static class Application
                         inference.BearerToken,
                         inference.RequestTimeout);
                     var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
-                    var store = new WorkflowRunStore(
-                        Path.Combine(parsed.DataDirectory, "runs.db"));
+                    var database = Path.Combine(parsed.DataDirectory, "runs.db");
+                    var store = new WorkflowRunStore(database);
+                    var projects = new ProjectStore(database);
                     var service = new WorkflowRunService(store, loader, runtime);
-                    return await new WorkflowCommand(service, loader)
+                    return await new WorkflowCommand(service, loader, projects)
                         .ExecuteAsync(parsed, output, error, cancellation.Token)
                         .ConfigureAwait(false);
                 }

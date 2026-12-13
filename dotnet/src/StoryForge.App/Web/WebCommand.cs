@@ -11,8 +11,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
+using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Workflows;
@@ -466,6 +468,7 @@ public sealed class WebCommand
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
         HostPermissions.RestrictFile(store.DatabasePath);
+        var projects = new ProjectStore(store.DatabasePath);
         var runtime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
@@ -474,9 +477,10 @@ public sealed class WebCommand
         app.Lifetime.ApplicationStopped.Register(runtime.Dispose);
 
         WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
+        ProjectEndpoints.Map(app, new ProjectApi(projects));
         WorkflowRunEndpoints.Map(
             app,
-            new WorkflowRunApi(runs, loader),
+            new WorkflowRunApi(runs, loader, projects),
             options.WorkflowsDirectory);
         AuthEndpoints.Map(app, security);
         _ = Task.Run(async () =>

@@ -67,11 +67,11 @@ The facts below come from the repository at this design.
 | Area | Today | Gap for the target |
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches to `WorkflowCommand` and `WebCommand`. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. It lists packages and runs and starts a run. | Artifact content is not served, so the run page shows output names only. There is no project list and no review page. |
-| App API | Workflow list, detail, validate, contracts, durable runs, approvals and the OpenAPI document exist. | There is no project endpoint and no artifact content endpoint. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. It lists packages, projects and runs and starts a run in a project. | Artifact content is not served, so the run page shows output names only. There is no project artifact view and no review page. |
+| App API | Workflow list, detail, validate, contracts, durable runs, approvals, projects and the OpenAPI document exist. | There is no artifact content endpoint, no project-scoped run list and no project review queue. |
 | Conductor | Discovers and validates packages, stores runs, executes steps and pauses for approval. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
-| Storage | SQLite `runs.db` for runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files sit on disk. | There is no app-wide project database. |
+| Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files sit on disk. | Artifact files are not yet stored under a project directory. |
 | Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF and device pairing. The Python service has optional Bearer keys and TLS rules. | No CORS policy, no rate limit and no multi-user roles. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no update path. |
 | Workflow I/O | Steps and packages declare inputs. A run validates its top-level inputs. | Packages do not declare workflow-level outputs. |

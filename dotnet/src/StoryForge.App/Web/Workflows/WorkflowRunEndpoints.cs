@@ -28,10 +28,31 @@ internal static class WorkflowRunEndpoints
                         []));
                 }
 
-                var (response, error) = runs.Start(workflowsDirectory, request);
-                return response is null
-                    ? Results.NotFound(new WorkflowErrorResponseDto(error!, []))
-                    : Results.Accepted($"/api/runs/{response.RunId}", response);
+                try
+                {
+                    var (response, error) = runs.Start(workflowsDirectory, request);
+                    return response is null
+                        ? Results.NotFound(new WorkflowErrorResponseDto(error!, []))
+                        : Results.Accepted($"/api/runs/{response.RunId}", response);
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
             })
             .WithMetadata(new RequiredScope("run"));
 

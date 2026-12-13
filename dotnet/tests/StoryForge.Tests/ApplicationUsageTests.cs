@@ -26,6 +26,7 @@ public sealed class ApplicationUsageTests
         Assert.Contains("workflow cancel", usage, StringComparison.Ordinal);
         Assert.Contains("workflow season", usage, StringComparison.Ordinal);
         Assert.Contains("workflow batch", usage, StringComparison.Ordinal);
+        Assert.Contains("--project <projectId>", usage, StringComparison.Ordinal);
         Assert.Contains("workflow artifacts", usage, StringComparison.Ordinal);
         Assert.Contains("StoryForge.App diagnostics", usage, StringComparison.Ordinal);
         Assert.DoesNotContain("draft --brief", usage, StringComparison.Ordinal);

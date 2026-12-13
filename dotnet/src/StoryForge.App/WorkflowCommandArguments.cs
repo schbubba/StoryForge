@@ -34,7 +34,8 @@ public sealed record WorkflowCommandArguments(
     string? Note = null,
     string Actor = "local",
     int? Episodes = null,
-    int Limit = 50)
+    int Limit = 50,
+    string? ProjectId = null)
 {
     public static WorkflowCommandArguments Parse(IReadOnlyList<string> args)
     {
@@ -113,6 +114,7 @@ public sealed record WorkflowCommandArguments(
                 ["--provider"] = value => result = result with { Provider = value },
                 ["--model"] = value => result = result with { Model = value },
                 ["--data"] = value => result = result with { DataDirectory = value },
+                ["--project"] = value => result = result with { ProjectId = value },
             });
         if (error is not null)
         {
@@ -123,6 +125,12 @@ public sealed record WorkflowCommandArguments(
         if (string.IsNullOrWhiteSpace(result.PackageId))
         {
             return Invalid("Option '--id' is required for 'workflow run'.");
+        }
+
+        if (string.IsNullOrWhiteSpace(result.ProjectId))
+        {
+            return Invalid(
+                "Option '--project' is required. Copy a project id from the Projects page.");
         }
 
         if (string.IsNullOrWhiteSpace(result.InputsPath))
@@ -240,6 +248,7 @@ public sealed record WorkflowCommandArguments(
                 ["--provider"] = value => result = result with { Provider = value },
                 ["--model"] = value => result = result with { Model = value },
                 ["--data"] = value => result = result with { DataDirectory = value },
+                ["--project"] = value => result = result with { ProjectId = value },
                 ["--episodes"] = value =>
                 {
                     if (!int.TryParse(value, out var episodes) || episodes < 1)
@@ -260,6 +269,12 @@ public sealed record WorkflowCommandArguments(
             PackageId = result.PackageId ?? "short-drama-production",
             PackageVersion = result.PackageVersion ?? "1.0.0",
         };
+        if (string.IsNullOrWhiteSpace(result.ProjectId))
+        {
+            return Invalid(
+                "Option '--project' is required. Copy a project id from the Projects page.");
+        }
+
         return string.IsNullOrWhiteSpace(result.InputsPath)
             ? Invalid("Option '--inputs' is required for 'workflow season'.")
             : result;

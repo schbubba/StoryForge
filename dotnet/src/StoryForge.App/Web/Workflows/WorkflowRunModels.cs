@@ -8,7 +8,8 @@ public sealed record WorkflowRunStartRequestDto(
     string Version,
     JsonElement? Inputs,
     string? Provider,
-    string? Model);
+    string? Model,
+    string? ProjectId = null);
 
 /// <summary>The run that was queued.</summary>
 public sealed record WorkflowRunStartResponseDto(string RunId, string Status);
@@ -21,7 +22,8 @@ public sealed record WorkflowRunSummaryDto(
     string Status,
     string? Error,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? ProjectId = null);
 
 /// <summary>One step attempt in a run.</summary>
 public sealed record WorkflowRunStepDto(
@@ -56,7 +58,8 @@ public sealed record WorkflowRunDetailDto(
     IReadOnlyList<WorkflowApprovalDto> Approvals,
     string? PendingStepId,
     string? PendingPrompt = null,
-    IReadOnlyList<string>? PendingInputs = null);
+    IReadOnlyList<string>? PendingInputs = null,
+    string? ProjectId = null);
 
 /// <summary>One content-addressed step result.</summary>
 public sealed record WorkflowRunArtifactDto(

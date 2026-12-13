@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Projects;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.App;
@@ -16,13 +17,16 @@ public sealed class WorkflowCommand
 
     private readonly WorkflowRunService? _runs;
     private readonly WorkflowPackageLoader _loader;
+    private readonly IProjectStore? _projects;
 
     public WorkflowCommand(
         WorkflowRunService? runs = null,
-        WorkflowPackageLoader? loader = null)
+        WorkflowPackageLoader? loader = null,
+        IProjectStore? projects = null)
     {
         _runs = runs;
         _loader = loader ?? new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+        _projects = projects;
     }
 
     public async Task<int> ExecuteAsync(
@@ -138,6 +142,12 @@ public sealed class WorkflowCommand
             return 3;
         }
 
+        var projectError = CheckProject(arguments.ProjectId, error);
+        if (projectError is not null)
+        {
+            return projectError.Value;
+        }
+
         var (inputs, inputError) = await ReadInputsAsync(arguments.InputsPath!, cancellationToken)
             .ConfigureAwait(false);
         if (inputs is null)
@@ -146,7 +156,12 @@ public sealed class WorkflowCommand
             return 3;
         }
 
-        var runId = _runs.Start(package, inputs, arguments.Provider, arguments.Model);
+        var runId = _runs.Start(
+            package,
+            inputs,
+            arguments.Provider,
+            arguments.Model,
+            arguments.ProjectId);
         _runs.Store.SetOutPath(runId, OutPathOf(arguments.OutPath));
         await output.WriteLineAsync($"run={runId}").ConfigureAwait(false);
 
@@ -221,6 +236,12 @@ public sealed class WorkflowCommand
             return 3;
         }
 
+        var projectError = CheckProject(arguments.ProjectId, error);
+        if (projectError is not null)
+        {
+            return projectError.Value;
+        }
+
         string? OutPathFor(string runId) => string.IsNullOrWhiteSpace(arguments.OutPath)
             ? null
             : Path.Combine(arguments.OutPath, runId);
@@ -264,7 +285,12 @@ public sealed class WorkflowCommand
                 ["brief"] = episodeObject["brief"]!.DeepClone(),
                 ["context"] = episodeObject["context"]!.DeepClone(),
             };
-            var runId = _runs.Start(package, inputs, arguments.Provider, arguments.Model);
+            var runId = _runs.Start(
+                package,
+                inputs,
+                arguments.Provider,
+                arguments.Model,
+                arguments.ProjectId);
             _runs.Store.SetOutPath(runId, OutPathOf(OutPathFor(runId)));
             runIds.Add(runId);
         }
@@ -657,6 +683,30 @@ public sealed class WorkflowCommand
         {
             return [];
         }
+    }
+
+    private int? CheckProject(string? projectId, TextWriter error)
+    {
+        if (_projects is null)
+        {
+            error.WriteLine("Project lookup is not available.");
+            return 3;
+        }
+
+        var project = _projects.Get(projectId!);
+        if (project is null)
+        {
+            error.WriteLine($"Project '{projectId}' was not found.");
+            return 3;
+        }
+
+        if (project.Status != ProjectStatuses.Active)
+        {
+            error.WriteLine($"Project '{projectId}' is archived.");
+            return 3;
+        }
+
+        return null;
     }
 
     private static async Task WriteOutputAsync(

@@ -44,10 +44,12 @@ public sealed class WorkflowRunService
         WorkflowPackage package,
         IReadOnlyDictionary<string, JsonNode?> inputs,
         string? provider = null,
-        string? model = null)
+        string? model = null,
+        string? projectId = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
 
         var runId = $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
         _store.CreateRun(
@@ -55,7 +57,8 @@ public sealed class WorkflowRunService
             package,
             JsonSerializer.Serialize(inputs, Json),
             provider,
-            model);
+            model,
+            projectId);
         return runId;
     }
 
