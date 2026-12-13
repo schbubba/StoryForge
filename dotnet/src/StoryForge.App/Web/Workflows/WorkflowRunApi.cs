@@ -96,9 +96,30 @@ public sealed class WorkflowRunApi
         return (new(runId, WorkflowRunStatuses.Queued), null);
     }
 
-    /// <summary>Recent runs, newest first.</summary>
-    public IReadOnlyList<WorkflowRunSummaryDto> List(int limit = 50) =>
-        _runs.Store.ListRuns(limit).Select(Summary).ToArray();
+    /// <summary>Runs newest first, optionally filtered by project and status.</summary>
+    public IReadOnlyList<WorkflowRunSummaryDto> List(
+        int limit = 50,
+        int offset = 0,
+        string? projectId = null,
+        string? status = null) =>
+        _runs.Store.ListRuns(limit, offset, projectId, status)
+            .Select(Summary)
+            .ToArray();
+
+    /// <summary>Runs of one project, or null when the project is unknown.</summary>
+    public IReadOnlyList<WorkflowRunSummaryDto>? ProjectRuns(
+        string projectId,
+        int limit = 50,
+        int offset = 0,
+        string? status = null)
+    {
+        if (_projects.Get(projectId) is null)
+        {
+            return null;
+        }
+
+        return List(limit, offset, projectId, status);
+    }
 
     /// <summary>One run with its steps and approvals.</summary>
     public WorkflowRunDetailDto? Get(string runId)
@@ -245,7 +266,8 @@ public sealed class WorkflowRunApi
             pendingStepId,
             pendingPrompt,
             pendingInputs,
-            run.ProjectId);
+            run.ProjectId,
+            run.PackageHash);
     }
 
     private static IReadOnlyList<string> OutputNames(string? outputsJson)

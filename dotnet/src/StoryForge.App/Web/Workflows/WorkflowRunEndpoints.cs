@@ -15,7 +15,26 @@ internal static class WorkflowRunEndpoints
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(runs);
 
-        app.MapGet("/api/runs", (int? limit) => Results.Ok(runs.List(limit ?? 50)));
+        app.MapGet(
+            "/api/runs",
+            (int? limit, int? offset, string? projectId, string? status) =>
+                Results.Ok(runs.List(limit ?? 50, offset ?? 0, projectId, status)));
+
+        app.MapGet(
+            "/api/projects/{projectId}/runs",
+            (string projectId, int? limit, int? offset, string? status) =>
+            {
+                var projectRuns = runs.ProjectRuns(
+                    projectId,
+                    limit ?? 50,
+                    offset ?? 0,
+                    status);
+                return projectRuns is null
+                    ? Results.NotFound(new WorkflowErrorResponseDto(
+                        $"Project '{projectId}' was not found.",
+                        []))
+                    : Results.Ok(projectRuns);
+            });
 
         app.MapPost(
             "/api/runs",
@@ -41,7 +60,8 @@ internal static class WorkflowRunEndpoints
                         exception.Message,
                         []));
                 }
-                catch (ArgumentException exception)
+                catch (Exception exception) when (
+                    exception is ArgumentException or IOException)
                 {
                     return Results.BadRequest(new WorkflowErrorResponseDto(
                         exception.Message,

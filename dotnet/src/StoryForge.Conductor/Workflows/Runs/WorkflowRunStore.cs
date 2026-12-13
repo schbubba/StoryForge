@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using StoryForge.Core.Artifacts;
 
 namespace StoryForge.Conductor.Workflows.Runs;
 
@@ -56,7 +57,10 @@ public sealed class WorkflowRunStore
                 error TEXT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
-                out_path TEXT NULL
+                out_path TEXT NULL,
+                project_id TEXT NULL,
+                package_hash TEXT NULL,
+                package_snapshot_path TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS run_steps (
                 run_id TEXT NOT NULL,
@@ -100,13 +104,72 @@ public sealed class WorkflowRunStore
                 byte_length INTEGER NOT NULL,
                 source TEXT NOT NULL,
                 created_at TEXT NOT NULL,
+                project_id TEXT NULL,
                 PRIMARY KEY (run_id, step_id, attempt)
+            );
+            CREATE TABLE IF NOT EXISTS project_artifacts (
+                project_id TEXT NOT NULL,
+                artifact_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                artifact_type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                episode_id TEXT NULL,
+                content_hash TEXT NULL,
+                record_id TEXT NULL,
+                run_id TEXT NOT NULL,
+                step_id TEXT NOT NULL,
+                attempt INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (project_id, artifact_id, version),
+                UNIQUE (run_id, step_id, attempt)
+            );
+            CREATE TABLE IF NOT EXISTS project_artifact_edges (
+                project_id TEXT NOT NULL,
+                child_artifact_id TEXT NOT NULL,
+                child_version INTEGER NOT NULL,
+                parent_artifact_id TEXT NOT NULL,
+                parent_version INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                PRIMARY KEY (
+                    project_id, child_artifact_id, child_version,
+                    parent_artifact_id, parent_version)
             );
             """;
         command.ExecuteNonQuery();
         AddOutPathColumn(connection);
         AddApprovalRoundColumn(connection);
         AddProjectColumn(connection);
+        AddColumn(connection, "runs", "package_hash", "TEXT NULL");
+        AddColumn(connection, "runs", "package_snapshot_path", "TEXT NULL");
+        AddColumn(connection, "run_artifacts", "project_id", "TEXT NULL");
+    }
+
+    /// <summary>Adds one nullable column when it is absent.</summary>
+    private static void AddColumn(
+        SqliteConnection connection,
+        string table,
+        string name,
+        string definition)
+    {
+        if (HasColumn(connection, table, name))
+        {
+            return;
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {name} {definition};";
+        try
+        {
+            alter.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            // A second process can add the column first; refuse only when it is still absent.
+            if (!HasColumn(connection, table, name))
+            {
+                throw;
+            }
+        }
     }
 
     /// <summary>Adds the output folder column to a store that predates it.</summary>
@@ -231,7 +294,9 @@ public sealed class WorkflowRunStore
         string inputsJson,
         string? provider,
         string? model,
-        string? projectId = null)
+        string? projectId = null,
+        string? packageHash = null,
+        string? packageSnapshotPath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(package);
@@ -247,9 +312,9 @@ public sealed class WorkflowRunStore
                 INSERT INTO runs (
                     run_id, workflow_id, workflow_version, package_path, status,
                     provider, model, inputs_json, error, created_at, updated_at,
-                    project_id)
+                    project_id, package_hash, package_snapshot_path)
                 VALUES ($id, $workflow, $version, $path, $status, $provider,
-                    $model, $inputs, NULL, $now, $now, $project);
+                    $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot);
                 """;
             command.Parameters.AddWithValue("$id", runId);
             command.Parameters.AddWithValue("$workflow", package.Id);
@@ -260,6 +325,10 @@ public sealed class WorkflowRunStore
             command.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
             command.Parameters.AddWithValue("$inputs", inputsJson);
             command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$hash", (object?)packageHash ?? DBNull.Value);
+            command.Parameters.AddWithValue(
+                "$snapshot",
+                (object?)packageSnapshotPath ?? DBNull.Value);
             command.Parameters.AddWithValue("$now", now);
             command.ExecuteNonQuery();
         }
@@ -295,13 +364,28 @@ public sealed class WorkflowRunStore
         return reader.Read() ? ReadRun(reader) : null;
     }
 
-    /// <summary>Recent runs, newest first.</summary>
-    public IReadOnlyList<WorkflowRunRecord> ListRuns(int limit = 50)
+    /// <summary>
+    /// Runs newest first, optionally limited to one project and one status.
+    /// </summary>
+    public IReadOnlyList<WorkflowRunRecord> ListRuns(
+        int limit = 50,
+        int offset = 0,
+        string? projectId = null,
+        string? status = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT * FROM runs ORDER BY created_at DESC LIMIT $limit;";
+        command.CommandText = """
+            SELECT * FROM runs
+            WHERE ($project IS NULL OR project_id = $project)
+              AND ($status IS NULL OR status = $status)
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT $limit OFFSET $offset;
+            """;
+        command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$status", (object?)status ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        command.Parameters.AddWithValue("$offset", Math.Max(offset, 0));
         using var reader = command.ExecuteReader();
         var runs = new List<WorkflowRunRecord>();
         while (reader.Read())
@@ -724,29 +808,395 @@ public sealed class WorkflowRunStore
             : null;
     }
 
-    /// <summary>Records one step-result artifact. A repeat for the same attempt is ignored.</summary>
+    /// <summary>
+    /// Records one step-result artifact. A repeat for the same attempt is
+    /// ignored. When the producing run has a project, the artifact also becomes
+    /// one project-owned version in its family.
+    /// </summary>
     public void AddArtifact(WorkflowArtifactRecord artifact)
     {
         ArgumentNullException.ThrowIfNull(artifact);
 
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var (projectId, workflowId) = RunScope(connection, transaction, artifact.RunId);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR IGNORE INTO run_artifacts (
+                    run_id, step_id, attempt, artifact_id, media_type, relative_path,
+                    byte_length, source, created_at, project_id)
+                VALUES ($run, $step, $attempt, $artifact, $media, $path, $bytes,
+                    $source, $now, $project);
+                """;
+            command.Parameters.AddWithValue("$run", artifact.RunId);
+            command.Parameters.AddWithValue("$step", artifact.StepId);
+            command.Parameters.AddWithValue("$attempt", artifact.Attempt);
+            command.Parameters.AddWithValue("$artifact", artifact.ArtifactId);
+            command.Parameters.AddWithValue("$media", artifact.MediaType);
+            command.Parameters.AddWithValue("$path", artifact.RelativePath);
+            command.Parameters.AddWithValue("$bytes", artifact.ByteLength);
+            command.Parameters.AddWithValue("$source", artifact.Source);
+            command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
+            command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+
+        if (projectId is not null && workflowId is not null)
+        {
+            AddProjectArtifactVersion(
+                connection,
+                transaction,
+                projectId,
+                workflowId,
+                artifact);
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// The family id of one step output. The package id scopes it, so two
+    /// packages that both have an `outline` step do not share a family.
+    /// </summary>
+    public static string FamilyId(string workflowId, string stepId) =>
+        ArtifactIds.Validate($"{workflowId}:{stepId}", nameof(stepId));
+
+    private static void AddProjectArtifactVersion(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId,
+        string workflowId,
+        WorkflowArtifactRecord artifact)
+    {
+        var artifactId = FamilyId(workflowId, artifact.StepId);
+        var version = NextArtifactVersion(connection, transaction, projectId, artifactId);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR IGNORE INTO project_artifacts (
+                    project_id, artifact_id, version, artifact_type, status,
+                    episode_id, content_hash, record_id, run_id, step_id, attempt,
+                    created_at)
+                VALUES ($project, $artifact, $version, $type, $status, NULL, $hash,
+                    NULL, $run, $step, $attempt, $now);
+                """;
+            command.Parameters.AddWithValue("$project", projectId);
+            command.Parameters.AddWithValue("$artifact", artifactId);
+            command.Parameters.AddWithValue("$version", version);
+            command.Parameters.AddWithValue("$type", StepArtifactType);
+            command.Parameters.AddWithValue("$status", ArtifactStatus.Draft);
+            command.Parameters.AddWithValue("$hash", artifact.ArtifactId);
+            command.Parameters.AddWithValue("$run", artifact.RunId);
+            command.Parameters.AddWithValue("$step", artifact.StepId);
+            command.Parameters.AddWithValue("$attempt", artifact.Attempt);
+            command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
+            command.ExecuteNonQuery();
+        }
+
+        if (version > 1)
+        {
+            using var edge = connection.CreateCommand();
+            edge.Transaction = transaction;
+            edge.CommandText = """
+                INSERT OR IGNORE INTO project_artifact_edges (
+                    project_id, child_artifact_id, child_version,
+                    parent_artifact_id, parent_version, role)
+                VALUES ($project, $child, $childVersion, $parent, $parentVersion, $role);
+                """;
+            edge.Parameters.AddWithValue("$project", projectId);
+            edge.Parameters.AddWithValue("$child", artifactId);
+            edge.Parameters.AddWithValue("$childVersion", version);
+            edge.Parameters.AddWithValue("$parent", artifactId);
+            edge.Parameters.AddWithValue("$parentVersion", version - 1);
+            edge.Parameters.AddWithValue("$role", ArtifactEdgeRole.Primary);
+            edge.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>One project artifact version with its producing run details.</summary>
+    public ProjectArtifactRecord? GetProjectArtifact(
+        string projectId,
+        string artifactId,
+        int version)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {ProjectArtifactSelect}
+            WHERE a.project_id = $project AND a.artifact_id = $artifact
+              AND a.version = $version;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$artifact", artifactId);
+        command.Parameters.AddWithValue("$version", version);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadProjectArtifact(reader) : null;
+    }
+
+    /// <summary>Project artifact versions, oldest family and version first.</summary>
+    public IReadOnlyList<ProjectArtifactRecord> ListProjectArtifacts(
+        string projectId,
+        int limit = 200,
+        int offset = 0)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {ProjectArtifactSelect}
+            WHERE a.project_id = $project
+            ORDER BY a.artifact_id, a.version
+            LIMIT $limit OFFSET $offset;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        command.Parameters.AddWithValue("$offset", Math.Max(offset, 0));
+        using var reader = command.ExecuteReader();
+        var artifacts = new List<ProjectArtifactRecord>();
+        while (reader.Read())
+        {
+            artifacts.Add(ReadProjectArtifact(reader));
+        }
+
+        return artifacts;
+    }
+
+    /// <summary>Recorded inputs of one project artifact version.</summary>
+    public IReadOnlyList<ProjectArtifactEdgeRecord> ArtifactParents(
+        string projectId,
+        string artifactId,
+        int version) =>
+        ReadEdges(projectId, artifactId, version, parents: true);
+
+    /// <summary>Recorded children of one project artifact version.</summary>
+    public IReadOnlyList<ProjectArtifactEdgeRecord> ArtifactChildren(
+        string projectId,
+        string artifactId,
+        int version) =>
+        ReadEdges(projectId, artifactId, version, parents: false);
+
+    private IReadOnlyList<ProjectArtifactEdgeRecord> ReadEdges(
+        string projectId,
+        string artifactId,
+        int version,
+        bool parents)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = parents
+            ? """
+                SELECT project_id, child_artifact_id, child_version,
+                       parent_artifact_id, parent_version, role
+                FROM project_artifact_edges
+                WHERE project_id = $project AND child_artifact_id = $artifact
+                  AND child_version = $version
+                ORDER BY rowid;
+                """
+            : """
+                SELECT project_id, child_artifact_id, child_version,
+                       parent_artifact_id, parent_version, role
+                FROM project_artifact_edges
+                WHERE project_id = $project AND parent_artifact_id = $artifact
+                  AND parent_version = $version
+                ORDER BY rowid;
+                """;
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$artifact", artifactId);
+        command.Parameters.AddWithValue("$version", version);
+        using var reader = command.ExecuteReader();
+        var edges = new List<ProjectArtifactEdgeRecord>();
+        while (reader.Read())
+        {
+            edges.Add(new(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetInt32(2),
+                reader.GetString(3),
+                reader.GetInt32(4),
+                reader.GetString(5)));
+        }
+
+        return edges;
+    }
+
+    /// <summary>
+    /// Adds one lineage edge after checking the project graph rules: same
+    /// project, present endpoints, no cycle and an older same-family parent.
+    /// </summary>
+    public void AddProjectArtifactEdge(
+        string projectId,
+        ArtifactRef child,
+        ArtifactRef parent,
+        string role)
+    {
+        var graphId = GraphProjectId(projectId);
+        var graph = LoadProjectGraph(graphId, projectId);
+        graph.AddEdge(ArtifactEdge.Create(graphId, child, parent, role));
+
+        using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT OR IGNORE INTO run_artifacts (
-                run_id, step_id, attempt, artifact_id, media_type, relative_path,
-                byte_length, source, created_at)
-            VALUES ($run, $step, $attempt, $artifact, $media, $path, $bytes, $source, $now);
+            INSERT OR IGNORE INTO project_artifact_edges (
+                project_id, child_artifact_id, child_version,
+                parent_artifact_id, parent_version, role)
+            VALUES ($project, $child, $childVersion, $parent, $parentVersion, $role);
             """;
-        command.Parameters.AddWithValue("$run", artifact.RunId);
-        command.Parameters.AddWithValue("$step", artifact.StepId);
-        command.Parameters.AddWithValue("$attempt", artifact.Attempt);
-        command.Parameters.AddWithValue("$artifact", artifact.ArtifactId);
-        command.Parameters.AddWithValue("$media", artifact.MediaType);
-        command.Parameters.AddWithValue("$path", artifact.RelativePath);
-        command.Parameters.AddWithValue("$bytes", artifact.ByteLength);
-        command.Parameters.AddWithValue("$source", artifact.Source);
-        command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$child", child.ArtifactId);
+        command.Parameters.AddWithValue("$childVersion", child.Version);
+        command.Parameters.AddWithValue("$parent", parent.ArtifactId);
+        command.Parameters.AddWithValue("$parentVersion", parent.Version);
+        command.Parameters.AddWithValue("$role", ArtifactEdgeRole.Validate(role));
         command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// The graph validates project ids as slugs; stored project ids use an
+    /// underscore. Map one to the other without changing the stored id.
+    /// </summary>
+    private static string GraphProjectId(string projectId) =>
+        new string(projectId
+            .ToLowerInvariant()
+            .Select(character => char.IsAsciiLetterOrDigit(character) || character == '-'
+                ? character
+                : '-')
+            .ToArray())
+        .Trim('-');
+
+    private ArtifactGraph LoadProjectGraph(string graphId, string projectId)
+    {
+        var graph = new ArtifactGraph(graphId);
+        foreach (var artifact in ListAllProjectArtifacts(projectId))
+        {
+            graph.AddNode(ArtifactNode.Create(
+                graphId,
+                new ArtifactRef(artifact.ArtifactId, artifact.Version),
+                artifact.ArtifactType,
+                artifact.Status,
+                artifact.CreatedAt,
+                artifact.EpisodeId,
+                contentHash: artifact.ContentHash));
+        }
+
+        foreach (var edge in ListProjectEdges(projectId))
+        {
+            graph.AddEdge(ArtifactEdge.Create(
+                graphId,
+                new ArtifactRef(edge.ChildArtifactId, edge.ChildVersion),
+                new ArtifactRef(edge.ParentArtifactId, edge.ParentVersion),
+                edge.Role));
+        }
+
+        return graph;
+    }
+
+    private IReadOnlyList<ProjectArtifactRecord> ListAllProjectArtifacts(string projectId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {ProjectArtifactSelect}
+            WHERE a.project_id = $project
+            ORDER BY a.artifact_id, a.version;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        using var reader = command.ExecuteReader();
+        var artifacts = new List<ProjectArtifactRecord>();
+        while (reader.Read())
+        {
+            artifacts.Add(ReadProjectArtifact(reader));
+        }
+
+        return artifacts;
+    }
+
+    private IReadOnlyList<ProjectArtifactEdgeRecord> ListProjectEdges(string projectId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT project_id, child_artifact_id, child_version,
+                   parent_artifact_id, parent_version, role
+            FROM project_artifact_edges WHERE project_id = $project ORDER BY rowid;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        using var reader = command.ExecuteReader();
+        var edges = new List<ProjectArtifactEdgeRecord>();
+        while (reader.Read())
+        {
+            edges.Add(new(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetInt32(2),
+                reader.GetString(3),
+                reader.GetInt32(4),
+                reader.GetString(5)));
+        }
+
+        return edges;
+    }
+
+    private const string StepArtifactType = "step-output";
+
+    private const string ProjectArtifactSelect = """
+        SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
+               a.episode_id, a.content_hash, a.run_id, a.step_id, a.attempt,
+               a.created_at, r.media_type, r.byte_length, r.relative_path
+        FROM project_artifacts a
+        LEFT JOIN run_artifacts r
+          ON r.run_id = a.run_id AND r.step_id = a.step_id AND r.attempt = a.attempt
+        """;
+
+    private static ProjectArtifactRecord ReadProjectArtifact(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetInt32(2),
+        reader.GetString(3),
+        reader.GetString(4),
+        reader.IsDBNull(5) ? null : reader.GetString(5),
+        reader.IsDBNull(6) ? null : reader.GetString(6),
+        reader.GetString(7),
+        reader.GetString(8),
+        reader.GetInt32(9),
+        ParseTimestamp(reader.GetString(10)),
+        reader.IsDBNull(11) ? "application/octet-stream" : reader.GetString(11),
+        reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
+        reader.IsDBNull(13) ? string.Empty : reader.GetString(13));
+
+    private static (string? ProjectId, string? WorkflowId) RunScope(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT project_id, workflow_id FROM runs WHERE run_id = $id;";
+        command.Parameters.AddWithValue("$id", runId);
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? (
+                reader.IsDBNull(0) ? null : reader.GetString(0),
+                reader.IsDBNull(1) ? null : reader.GetString(1))
+            : (null, null);
+    }
+
+    private static int NextArtifactVersion(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId,
+        string artifactId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT COALESCE(MAX(version), 0) + 1 FROM project_artifacts
+            WHERE project_id = $project AND artifact_id = $artifact;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$artifact", artifactId);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
     /// <summary>Every step-result artifact of one run, oldest first.</summary>
@@ -792,7 +1242,9 @@ public sealed class WorkflowRunStore
         ParseTimestamp(reader.GetString(9)),
         ParseTimestamp(reader.GetString(10)),
         reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : null,
-        reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null);
+        reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null,
+        reader.FieldCount > 13 && !reader.IsDBNull(13) ? reader.GetString(13) : null,
+        reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
 
     private SqliteConnection Open()
     {

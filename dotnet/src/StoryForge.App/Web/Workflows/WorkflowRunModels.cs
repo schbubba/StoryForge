@@ -59,7 +59,8 @@ public sealed record WorkflowRunDetailDto(
     string? PendingStepId,
     string? PendingPrompt = null,
     IReadOnlyList<string>? PendingInputs = null,
-    string? ProjectId = null);
+    string? ProjectId = null,
+    string? PackageHash = null);
 
 /// <summary>One content-addressed step result.</summary>
 public sealed record WorkflowRunArtifactDto(
