@@ -94,6 +94,11 @@ the byte length and a `source` link such as `step:outline#1`.
 | `workflow artifacts` | Lists the stored result of every succeeded step. |
 | `workflow runs` | Lists recent runs. |
 
+`workflow approve --decision changes_requested --note "<reason>"` asks for
+changes when the step has a `reviseStep` configuration. The run then marks the
+named step and its dependents `superseded`, runs them again, and pauses at the
+same approval for a new decision.
+
 `diagnostics` prints versions, paths, package state, recent runs and the
 inference health check. It exits 0 when the service is down, so it runs before
 the host starts. For a packaged install, see

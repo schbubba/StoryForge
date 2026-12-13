@@ -10,8 +10,10 @@ const labels: Record<string, string> = {
   failed: 'Failed',
   cancelled: 'Cancelled',
   skipped: 'Skipped',
+  superseded: 'Superseded',
   approved: 'Approved',
   rejected: 'Rejected',
+  changes_requested: 'Changes requested',
 };
 
 export function StatusBadge({ status }: StatusBadgeProps) {

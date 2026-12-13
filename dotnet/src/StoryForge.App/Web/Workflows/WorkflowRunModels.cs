@@ -40,7 +40,8 @@ public sealed record WorkflowApprovalDto(
     string Decision,
     string Actor,
     string? Note,
-    DateTimeOffset DecidedAt);
+    DateTimeOffset DecidedAt,
+    int Round);
 
 /// <summary>A run with its steps and approvals.</summary>
 public sealed record WorkflowRunDetailDto(
@@ -73,7 +74,7 @@ public sealed record WorkflowRunEventDto(
     string Payload,
     DateTimeOffset CreatedAt);
 
-/// <summary>Approves or rejects a waiting step.</summary>
+/// <summary>Approves, rejects or requests changes to a waiting step.</summary>
 public sealed record WorkflowDecisionRequestDto(
     string Decision,
     string? Actor,

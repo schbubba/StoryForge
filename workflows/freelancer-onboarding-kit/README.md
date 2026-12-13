@@ -31,7 +31,7 @@ one downloadable zip archive.
 | `design` | `plan.generate` | Palette, fonts and layout rules. |
 | `cover` | `text.generate` | Self-contained 1200x1600 SVG cover. |
 | `readme` | `text.generate` | Buyer-facing README. |
-| `approval` | `human.approval` | Pauses the run for a person to approve the revised documents. |
+| `approval` | `human.approval` | Pauses the run for a person to approve the revised documents. A change request runs `revise` again. |
 | `bundle` | `bundle.package` | Zips the documents, cover, README and manifest. |
 
 The review uses `plan.generate` because `text.review` accepts one text input;

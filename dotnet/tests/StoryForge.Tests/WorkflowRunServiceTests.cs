@@ -111,6 +111,188 @@ public sealed class WorkflowRunServiceTests
     }
 
     [Fact]
+    public async Task A_change_request_reruns_the_revision_before_it_pauses_again()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadChangeRequestPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var runId = service.Start(package, Inputs());
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal(2, runtime.Calls);
+
+            var decided = service.Decide(
+                runId,
+                "approve",
+                "changes_requested",
+                "tester",
+                "Shorten the draft.");
+            Assert.Equal(WorkflowRunStatuses.Running, decided.Status);
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal("approve", store.GetPendingStepId(runId));
+            Assert.Equal(3, runtime.Calls);
+            Assert.Equal(2, store.GetStep(runId, "revise")!.Attempt);
+            Assert.Contains(
+                store.GetEvents(runId),
+                item => item.Type == "run.changes_requested");
+            Assert.Contains(store.GetEvents(runId), item => item.Type == "step.superseded");
+
+            service.Decide(runId, "approve", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(WorkflowRunStatuses.Succeeded, store.GetRun(runId)!.Status);
+            var approvals = store.GetApprovals(runId);
+            Assert.Equal([1, 2], approvals.Select(approval => approval.Round));
+            Assert.Equal(
+                ["changes_requested", "approved"],
+                approvals.Select(approval => approval.Decision));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_change_request_needs_a_note_and_a_revise_step()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(package, Inputs());
+            await service.ExecuteAsync(runId);
+
+            Assert.Throws<ArgumentException>(
+                () => service.Decide(runId, "approve", "changes_requested", "tester", null));
+            Assert.Throws<InvalidOperationException>(
+                () => service.Decide(
+                    runId,
+                    "approve",
+                    "changes_requested",
+                    "tester",
+                    "Shorten it."));
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Null(store.GetApproval(runId, "approve"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_change_request_refuses_a_revise_step_it_does_not_depend_on()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var missing = LoadChangeRequestPackage(root, "missing", "-missing");
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(missing, Inputs());
+            await service.ExecuteAsync(runId);
+
+            Assert.Throws<InvalidOperationException>(
+                () => service.Decide(
+                    runId,
+                    "approve",
+                    "changes_requested",
+                    "tester",
+                    "Shorter."));
+
+            var aside = LoadChangeRequestPackage(root, "approve", "-self");
+            var second = service.Start(aside, Inputs());
+            await service.ExecuteAsync(second);
+
+            Assert.Throws<InvalidOperationException>(
+                () => service.Decide(
+                    second,
+                    "approve",
+                    "changes_requested",
+                    "tester",
+                    "Shorter."));
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(second)!.Status);
+            Assert.Null(store.GetApproval(second, "approve"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_change_request_reopens_an_earlier_approval_that_depends_on_the_revision()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadTwoGatePackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var runId = service.Start(package, Inputs());
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal("gate-one", store.GetPendingStepId(runId));
+            service.Decide(runId, "gate-one", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal("gate-two", store.GetPendingStepId(runId));
+            Assert.Equal(3, runtime.Calls);
+
+            service.Decide(runId, "gate-two", "changes_requested", "tester", "Tighten it.");
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal("gate-one", store.GetPendingStepId(runId));
+            Assert.Equal(4, runtime.Calls);
+            Assert.Equal(2, store.GetStep(runId, "revise")!.Attempt);
+            Assert.Equal(
+                WorkflowRunStatuses.Superseded,
+                store.GetStep(runId, "gate-one")!.Status);
+            var reopened = store.GetApprovals(runId)
+                .Where(approval => approval.StepId == "gate-one")
+                .ToArray();
+            Assert.Equal([1, 2], reopened.Select(approval => approval.Round));
+            Assert.Equal(
+                ["approved", "changes_requested"],
+                reopened.Select(approval => approval.Decision));
+            Assert.Equal("system", reopened[1].Actor);
+
+            service.Decide(runId, "gate-one", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+            Assert.Equal("gate-two", store.GetPendingStepId(runId));
+            Assert.Equal(5, runtime.Calls);
+
+            service.Decide(runId, "gate-two", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+            Assert.Equal(WorkflowRunStatuses.Succeeded, store.GetRun(runId)!.Status);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task A_paused_run_resumes_in_a_new_service_instance()
     {
         var root = TemporaryDirectory();
@@ -528,6 +710,264 @@ public sealed class WorkflowRunServiceTests
             loaded.IsValid,
             string.Join(Environment.NewLine, loaded.Diagnostics.Select(item => item.Message)));
         return loaded.Package!;
+    }
+
+    private static WorkflowPackage LoadChangeRequestPackage(
+        string root,
+        string reviseStep = "revise",
+        string suffix = "")
+    {
+        var directory = Path.Combine(root, $"change-request-test{suffix}");
+        Directory.CreateDirectory(Path.Combine(directory, "models"));
+        File.WriteAllText(
+            Path.Combine(directory, "workflow.yaml"),
+            """
+            schema: storyforge.workflow/v2
+            id: change-request-test
+            name: Change request test
+            version: 1.0.0
+            description: Revises a draft and pauses for an approval that takes change requests.
+            runtime:
+              contract: storyforge.workflow-runtime/v1
+            requirements:
+              capabilities:
+                - text-generation@1.0.0
+                - approval@1.0.0
+            inputs:
+              - name: brief
+                model: models/brief.yaml
+                required: true
+                description: The brief.
+            models:
+              - path: models/brief.yaml
+              - path: models/text.yaml
+              - path: models/decision.yaml
+            steps:
+              - id: draft
+                uses: text.generate@1.0.0
+                description: Draft the text.
+                config:
+                  instruction: Write one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: revise
+                uses: text.generate@1.0.0
+                description: Revise the draft.
+                depends-on:
+                  - draft
+                config:
+                  instruction: Revise one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: approve
+                uses: human.approval@1.0.0
+                description: Approve the revision.
+                depends-on:
+                  - revise
+                config:
+                  prompt: Approve the revision?
+                  reviseStep: __REVISE__
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+            """.Replace("__REVISE__", reviseStep, StringComparison.Ordinal));
+        WriteApprovalModels(directory);
+
+        var loaded = Loader().Load(directory);
+        Assert.True(
+            loaded.IsValid,
+            string.Join(Environment.NewLine, loaded.Diagnostics.Select(item => item.Message)));
+        return loaded.Package!;
+    }
+
+    private static WorkflowPackage LoadTwoGatePackage(string root)
+    {
+        var directory = Path.Combine(root, "two-gate-test");
+        Directory.CreateDirectory(Path.Combine(directory, "models"));
+        File.WriteAllText(
+            Path.Combine(directory, "workflow.yaml"),
+            """
+            schema: storyforge.workflow/v2
+            id: two-gate-test
+            name: Two gate test
+            version: 1.0.0
+            description: Two approvals, so a change request re-opens the first one.
+            runtime:
+              contract: storyforge.workflow-runtime/v1
+            requirements:
+              capabilities:
+                - text-generation@1.0.0
+                - approval@1.0.0
+            inputs:
+              - name: brief
+                model: models/brief.yaml
+                required: true
+                description: The brief.
+            models:
+              - path: models/brief.yaml
+              - path: models/text.yaml
+              - path: models/decision.yaml
+            steps:
+              - id: draft
+                uses: text.generate@1.0.0
+                description: Draft the text.
+                config:
+                  instruction: Write one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: revise
+                uses: text.generate@1.0.0
+                description: Revise the draft.
+                depends-on:
+                  - draft
+                config:
+                  instruction: Revise one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: gate-one
+                uses: human.approval@1.0.0
+                description: Approve the revision.
+                depends-on:
+                  - revise
+                config:
+                  prompt: Approve the revision?
+                  reviseStep: revise
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+              - id: polish
+                uses: text.generate@1.0.0
+                description: Polish the approved revision.
+                depends-on:
+                  - gate-one
+                config:
+                  instruction: Polish one line.
+                  template: "{{instruction}}"
+                  format: text
+                inputs:
+                  - name: request
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: text
+                    model: models/text.yaml
+              - id: gate-two
+                uses: human.approval@1.0.0
+                description: Approve the polished copy.
+                depends-on:
+                  - polish
+                config:
+                  prompt: Approve the polished copy?
+                  reviseStep: revise
+                inputs:
+                  - name: subject
+                    model: models/brief.yaml
+                    from: inputs.brief
+                outputs:
+                  - name: decision
+                    model: models/decision.yaml
+            """);
+        WriteApprovalModels(directory);
+
+        var loaded = Loader().Load(directory);
+        Assert.True(
+            loaded.IsValid,
+            string.Join(Environment.NewLine, loaded.Diagnostics.Select(item => item.Message)));
+        return loaded.Package!;
+    }
+
+    private static void WriteApprovalModels(string directory)
+    {
+        File.WriteAllText(
+            Path.Combine(directory, "models", "brief.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: brief
+            name: Brief
+            version: 1.0.0
+            kind: object
+            description: A brief.
+            fields:
+              - name: title
+                type: string
+                required: true
+                description: The title.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "text.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: revised-text
+            name: Revised text
+            version: 1.0.0
+            kind: text
+            description: Revised text.
+            """);
+        File.WriteAllText(
+            Path.Combine(directory, "models", "decision.yaml"),
+            """
+            schema: storyforge.data-model/v1
+            id: approval-decision
+            name: Approval decision
+            version: 1.0.0
+            kind: object
+            description: One decision.
+            fields:
+              - name: decision
+                type: string
+                required: true
+                description: approved or rejected.
+                constraints:
+                  pattern: "^(approved|rejected)$"
+              - name: actor
+                type: string
+                required: true
+                description: Who decided.
+              - name: note
+                type: string
+                required: false
+                description: Why.
+              - name: decidedAt
+                type: string
+                required: true
+                description: When.
+            """);
     }
 
     private static WorkflowPackage LoadPackage(string root)

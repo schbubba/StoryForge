@@ -185,7 +185,8 @@ public sealed class WorkflowRunApi
                 approval.Decision,
                 approval.Actor,
                 approval.Note,
-                approval.DecidedAt))
+                approval.DecidedAt,
+                approval.Round))
             .ToArray();
         return new(
             run.RunId,

@@ -681,7 +681,7 @@
           "runs"
         ],
         "operationId": "decideRunStep",
-        "summary": "Approve or reject a waiting step",
+        "summary": "Approve, reject or request changes to a waiting step",
         "parameters": [
           {
             "name": "runId",
@@ -1576,7 +1576,8 @@
           "decision",
           "actor",
           "note",
-          "decidedAt"
+          "decidedAt",
+          "round"
         ],
         "properties": {
           "stepId": {
@@ -1595,6 +1596,11 @@
           "decidedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "round": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Decision round of this step; a change request opens the next round."
           }
         }
       },
@@ -1688,7 +1694,8 @@
             "type": "string",
             "enum": [
               "approved",
-              "rejected"
+              "rejected",
+              "changes_requested"
             ]
           },
           "actor": {
