@@ -146,4 +146,21 @@ curl -fsS --max-time 30 "http://127.0.0.1:$port$asset" -o "$tmp/app.js" ||
 [ -s "$tmp/app.js" ] || fail "the UI script '$asset' is empty."
 kill -0 "$host_pid" 2>/dev/null || fail "the host exited during the UI check."
 
+echo "smoke: stopping the host with SIGTERM"
+kill -TERM "$host_pid"
+stopped=0
+for _ in $(seq 1 20); do
+  if ! kill -0 "$host_pid" 2>/dev/null; then
+    stopped=1
+    break
+  fi
+  sleep 1
+done
+if [ "$stopped" -eq 0 ]; then
+  cat "$tmp/host.log" >&2
+  fail "the host did not stop within 20 seconds of SIGTERM."
+fi
+wait "$host_pid" 2>/dev/null || true
+host_pid=""
+
 echo "smoke: ok (diagnostics, host, UI; http://127.0.0.1:$port)"

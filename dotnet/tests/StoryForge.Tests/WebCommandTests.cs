@@ -147,6 +147,28 @@ public sealed class WebCommandTests
     }
 
     [Fact]
+    public async Task Run_returns_when_the_token_is_cancelled()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var run = new WebCommand().RunAsync(
+            new WebCommandOptions
+            {
+                Port = 0,
+                WorkflowsDirectory = WorkflowsDirectory(),
+                UiDirectory = "missing-ui",
+            },
+            TextWriter.Null,
+            cancellation.Token);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(250));
+        cancellation.Cancel();
+
+        var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(run, finished);
+        Assert.Equal(0, await run);
+    }
+
+    [Fact]
     public void Parses_the_ui_directory()
     {
         var options = WebCommandOptions.Parse(["--ui", "dist"]);
