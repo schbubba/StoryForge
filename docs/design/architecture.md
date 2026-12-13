@@ -297,9 +297,13 @@ missing. The setup token is accepted only from a loopback client.
   header on every unsafe request.
 - Bearer tokens: named API tokens for the CLI and automation, with scopes
   `read`, `run`, `approve`, `admin`. Store only a SHA-256 hash and a prefix for
-  display.
+  display. A token expires after 90 days by default, and its last use is
+  recorded. Older rows without an expiry do not expire.
 - Login limits: five failures per minute per address, then a short lockout.
 - Logout revokes the session. Revoking an API token stops its next request.
+- Authentication events go to `data/auth.log` as JSON lines with a time, event,
+  actor or device, remote address and result. The file survives a restart. The
+  login limiter is in memory and resets when the host restarts.
 
 The API accepts either a session cookie or a Bearer token. A Bearer request does
 not need a CSRF token.

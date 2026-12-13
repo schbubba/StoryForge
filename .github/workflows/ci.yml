@@ -68,6 +68,36 @@ jobs:
       - name: Lint
         run: python -m ruff check src tests scripts
 
+  security:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # A high advisory in a direct or transitive package fails the gate. The
+      # command and its severity threshold are the same ones a contributor runs
+      # locally; the script only turns the report into an exit status.
+      - name: Fail on a high or critical .NET advisory
+        run: python scripts/check_vulnerable_dotnet.py
+
+      - name: Fail on a high npm advisory
+        working-directory: ui
+        run: npm audit --omit=dev --audit-level=high
+
   windows:
     name: Python tests (Windows)
     runs-on: windows-latest

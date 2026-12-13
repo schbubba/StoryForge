@@ -35,7 +35,8 @@ internal sealed record CreatedToken(
     string Name,
     string Prefix,
     string Token,
-    string[] Scopes);
+    string[] Scopes,
+    DateTimeOffset ExpiresAt);
 
 /// <summary>The scope one endpoint requires, independent of its path.</summary>
 internal sealed record RequiredScope(string Scope);
@@ -67,6 +68,7 @@ internal sealed class SecurityService
     {
         Mode = mode;
         _store = new SecurityStore(Path.Combine(dataDirectory, "app.db"));
+        Events = new AuthEventLog(dataDirectory);
 
         if (mode == SecurityMode.Network)
         {
@@ -103,6 +105,8 @@ internal sealed class SecurityService
     public DateTimeOffset? SetupTokenExpiresAt { get; }
 
     public SecurityStore Store => _store;
+
+    public AuthEventLog Events { get; }
 
     /// <summary>
     /// Write the setup token to an owner-only file when stdout is redirected into
@@ -213,9 +217,14 @@ internal sealed class SecurityService
             var token = authorization[7..].Trim();
             if (token.Length > 0)
             {
+                var now = DateTimeOffset.UtcNow;
                 var record = _store.FindToken(PasswordHash.Hash(token));
-                if (record is not null && record.RevokedAt is null)
+                if (record is not null
+                    && record.RevokedAt is null
+                    && (record.ExpiresAt is null || record.ExpiresAt > now))
                 {
+                    // The list needs to tell a live token from an unused one.
+                    _store.MarkTokenUsed(record.TokenId, now);
                     return new AuthIdentity(record.Name, record.Scopes, "token", null, null);
                 }
             }
@@ -362,7 +371,10 @@ internal sealed class SecurityService
         return (CreateSession(name, record.Scopes, "device", TimeSpan.FromDays(30)), null);
     }
 
-    public CreatedToken CreateToken(string name, string[] requestedScopes)
+    public CreatedToken CreateToken(
+        string name,
+        string[] requestedScopes,
+        TimeSpan? lifetime = null)
     {
         var scopes = requestedScopes.Length == 0 ? ["read"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
@@ -374,15 +386,19 @@ internal sealed class SecurityService
         var token = "sf_" + NewSecret();
         var id = NewSecret()[..16];
         var prefix = token[..11];
+        var now = DateTimeOffset.UtcNow;
+        var expiresAt = now + (lifetime ?? TimeSpan.FromDays(90));
         var record = new TokenRecord(
             id,
             string.IsNullOrWhiteSpace(name) ? "token" : name.Trim(),
             prefix,
             scopes,
-            DateTimeOffset.UtcNow,
+            now,
+            expiresAt,
+            null,
             null);
         _store.CreateToken(record, PasswordHash.Hash(token));
-        return new CreatedToken(id, record.Name, prefix, token, scopes);
+        return new CreatedToken(id, record.Name, prefix, token, scopes, expiresAt);
     }
 
     /// <summary>An admin credential satisfies every narrower scope.</summary>

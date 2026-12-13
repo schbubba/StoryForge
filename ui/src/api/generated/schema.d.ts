@@ -210,7 +210,7 @@ export interface paths {
         put?: never;
         /**
          * Create a bearer token
-         * @description Needs the admin scope and a CSRF token. The secret is returned once.
+         * @description Needs the admin scope and a CSRF token. The secret is returned once. The token expires after 90 days unless expiresInDays is set.
          */
         post: operations["createToken"];
         delete?: never;
@@ -921,7 +921,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every token without its secret. */
+            /** @description Every token without its secret, including expiresAt and lastUsedAt. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -942,6 +942,7 @@ export interface operations {
                 "application/json": {
                     name: string;
                     scopes: ("read" | "run" | "approve" | "admin")[];
+                    expiresInDays?: number;
                 };
             };
         };

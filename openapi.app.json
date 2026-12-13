@@ -316,7 +316,7 @@
         "description": "Needs the admin scope.",
         "responses": {
           "200": {
-            "description": "Every token without its secret."
+            "description": "Every token without its secret, including expiresAt and lastUsedAt."
           }
         }
       },
@@ -326,7 +326,7 @@
         ],
         "operationId": "createToken",
         "summary": "Create a bearer token",
-        "description": "Needs the admin scope and a CSRF token. The secret is returned once.",
+        "description": "Needs the admin scope and a CSRF token. The secret is returned once. The token expires after 90 days unless expiresInDays is set.",
         "requestBody": {
           "required": true,
           "content": {
@@ -352,6 +352,9 @@
                         "admin"
                       ]
                     }
+                  },
+                  "expiresInDays": {
+                    "type": "integer"
                   }
                 }
               }

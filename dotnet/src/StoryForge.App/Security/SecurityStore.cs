@@ -21,6 +21,8 @@ internal sealed record TokenRecord(
     string Prefix,
     string[] Scopes,
     DateTimeOffset CreatedAt,
+    DateTimeOffset? ExpiresAt,
+    DateTimeOffset? LastUsedAt,
     DateTimeOffset? RevokedAt);
 
 internal sealed record PairingCodeRecord(
@@ -79,6 +81,8 @@ internal sealed class SecurityStore
                     hash TEXT NOT NULL UNIQUE,
                     scopes TEXT NOT NULL,
                     created_at TEXT NOT NULL,
+                    expires_at TEXT NULL,
+                    last_used_at TEXT NULL,
                     revoked_at TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS pairing_codes (
@@ -91,6 +95,41 @@ internal sealed class SecurityStore
                 );
                 """;
             command.ExecuteNonQuery();
+            EnsureTokenColumns(connection);
+        }
+    }
+
+    /// <summary>
+    /// Add the token columns an older database does not have. The rows keep a
+    /// null expiry, so a token issued before this change does not expire.
+    /// </summary>
+    private static void EnsureTokenColumns(SqliteConnection connection)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA table_info(api_tokens)";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                existing.Add(reader.GetString(1));
+            }
+        }
+
+        foreach (var (name, type) in new[]
+                 {
+                     ("expires_at", "TEXT NULL"),
+                     ("last_used_at", "TEXT NULL"),
+                 })
+        {
+            if (existing.Contains(name))
+            {
+                continue;
+            }
+
+            using var alter = connection.CreateCommand();
+            alter.CommandText = $"ALTER TABLE api_tokens ADD COLUMN {name} {type}";
+            alter.ExecuteNonQuery();
         }
     }
 
@@ -238,8 +277,9 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                INSERT INTO api_tokens (token_id, name, prefix, hash, scopes, created_at)
-                VALUES ($id, $name, $prefix, $hash, $scopes, $created)
+                INSERT INTO api_tokens
+                    (token_id, name, prefix, hash, scopes, created_at, expires_at)
+                VALUES ($id, $name, $prefix, $hash, $scopes, $created, $expires)
                 """;
             Add(command, "$id", token.TokenId);
             Add(command, "$name", token.Name);
@@ -247,6 +287,7 @@ internal sealed class SecurityStore
             Add(command, "$hash", hash);
             Add(command, "$scopes", string.Join(' ', token.Scopes));
             Add(command, "$created", token.CreatedAt);
+            Add(command, "$expires", token.ExpiresAt);
             command.ExecuteNonQuery();
         }
     }
@@ -258,7 +299,8 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT token_id, name, prefix, scopes, created_at, revoked_at
+                SELECT token_id, name, prefix, scopes, created_at, expires_at,
+                    last_used_at, revoked_at
                 FROM api_tokens WHERE hash = $hash
                 """;
             Add(command, "$hash", hash);
@@ -270,7 +312,9 @@ internal sealed class SecurityStore
                     reader.GetString(2),
                     reader.GetString(3).Split(' ', StringSplitOptions.RemoveEmptyEntries),
                     Parse(reader.GetString(4)),
-                    reader.IsDBNull(5) ? null : Parse(reader.GetString(5)))
+                    reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
+                    reader.IsDBNull(6) ? null : Parse(reader.GetString(6)),
+                    reader.IsDBNull(7) ? null : Parse(reader.GetString(7)))
                 : null;
         }
     }
@@ -282,7 +326,8 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT token_id, name, prefix, scopes, created_at, revoked_at
+                SELECT token_id, name, prefix, scopes, created_at, expires_at,
+                    last_used_at, revoked_at
                 FROM api_tokens ORDER BY created_at DESC
                 """;
             using var reader = command.ExecuteReader();
@@ -295,10 +340,26 @@ internal sealed class SecurityStore
                     reader.GetString(2),
                     reader.GetString(3).Split(' ', StringSplitOptions.RemoveEmptyEntries),
                     Parse(reader.GetString(4)),
-                    reader.IsDBNull(5) ? null : Parse(reader.GetString(5))));
+                    reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
+                    reader.IsDBNull(6) ? null : Parse(reader.GetString(6)),
+                    reader.IsDBNull(7) ? null : Parse(reader.GetString(7))));
             }
 
             return rows;
+        }
+    }
+
+    public void MarkTokenUsed(string tokenId, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE api_tokens SET last_used_at = $now WHERE token_id = $id";
+            Add(command, "$now", now);
+            Add(command, "$id", tokenId);
+            command.ExecuteNonQuery();
         }
     }
 
