@@ -27,6 +27,9 @@ Add `--version 1.2.3` or `-Version 1.2.3` to override the version. The default
 comes from `dotnet/src/StoryForge.App/StoryForge.App.csproj`, or is `1.0.0` when
 the project has no `<Version>`.
 
+The publish runs from `dotnet/`, so it uses the SDK pinned in
+`dotnet/global.json` and not the newest SDK on the machine.
+
 A runtime-specific publish needs RID packages the repository lock files do not
 carry. The package script writes a per-project publish lock under `obj/`, so
 the checked-in `packages.lock.json` files cover normal builds and never change.
