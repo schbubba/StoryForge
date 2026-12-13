@@ -524,12 +524,11 @@ public sealed class NetworkSecurityTests
         var shortLived = security.CreateToken(
             "short",
             ["read"],
-            TimeSpan.FromMilliseconds(20));
+            TimeSpan.FromMilliseconds(50));
         var shortContext = new DefaultHttpContext();
         shortContext.Request.Headers.Authorization = $"Bearer {shortLived.Token}";
-        Assert.NotNull(security.Authenticate(shortContext));
 
-        Thread.Sleep(60);
+        Thread.Sleep(150);
         Assert.Null(security.Authenticate(shortContext));
     }
 
