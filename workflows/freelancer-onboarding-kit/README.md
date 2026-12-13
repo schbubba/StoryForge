@@ -26,7 +26,7 @@ one downloadable zip archive.
 | `review` | `plan.generate` | Editorial review for contradictions, gaps, duplication and unclear instructions. |
 | `revise` | `foreach.generate` | Revises each document with one model call per document. |
 | `collect` | `data.collect` | Assembles the per-document revisions into one document set. |
-| `validate` | `text.validate` | Checks every document for 150 to 260 words and no external content. |
+| `validate` | `text.validate` | Checks every document for 160 to 220 words and no external content. |
 | `promo` | `text.generate` | Writes short sales copy, only when `review.plan.score >= 4`. |
 | `design` | `plan.generate` | Palette, fonts and layout rules. |
 | `cover` | `text.generate` | Self-contained 1200x1600 SVG cover. |
@@ -67,4 +67,5 @@ The run pauses at `approval`. The approval covers the revised documents. Run
 the approve command. It records the decision and resumes the remaining steps. The final `bundle` output is a zip artifact
 reference; read `path` from the output and open it under the runtime artifact
 root (`<artifact root>/<path>`). The `manifest` output lists every bundled file
-and its hash.
+and its hash. Its `fileCount` counts the bundled content files only. It does not
+count `manifest.json` itself, so the zip has one more entry than `fileCount`.

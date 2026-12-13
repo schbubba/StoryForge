@@ -364,6 +364,16 @@ The built-in types are:
 `human.approval` also accepts optional `allowChanges` (default true) and
 `reviseStep`, the earlier step that a change request runs again.
 
+A numeric configuration can declare a default and a minimum and maximum. The
+catalog refuses a contract when the minimum is above the maximum, or when the
+declared default is not valid for its type or falls outside the range. `workflow types`
+and package validation use the same catalog, so a bad contract fails before a
+package runs.
+
+`bundle.package` writes `manifest.json` after the content files. Its
+`fileCount` counts the content files only and does not include `manifest.json`,
+so the zip has one more entry than `fileCount`.
+
 Every text step type also accepts an optional `system` prompt.
 
 A `binary` value is an artifact reference, not bytes in the run record. It has

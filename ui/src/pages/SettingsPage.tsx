@@ -18,9 +18,16 @@ export function SettingsPage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairing, setPairing] = useState<PairingGrant | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [grant, setGrant] = useState({ run: true, approve: false, admin: false });
 
   const admin = me?.scopes.includes('admin') ?? false;
   const network = me?.mode === 'Network';
+  const scopes = [
+    'read',
+    ...(grant.run || grant.admin ? ['run'] : []),
+    ...(grant.approve || grant.admin ? ['approve'] : []),
+    ...(grant.admin ? ['admin'] : []),
+  ];
 
   useEffect(() => {
     fetch('/openapi.app.json')
@@ -49,7 +56,7 @@ export function SettingsPage() {
   const pair = async () => {
     setAccessError(null);
     try {
-      setPairing(await api.pairingCode(['read', 'run']));
+      setPairing(await api.pairingCode(scopes));
     } catch (cause) {
       setAccessError(errorMessage(cause));
     }
@@ -121,9 +128,58 @@ export function SettingsPage() {
         <section className="card">
           <h2>Devices</h2>
           <p className="muted">
-            Scan the code with a tablet camera. The code gives the device read and
-            run access for 30 days and expires in two minutes. The code carries the
-            certificate fingerprint.
+            Scan the code with a tablet camera. Choose what the device may do. Read
+            is always included. The code gives the device these scopes for 30 days
+            and expires in two minutes. The code carries the certificate
+            fingerprint.
+          </p>
+          <fieldset className="scopes">
+            <legend>Device access</legend>
+            <label>
+              <input type="checkbox" checked disabled readOnly />
+              Read access (always included)
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={grant.run || grant.admin}
+                disabled={grant.admin}
+                onChange={(event) =>
+                  setGrant({ ...grant, run: event.target.checked })
+                }
+              />
+              Run workflows
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={grant.approve || grant.admin}
+                disabled={grant.admin}
+                onChange={(event) =>
+                  setGrant({ ...grant, approve: event.target.checked })
+                }
+              />
+              Approve runs
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={grant.admin}
+                onChange={(event) =>
+                  setGrant({
+                    run: event.target.checked || grant.run,
+                    approve: event.target.checked || grant.approve,
+                    admin: event.target.checked,
+                  })
+                }
+              />
+              Admin access
+            </label>
+          </fieldset>
+          <p className="muted small">
+            Approval and admin access let the device decide runs. Admin also
+            manages devices, tokens and pairing. Grant them only to a device you
+            trust.
           </p>
           <button type="button" className="primary" onClick={() => void pair()}>
             Pair a device
@@ -138,6 +194,8 @@ export function SettingsPage() {
                 <dd className="mono small">{pairing.url}</dd>
                 <dt>Fingerprint</dt>
                 <dd className="mono small">{pairing.fingerprint}</dd>
+                <dt>Scopes</dt>
+                <dd>{pairing.scopes.join(', ')}</dd>
               </dl>
             </div>
           )}

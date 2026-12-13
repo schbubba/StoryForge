@@ -355,7 +355,7 @@ public static class WorkflowStepTypes
             "bundle.package",
             "1.0.0",
             "Bundle named documents into one downloadable archive.",
-            "The runtime writes every named text file, an optional README and an optional cover into one zip archive with a JSON manifest of names, hashes and byte lengths.",
+            "The runtime writes every named text file, an optional README and an optional cover into one zip archive with a JSON manifest of names, hashes and byte lengths. The manifest fileCount counts the content files and excludes manifest.json.",
             [
                 new("documents", WorkflowDataKind.Object, true, "Document set with a files array of name, mediaType and text."),
                 new("readme", WorkflowDataKind.Text, false, "Optional README text for the archive root."),
