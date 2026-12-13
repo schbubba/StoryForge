@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from typing import Any
 
@@ -25,13 +26,76 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)(x-api-key\s*[:=]\s*)[^\s,;\"']+"),
 )
 
+#: Provider key shapes that carry no field name or marker text.
+_PROVIDER_KEY = re.compile(
+    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{20,}|"
+    r"gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,})"
+)
+
+#: Whole field names that hold a credential; a metric such as ``tokens`` is not one.
+_SECRET_FIELD_NAMES = frozenset(
+    {
+        "access_token",
+        "apikey",
+        "api_key",
+        "authorization",
+        "bearer",
+        "client_secret",
+        "credential",
+        "credentials",
+        "key",
+        "password",
+        "passwd",
+        "provider_key",
+        "refresh_token",
+        "secret",
+        "token",
+    }
+)
+#: A compound name such as ``api_key`` or ``x-api-token`` ends with one of these.
+_SECRET_FIELD_SUFFIXES = (
+    "_credential",
+    "_credentials",
+    "_key",
+    "_password",
+    "_secret",
+    "_token",
+)
+
 
 def redact(value: str) -> str:
     """Remove credential-looking fragments from a log line."""
     redacted = value
     for pattern in _SECRET_PATTERNS:
         redacted = pattern.sub(r"\1***", redacted)
-    return redacted
+    return _PROVIDER_KEY.sub("***", redacted)
+
+
+def _is_secret_field(name: str) -> bool:
+    """True when a field name holds a credential rather than a metric."""
+    # ``authToken``, ``x-api-key`` and ``provider.key`` all use underscores.
+    normalised = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name.strip())
+    normalised = normalised.lower().replace("-", "_").replace(".", "_")
+    return normalised in _SECRET_FIELD_NAMES or normalised.endswith(
+        _SECRET_FIELD_SUFFIXES
+    )
+
+
+def _redact_field(key: str, value: Any) -> Any:
+    """Redact one extra field, walking containers at any depth."""
+    if _is_secret_field(key):
+        return "***"
+    return _redact_container(value)
+
+
+def _redact_container(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, Mapping):
+        return {str(name): _redact_field(str(name), item) for name, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_container(item) for item in value]
+    return value
 
 
 def bind_log_context(**values: Any) -> Token:
@@ -70,7 +134,10 @@ class PlainFormatter(logging.Formatter):
         base = super().format(record)
         context = _CONTEXT.get()
         if context:
-            suffix = " ".join(f"{key}={value}" for key, value in sorted(context.items()))
+            suffix = " ".join(
+                f"{key}={_redact_field(key, value)}"
+                for key, value in sorted(context.items())
+            )
             return redact(f"{base} [{suffix}]")
         return redact(base)
 
@@ -87,7 +154,7 @@ class JsonFormatter(logging.Formatter):
         }
         for key, value in vars(record).items():
             if key not in self._RESERVED and not key.startswith("_"):
-                payload[key] = value
+                payload[key] = _redact_field(key, value)
         if record.exc_info:
             payload["exception"] = redact(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
