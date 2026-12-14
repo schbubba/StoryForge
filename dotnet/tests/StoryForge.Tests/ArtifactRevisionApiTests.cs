@@ -639,7 +639,7 @@ public sealed class ArtifactRevisionApiTests
         host.Runtime.Mode = RevisionRuntimeMode.TextReply;
         host.Runtime.ReplyText = reply;
 
-        await AssertTextRevisionRefused(host);
+        await AssertRevisionRefusedForNoUsableText(host, host.Notes);
     }
 
     [Fact]
@@ -648,19 +648,35 @@ public sealed class ArtifactRevisionApiTests
         await using var host = await RevisionHost.StartAsync();
         host.Runtime.Mode = RevisionRuntimeMode.NoTextReply;
 
-        await AssertTextRevisionRefused(host);
+        await AssertRevisionRefusedForNoUsableText(host, host.Notes);
     }
 
-    private static async Task AssertTextRevisionRefused(RevisionHost host)
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   \n")]
+    public async Task Host_refuses_a_json_artifact_reply_with_no_usable_text(string? reply)
+    {
+        await using var host = await RevisionHost.StartAsync();
+        host.Runtime.Mode = RevisionRuntimeMode.TextReply;
+        host.Runtime.ReplyText = reply;
+
+        // The empty-text rule must win over the JSON check for a JSON artifact.
+        await AssertRevisionRefusedForNoUsableText(host, host.Outline);
+    }
+
+    private static async Task AssertRevisionRefusedForNoUsableText(
+        RevisionHost host,
+        string artifactId)
     {
         using var response = await host.Client.PostAsJsonAsync(
-            $"/api/artifacts/{host.Notes}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            $"/api/artifacts/{artifactId}/versions/1/revisions?projectId={host.Project.ProjectId}",
             new { instruction = "Use B.", actor = "tester" });
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("no usable text", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("valid JSON", body, StringComparison.Ordinal);
 
-        Assert.Null(host.Store.GetProjectArtifact(host.Project.ProjectId, host.Notes, 2));
+        Assert.Null(host.Store.GetProjectArtifact(host.Project.ProjectId, artifactId, 2));
         using var list = await host.Client.GetAsync(
             $"/api/projects/{host.Project.ProjectId}/revisions");
         using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
