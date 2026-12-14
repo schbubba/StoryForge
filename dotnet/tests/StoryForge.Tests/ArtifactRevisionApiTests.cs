@@ -618,6 +618,58 @@ public sealed class ArtifactRevisionApiTests
     }
 
     [Fact]
+    public async Task A_revision_for_an_artifact_with_no_content_file_is_not_found()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(root, "runs.db");
+            var store = new WorkflowRunStore(database);
+            var projects = new ProjectStore(database);
+            var project = projects.Create("Revisions", null);
+            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
+            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+
+            var artifact = store.GetProjectArtifact(project.ProjectId, outline, 1)!;
+            var directory = ProjectStorage.ArtifactsDirectory(
+                database,
+                project.ProjectId);
+            File.Delete(
+                Path.Combine(directory, Path.GetFileName(artifact.RelativePath)));
+            Assert.Null(
+                new ArtifactApi(store, projects)
+                    .Content(project.ProjectId, outline, 1));
+
+            Directory.CreateDirectory(Path.Combine(root, "workflows"));
+            await using var server = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = Path.Combine(root, "workflows"),
+                    DataDirectory = root,
+                    InferenceBaseAddress = new Uri("http://127.0.0.1:9/"),
+                });
+            using var client = server.CreateClient();
+
+            using var response = await client.PostAsJsonAsync(
+                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
+                new { instruction = "Use B.", actor = "tester" });
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Contains("has no stored content", body, StringComparison.Ordinal);
+
+            using var list = await client.GetAsync(
+                $"/api/projects/{project.ProjectId}/revisions");
+            using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            Assert.Equal(0, listBody.RootElement.GetProperty("count").GetInt32());
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task Host_serves_the_revision_routes()
     {
         var root = TemporaryDirectory();
