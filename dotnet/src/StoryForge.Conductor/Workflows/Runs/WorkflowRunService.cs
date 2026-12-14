@@ -488,8 +488,14 @@ public sealed class WorkflowRunService
             }
 
             var request = session.CreateRequest(step, runId, run.Provider, run.Model);
+            var required = _loader.StepTypes.TryGet(step.TypeId, step.TypeVersion, out var type)
+                ? type.Inputs
+                    .Where(port => port.Required)
+                    .Select(port => port.Name)
+                    .ToHashSet(StringComparer.Ordinal)
+                : [];
             var missing = request.Inputs
-                .Where(pair => pair.Value is null)
+                .Where(pair => pair.Value is null && required.Contains(pair.Key))
                 .Select(pair => pair.Key)
                 .ToArray();
             if (missing.Length > 0)

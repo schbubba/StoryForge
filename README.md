@@ -87,7 +87,7 @@ and the inference API are in the
 
 | Area | What is available |
 |---|---|
-| Packages | `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch` (also `season`), `artifacts` |
+| Packages | `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts` |
 | Step types | `workflow types` lists the catalog: text, deterministic, media, packaging and approval steps |
 | Prompts | Package `system`, `template` and `format` configuration |
 | Runs | Durable SQLite store, ordered steps, events, approval pause and resume |

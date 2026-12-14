@@ -2,8 +2,8 @@
 
 > **Status: implemented.** All five phases are in the host. Two choices differ
 > from the first draft: `human.approval` takes its question as configuration
-> (the package format has no literal step inputs), and `workflow season` is a
-> host command that queues production runs (packages have no loop). The
+> (the package format has no literal step inputs), and `workflow batch` is a
+> host command that queues generic runs (packages have no loop). The
 > production package validates; a full media run still needs real image, speech,
 > music and effect engines. The real text run is recorded in
 > `.experiments/workflow-run-e2e-runtime/`.
@@ -190,13 +190,12 @@ The package repeats the three text steps from `short-drama-episode`. That is
 accepted duplication until packages can share steps. Package composition is a
 separate decision.
 
-### 5.3 `short-drama-season`
+### 5.3 Batch runs
 
-Implemented as the host command `workflow batch` (alias `workflow season`), not
-a package. The package format has no loop, so the command reads
-`{ "episodes": [...] }` and queues one `short-drama-production` run per episode.
-Each run pauses at its own approvals. A failed episode does not stop the batch;
-`batch.json` records each status.
+Implemented as the host command `workflow batch`, not a package. The package
+format has no loop, so the command reads `{ "runs": [...] }`. Each run names a
+package `id`, a `version` and its `inputs`. Each run pauses at its own approvals.
+A failed run does not stop the batch; `batch.json` records each status.
 
 ## 6. Host work: runs, approvals and jobs
 
@@ -312,9 +311,9 @@ Do not add conditions in v1. Optional stages become separate packages.
 
 ### Phase 5: jobs
 
-- Queue, cancel, resume and the `short-drama-season` package.
-- Acceptance: three episodes are queued, one fails, the other two finish, and
-  a restart keeps the queue.
+- Queue, cancel, resume and the generic `runs` batch manifest.
+- Acceptance: three runs are queued, one fails, the other two finish, and a
+  restart keeps the queue.
 - Test: scheduler tests with a fake runtime.
 
 ## 10. Risks and open decisions

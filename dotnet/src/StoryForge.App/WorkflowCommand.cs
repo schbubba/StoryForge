@@ -7,7 +7,7 @@ using StoryForge.Core.Workflows;
 
 namespace StoryForge.App;
 
-/// <summary>Lists, validates, runs, approves and cancels workflow packages.</summary>
+/// <summary>Lists, validates, runs, batches, approves and cancels workflow packages.</summary>
 public sealed class WorkflowCommand
 {
     private static readonly JsonSerializerOptions Json = new()
@@ -67,7 +67,7 @@ public sealed class WorkflowCommand
                 .ConfigureAwait(false);
         }
 
-        if (arguments.Action is WorkflowAction.Season or WorkflowAction.Batch)
+        if (arguments.Action == WorkflowAction.Batch)
         {
             return await BatchAsync(arguments, output, error, cancellationToken)
                 .ConfigureAwait(false);
@@ -136,7 +136,12 @@ public sealed class WorkflowCommand
             return 3;
         }
 
-        var package = await FindPackageAsync(arguments, error).ConfigureAwait(false);
+        var package = await FindPackageAsync(
+                arguments.Directory,
+                arguments.PackageId,
+                arguments.PackageVersion,
+                error)
+            .ConfigureAwait(false);
         if (package is null)
         {
             return 3;
@@ -230,21 +235,11 @@ public sealed class WorkflowCommand
             return 3;
         }
 
-        var package = await FindPackageAsync(arguments, error).ConfigureAwait(false);
-        if (package is null)
-        {
-            return 3;
-        }
-
         var projectError = CheckProject(arguments.ProjectId, error);
         if (projectError is not null)
         {
             return projectError.Value;
         }
-
-        string? OutPathFor(string runId) => string.IsNullOrWhiteSpace(arguments.OutPath)
-            ? null
-            : Path.Combine(arguments.OutPath, runId);
 
         var (inputObject, inputError) = await ReadInputsAsync(
                 arguments.InputsPath!,
@@ -256,38 +251,78 @@ public sealed class WorkflowCommand
             return 3;
         }
 
-        if (!inputObject.TryGetValue("episodes", out var episodesNode)
-            || episodesNode is not JsonArray episodes)
+        if (!inputObject.TryGetValue("runs", out var runsNode)
+            || runsNode is not JsonArray runs
+            || runs.Count == 0)
         {
             await error.WriteLineAsync(
-                    "Season inputs need an 'episodes' array of { brief, context } objects.")
+                    "Batch inputs need a non-empty 'runs' array of { id, version, inputs } objects.")
                 .ConfigureAwait(false);
             return 3;
         }
 
-        var limit = arguments.Episodes ?? episodes.Count;
-        var selected = episodes.Take(limit).ToArray();
-        var runIds = new List<string>();
-        foreach (var episode in selected)
+        var batchRuns = new List<(WorkflowPackage Package, Dictionary<string, JsonNode?> Inputs)>();
+        for (var index = 0; index < runs.Count; index++)
         {
-            if (episode is not JsonObject episodeObject
-                || episodeObject["brief"] is null
-                || episodeObject["context"] is null)
+            if (runs[index] is not JsonObject runObject
+                || runObject["id"] is not JsonValue idValue
+                || !idValue.TryGetValue<string>(out var packageId)
+                || string.IsNullOrWhiteSpace(packageId)
+                || runObject["version"] is not JsonValue versionValue
+                || !versionValue.TryGetValue<string>(out var packageVersion)
+                || string.IsNullOrWhiteSpace(packageVersion)
+                || runObject["inputs"] is not JsonObject inputsObject)
             {
                 await error.WriteLineAsync(
-                        "Every episode needs a 'brief' and a 'context' object.")
+                        $"Batch run {index + 1} needs a non-empty 'id', a non-empty 'version' and an 'inputs' object.")
                     .ConfigureAwait(false);
                 return 3;
             }
 
-            var inputs = new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
+            var package = await FindPackageAsync(
+                    arguments.Directory,
+                    packageId,
+                    packageVersion,
+                    error)
+                .ConfigureAwait(false);
+            if (package is null)
             {
-                ["brief"] = episodeObject["brief"]!.DeepClone(),
-                ["context"] = episodeObject["context"]!.DeepClone(),
-            };
+                await error.WriteLineAsync(
+                        $"Batch run {index + 1} could not load its package.")
+                    .ConfigureAwait(false);
+                return 3;
+            }
+
+            var inputs = inputsObject.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value,
+                StringComparer.Ordinal);
+            var session = new WorkflowRunSession(package, inputs);
+            if (session.Diagnostics.Count > 0)
+            {
+                foreach (var diagnostic in session.Diagnostics)
+                {
+                    await error.WriteLineAsync(
+                            $"Batch run {index + 1}: {diagnostic}")
+                        .ConfigureAwait(false);
+                }
+
+                return 3;
+            }
+
+            batchRuns.Add((package, inputs));
+        }
+
+        string? OutPathFor(string runId) => string.IsNullOrWhiteSpace(arguments.OutPath)
+            ? null
+            : Path.Combine(arguments.OutPath, runId);
+
+        var runIds = new List<string>();
+        foreach (var batchRun in batchRuns)
+        {
             var runId = _runs.Start(
-                package,
-                inputs,
+                batchRun.Package,
+                batchRun.Inputs,
                 arguments.Provider,
                 arguments.Model,
                 arguments.ProjectId);
@@ -301,7 +336,7 @@ public sealed class WorkflowCommand
         }
 
         var failed = 0;
-        var results = new List<BatchEpisodeResult>();
+        var results = new List<BatchRunResult>();
         for (var index = 0; index < runIds.Count; index++)
         {
             var runId = runIds[index];
@@ -313,7 +348,7 @@ public sealed class WorkflowCommand
             catch (OperationCanceledException)
             {
                 results.Add(Result(index, runId));
-                await WriteBatchReportAsync(arguments, package, results, failed, output)
+                await WriteBatchReportAsync(arguments, results, failed, output)
                     .ConfigureAwait(false);
                 return 130;
             }
@@ -331,29 +366,32 @@ public sealed class WorkflowCommand
             }
 
             await output.WriteLineAsync(
-                    $"episode={index + 1} run={runId} status={result.Status}")
+                    $"index={index + 1} run={runId} "
+                    + $"workflow={result.WorkflowId}@{result.WorkflowVersion} "
+                    + $"status={result.Status}")
                 .ConfigureAwait(false);
         }
 
-        await WriteBatchReportAsync(arguments, package, results, failed, output)
+        await WriteBatchReportAsync(arguments, results, failed, output)
             .ConfigureAwait(false);
         return failed == 0 ? 0 : 4;
     }
 
-    private BatchEpisodeResult Result(int index, string runId)
+    private BatchRunResult Result(int index, string runId)
     {
         var run = _runs!.Store.GetRun(runId);
-        return new BatchEpisodeResult(
+        return new BatchRunResult(
             index + 1,
             runId,
+            run?.WorkflowId ?? string.Empty,
+            run?.WorkflowVersion ?? string.Empty,
             run?.Status ?? WorkflowRunStatuses.Failed,
             run?.Error);
     }
 
     private async Task WriteBatchReportAsync(
         WorkflowCommandArguments arguments,
-        WorkflowPackage package,
-        IReadOnlyList<BatchEpisodeResult> episodes,
+        IReadOnlyList<BatchRunResult> runs,
         int failed,
         TextWriter output)
     {
@@ -366,10 +404,9 @@ public sealed class WorkflowCommand
                 path,
                 JsonSerializer.Serialize(new
                 {
-                    workflow = new { package.Id, package.Version },
-                    total = episodes.Count,
+                    total = runs.Count,
                     failed,
-                    episodes,
+                    runs,
                 }, new JsonSerializerOptions
                 {
                     WriteIndented = true,
@@ -379,9 +416,11 @@ public sealed class WorkflowCommand
         await output.WriteLineAsync($"batch={path}").ConfigureAwait(false);
     }
 
-    private sealed record BatchEpisodeResult(
-        int Episode,
+    private sealed record BatchRunResult(
+        int Index,
         string RunId,
+        string WorkflowId,
+        string WorkflowVersion,
         string Status,
         string? Error);
 
@@ -570,20 +609,22 @@ public sealed class WorkflowCommand
     }
 
     private async Task<WorkflowPackage?> FindPackageAsync(
-        WorkflowCommandArguments arguments,
+        string directory,
+        string? packageId,
+        string? packageVersion,
         TextWriter error)
     {
-        var discovery = _loader.Discover(arguments.Directory);
+        var discovery = _loader.Discover(directory);
         var package = discovery.Packages.SingleOrDefault(candidate =>
-            candidate.Id == arguments.PackageId
-            && candidate.Version == arguments.PackageVersion);
+            candidate.Id == packageId
+            && candidate.Version == packageVersion);
         if (package is not null)
         {
             return package;
         }
 
         await error.WriteLineAsync(
-                $"Workflow '{arguments.PackageId}@{arguments.PackageVersion}' was not found.")
+                $"Workflow '{packageId}@{packageVersion}' was not found.")
             .ConfigureAwait(false);
         foreach (var diagnostic in discovery.Diagnostics)
         {

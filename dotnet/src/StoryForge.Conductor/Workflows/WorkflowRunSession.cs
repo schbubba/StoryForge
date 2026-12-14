@@ -34,6 +34,7 @@ public sealed class WorkflowRunSession
             StringComparer.Ordinal);
         _values = new Dictionary<string, JsonNode?>(inputs, StringComparer.Ordinal);
         var diagnostics = ValidateInputs();
+        diagnostics.AddRange(ValidateDirectStepInputs());
         _ordered = [];
         if (diagnostics.Count == 0)
         {
@@ -200,6 +201,58 @@ public sealed class WorkflowRunSession
             diagnostics.AddRange(WorkflowValueValidator
                 .Validate(definition, value, _modelsByPath)
                 .Select(error => $"Workflow input '{input.Name}': {error}"));
+        }
+
+        return diagnostics;
+    }
+
+    private List<string> ValidateDirectStepInputs()
+    {
+        var diagnostics = new List<string>();
+        foreach (var step in _package.Steps)
+        {
+            if (!_stepTypes.TryGet(step.TypeId, step.TypeVersion, out var type))
+            {
+                continue;
+            }
+
+            foreach (var input in step.Inputs)
+            {
+                if (input.From is not null)
+                {
+                    continue;
+                }
+
+                var port = type.Inputs.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, input.Name, StringComparison.Ordinal));
+                var declared = _package.Inputs.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, input.Name, StringComparison.Ordinal));
+                if (!_values.TryGetValue(input.Name, out var value) || value is null)
+                {
+                    if (port?.Required == true && declared?.Required != true)
+                    {
+                        diagnostics.Add($"Step '{step.Id}' input '{input.Name}' is required.");
+                    }
+
+                    continue;
+                }
+
+                if (declared is not null || input.ModelPath is null)
+                {
+                    continue;
+                }
+
+                if (!_modelsByPath.TryGetValue(input.ModelPath, out var definition))
+                {
+                    diagnostics.Add(
+                        $"Step '{step.Id}' input '{input.Name}' uses missing model '{input.ModelPath}'.");
+                    continue;
+                }
+
+                diagnostics.AddRange(WorkflowValueValidator
+                    .Validate(definition, value, _modelsByPath)
+                    .Select(error => $"Step '{step.Id}' input '{input.Name}': {error}"));
+            }
         }
 
         return diagnostics;

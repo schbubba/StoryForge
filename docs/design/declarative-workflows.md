@@ -644,10 +644,12 @@ the worker.
 `run` covers start and cancel. A paired device has `run` by default, so it
 cannot approve a run unless the owner grants `approve` (or `admin`).
 
-`workflow batch` (alias `workflow season`) queues one production run per
-episode. It is a host command, not a package: the package format has no loop.
-It writes `batch.json` with each episode status and continues when one episode
-fails. The design record for these stages is in
+`workflow batch` queues one run per entry in a `runs` manifest. It is a host
+command, not a package: the package format has no loop. Each entry names a
+package `id`, a `version` and an `inputs` object. Entries may name different
+packages. It writes `batch.json` with each run status and continues when one run
+fails. The design record for these
+stages is in
 [`workflow-stages-plan.md`](workflow-stages-plan.md).
 
 ## Creating another package

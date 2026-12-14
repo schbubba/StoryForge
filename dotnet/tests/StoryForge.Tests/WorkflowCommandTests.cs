@@ -53,7 +53,7 @@ public sealed class WorkflowCommandTests
     }
 
     [Fact]
-    public void Approve_and_cancel_parse_the_run_and_decision()
+    public void Approve_cancel_and_batch_parse_the_arguments()
     {
         var approve = WorkflowCommandArguments.Parse(
         [
@@ -74,17 +74,19 @@ public sealed class WorkflowCommandTests
         Assert.Equal(WorkflowAction.Cancel, cancel.Action);
         Assert.Equal("run_1", cancel.RunId);
 
-        var season = WorkflowCommandArguments.Parse(
+        var batch = WorkflowCommandArguments.Parse(
         [
-            "workflow", "season",
-            "--inputs", "episodes.json",
-            "--episodes", "2",
+            "workflow", "batch",
+            "--inputs", "runs.json",
             "--project", "project_test",
         ]);
-        Assert.Equal(WorkflowAction.Season, season.Action);
-        Assert.Equal(2, season.Episodes);
-        Assert.Equal("project_test", season.ProjectId);
-        Assert.Equal("short-drama-production", season.PackageId);
+        Assert.Equal(WorkflowAction.Batch, batch.Action);
+        Assert.Equal("project_test", batch.ProjectId);
+        Assert.Null(batch.PackageId);
+
+        var season = WorkflowCommandArguments.Parse(["workflow", "season"]);
+        Assert.Equal(WorkflowAction.Help, season.Action);
+        Assert.Equal("Unknown workflow command 'season'.", season.Error);
     }
 
     [Fact]
@@ -162,7 +164,6 @@ public sealed class WorkflowCommandTests
             var exit = await Application.RunAsync(
             [
                 "workflow", "batch",
-                "--id", "short-drama-episode",
                 "--workflows", Path.Combine(RepositoryRoot(), "workflows"),
                 "--inputs", "missing.json",
                 "--project", "project_missing",
