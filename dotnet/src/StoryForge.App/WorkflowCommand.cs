@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
@@ -375,7 +376,9 @@ public sealed class WorkflowCommand
             {
                 for (var remaining = results.Count; remaining < runIds.Count; remaining++)
                 {
-                    results.Add(Result(remaining, runIds[remaining]));
+                    var remainingRunId = runIds[remaining];
+                    _runs.TryCancelQueued(remainingRunId);
+                    results.Add(Result(remaining, remainingRunId));
                 }
 
                 await WriteBatchReportAsync(
@@ -408,14 +411,12 @@ public sealed class WorkflowCommand
             run?.WorkflowId ?? string.Empty,
             run?.WorkflowVersion ?? string.Empty,
             run?.Status ?? WorkflowRunStatuses.Failed,
-            run?.Error);
+            run?.Error,
+            _runs.Store.HasStarted(runId));
     }
 
     private static int StartedCount(IReadOnlyList<BatchRunResult> runs) =>
-        runs.Count(run => !string.Equals(
-            run.Status,
-            WorkflowRunStatuses.Queued,
-            StringComparison.Ordinal));
+        runs.Count(run => run.Started);
 
     private static int FailedCount(IReadOnlyList<BatchRunResult> runs) =>
         runs.Count(run => run.Status is WorkflowRunStatuses.Failed
@@ -459,7 +460,8 @@ public sealed class WorkflowCommand
         string WorkflowId,
         string WorkflowVersion,
         string Status,
-        string? Error);
+        string? Error,
+        [property: JsonIgnore] bool Started);
 
     private async Task<int> ManageAsync(
         WorkflowCommandArguments arguments,

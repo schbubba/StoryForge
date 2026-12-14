@@ -827,7 +827,7 @@ public sealed class WorkflowCommandRunTests
     }
 
     [Fact]
-    public async Task Batch_cancel_reports_every_queued_run()
+    public async Task Batch_cancel_cancels_every_queued_run()
     {
         var directory = TemporaryDirectory();
         var inputs = Path.Combine(directory, "runs.json");
@@ -866,12 +866,29 @@ public sealed class WorkflowCommandRunTests
                 cancellation.Token);
 
             Assert.Equal(130, exit);
+            var store = new WorkflowRunStore(Path.Combine(directory, "data", "runs.db"));
+            var runs = store.ListRuns();
+            Assert.Equal(3, runs.Count);
+            Assert.All(
+                runs,
+                run => Assert.Equal(WorkflowRunStatuses.Cancelled, run.Status));
+            var projects = new ProjectStore(Path.Combine(directory, "data", "runs.db"));
+            Assert.NotNull(projects.SetStatus(projectId, ProjectStatuses.Archived));
             var report = await File.ReadAllTextAsync(
                 Path.Combine(directory, "out", "batch.json"));
             using var document = JsonDocument.Parse(report);
             Assert.Equal(3, document.RootElement.GetProperty("total").GetInt32());
+            Assert.Equal(1, document.RootElement.GetProperty("started").GetInt32());
+            Assert.Equal(3, document.RootElement.GetProperty("failed").GetInt32());
             Assert.Equal(3, document.RootElement.GetProperty("runs").GetArrayLength());
-            Assert.Contains("queued", report, StringComparison.Ordinal);
+            Assert.All(
+                document.RootElement.GetProperty("runs").EnumerateArray(),
+                run => Assert.Equal(
+                    WorkflowRunStatuses.Cancelled,
+                    run.GetProperty("status").GetString()));
+            Assert.All(
+                document.RootElement.GetProperty("runs").EnumerateArray(),
+                run => Assert.False(run.TryGetProperty("started", out _)));
         }
         finally
         {
@@ -908,11 +925,6 @@ public sealed class WorkflowCommandRunTests
                       "summary": "Mara is alone."
                     }
                   }
-                },
-                {
-                  "id": "example-story",
-                  "version": "1.0.0",
-                  "inputs": { "request": { "title": "Two", "premise": "A room." } }
                 }
               ]
             }
@@ -940,10 +952,14 @@ public sealed class WorkflowCommandRunTests
             var report = await File.ReadAllTextAsync(
                 Path.Combine(directory, "out", "batch.json"));
             using var document = JsonDocument.Parse(report);
-            Assert.Equal(2, document.RootElement.GetProperty("total").GetInt32());
+            Assert.Equal(1, document.RootElement.GetProperty("total").GetInt32());
             Assert.Equal(1, document.RootElement.GetProperty("started").GetInt32());
             Assert.Equal(1, document.RootElement.GetProperty("failed").GetInt32());
-            Assert.Equal(2, document.RootElement.GetProperty("runs").GetArrayLength());
+            Assert.Equal(1, document.RootElement.GetProperty("runs").GetArrayLength());
+            Assert.Equal(
+                WorkflowRunStatuses.Failed,
+                document.RootElement.GetProperty("runs")[0]
+                    .GetProperty("status").GetString());
         }
         finally
         {
@@ -986,6 +1002,18 @@ public sealed class WorkflowCommandRunTests
                 cancellation.Token);
 
             Assert.Equal(130, exit);
+            var store = new WorkflowRunStore(Path.Combine(directory, "data", "runs.db"));
+            var runs = store.ListRuns();
+            Assert.Equal(2, runs.Count);
+            Assert.Contains(
+                runs,
+                run => run.Status == WorkflowRunStatuses.Succeeded);
+            Assert.Contains(
+                runs,
+                run => run.Status == WorkflowRunStatuses.Cancelled);
+            Assert.DoesNotContain(
+                runs,
+                run => run.Status == WorkflowRunStatuses.Queued);
             var report = await File.ReadAllTextAsync(
                 Path.Combine(directory, "out", "batch.json"));
             using var document = JsonDocument.Parse(report);
@@ -1041,6 +1069,87 @@ public sealed class WorkflowCommandRunTests
                 Path.Combine(outPath, runId),
                 run.OutPath,
                 StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void TryStart_refuses_a_cancelled_run()
+    {
+        var directory = TemporaryDirectory();
+        try
+        {
+            var dbPath = Path.Combine(directory, "data", "runs.db");
+            var store = new WorkflowRunStore(dbPath);
+            var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+            var package = loader.Load(
+                Path.Combine(RepositoryRoot(), "workflows", "example-story")).Package;
+            Assert.NotNull(package);
+            store.CreateRun("run_cancelled", package, "{}", null, null);
+            store.CreateRun("run_queued", package, "{}", null, null);
+            Assert.True(store.TryCancelQueued("run_cancelled"));
+
+            Assert.False(store.TryStart("run_cancelled", WorkflowRunStatuses.Queued));
+            Assert.False(store.TryStart("run_cancelled", WorkflowRunStatuses.Cancelled));
+            Assert.True(store.TryStart("run_queued", WorkflowRunStatuses.Queued));
+            Assert.Equal(
+                WorkflowRunStatuses.Cancelled,
+                store.GetRun("run_cancelled")!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Running,
+                store.GetRun("run_queued")!.Status);
+            Assert.DoesNotContain(
+                store.GetEvents("run_cancelled"),
+                item => item.Type == "run.started");
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void TryCancelQueued_leaves_running_and_terminal_runs_unchanged()
+    {
+        var directory = TemporaryDirectory();
+        try
+        {
+            var dbPath = Path.Combine(directory, "data", "runs.db");
+            var store = new WorkflowRunStore(dbPath);
+            var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+            var package = loader.Load(
+                Path.Combine(RepositoryRoot(), "workflows", "example-story")).Package;
+            Assert.NotNull(package);
+            store.CreateRun("run_queued", package, "{}", null, null);
+            store.CreateRun("run_running", package, "{}", null, null);
+            store.CreateRun("run_succeeded", package, "{}", null, null);
+            store.Transition(
+                "run_running",
+                WorkflowRunStatuses.Running,
+                null,
+                "run.started");
+            store.Transition(
+                "run_succeeded",
+                WorkflowRunStatuses.Succeeded,
+                null,
+                "run.succeeded");
+            var service = new WorkflowRunService(store, loader, new FakeStepRuntime());
+
+            Assert.True(service.TryCancelQueued("run_queued"));
+            Assert.False(service.TryCancelQueued("run_running"));
+            Assert.False(service.TryCancelQueued("run_succeeded"));
+            Assert.Equal(
+                WorkflowRunStatuses.Cancelled,
+                store.GetRun("run_queued")!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Running,
+                store.GetRun("run_running")!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Succeeded,
+                store.GetRun("run_succeeded")!.Status);
         }
         finally
         {

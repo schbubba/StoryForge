@@ -343,6 +343,9 @@ public sealed class WorkflowRunService
         return true;
     }
 
+    /// <summary>Cancels a run only while it is still queued.</summary>
+    public bool TryCancelQueued(string runId) => _store.TryCancelQueued(runId);
+
     /// <summary>Runs every queued or interrupted run. Waiting runs stay paused.</summary>
     public async Task ResumeAsync(CancellationToken cancellationToken = default)
     {
@@ -369,7 +372,10 @@ public sealed class WorkflowRunService
             return;
         }
 
-        _store.Transition(runId, WorkflowRunStatuses.Running, null, "run.started");
+        if (!_store.TryStart(runId, run.Status))
+        {
+            return;
+        }
 
         var loaded = _loader.Load(run.ResolvedPackagePath);
         if (!loaded.IsValid || loaded.Package is null)
