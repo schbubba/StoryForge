@@ -457,6 +457,7 @@ public sealed class WorkflowCommandRunTests
             Assert.Contains("\"status\": \"failed\"", batch, StringComparison.Ordinal);
             Assert.Contains("\"error\": null", batch, StringComparison.Ordinal);
             Assert.Contains("\"error\": \"The plan failed.\"", batch, StringComparison.Ordinal);
+            Assert.Contains("\"started\": 2", batch, StringComparison.Ordinal);
             Assert.Contains("\"failed\": 1", batch, StringComparison.Ordinal);
             var failedRun = service.Store.ListRuns().Single(run => run.Status == "failed");
             Assert.Empty(service.Store.ListArtifacts(failedRun.RunId));
@@ -814,6 +815,8 @@ public sealed class WorkflowCommandRunTests
             Assert.True(File.Exists(reportPath));
             var report = await File.ReadAllTextAsync(reportPath);
             Assert.Contains("\"total\": 2", report, StringComparison.Ordinal);
+            Assert.Contains("\"started\": 0", report, StringComparison.Ordinal);
+            Assert.Contains("\"failed\": 0", report, StringComparison.Ordinal);
             Assert.Contains("\"error\":", report, StringComparison.Ordinal);
             Assert.Contains("\"runs\": []", report, StringComparison.Ordinal);
         }
@@ -869,6 +872,78 @@ public sealed class WorkflowCommandRunTests
             Assert.Equal(3, document.RootElement.GetProperty("total").GetInt32());
             Assert.Equal(3, document.RootElement.GetProperty("runs").GetArrayLength());
             Assert.Contains("queued", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_cancel_during_report_keeps_a_completed_failure_counted()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                {
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "brief": {
+                      "title": "Fail Episode",
+                      "premise": "This one fails.",
+                      "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                      "constraints": ["No supernatural explanation."],
+                      "maxScenes": 1
+                    },
+                    "context": {
+                      "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                      "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                      "canon": [],
+                      "priorEvents": [],
+                      "summary": "Mara is alone."
+                    }
+                  }
+                },
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": { "request": { "title": "Two", "premise": "A room." } }
+                }
+              ]
+            }
+            """);
+
+        var cancellation = new CancellationTokenSource();
+        try
+        {
+            var (command, projectId) = Command(directory, new FakeStepRuntime());
+            using var output = new CancelOnTextWriter("step=", cancellation.Cancel);
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    OutPath: Path.Combine(directory, "out"),
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error,
+                cancellation.Token);
+
+            Assert.Equal(130, exit);
+            var report = await File.ReadAllTextAsync(
+                Path.Combine(directory, "out", "batch.json"));
+            using var document = JsonDocument.Parse(report);
+            Assert.Equal(2, document.RootElement.GetProperty("total").GetInt32());
+            Assert.Equal(1, document.RootElement.GetProperty("started").GetInt32());
+            Assert.Equal(1, document.RootElement.GetProperty("failed").GetInt32());
+            Assert.Equal(2, document.RootElement.GetProperty("runs").GetArrayLength());
         }
         finally
         {

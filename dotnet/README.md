@@ -85,7 +85,10 @@ It reads `{ "runs": [{ "id", "version", "inputs" }] }` and queues one run per
 entry. Entries may name different packages. It runs them one at a time and
 stops at each approval. A failed run does
 not stop the batch; it writes `<out>/batch.json` with each run id, workflow,
-status and error, and exits 4 when one failed.
+status and error, and exits 4 when one failed. The report also has `total`,
+`started` and `failed` counters. `started` counts runs that left `queued`.
+`failed` counts failed and cancelled runs. A start failure writes
+`started: 0`, `failed: 0`, an empty `runs` array and an `error`.
 
 `workflow artifacts` lists the results of a finished or paused run. Every
 successful step result is stored as a JSON artifact under
