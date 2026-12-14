@@ -171,6 +171,10 @@ public sealed class ArtifactApi
             $"/api/artifacts/{Uri.EscapeDataString(artifact.ArtifactId)}"
             + $"/versions/{artifact.Version}"
             + $"?projectId={Uri.EscapeDataString(artifact.ProjectId)}";
+        var decision = _store.GetArtifactDecision(
+            artifact.ProjectId,
+            artifact.ArtifactId,
+            artifact.Version);
 
         return new ArtifactVersionDetailDto(
             artifact.ArtifactId,
@@ -185,6 +189,15 @@ public sealed class ArtifactApi
             artifact.MediaType,
             artifact.ByteLength,
             artifact.CreatedAt,
+            decision is null
+                ? null
+                : new ArtifactDecisionDto(
+                    decision.ArtifactId,
+                    decision.Version,
+                    decision.Decision,
+                    decision.Comment,
+                    decision.Actor,
+                    decision.DecidedAt),
             parents,
             _store.ArtifactChildren(artifact.ProjectId, artifact.ArtifactId, artifact.Version)
                 .Select(edge => new ArtifactLinkDto(

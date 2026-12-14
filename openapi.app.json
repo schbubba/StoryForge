@@ -1981,6 +1981,502 @@
           }
         }
       }
+    },
+    "/api/artifacts/{artifactId}/versions/{version}/decision": {
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "decideArtifactVersion",
+        "summary": "Approve or reject one artifact version",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArtifactDecisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored decision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactDecision" }
+              }
+            }
+          },
+          "400": {
+            "description": "The decision or actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or version was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "A conflicting decision exists, or projectId is needed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artifacts/{artifactId}/versions/{version}/ratings": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "listArtifactRatings",
+        "summary": "List human ratings for one artifact version",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ratings with a simple aggregate.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRatingList" }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or version was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "projectId is needed to choose one project.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "rateArtifactVersion",
+        "summary": "Record a human rating for one artifact version",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArtifactRatingRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored rating.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRating" }
+              }
+            }
+          },
+          "400": {
+            "description": "The score, note or actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or version was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "projectId is needed to choose one project.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa": {
+      "get": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "listQaReports",
+        "summary": "List stored QA reports",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reports, newest first.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaReportList" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa/status": {
+      "get": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "getQaStatus",
+        "summary": "Read the QA summary, gate and latest records",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current QA state.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaStatus" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa/reports": {
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "runQaReport",
+        "summary": "Run deterministic QA and store one report",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The stored report.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaReport" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa/gate": {
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "evaluateQaGate",
+        "summary": "Evaluate the QA gate",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gate state and every open blocker.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaGate" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa/judgments": {
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "runQaJudgment",
+        "summary": "Run one bounded model judgment",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/QaJudgmentRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored judgment.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaJudgment" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "The model judgment failed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "504": {
+            "description": "The model judgment timed out and stored nothing.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa/calibration": {
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "recordQaCalibration",
+        "summary": "Record one QA calibration value",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/QaCalibrationRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored calibration.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaCalibration" }
+              }
+            }
+          },
+          "400": {
+            "description": "The value or actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/qa/reviews": {
+      "post": {
+        "tags": [
+          "qa"
+        ],
+        "operationId": "recordQaReview",
+        "summary": "Record one human QA review",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/QaReviewRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored review.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QaReview" }
+              }
+            }
+          },
+          "400": {
+            "description": "The decision, note or actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3299,6 +3795,265 @@
           "role": { "type": "string" }
         }
       },
+      "ArtifactDecisionRequest": {
+        "type": "object",
+        "required": [
+          "decision",
+          "actor"
+        ],
+        "properties": {
+          "decision": { "type": "string", "enum": ["approved", "rejected"] },
+          "comment": { "type": "string", "nullable": true, "maxLength": 1000 },
+          "actor": { "type": "string" }
+        }
+      },
+      "ArtifactDecision": {
+        "type": "object",
+        "required": [
+          "artifactId",
+          "version",
+          "decision",
+          "actor",
+          "decidedAt"
+        ],
+        "properties": {
+          "artifactId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "decision": { "type": "string" },
+          "comment": { "type": "string", "nullable": true },
+          "actor": { "type": "string" },
+          "decidedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArtifactRatingRequest": {
+        "type": "object",
+        "required": [
+          "score",
+          "actor"
+        ],
+        "properties": {
+          "score": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "note": { "type": "string", "nullable": true, "maxLength": 1000 },
+          "actor": { "type": "string" }
+        }
+      },
+      "ArtifactRating": {
+        "type": "object",
+        "required": [
+          "ratingId",
+          "score",
+          "actor",
+          "createdAt"
+        ],
+        "properties": {
+          "ratingId": { "type": "integer", "format": "int64" },
+          "score": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "note": { "type": "string", "nullable": true },
+          "actor": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArtifactRatingList": {
+        "type": "object",
+        "required": [
+          "ratings",
+          "count"
+        ],
+        "properties": {
+          "ratings": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactRating" }
+          },
+          "count": { "type": "integer" },
+          "average": { "type": "number", "nullable": true }
+        }
+      },
+      "QaBlocker": {
+        "type": "object",
+        "required": [
+          "code",
+          "artifactId",
+          "version",
+          "message"
+        ],
+        "properties": {
+          "code": { "type": "string" },
+          "artifactId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "message": { "type": "string" }
+        }
+      },
+      "QaSummary": {
+        "type": "object",
+        "required": [
+          "artifactFamilies",
+          "approved",
+          "rejected",
+          "pending",
+          "blockers"
+        ],
+        "properties": {
+          "artifactFamilies": { "type": "integer" },
+          "approved": { "type": "integer" },
+          "rejected": { "type": "integer" },
+          "pending": { "type": "integer" },
+          "blockers": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QaBlocker" }
+          }
+        }
+      },
+      "QaReport": {
+        "type": "object",
+        "required": [
+          "reportId",
+          "projectId",
+          "summary",
+          "createdAt"
+        ],
+        "properties": {
+          "reportId": { "type": "string" },
+          "projectId": { "type": "string" },
+          "summary": { "$ref": "#/components/schemas/QaSummary" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "QaReportList": {
+        "type": "object",
+        "required": [
+          "reports"
+        ],
+        "properties": {
+          "reports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QaReport" }
+          }
+        }
+      },
+      "QaGate": {
+        "type": "object",
+        "required": [
+          "ready",
+          "blockers"
+        ],
+        "properties": {
+          "ready": { "type": "boolean" },
+          "blockers": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QaBlocker" }
+          }
+        }
+      },
+      "QaStatus": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "gate",
+          "summary",
+          "reports"
+        ],
+        "properties": {
+          "projectId": { "type": "string" },
+          "gate": { "$ref": "#/components/schemas/QaGate" },
+          "summary": { "$ref": "#/components/schemas/QaSummary" },
+          "reports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QaReport" }
+          },
+          "latestJudgment": {
+            "allOf": [{ "$ref": "#/components/schemas/QaJudgment" }],
+            "nullable": true
+          },
+          "latestCalibration": {
+            "allOf": [{ "$ref": "#/components/schemas/QaCalibration" }],
+            "nullable": true
+          },
+          "latestReview": {
+            "allOf": [{ "$ref": "#/components/schemas/QaReview" }],
+            "nullable": true
+          }
+        }
+      },
+      "QaJudgmentRequest": {
+        "type": "object",
+        "properties": {
+          "model": { "type": "string", "nullable": true }
+        }
+      },
+      "QaJudgment": {
+        "type": "object",
+        "required": [
+          "judgmentId",
+          "projectId",
+          "model",
+          "result",
+          "createdAt"
+        ],
+        "properties": {
+          "judgmentId": { "type": "string" },
+          "projectId": { "type": "string" },
+          "model": { "type": "string" },
+          "result": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "QaCalibrationRequest": {
+        "type": "object",
+        "required": [
+          "value",
+          "actor"
+        ],
+        "properties": {
+          "value": { "type": "number", "minimum": 0, "maximum": 1 },
+          "actor": { "type": "string" }
+        }
+      },
+      "QaCalibration": {
+        "type": "object",
+        "required": [
+          "calibrationId",
+          "value",
+          "actor",
+          "createdAt"
+        ],
+        "properties": {
+          "calibrationId": { "type": "string" },
+          "value": { "type": "number" },
+          "actor": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "QaReviewRequest": {
+        "type": "object",
+        "required": [
+          "decision",
+          "actor"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": ["approved", "rejected", "changes_requested"]
+          },
+          "note": { "type": "string", "nullable": true, "maxLength": 1000 },
+          "actor": { "type": "string" }
+        }
+      },
+      "QaReview": {
+        "type": "object",
+        "required": [
+          "reviewId",
+          "decision",
+          "actor",
+          "createdAt"
+        ],
+        "properties": {
+          "reviewId": { "type": "string" },
+          "decision": { "type": "string" },
+          "note": { "type": "string", "nullable": true },
+          "actor": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
       "ArtifactVersionDetail": {
         "type": "object",
         "required": [
@@ -3328,6 +4083,10 @@
           "mediaType": { "type": "string" },
           "byteLength": { "type": "integer", "format": "int64" },
           "createdAt": { "type": "string", "format": "date-time" },
+          "decision": {
+            "allOf": [{ "$ref": "#/components/schemas/ArtifactDecision" }],
+            "nullable": true
+          },
           "parents": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/ArtifactLink" }

@@ -117,6 +117,54 @@ public sealed record ProjectArtifactEdgeRecord(
     int ParentVersion,
     string Role);
 
+/// <summary>One review decision for an artifact version.</summary>
+public sealed record ArtifactDecisionRecord(
+    string ProjectId,
+    string ArtifactId,
+    int Version,
+    string Decision,
+    string? Comment,
+    string Actor,
+    DateTimeOffset DecidedAt);
+
+/// <summary>One human rating for an artifact version.</summary>
+public sealed record ArtifactRatingRecord(
+    long RatingId,
+    int Score,
+    string? Note,
+    string Actor,
+    DateTimeOffset CreatedAt);
+
+/// <summary>One stored deterministic QA report.</summary>
+public sealed record QaReportRecord(
+    string ReportId,
+    string ProjectId,
+    string SummaryJson,
+    DateTimeOffset CreatedAt);
+
+/// <summary>One stored model judgment.</summary>
+public sealed record QaJudgmentRecord(
+    string JudgmentId,
+    string ProjectId,
+    string Model,
+    string Result,
+    DateTimeOffset CreatedAt);
+
+/// <summary>One stored QA calibration.</summary>
+public sealed record QaCalibrationRecord(
+    string CalibrationId,
+    double Value,
+    string Actor,
+    DateTimeOffset CreatedAt);
+
+/// <summary>One stored human QA review.</summary>
+public sealed record QaReviewRecord(
+    string ReviewId,
+    string Decision,
+    string? Note,
+    string Actor,
+    DateTimeOffset CreatedAt);
+
 /// <summary>One ordered run event.</summary>
 public sealed record WorkflowRunEventRecord(
     long Sequence,

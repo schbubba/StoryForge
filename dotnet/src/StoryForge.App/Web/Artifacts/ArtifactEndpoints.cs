@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.App.Web.Artifacts;
@@ -7,10 +8,14 @@ namespace StoryForge.App.Web.Artifacts;
 /// <summary>JSON, content and diff endpoints for project artifacts.</summary>
 internal static class ArtifactEndpoints
 {
-    public static void Map(WebApplication app, ArtifactApi artifacts)
+    public static void Map(
+        WebApplication app,
+        ArtifactApi artifacts,
+        ArtifactReviewApi reviews)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(artifacts);
+        ArgumentNullException.ThrowIfNull(reviews);
 
         app.MapGet(
             "/api/projects/{projectId}/artifacts",
@@ -79,6 +84,88 @@ internal static class ArtifactEndpoints
                         []));
                 }
             });
+
+        app.MapPost(
+            "/api/artifacts/{artifactId}/versions/{version:int}/decision",
+            (string artifactId, int version, string? projectId, ArtifactDecisionRequestDto request) =>
+            {
+                try
+                {
+                    return reviews.Decide(artifactId, version, projectId, request) is { } decision
+                        ? Results.Ok(decision)
+                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return NotFound(exception.Message);
+                }
+                catch (ArtifactReviewConflictException exception)
+                {
+                    return Results.Conflict(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+            })
+            .WithMetadata(new RequiredScope("approve"));
+
+        app.MapGet(
+            "/api/artifacts/{artifactId}/versions/{version:int}/ratings",
+            (string artifactId, int version, string? projectId) =>
+            {
+                try
+                {
+                    return reviews.Ratings(artifactId, version, projectId) is { } ratings
+                        ? Results.Ok(ratings)
+                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return NotFound(exception.Message);
+                }
+                catch (ArtifactReviewConflictException exception)
+                {
+                    return Results.Conflict(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+            });
+
+        app.MapPost(
+            "/api/artifacts/{artifactId}/versions/{version:int}/ratings",
+            (string artifactId, int version, string? projectId, ArtifactRatingRequestDto request) =>
+            {
+                try
+                {
+                    return reviews.Rate(artifactId, version, projectId, request) is { } rating
+                        ? Results.Created(
+                            $"/api/artifacts/{artifactId}/versions/{version}/ratings",
+                            rating)
+                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return NotFound(exception.Message);
+                }
+                catch (ArtifactReviewConflictException exception)
+                {
+                    return Results.Conflict(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+            })
+            .WithMetadata(new RequiredScope("run"));
     }
 
     private static IResult? MissingProject(string? projectId) =>

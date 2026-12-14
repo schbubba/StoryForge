@@ -543,7 +543,17 @@ public sealed class WebCommand
             maxJsonBodyBytes,
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings);
-        ArtifactEndpoints.Map(app, new ArtifactApi(store, projects));
+        ArtifactEndpoints.Map(
+            app,
+            new ArtifactApi(store, projects),
+            new ArtifactReviewApi(store));
+        QaEndpoints.Map(
+            app,
+            new QaApi(
+                store,
+                projects,
+                new RuntimeQaJudge(runtime),
+                options.InferenceTimeout));
         WorkflowRunEndpoints.Map(
             app,
             new WorkflowRunApi(runs, loader, projects),

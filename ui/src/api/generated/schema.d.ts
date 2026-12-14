@@ -709,6 +709,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifacts/{artifactId}/versions/{version}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject one artifact version */
+        post: operations["decideArtifactVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/{artifactId}/versions/{version}/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List human ratings for one artifact version */
+        get: operations["listArtifactRatings"];
+        put?: never;
+        /** Record a human rating for one artifact version */
+        post: operations["rateArtifactVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List stored QA reports */
+        get: operations["listQaReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the QA summary, gate and latest records */
+        get: operations["getQaStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run deterministic QA and store one report */
+        post: operations["runQaReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa/gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate the QA gate */
+        post: operations["evaluateQaGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa/judgments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run one bounded model judgment */
+        post: operations["runQaJudgment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record one QA calibration value */
+        post: operations["recordQaCalibration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/qa/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record one human QA review */
+        post: operations["recordQaReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1089,6 +1243,112 @@ export interface components {
             version: number;
             role: string;
         };
+        ArtifactDecisionRequest: {
+            /** @enum {string} */
+            decision: "approved" | "rejected";
+            comment?: string | null;
+            actor: string;
+        };
+        ArtifactDecision: {
+            artifactId: string;
+            version: number;
+            decision: string;
+            comment?: string | null;
+            actor: string;
+            /** Format: date-time */
+            decidedAt: string;
+        };
+        ArtifactRatingRequest: {
+            score: number;
+            note?: string | null;
+            actor: string;
+        };
+        ArtifactRating: {
+            /** Format: int64 */
+            ratingId: number;
+            score: number;
+            note?: string | null;
+            actor: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ArtifactRatingList: {
+            ratings: components["schemas"]["ArtifactRating"][];
+            count: number;
+            average?: number | null;
+        };
+        QaBlocker: {
+            code: string;
+            artifactId: string;
+            version: number;
+            message: string;
+        };
+        QaSummary: {
+            artifactFamilies: number;
+            approved: number;
+            rejected: number;
+            pending: number;
+            blockers: components["schemas"]["QaBlocker"][];
+        };
+        QaReport: {
+            reportId: string;
+            projectId: string;
+            summary: components["schemas"]["QaSummary"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        QaReportList: {
+            reports: components["schemas"]["QaReport"][];
+        };
+        QaGate: {
+            ready: boolean;
+            blockers: components["schemas"]["QaBlocker"][];
+        };
+        QaStatus: {
+            projectId: string;
+            gate: components["schemas"]["QaGate"];
+            summary: components["schemas"]["QaSummary"];
+            reports: components["schemas"]["QaReport"][];
+            latestJudgment?: components["schemas"]["QaJudgment"] | null;
+            latestCalibration?: components["schemas"]["QaCalibration"] | null;
+            latestReview?: components["schemas"]["QaReview"] | null;
+        };
+        QaJudgmentRequest: {
+            model?: string | null;
+        };
+        QaJudgment: {
+            judgmentId: string;
+            projectId: string;
+            model: string;
+            result: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        QaCalibrationRequest: {
+            value: number;
+            actor: string;
+        };
+        QaCalibration: {
+            calibrationId: string;
+            value: number;
+            actor: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        QaReviewRequest: {
+            /** @enum {string} */
+            decision: "approved" | "rejected" | "changes_requested";
+            note?: string | null;
+            actor: string;
+        };
+        QaReview: {
+            reviewId: string;
+            decision: string;
+            note?: string | null;
+            actor: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         ArtifactVersionDetail: {
             artifactId: string;
             version: number;
@@ -1104,6 +1364,7 @@ export interface components {
             byteLength: number;
             /** Format: date-time */
             createdAt: string;
+            decision?: components["schemas"]["ArtifactDecision"] | null;
             parents: components["schemas"]["ArtifactLink"][];
             children: components["schemas"]["ArtifactLink"][];
             contentLink?: string;
@@ -2613,6 +2874,426 @@ export interface operations {
             };
             /** @description The version has no parent to compare with. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    decideArtifactVersion: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: never;
+            path: {
+                artifactId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactDecision"];
+                };
+            };
+            /** @description The decision or actor is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The artifact or version was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description A conflicting decision exists, or projectId is needed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listArtifactRatings: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: never;
+            path: {
+                artifactId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ratings with a simple aggregate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactRatingList"];
+                };
+            };
+            /** @description The artifact or version was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description projectId is needed to choose one project. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    rateArtifactVersion: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: never;
+            path: {
+                artifactId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactRatingRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored rating. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactRating"];
+                };
+            };
+            /** @description The score, note or actor is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The artifact or version was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description projectId is needed to choose one project. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listQaReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reports, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaReportList"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    getQaStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current QA state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaStatus"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    runQaReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored report. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaReport"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    evaluateQaGate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The gate state and every open blocker. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaGate"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    runQaJudgment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QaJudgmentRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored judgment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaJudgment"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The model judgment failed. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The model judgment timed out and stored nothing. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    recordQaCalibration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QaCalibrationRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored calibration. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaCalibration"];
+                };
+            };
+            /** @description The value or actor is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    recordQaReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QaReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored review. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaReview"];
+                };
+            };
+            /** @description The decision, note or actor is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The project was not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
