@@ -1158,6 +1158,207 @@ public sealed class WorkflowRunServiceTests
             ["brief"] = JsonNode.Parse("""{ "title": "The Quiet Part" }"""),
         };
 
+    [Fact]
+    public async Task Retry_step_reruns_only_the_failed_attempt()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FailOnceRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(WorkflowRunStatuses.Failed, store.GetRun(runId)!.Status);
+            var failed = store.GetStep(runId, "draft")!;
+            Assert.Equal(WorkflowRunStatuses.Failed, failed.Status);
+            Assert.Equal(1, failed.Attempt);
+
+            var retried = service.RetryStep(runId, "draft");
+            Assert.Equal(WorkflowRunStatuses.Running, retried.Status);
+
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            var succeeded = store.GetStep(runId, "draft")!;
+            Assert.Equal(WorkflowRunStatuses.Succeeded, succeeded.Status);
+            Assert.Equal(2, succeeded.Attempt);
+            Assert.Equal(2, store.GetStepAttempts(runId).Count);
+            Assert.Equal(2, runtime.Calls);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Retry_run_requires_a_failure_before_the_first_step()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+            store.Transition(
+                runId,
+                WorkflowRunStatuses.Failed,
+                "before start",
+                "run.failed");
+
+            Assert.Equal(WorkflowRunStatuses.Running, service.RetryRun(runId).Status);
+            Assert.Throws<InvalidOperationException>(() => service.RetryRun(runId));
+
+            store.Transition(
+                runId,
+                WorkflowRunStatuses.Failed,
+                "after a step",
+                "run.failed");
+            store.StartStep(runId, "draft", 1);
+            store.FinishStep(
+                runId,
+                "draft",
+                1,
+                WorkflowRunStatuses.Failed,
+                null,
+                ["failed"],
+                null,
+                null,
+                null);
+            Assert.Throws<InvalidOperationException>(() => service.RetryRun(runId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(WorkflowRunStatuses.Queued)]
+    [InlineData(WorkflowRunStatuses.Running)]
+    [InlineData(WorkflowRunStatuses.WaitingForApproval)]
+    [InlineData(WorkflowRunStatuses.Succeeded)]
+    [InlineData(WorkflowRunStatuses.Cancelled)]
+    public void Retry_run_refuses_every_state_but_failed(string status)
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+            store.Transition(runId, status, null, "test.state");
+
+            Assert.Throws<InvalidOperationException>(() => service.RetryRun(runId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(WorkflowRunStatuses.Queued)]
+    [InlineData(WorkflowRunStatuses.Running)]
+    [InlineData(WorkflowRunStatuses.WaitingForApproval)]
+    [InlineData(WorkflowRunStatuses.Succeeded)]
+    [InlineData(WorkflowRunStatuses.Cancelled)]
+    public void Retry_step_refuses_every_state_but_failed(string status)
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+            store.StartStep(runId, "draft", 1);
+            store.FinishStep(
+                runId,
+                "draft",
+                1,
+                WorkflowRunStatuses.Failed,
+                null,
+                ["failed"],
+                null,
+                null,
+                null);
+            store.Transition(runId, status, null, "test.state");
+
+            Assert.Throws<InvalidOperationException>(
+                () => service.RetryStep(runId, "draft"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Retry_step_refuses_an_unknown_step_and_a_nonfailed_run()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FailOnceRuntime());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+            await service.ExecuteAsync(runId);
+
+            Assert.Throws<KeyNotFoundException>(
+                () => service.RetryStep(runId, "missing"));
+
+            var second = service.Start(package, Inputs(), projectId: "project_test");
+            await service.ExecuteAsync(second);
+            await service.ExecuteAsync(second);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(second)!.Status);
+            Assert.Throws<InvalidOperationException>(
+                () => service.RetryStep(second, "draft"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private sealed class FailOnceRuntime : IWorkflowStepRuntime
+    {
+        public int Calls { get; private set; }
+
+        public Task<WorkflowStepResponse> ExecuteAsync(
+            WorkflowStepRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            if (Calls == 1)
+            {
+                return Task.FromResult(new WorkflowStepResponse(
+                    WorkflowRunStatuses.Failed,
+                    new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
+                    ["The first attempt failed."]));
+            }
+
+            return Task.FromResult(new WorkflowStepResponse(
+                WorkflowRunStatuses.Succeeded,
+                new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
+                {
+                    [request.OutputName] = JsonValue.Create("The switchboard hummed."),
+                },
+                []));
+        }
+    }
+
     private sealed class FakeRuntime : IWorkflowStepRuntime
     {
         private readonly string[] _diagnostics;

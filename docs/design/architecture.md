@@ -90,9 +90,10 @@ these route families today:
 | Contract | `GET /openapi.app.json` |
 | Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
-| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}`; archive and restore; `GET /api/projects/{projectId}/approvals` |
-| Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; `POST /api/runs/{runId}/cancel`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
-| Artifacts | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content`; `/diff` |
+| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}`; archive and restore; `GET /api/projects/{projectId}/approvals`; location list, create, change and delete |
+| Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
+| Artifacts | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff` |
+| Settings | `GET` and `PATCH /api/settings` |
 
 These API gaps block parts of the UI design. Each has a backlog issue:
 
@@ -309,9 +310,10 @@ These checks already exist in `WebRequestGuard`. Keep them.
 
 Network mode needs an owner and TLS. The owner is created in `LocalOwner`
 before the switch. The host has the setup, login, session and pairing routes
-today. It has no `/api/settings` route, and the Settings page has no certificate
-controls. Create a certificate with `web --create-cert` today. The settings
-steps below are the target.
+today. It serves safe values on `GET /api/settings` and accepts a change on
+`PATCH /api/settings`. A saved bind, port, security mode or limit applies on the
+next start. The Settings page has no certificate controls. Create a certificate
+with `web --create-cert` today. The settings steps below are the target.
 
 1. On every start while no owner exists, the host prints a new one-time setup
    token and invalidates the previous token. When its output is redirected to a

@@ -224,6 +224,61 @@ public sealed class WorkflowRunService
         return _store.GetRun(runId)!;
     }
 
+    /// <summary>Re-opens a failed run that stopped before its first step.</summary>
+    public WorkflowRunRecord RetryRun(string runId)
+    {
+        var run = _store.GetRun(runId)
+            ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
+        if (run.Status != WorkflowRunStatuses.Failed)
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is {run.Status}, so it cannot retry.");
+        }
+
+        if (_store.GetStepAttempts(runId).Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' already ran a step. Retry that step instead.");
+        }
+
+        _store.Transition(
+            runId,
+            WorkflowRunStatuses.Running,
+            null,
+            "run.retry_requested",
+            new { scope = "run" });
+        return _store.GetRun(runId)!;
+    }
+
+    /// <summary>Re-opens one failed step attempt and continues the run.</summary>
+    public WorkflowRunRecord RetryStep(string runId, string stepId)
+    {
+        var run = _store.GetRun(runId)
+            ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
+        if (run.Status != WorkflowRunStatuses.Failed)
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is {run.Status}, so it cannot retry a step.");
+        }
+
+        var step = _store.GetStep(runId, stepId)
+            ?? throw new KeyNotFoundException(
+                $"Step '{stepId}' of run '{runId}' was not found.");
+        if (step.Status != WorkflowRunStatuses.Failed)
+        {
+            throw new InvalidOperationException(
+                $"Step '{stepId}' of run '{runId}' is {step.Status}, so it cannot retry.");
+        }
+
+        _store.Transition(
+            runId,
+            WorkflowRunStatuses.Running,
+            null,
+            "run.retry_requested",
+            new { scope = "step", stepId });
+        return _store.GetRun(runId)!;
+    }
+
     /// <summary>Cancels a queued, running or waiting run.</summary>
     public bool Cancel(string runId)
     {

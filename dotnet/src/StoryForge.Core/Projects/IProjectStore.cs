@@ -23,4 +23,20 @@ public interface IProjectStore
 
     /// <summary>Replaces the safe settings JSON, or returns null when absent.</summary>
     ProjectRecord? UpdateSettings(string projectId, string settingsJson);
+
+    /// <summary>Locations of one project in stable order. Unknown projects return an empty list.</summary>
+    IReadOnlyList<ProjectLocationRecord> ListLocations(string projectId);
+
+    /// <summary>Adds one location. An unknown project returns null.</summary>
+    ProjectLocationRecord? CreateLocation(string projectId, string name, string? description);
+
+    /// <summary>Changes one location. A null field stays unchanged; an unknown row returns null.</summary>
+    ProjectLocationRecord? UpdateLocation(
+        string projectId,
+        string locationId,
+        string? name,
+        string? description);
+
+    /// <summary>Removes one location. False when it is absent.</summary>
+    bool DeleteLocation(string projectId, string locationId);
 }

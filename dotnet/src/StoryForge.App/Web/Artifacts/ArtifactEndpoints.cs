@@ -49,7 +49,11 @@ internal static class ArtifactEndpoints
                 var content = artifacts.Content(projectId!, artifactId, version);
                 return content is null
                     ? NotFound($"Artifact '{artifactId}@{version}' was not found.")
-                    : Results.File(content.Bytes, content.MediaType, content.FileName);
+                    : Results.File(
+                        content.Bytes,
+                        content.MediaType,
+                        content.FileName,
+                        enableRangeProcessing: true);
             });
 
         app.MapGet(

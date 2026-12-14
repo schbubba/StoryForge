@@ -100,6 +100,57 @@ internal static class WorkflowRunEndpoints
                     : Results.Ok(artifacts);
             });
 
+        app.MapGet(
+            "/api/runs/{runId}/steps",
+            (string runId) =>
+                runs.Steps(runId) is { } steps
+                    ? Results.Ok(steps)
+                    : Results.NotFound(new WorkflowErrorResponseDto(
+                        $"Run '{runId}' was not found.",
+                        [])));
+
+        app.MapPost(
+            "/api/runs/{runId}/retry",
+            (string runId) =>
+            {
+                try
+                {
+                    return Results.Ok(runs.RetryRun(runId));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(Refused(runs, runId, exception));
+                }
+            })
+            .WithMetadata(new RequiredScope("run"));
+
+        app.MapPost(
+            "/api/runs/{runId}/steps/{stepId}/retry",
+            (string runId, string stepId) =>
+            {
+                try
+                {
+                    return Results.Ok(runs.RetryStep(runId, stepId));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(Refused(runs, runId, exception));
+                }
+            })
+            .WithMetadata(new RequiredScope("run"));
+
         app.MapPost(
             "/api/runs/{runId}/cancel",
             (string runId) =>
@@ -196,4 +247,10 @@ internal static class WorkflowRunEndpoints
                 }
             });
     }
+
+    private static WorkflowRetryRefusedDto Refused(
+        WorkflowRunApi runs,
+        string runId,
+        InvalidOperationException exception) =>
+        new(exception.Message, runs.Get(runId)?.Status ?? "missing");
 }
