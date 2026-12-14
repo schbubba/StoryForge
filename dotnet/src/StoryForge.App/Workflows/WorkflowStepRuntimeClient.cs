@@ -74,6 +74,12 @@ public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposabl
                 .PostAsJsonAsync("/v1/workflow/steps/execute", body, cancellationToken)
                 .ConfigureAwait(false);
         }
+        catch (TaskCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller's token fired. Keep cancellation observable so a step
+            // timeout is not reported as a generic runtime failure.
+            throw;
+        }
         catch (Exception exception) when (
             exception is HttpRequestException or TaskCanceledException)
         {

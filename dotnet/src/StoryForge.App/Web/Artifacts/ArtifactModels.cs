@@ -47,6 +47,7 @@ public sealed record ArtifactVersionDetailDto(
     string MediaType,
     long ByteLength,
     DateTimeOffset CreatedAt,
+    ArtifactDecisionDto? Decision,
     IReadOnlyList<ArtifactLinkDto> Parents,
     IReadOnlyList<ArtifactLinkDto> Children,
     string ContentLink,
