@@ -1,0 +1,192 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using StoryForge.App.Security;
+using StoryForge.App.Web.Workflows;
+
+namespace StoryForge.App.Web.Settings;
+
+/// <summary>
+/// Provider settings under the settings API. The runtime owns the provider and
+/// its key; these routes return no key and log no body.
+/// </summary>
+internal static class ProviderSettingsEndpoints
+{
+    public static void Map(WebApplication app, ProviderSettingsClient client)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(client);
+
+        app.MapGet(
+                "/api/settings/providers",
+                async (CancellationToken cancellationToken) =>
+                {
+                    try
+                    {
+                        return Results.Ok(new ProviderSettingsListDto(
+                            await client.ListAsync(cancellationToken)));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("read"));
+
+        app.MapPost(
+                "/api/settings/providers/{providerId}/verify",
+                async (
+                    string providerId,
+                    HttpRequest http,
+                    CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(providerId))
+                    {
+                        return BadProviderId();
+                    }
+
+                    // The body is optional: no body tests the saved endpoint. It
+                    // is read here rather than bound, so an absent body is the
+                    // same request in every host configuration.
+                    ProviderVerificationRequestDto request;
+                    if (HasBody(http))
+                    {
+                        if (!http.HasJsonContentType())
+                        {
+                            return NotJson();
+                        }
+
+                        try
+                        {
+                            request = await http.ReadFromJsonAsync<ProviderVerificationRequestDto>(
+                                    cancellationToken)
+                                ?? new ProviderVerificationRequestDto();
+                        }
+                        catch (Exception exception) when (IsBadBody(exception))
+                        {
+                            return BadBody("provider verification request");
+                        }
+                    }
+                    else
+                    {
+                        request = new ProviderVerificationRequestDto();
+                    }
+
+                    if (UnknownField(request.Additional) is { } unknown)
+                    {
+                        return unknown;
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await client.VerifyAsync(
+                            providerId,
+                            request.BaseUrl,
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("admin"));
+
+        app.MapPatch(
+                "/api/settings/providers/{providerId}",
+                async (
+                    string providerId,
+                    HttpRequest http,
+                    CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(providerId))
+                    {
+                        return BadProviderId();
+                    }
+
+                    // Read the body here for the same reason as verify: an absent
+                    // body must answer 400, not the 404 that binding produces.
+                    ProviderUpdateRequestDto request;
+                    if (HasBody(http))
+                    {
+                        if (!http.HasJsonContentType())
+                        {
+                            return NotJson();
+                        }
+
+                        try
+                        {
+                            request = await http.ReadFromJsonAsync<ProviderUpdateRequestDto>(
+                                    cancellationToken)
+                                ?? new ProviderUpdateRequestDto();
+                        }
+                        catch (Exception exception) when (IsBadBody(exception))
+                        {
+                            return BadBody("provider update request");
+                        }
+                    }
+                    else
+                    {
+                        request = new ProviderUpdateRequestDto();
+                    }
+
+                    if (UnknownField(request.Additional) is { } unknown)
+                    {
+                        return unknown;
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await client.UpdateAsync(
+                            providerId,
+                            request,
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("admin"));
+    }
+
+    private static bool HasBody(HttpRequest request) =>
+        request.ContentLength is > 0
+        || (request.ContentLength is null && request.HasJsonContentType());
+
+    private static bool IsBadBody(Exception exception) =>
+        exception is System.Text.Json.JsonException
+            or NotSupportedException
+            or InvalidOperationException;
+
+    private static IResult NotJson() =>
+        Results.BadRequest(new WorkflowErrorResponseDto(
+            "The body must be JSON.", []));
+
+    private static IResult BadBody(string what) =>
+        Results.BadRequest(new WorkflowErrorResponseDto(
+            $"The body is not a valid {what}.", []));
+
+    private static IResult BadProviderId() =>
+        Results.BadRequest(new WorkflowErrorResponseDto(
+            "The provider id must not be blank.", []));
+
+    private static IResult? UnknownField(Dictionary<string, System.Text.Json.JsonElement>? additional) =>
+        additional is { Count: > 0 } extra
+            ? Results.BadRequest(new WorkflowErrorResponseDto(
+                $"Unknown field '{extra.Keys.First()}'.", []))
+            : null;
+
+    private static IResult Failure(ProviderSettingsException exception)
+    {
+        var error = new WorkflowErrorResponseDto(exception.Message, []);
+        return exception.StatusCode switch
+        {
+            404 => Results.NotFound(error),
+            400 or 422 => Results.BadRequest(error),
+            403 => Results.Json(error, statusCode: StatusCodes.Status403Forbidden),
+            504 => Results.Json(
+                error,
+                statusCode: StatusCodes.Status504GatewayTimeout),
+            _ => Results.Json(error, statusCode: StatusCodes.Status502BadGateway),
+        };
+    }
+}

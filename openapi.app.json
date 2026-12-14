@@ -83,6 +83,242 @@
         }
       }
     },
+    "/api/settings/providers": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "listProviderSettings",
+        "summary": "List configured providers",
+        "description": "Returns the provider id, its enabled and verified state and its model count. A key value never appears.",
+        "responses": {
+          "200": {
+            "description": "Every provider the runtime knows, enabled or not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettingsList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/providers/{providerId}": {
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "updateProviderSettings",
+        "summary": "Enable a provider or move its endpoint",
+        "description": "An unknown field or an invalid URL is refused. The provider must exist. The runtime refuses to enable a provider that has not passed verification.",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The provider's new state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or the change is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The provider is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/providers/{providerId}/verify": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "verifyProvider",
+        "summary": "Test a provider endpoint",
+        "description": "Sends the provider's declared health route once. An absent body or an empty object tests the endpoint the runtime would use; a baseUrl tests an endpoint not saved yet.",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderVerificationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The endpoint answered its health route.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderVerification"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or the endpoint is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The provider is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The endpoint or the inference service could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workflows": {
       "get": {
         "tags": [
@@ -4531,6 +4767,62 @@
           "securityMode": { "type": "string", "enum": ["local", "network"] },
           "host": { "type": "string" },
           "port": { "type": "integer" }
+        }
+      },
+      "ProviderSettings": {
+        "type": "object",
+        "required": ["providerId", "enabled", "verified", "modelCount"],
+        "properties": {
+          "providerId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "verified": { "type": "boolean" },
+          "modelCount": { "type": "integer" }
+        }
+      },
+      "ProviderSettingsList": {
+        "type": "object",
+        "required": ["providers"],
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProviderSettings" }
+          }
+        }
+      },
+      "ProviderUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "baseUrl": { "type": "string" }
+        }
+      },
+      "ProviderVerificationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "baseUrl": { "type": "string" }
+        }
+      },
+      "ProviderVerification": {
+        "type": "object",
+        "required": [
+          "providerId",
+          "baseUrl",
+          "healthMethod",
+          "healthPath",
+          "statusCode",
+          "latencyMs",
+          "verifiedAt"
+        ],
+        "properties": {
+          "providerId": { "type": "string" },
+          "baseUrl": { "type": "string" },
+          "healthMethod": { "type": "string" },
+          "healthPath": { "type": "string" },
+          "statusCode": { "type": "integer" },
+          "latencyMs": { "type": "number" },
+          "verifiedAt": { "type": "string", "format": "date-time" }
         }
       },
       "ArtifactDiff": {

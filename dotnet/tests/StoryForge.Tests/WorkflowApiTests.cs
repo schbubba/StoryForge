@@ -189,6 +189,9 @@ public sealed class WorkflowApiTests
             "/api/projects/{projectId}/locations",
             "/api/projects/{projectId}/locations/{locationId}",
             "/api/settings",
+            "/api/settings/providers",
+            "/api/settings/providers/{providerId}",
+            "/api/settings/providers/{providerId}/verify",
             "/api/auth/setup",
             "/api/auth/login",
             "/api/auth/logout",
@@ -218,6 +221,11 @@ public sealed class WorkflowApiTests
             "ProjectLocationUpdateRequest",
             "HostSettings",
             "HostSettingsUpdateRequest",
+            "ProviderSettings",
+            "ProviderSettingsList",
+            "ProviderUpdateRequest",
+            "ProviderVerificationRequest",
+            "ProviderVerification",
             "WorkflowListResponse",
             "WorkflowPackageDetail",
             "WorkflowValidationRequest",
@@ -432,6 +440,9 @@ public sealed class WorkflowApiTests
         (typeof(ArtifactVersionDetailDto), "ArtifactVersionDetail"),
         (typeof(ArtifactChangeDto), "ArtifactChange"),
         (typeof(ArtifactDiffDto), "ArtifactDiff"),
+        (typeof(ProviderSettingsDto), "ProviderSettings"),
+        (typeof(ProviderSettingsListDto), "ProviderSettingsList"),
+        (typeof(ProviderVerificationDto), "ProviderVerification"),
     ];
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)
