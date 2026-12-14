@@ -11,10 +11,10 @@ namespace StoryForge.App.Web.Settings;
 /// </summary>
 internal static class ProviderSettingsEndpoints
 {
-    public static void Map(WebApplication app, ProviderSettingsClient client)
+    public static void Map(WebApplication app, ProviderSettingsService service)
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(service);
 
         app.MapGet(
                 "/api/settings/providers",
@@ -23,7 +23,7 @@ internal static class ProviderSettingsEndpoints
                     try
                     {
                         return Results.Ok(new ProviderSettingsListDto(
-                            await client.ListAsync(cancellationToken)));
+                            await service.ListAsync(cancellationToken)));
                     }
                     catch (ProviderSettingsException exception)
                     {
@@ -78,7 +78,7 @@ internal static class ProviderSettingsEndpoints
 
                     try
                     {
-                        return Results.Ok(await client.VerifyAsync(
+                        return Results.Ok(await service.VerifyAsync(
                             providerId,
                             request.BaseUrl,
                             cancellationToken));
@@ -135,7 +135,7 @@ internal static class ProviderSettingsEndpoints
 
                     try
                     {
-                        return Results.Ok(await client.UpdateAsync(
+                        return Results.Ok(await service.UpdateAsync(
                             providerId,
                             request,
                             cancellationToken));
