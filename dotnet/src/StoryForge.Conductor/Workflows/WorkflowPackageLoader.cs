@@ -103,6 +103,7 @@ public sealed class WorkflowPackageLoader
         }
 
         var inputs = LoadInputs(manifest.Inputs, diagnostics);
+        var outputs = LoadOutputs(manifest.Outputs, diagnostics);
         var models = LoadModels(root, manifest.Models, diagnostics);
         var steps = LoadSteps(manifest.Steps, diagnostics);
         var package = new WorkflowPackage(
@@ -118,6 +119,7 @@ public sealed class WorkflowPackageLoader
                 .Select(capability => capability.Trim())
                 .ToArray() ?? [],
             inputs,
+            outputs,
             models,
             steps,
             LoadMetadata(manifest.Metadata));
@@ -251,6 +253,41 @@ public sealed class WorkflowPackageLoader
                 modelPath,
                 input.Required,
                 input.Description?.Trim()));
+        }
+
+        return loaded;
+    }
+
+    private static List<WorkflowOutputDefinition> LoadOutputs(
+        List<WorkflowOutputYaml>? outputs,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        var loaded = new List<WorkflowOutputDefinition>();
+        foreach (var output in outputs ?? [])
+        {
+            if (output is null)
+            {
+                diagnostics.Add(new(
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    "A workflow output entry must not be null.",
+                    WorkflowPackageConstants.ManifestFileName));
+                continue;
+            }
+
+            var name = output.Name?.Trim() ?? string.Empty;
+            var modelPath = WorkflowPackageRules.NormalizeRelativePath(output.Model);
+            if (string.IsNullOrWhiteSpace(name)
+                || modelPath is null
+                || string.IsNullOrWhiteSpace(output.From))
+            {
+                diagnostics.Add(new(
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    $"Workflow output '{output.Name}' needs a name, a package-relative model path and a from source.",
+                    WorkflowPackageConstants.ManifestFileName));
+                continue;
+            }
+
+            loaded.Add(new(name, modelPath, output.From.Trim()));
         }
 
         return loaded;

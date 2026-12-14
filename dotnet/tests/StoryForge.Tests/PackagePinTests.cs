@@ -99,6 +99,7 @@ public sealed class PackagePinTests
         [],
         [],
         [],
+        [],
         new Dictionary<string, string>());
 
     private static Dictionary<string, JsonNode?> Inputs() =>

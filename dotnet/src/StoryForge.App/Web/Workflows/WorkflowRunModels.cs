@@ -85,7 +85,11 @@ public sealed record WorkflowRunDetailDto(
     string? Provider = null,
     string? Model = null);
 
-/// <summary>One content-addressed step result.</summary>
+/// <summary>
+/// One content-addressed step result. Outputs names the declared workflow
+/// outputs whose source step produced it; a step has one artifact, so several
+/// declared outputs can share it.
+/// </summary>
 public sealed record WorkflowRunArtifactDto(
     string StepId,
     int Attempt,
@@ -94,7 +98,8 @@ public sealed record WorkflowRunArtifactDto(
     string Path,
     long ByteLength,
     string Source,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<string> Outputs);
 
 /// <summary>One ordered event in a run.</summary>
 public sealed record WorkflowRunEventDto(

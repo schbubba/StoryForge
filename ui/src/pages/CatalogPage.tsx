@@ -194,6 +194,22 @@ export function CatalogPage() {
               </div>
             )}
 
+            <h3>Final outputs</h3>
+            {selected.outputs.length === 0 ? (
+              <p className="muted">This package declares no final outputs.</p>
+            ) : (
+              <ul className="outputs">
+                {selected.outputs.map((output) => (
+                  <li key={output.name}>
+                    <strong>{output.name}</strong>{' '}
+                    <span className="muted">
+                      {output.model} · from {output.from}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
             <button
               type="button"
               className="primary"

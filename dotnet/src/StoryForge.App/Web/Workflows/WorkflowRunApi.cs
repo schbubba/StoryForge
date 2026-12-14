@@ -216,9 +216,28 @@ public sealed class WorkflowRunApi
     /// <summary>Step-result artifacts of one run, or null when the run is absent.</summary>
     public IReadOnlyList<WorkflowRunArtifactDto>? Artifacts(string runId)
     {
-        if (_runs.Store.GetRun(runId) is null)
+        var run = _runs.Store.GetRun(runId);
+        if (run is null)
         {
             return null;
+        }
+
+        // The artifact of the step that a declared output reads is final.
+        var finalByStep = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var loaded = _loader.Load(run.ResolvedPackagePath);
+        if (loaded.IsValid && loaded.Package is not null)
+        {
+            foreach (var output in loaded.Package.Outputs)
+            {
+                var stepId = output.SourceStep;
+                if (!finalByStep.TryGetValue(stepId, out var names))
+                {
+                    names = [];
+                    finalByStep[stepId] = names;
+                }
+
+                names.Add(output.Name);
+            }
         }
 
         return _runs.Store.ListArtifacts(runId)
@@ -230,7 +249,10 @@ public sealed class WorkflowRunApi
                 artifact.RelativePath,
                 artifact.ByteLength,
                 artifact.Source,
-                artifact.CreatedAt))
+                artifact.CreatedAt,
+                finalByStep.TryGetValue(artifact.StepId, out var names)
+                    ? names.ToArray()
+                    : []))
             .ToArray();
     }
 

@@ -4465,6 +4465,7 @@
           "runtimeContract",
           "requiredCapabilities",
           "inputs",
+          "outputs",
           "models",
           "steps"
         ],
@@ -4509,6 +4510,12 @@
               "$ref": "#/components/schemas/WorkflowInput"
             }
           },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOutput"
+            }
+          },
           "models": {
             "type": "array",
             "items": {
@@ -4544,6 +4551,27 @@
           "description": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "WorkflowOutput": {
+        "type": "object",
+        "required": [
+          "name",
+          "model",
+          "from"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Package-relative model path."
+          },
+          "from": {
+            "type": "string",
+            "description": "The step output it reads as <step>.<output>."
           }
         }
       },

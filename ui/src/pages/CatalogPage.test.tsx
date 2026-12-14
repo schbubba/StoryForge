@@ -27,6 +27,13 @@ const detail = {
       description: 'The episode brief.',
     },
   ],
+  outputs: [
+    {
+      name: 'draft',
+      model: 'models/episode-draft.yaml',
+      from: 'draft.text',
+    },
+  ],
   models: [],
   steps: [
     {
@@ -93,6 +100,9 @@ describe('CatalogPage', () => {
       await screen.findByLabelText(/^project$/i),
       'project_1',
     );
+    expect(
+      await screen.findByText(/models\/episode-draft\.yaml · from draft\.text/),
+    ).toBeInTheDocument();
     const brief = await screen.findByLabelText(/brief/i);
     fireEvent.change(brief, { target: { value: '{"title":"The Quiet Part"}' } });
     await userEvent.click(screen.getByRole('button', { name: /start run/i }));
