@@ -362,46 +362,54 @@ public sealed class WorkflowCommandRunTests
     }
 
     [Fact]
-    public async Task Batch_continues_after_one_episode_fails()
+    public async Task Batch_continues_after_one_run_fails()
     {
         var directory = TemporaryDirectory();
-        var inputs = Path.Combine(directory, "episodes.json");
+        var inputs = Path.Combine(directory, "runs.json");
         var output = Path.Combine(directory, "out");
         await File.WriteAllTextAsync(
             inputs,
             """
             {
-              "episodes": [
+              "runs": [
                 {
-                  "brief": {
-                    "title": "Good Episode",
-                    "premise": "A quiet night.",
-                    "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
-                    "constraints": ["No supernatural explanation."],
-                    "maxScenes": 1
-                  },
-                  "context": {
-                    "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
-                    "locations": [{ "name": "Night desk", "reason": "Workplace." }],
-                    "canon": [],
-                    "priorEvents": [],
-                    "summary": "Mara is alone."
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "brief": {
+                      "title": "Good Episode",
+                      "premise": "A quiet night.",
+                      "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                      "constraints": ["No supernatural explanation."],
+                      "maxScenes": 1
+                    },
+                    "context": {
+                      "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                      "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                      "canon": [],
+                      "priorEvents": [],
+                      "summary": "Mara is alone."
+                    }
                   }
                 },
                 {
-                  "brief": {
-                    "title": "Fail Episode",
-                    "premise": "This one fails.",
-                    "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
-                    "constraints": ["No supernatural explanation."],
-                    "maxScenes": 1
-                  },
-                  "context": {
-                    "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
-                    "locations": [{ "name": "Night desk", "reason": "Workplace." }],
-                    "canon": [],
-                    "priorEvents": [],
-                    "summary": "Mara is alone."
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "brief": {
+                      "title": "Fail Episode",
+                      "premise": "This one fails.",
+                      "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                      "constraints": ["No supernatural explanation."],
+                      "maxScenes": 1
+                    },
+                    "context": {
+                      "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                      "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                      "canon": [],
+                      "priorEvents": [],
+                      "summary": "Mara is alone."
+                    }
                   }
                 }
               ]
@@ -419,10 +427,10 @@ public sealed class WorkflowCommandRunTests
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
                     Path.Combine(RepositoryRoot(), "workflows"),
-                    PackageId: "short-drama-episode",
-                    PackageVersion: "1.0.0",
                     InputsPath: inputs,
                     OutPath: output,
+                    Provider: "local",
+                    Model: "model-1",
                     DataDirectory: Path.Combine(directory, "data"),
                     ProjectId: projectId),
                 standardOutput,
@@ -430,15 +438,332 @@ public sealed class WorkflowCommandRunTests
 
             Assert.Equal(4, exit);
             Assert.Equal(4, runtime.Requests.Count);
-            Assert.Contains("episode=1", standardOutput.ToString(), StringComparison.Ordinal);
-            Assert.Contains("episode=2", standardOutput.ToString(), StringComparison.Ordinal);
+            Assert.All(runtime.Requests, request =>
+            {
+                Assert.Equal("local", request.Provider);
+                Assert.Equal("model-1", request.Model);
+            });
+            Assert.Contains("index=1", standardOutput.ToString(), StringComparison.Ordinal);
+            Assert.Contains("index=2", standardOutput.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("episode=", standardOutput.ToString(), StringComparison.Ordinal);
             var batchPath = Path.Combine(output, "batch.json");
             var batch = await File.ReadAllTextAsync(batchPath);
+            Assert.Contains("\"index\": 1", batch, StringComparison.Ordinal);
+            Assert.Contains("\"runs\": [", batch, StringComparison.Ordinal);
+            Assert.Contains("\"workflowId\": \"short-drama-episode\"", batch, StringComparison.Ordinal);
+            Assert.Contains("\"workflowVersion\": \"1.0.0\"", batch, StringComparison.Ordinal);
             Assert.Contains("\"status\": \"succeeded\"", batch, StringComparison.Ordinal);
             Assert.Contains("\"status\": \"failed\"", batch, StringComparison.Ordinal);
+            Assert.Contains("\"error\": null", batch, StringComparison.Ordinal);
+            Assert.Contains("\"error\": \"The plan failed.\"", batch, StringComparison.Ordinal);
             Assert.Contains("\"failed\": 1", batch, StringComparison.Ordinal);
             var failedRun = service.Store.ListRuns().Single(run => run.Status == "failed");
             Assert.Empty(service.Store.ListArtifacts(failedRun.RunId));
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_runs_different_packages_in_one_manifest()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        var output = Path.Combine(directory, "out");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "request": {
+                      "title": "A Small Story",
+                      "premise": "A quiet room."
+                    }
+                  }
+                },
+                {
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "brief": {
+                      "title": "Good Episode",
+                      "premise": "A quiet night.",
+                      "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                      "constraints": ["No supernatural explanation."],
+                      "maxScenes": 1
+                    },
+                    "context": {
+                      "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                      "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                      "canon": [],
+                      "priorEvents": [],
+                      "summary": "Mara is alone."
+                    }
+                  }
+                }
+              ]
+            }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            using var standardOutput = new StringWriter();
+            using var standardError = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    OutPath: output,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                standardOutput,
+                standardError);
+
+            Assert.Equal(0, exit);
+            Assert.Equal(5, runtime.Requests.Count);
+            var batch = await File.ReadAllTextAsync(Path.Combine(output, "batch.json"));
+            Assert.Contains("\"workflowId\": \"example-story\"", batch, StringComparison.Ordinal);
+            Assert.Contains("\"workflowId\": \"short-drama-episode\"", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"status\": \"failed\"", batch, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_preflights_every_run_before_starting()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                {
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "brief": {
+                      "title": "Good Episode",
+                      "premise": "A quiet night.",
+                      "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                      "constraints": ["No supernatural explanation."],
+                      "maxScenes": 1
+                    },
+                    "context": {
+                      "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                      "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                      "canon": [],
+                      "priorEvents": [],
+                      "summary": "Mara is alone."
+                    }
+                  }
+                },
+                {
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {}
+                }
+              ]
+            }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error);
+
+            Assert.Equal(3, exit);
+            Assert.Contains(
+                "Batch run 2: Workflow input 'brief' is required.",
+                error.ToString(),
+                StringComparison.Ordinal);
+            Assert.Empty(runtime.Requests);
+            var store = new WorkflowRunStore(Path.Combine(directory, "data", "runs.db"));
+            Assert.Empty(store.ListRuns());
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_preflights_direct_step_inputs_before_starting()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "request": {
+                      "title": "A Small Story",
+                      "premise": "A quiet room."
+                    }
+                  }
+                },
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": {}
+                }
+              ]
+            }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error);
+
+            Assert.Equal(3, exit);
+            Assert.Contains(
+                "Batch run 2: Step 'draft' input 'request' is required.",
+                error.ToString(),
+                StringComparison.Ordinal);
+            Assert.Empty(runtime.Requests);
+            var store = new WorkflowRunStore(Path.Combine(directory, "data", "runs.db"));
+            Assert.Empty(store.ListRuns());
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_preflights_invalid_direct_step_inputs_before_starting()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "request": {
+                      "title": "A Small Story",
+                      "premise": "A quiet room."
+                    }
+                  }
+                },
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "request": {}
+                  }
+                }
+              ]
+            }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error);
+
+            Assert.Equal(3, exit);
+            Assert.Contains(
+                "Batch run 2: Step 'draft' input 'request':",
+                error.ToString(),
+                StringComparison.Ordinal);
+            Assert.Empty(runtime.Requests);
+            var store = new WorkflowRunStore(Path.Combine(directory, "data", "runs.db"));
+            Assert.Empty(store.ListRuns());
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_rejects_an_episode_manifest()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "episodes.json");
+        await File.WriteAllTextAsync(inputs, """
+            { "episodes": [] }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error);
+
+            Assert.Equal(3, exit);
+            Assert.Contains(
+                "non-empty 'runs' array",
+                error.ToString(),
+                StringComparison.Ordinal);
+            Assert.Empty(runtime.Requests);
         }
         finally
         {

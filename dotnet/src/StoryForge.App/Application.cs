@@ -36,9 +36,8 @@ public static class Application
         + "  StoryForge.App workflow cancel <runId> [--data <dir>]\n"
         + "  StoryForge.App workflow artifacts <runId> [--data <dir>]\n"
         + "  StoryForge.App workflow batch --inputs <json> --project <projectId>\n"
-        + "      [--episodes <n>] [--id <id>] [--version <v>] [--provider <id>]\n"
-        + "      [--model <id>] [--out <dir>] [--data <dir>]\n"
-        + "      ('workflow season' is an alias of 'workflow batch')\n"
+        + "      [--workflows <dir>] [--provider <id>] [--model <id>]\n"
+        + "      [--out <dir>] [--data <dir>]\n"
         + "  StoryForge.App project backup <projectId> --to <archive> [--data <dir>]\n"
         + "  StoryForge.App project restore <archive> [--data <dir>] [--force]\n"
         + "  StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
@@ -163,8 +162,8 @@ public static class Application
             await output.WriteLineAsync(
                     "Use 'workflow types', 'workflow list', 'workflow validate', "
                     + "'workflow run', 'workflow runs', 'workflow approve', "
-                    + "'workflow cancel', 'workflow artifacts', 'workflow batch' or "
-                    + "the 'workflow season' alias. 'workflow --help' shows every option.")
+                    + "'workflow cancel', 'workflow artifacts' or 'workflow batch'. "
+                    + "'workflow --help' shows every option.")
                 .ConfigureAwait(false);
             return 0;
         }
@@ -173,7 +172,7 @@ public static class Application
         {
             if (parsed.Action is WorkflowAction.Run or WorkflowAction.Runs
                 or WorkflowAction.Approve or WorkflowAction.Cancel
-                or WorkflowAction.Season or WorkflowAction.Batch)
+                or WorkflowAction.Batch)
             {
                 using var cancellation = new CancellationTokenSource();
                 ConsoleCancelEventHandler handler = (_, eventArgs) =>

@@ -51,8 +51,8 @@ StoryForge.App workflow approve <runId> <stepId> --decision <approved|rejected>
 StoryForge.App workflow cancel <runId> [--data <dir>]
 StoryForge.App workflow artifacts <runId> [--data <dir>]
 StoryForge.App workflow batch --inputs <json> --project <projectId>
-    [--episodes <n>] [--id <id>] [--version <v>] [--provider <id>]
-    [--model <id>] [--out <dir>] [--data <dir>]
+    [--workflows <dir>] [--provider <id>] [--model <id>]
+    [--out <dir>] [--data <dir>]
 StoryForge.App project backup <projectId> --to <archive> [--data <dir>]
 StoryForge.App project restore <archive> [--data <dir>] [--force]
 StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]
@@ -80,13 +80,12 @@ and exits 0; approve it with `workflow approve`. The run stores its `--out`
 folder, so `workflow approve` and `workflow cancel` rewrite `run.json` there
 with the final status, even without the flag.
 
-`workflow batch` (alias `workflow season`) also needs `--project`, and files
-every episode run under that project. It reads
-`{ "episodes": [{ "brief", "context" }] }` and queues one
-`short-drama-production` run per episode. It runs them one at a time and stops
-at each approval. A failed episode does not stop the batch; it writes
-`<out>/batch.json` with each episode's run id, status and error, and exits 4
-when one failed.
+`workflow batch` also needs `--project`, and files every run under that project.
+It reads `{ "runs": [{ "id", "version", "inputs" }] }` and queues one run per
+entry. Entries may name different packages. It runs them one at a time and
+stops at each approval. A failed run does
+not stop the batch; it writes `<out>/batch.json` with each run id, workflow,
+status and error, and exits 4 when one failed.
 
 `workflow artifacts` lists the results of a finished or paused run. Every
 successful step result is stored as a JSON artifact under
@@ -155,7 +154,7 @@ Limits and exclusions:
 |---|---|
 | `workflow run --id <package> --project <projectId>` | Runs every step of the package in dependency order. |
 | `workflow approve` | Records a `human.approval` step decision and rewrites the run snapshot. |
-| `workflow batch` | Runs the whole package once per episode and reports each result. |
+| `workflow batch` | Runs each entry in a `runs` manifest and reports each result. |
 | `workflow artifacts` | Lists the stored result of every succeeded step. |
 | `workflow runs` | Lists recent runs. |
 

@@ -11,7 +11,6 @@ public enum WorkflowAction
     Runs,
     Approve,
     Cancel,
-    Season,
     Batch,
     Artifacts,
 }
@@ -33,7 +32,6 @@ public sealed record WorkflowCommandArguments(
     string? Decision = null,
     string? Note = null,
     string Actor = "local",
-    int? Episodes = null,
     int Limit = 50,
     string? ProjectId = null)
 {
@@ -55,7 +53,6 @@ public sealed record WorkflowCommandArguments(
             "runs" => WorkflowAction.Runs,
             "approve" => WorkflowAction.Approve,
             "cancel" => WorkflowAction.Cancel,
-            "season" => WorkflowAction.Season,
             "batch" => WorkflowAction.Batch,
             "artifacts" => WorkflowAction.Artifacts,
             _ => WorkflowAction.Help,
@@ -78,8 +75,7 @@ public sealed record WorkflowCommandArguments(
             WorkflowAction.Runs => ParseRuns(args),
             WorkflowAction.Approve => ParseApprove(args),
             WorkflowAction.Cancel => ParseCancel(args),
-            WorkflowAction.Season => ParseSeason(args, WorkflowAction.Season),
-            WorkflowAction.Batch => ParseSeason(args, WorkflowAction.Batch),
+            WorkflowAction.Batch => ParseBatch(args),
             WorkflowAction.Artifacts => ParseArtifacts(args),
             _ => ParseDirectoryAction(args),
         };
@@ -230,45 +226,27 @@ public sealed record WorkflowCommandArguments(
         return error is not null ? Invalid(error) : result;
     }
 
-    private static WorkflowCommandArguments ParseSeason(
-        IReadOnlyList<string> args,
-        WorkflowAction action)
+    private static WorkflowCommandArguments ParseBatch(IReadOnlyList<string> args)
     {
-        var result = new WorkflowCommandArguments(action);
+        var result = new WorkflowCommandArguments(WorkflowAction.Batch);
         var error = ParseOptions(
             args,
             2,
             new Dictionary<string, Action<string>>(StringComparer.Ordinal)
             {
                 ["--workflows"] = value => result = result with { Directory = value },
-                ["--id"] = value => result = result with { PackageId = value },
-                ["--version"] = value => result = result with { PackageVersion = value },
                 ["--inputs"] = value => result = result with { InputsPath = value },
                 ["--out"] = value => result = result with { OutPath = value },
                 ["--provider"] = value => result = result with { Provider = value },
                 ["--model"] = value => result = result with { Model = value },
                 ["--data"] = value => result = result with { DataDirectory = value },
                 ["--project"] = value => result = result with { ProjectId = value },
-                ["--episodes"] = value =>
-                {
-                    if (!int.TryParse(value, out var episodes) || episodes < 1)
-                    {
-                        throw new ArgumentException("--episodes must be a positive integer.");
-                    }
-
-                    result = result with { Episodes = episodes };
-                },
             });
         if (error is not null)
         {
             return Invalid(error);
         }
 
-        result = result with
-        {
-            PackageId = result.PackageId ?? "short-drama-production",
-            PackageVersion = result.PackageVersion ?? "1.0.0",
-        };
         if (string.IsNullOrWhiteSpace(result.ProjectId))
         {
             return Invalid(
@@ -276,7 +254,7 @@ public sealed record WorkflowCommandArguments(
         }
 
         return string.IsNullOrWhiteSpace(result.InputsPath)
-            ? Invalid("Option '--inputs' is required for 'workflow season'.")
+            ? Invalid("Option '--inputs' is required for 'workflow batch'.")
             : result;
     }
 
