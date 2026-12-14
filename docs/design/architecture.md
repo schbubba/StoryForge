@@ -71,8 +71,8 @@ The facts below come from the repository at this design.
 | Area | Today | Gap for the target |
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows runs, the approval queue, artifact versions, text preview and diff. | No provider or host settings screen. No artifact decision, rating or revision screen. No media viewer and no export action. |
-| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel and approval; projects with safe settings, archive, restore and approval queue; project runs; artifact families, versions, content and diff; auth, devices and pairing. | Target families are missing: host settings and providers, project uploads and story bible, artifact decisions and revisions, QA, run control beyond cancel and approval, batches, exports and system health. See §2.1. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows runs, the approval queue, artifact versions, text preview, diff and an export action. Settings shows host readiness. | No provider or host settings screen. No artifact decision, rating or revision screen. No media viewer. |
+| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content and diff; auth, devices and pairing; health, info and request ids. | Target families are missing: the story bible, artifact decisions and revisions, and QA. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
@@ -82,16 +82,19 @@ The facts below come from the repository at this design.
 
 ### 2.1 Current host API and UI
 
-The current API snapshot is at commit `62cf343` (2026-12-14). The host serves
+The current API snapshot is at commit `41eaa84` (2026-12-14), plus the system,
+upload, export, batch and resume routes added the same day. The host serves
 these route families today:
 
 | Area | Routes |
 |---|---|
 | Contract | `GET /openapi.app.json` |
+| System | `GET /api/health`, `/api/health/ready`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start, kept 24 hours |
 | Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
-| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}`; archive and restore; `GET /api/projects/{projectId}/approvals`; location list, create, change and delete |
-| Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
+| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; location list, create, change and delete; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
+| Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; `POST /api/runs/{runId}/resume`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
+| Batches | `GET` and `POST /api/batches`; `GET /api/batches/{batchId}`; `POST /api/batches/{batchId}/cancel` |
 | Artifacts | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff` |
 | Settings | `GET` and `PATCH /api/settings` |
 
@@ -102,10 +105,7 @@ These API gaps block parts of the UI design. Each has a backlog issue:
 | Host settings, providers, TLS, backups and diagnostics | #505 |
 | Project uploads, hierarchy, context and story bible | #504 |
 | Artifact decision, ratings, revisions, QA and media ranges | #503 |
-| Run steps, resume, retry and batches | #502 |
 | Workflow-level outputs | #500 |
-| Project exports | #506 |
-| Health, info, idempotency and ETag | #501 |
 
 There is no hard-delete route. That is the archive-only policy, not a gap.
 
@@ -366,9 +366,10 @@ default, so it can start and cancel a run but cannot approve one. Granting
 `approve` or `admin` to a device needs an owner confirmation at pairing.
 Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
 public, rate-limited and needs a valid one-time code. Login, setup, `/pair` and
-`/openapi.app.json` are public today. The `/api/health` and `/api/info` routes
-are target routes (#501). Every other API route needs a valid session or token
-in Network mode. Setup is loopback-only and needs its one-time token.
+`/openapi.app.json`, `/api/health` and `/api/info` are public today.
+`/api/health/ready` needs `read` in Network mode. Every other API route needs a
+valid session or token in Network mode. Setup is loopback-only and needs its
+one-time token.
 
 ### 5.5 Pairing a mobile device
 

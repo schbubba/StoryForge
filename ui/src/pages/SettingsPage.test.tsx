@@ -10,6 +10,14 @@ function settingsFetch(devices: unknown[] = []) {
     if (url === '/openapi.app.json') {
       return Promise.resolve(reply({ info: { title: 'StoryForge', version: '1.0.0' } }));
     }
+    if (url === '/api/health/ready') {
+      return Promise.resolve(
+        reply({
+          status: 'ready',
+          checks: [{ name: 'host', status: 'ok', detail: null }],
+        }),
+      );
+    }
     if (url === '/api/auth/me') {
       return Promise.resolve(
         reply({

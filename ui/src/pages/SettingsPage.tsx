@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { api, type Device, type Me, type PairingGrant } from '../api/client';
+import { api, type Device, type Me, type PairingGrant, type Readiness } from '../api/client';
 import { errorMessage } from '../lib/format';
 
 interface OpenApiInfo {
@@ -13,6 +13,7 @@ interface OpenApiInfo {
 
 export function SettingsPage() {
   const [document, setDocument] = useState<OpenApiInfo | null>(null);
+  const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
@@ -39,6 +40,13 @@ export function SettingsPage() {
       })
       .then(setDocument)
       .catch((cause: unknown) => setError(errorMessage(cause)));
+
+    api
+      .readiness()
+      .then(setReadiness)
+      .catch(() => {
+        // A host that cannot answer is shown as unknown, not as an error.
+      });
 
     api
       .me()
@@ -108,6 +116,17 @@ export function SettingsPage() {
               <dd>{me.actor} ({me.scopes.join(', ')})</dd>
             </>
           )}
+          <dt>Readiness</dt>
+          <dd>
+            {readiness
+              ? readiness.status === 'ready'
+                ? 'Ready'
+                : `Degraded: ${readiness.checks
+                    .filter((check) => check.status !== 'ok')
+                    .map((check) => check.name)
+                    .join(', ')}`
+              : 'Unknown'}
+          </dd>
           <dt>API</dt>
           <dd>
             <a href="/openapi.app.json">OpenAPI document</a>

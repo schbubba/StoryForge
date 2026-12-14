@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -32,6 +33,8 @@ public sealed class WorkflowRunService
     private readonly TimeSpan _leaseDuration;
     private readonly TimeSpan _leaseHeartbeat;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ConcurrentDictionary<string, byte> _active =
+        new(StringComparer.Ordinal);
     private readonly string _ownerId = Guid.NewGuid().ToString("N");
 
     public WorkflowRunService(
@@ -191,6 +194,7 @@ public sealed class WorkflowRunService
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _active[runId] = 0;
         var writeManifest = false;
         var leased = false;
         CancellationTokenSource? heartbeatStop = null;
@@ -213,6 +217,7 @@ public sealed class WorkflowRunService
         }
         finally
         {
+            _active.TryRemove(runId, out _);
             heartbeatStop?.Cancel();
             // One manifest write per run execution, and only while this host
             // still owns the run. Writing after each step re-read the whole
@@ -423,6 +428,51 @@ public sealed class WorkflowRunService
             null,
             "run.retry_requested",
             new { scope = "step", stepId });
+        return _store.GetRun(runId)!;
+    }
+
+    /// <summary>
+    /// Marks an interrupted run for execution again. A run that another host
+    /// owns, waits for approval or has finished cannot resume.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">The run is unknown.</exception>
+    /// <exception cref="InvalidOperationException">The run cannot resume.</exception>
+    public WorkflowRunRecord Resume(string runId)
+    {
+        var run = _store.GetRun(runId)
+            ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
+        if (run.Status == WorkflowRunStatuses.WaitingForApproval)
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is waiting for approval, so it cannot resume.");
+        }
+
+        if (WorkflowRunStatuses.IsTerminal(run.Status))
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is {run.Status}, so it cannot resume.");
+        }
+
+        // This host already runs it, so a resume would only no-op.
+        if (_active.ContainsKey(runId))
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is running on this host, so it cannot resume.");
+        }
+
+        // A live lease belongs to a host that is still working on the run.
+        if (!_store.TryAcquireLease(runId, _ownerId, LeaseExpiry()))
+        {
+            throw new InvalidOperationException(
+                $"Run '{runId}' is running on another host, so it cannot resume.");
+        }
+
+        _store.Transition(
+            runId,
+            WorkflowRunStatuses.Running,
+            null,
+            "run.resume_requested",
+            new { });
         return _store.GetRun(runId)!;
     }
 

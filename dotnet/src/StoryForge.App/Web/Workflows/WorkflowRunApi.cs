@@ -179,6 +179,14 @@ public sealed class WorkflowRunApi
         return Detail(_runs.Store.GetRun(runId)!);
     }
 
+    /// <summary>Resumes an interrupted run from its last completed step.</summary>
+    public WorkflowRunDetailDto Resume(string runId)
+    {
+        _runs.Resume(runId);
+        RunInBackground(runId);
+        return Detail(_runs.Store.GetRun(runId)!);
+    }
+
     /// <summary>Cancels one run.</summary>
     public bool Cancel(string runId) => _runs.Cancel(runId);
 

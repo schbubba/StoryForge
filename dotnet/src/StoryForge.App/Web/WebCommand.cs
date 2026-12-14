@@ -12,9 +12,13 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
+using StoryForge.App.Web.Batches;
+using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Logging;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Settings;
+using StoryForge.App.Web.SystemApi;
+using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Projects;
@@ -476,6 +480,7 @@ public sealed class WebCommand
         });
 
         var app = builder.Build();
+        SystemEndpoints.UseRequestId(app);
         app.Use(async (context, next) =>
         {
             if (context.Request.ContentType?.StartsWith(
@@ -532,6 +537,7 @@ public sealed class WebCommand
             await next(context).ConfigureAwait(false);
         });
         AuthEndpoints.UseNetworkGate(app, security);
+        SystemEndpoints.UseIdempotency(app, new IdempotencyStore());
 
         var uiRoot = UiHosting.Resolve(options.UiDirectory);
         UiHosting.Map(app, uiRoot);
@@ -559,6 +565,14 @@ public sealed class WebCommand
         ProjectEndpoints.Map(
             app,
             new ProjectApi(projects, store.ListPendingApprovals));
+        UploadEndpoints.Map(app, new UploadService(projects, store.DatabasePath));
+        ExportEndpoints.Map(
+            app,
+            new ExportService(
+                projects,
+                new ArtifactApi(store, projects),
+                new QaStore(store.DatabasePath),
+                options.DataDirectory));
         var hostSettings = new HostSettingsService(
             options.DataDirectory,
             security.Mode,
@@ -608,10 +622,24 @@ public sealed class WebCommand
                 projects,
                 new RuntimeQaJudge(runtime),
                 options.InferenceTimeout));
-        WorkflowRunEndpoints.Map(
+        var runApi = new WorkflowRunApi(runs, loader, projects);
+        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory);
+        BatchEndpoints.Map(
             app,
-            new WorkflowRunApi(runs, loader, projects),
-            options.WorkflowsDirectory);
+            new BatchService(
+                new BatchStore(store.DatabasePath),
+                runApi,
+                loader,
+                projects,
+                options.WorkflowsDirectory));
+        var system = new SystemService(
+            options.DataDirectory,
+            options.WorkflowsDirectory,
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            security.Mode);
+        app.Lifetime.ApplicationStopped.Register(system.Dispose);
+        SystemEndpoints.Map(app, system);
         AuthEndpoints.Map(app, security);
         _ = Task.Run(
             () => runs.ResumeLoopAsync(

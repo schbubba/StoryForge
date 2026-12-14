@@ -19,6 +19,8 @@ export type ArtifactList = components['schemas']['ArtifactList'];
 export type ArtifactVersionDetail = components['schemas']['ArtifactVersionDetail'];
 export type ArtifactDiff = components['schemas']['ArtifactDiff'];
 export type ArtifactLink = components['schemas']['ArtifactLink'];
+export type Readiness = components['schemas']['Readiness'];
+export type ExportFile = components['schemas']['Export'];
 
 export class ApiError extends Error {
   readonly status: number;
@@ -112,6 +114,13 @@ export type PairingGrant = {
 
 export const api = {
   me: () => request<Me>('/api/auth/me'),
+
+  readiness: () => request<Readiness>('/api/health/ready'),
+
+  createExport: (projectId: string) =>
+    request<ExportFile>(`/api/projects/${encodeURIComponent(projectId)}/exports`, {
+      method: 'POST',
+    }),
 
   login: (name: string, password: string) =>
     request<Me>('/api/auth/login', {

@@ -4,8 +4,12 @@ using System.Reflection;
 using System.Text.Json;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Artifacts;
+using StoryForge.App.Web.Batches;
+using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Settings;
+using StoryForge.App.Web.SystemApi;
+using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.Tests;
@@ -182,12 +186,23 @@ public sealed class WorkflowApiTests
             "/api/runs/{runId}/steps/{stepId}/retry",
             "/api/runs/{runId}/steps/{stepId}/decision",
             "/api/runs/{runId}/events",
+            "/api/runs/{runId}/resume",
+            "/api/health",
+            "/api/health/ready",
+            "/api/info",
+            "/api/batches",
+            "/api/batches/{batchId}",
+            "/api/batches/{batchId}/cancel",
             "/api/projects",
             "/api/projects/{projectId}",
             "/api/projects/{projectId}/archive",
             "/api/projects/{projectId}/restore",
             "/api/projects/{projectId}/locations",
             "/api/projects/{projectId}/locations/{locationId}",
+            "/api/projects/{projectId}/exports",
+            "/api/exports/{exportId}",
+            "/api/projects/{projectId}/uploads",
+            "/api/projects/{projectId}/uploads/{artifactId}",
             "/api/settings",
             "/api/settings/providers",
             "/api/settings/providers/{providerId}",
@@ -253,6 +268,18 @@ public sealed class WorkflowApiTests
             "WorkflowErrorResponse",
             "ProjectSummary",
             "ProjectDetail",
+            "Health",
+            "HealthCheck",
+            "Readiness",
+            "Info",
+            "Export",
+            "ExportBlocked",
+            "UploadResult",
+            "BatchCreateRequest",
+            "BatchItem",
+            "BatchChild",
+            "BatchSummary",
+            "BatchDetail",
         })
         {
             Assert.True(schemas.TryGetProperty(schema, out _), schema);
@@ -469,6 +496,18 @@ public sealed class WorkflowApiTests
         (typeof(HostBackupListDto), "HostBackupList"),
         (typeof(DiagnosticsBundleDto), "DiagnosticsBundle"),
         (typeof(TlsStatusDto), "TlsStatus"),
+        (typeof(HealthDto), "Health"),
+        (typeof(HealthCheckDto), "HealthCheck"),
+        (typeof(ReadinessDto), "Readiness"),
+        (typeof(InfoDto), "Info"),
+        (typeof(ExportDto), "Export"),
+        (typeof(ExportBlockedDto), "ExportBlocked"),
+        (typeof(UploadResultDto), "UploadResult"),
+        (typeof(BatchCreateRequestDto), "BatchCreateRequest"),
+        (typeof(BatchItemDto), "BatchItem"),
+        (typeof(BatchChildDto), "BatchChild"),
+        (typeof(BatchSummaryDto), "BatchSummary"),
+        (typeof(BatchDetailDto), "BatchDetail"),
     ];
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)

@@ -3,7 +3,7 @@
   "info": {
     "title": "StoryForge Application API",
     "version": "1.0.0",
-    "description": "Workflow package discovery, inspection, validation, durable runs and approvals. The host serves this document at /openapi.app.json."
+    "description": "Workflow package discovery, inspection, validation, durable runs, batches, exports, uploads and approvals. The host serves this document at /openapi.app.json. Every response carries an X-Request-Id header."
   },
   "servers": [
     {
@@ -1582,6 +1582,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The ETag of the project the client read. A mismatch answers 412.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1603,6 +1612,13 @@
                   "$ref": "#/components/schemas/ProjectDetail"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "400": {
@@ -1617,6 +1633,16 @@
           },
           "404": {
             "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1643,6 +1669,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The ETag of the project the client read. A mismatch answers 412.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1652,6 +1687,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1678,6 +1720,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "description": "The If-Match value is stale.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1697,6 +1749,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The ETag of the project the client read. A mismatch answers 412.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1706,6 +1767,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1722,6 +1790,16 @@
           },
           "409": {
             "description": "The project is already active.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2062,8 +2140,30 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The key was used for a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "A repeated key with the same body replays the first response for 24 hours. The same key with a different body answers 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ]
       }
     },
     "/api/runs/{runId}": {
@@ -3648,6 +3748,666 @@
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "operationId": "getHealth",
+        "summary": "Host liveness",
+        "description": "Returns the host status, version and uptime. It carries no secret and does not touch the database or the runtime.",
+        "responses": {
+          "200": {
+            "description": "The host is alive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/ready": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "operationId": "getReadiness",
+        "summary": "Host readiness",
+        "description": "Checks the host, the database, the catalogs and the runtime. A degraded host still answers 200 with a degraded status. No check detail carries a secret or an absolute path.",
+        "responses": {
+          "200": {
+            "description": "The readiness checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/info": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "operationId": "getInfo",
+        "summary": "Product facts",
+        "description": "Returns the product name, version, security mode and capabilities.",
+        "responses": {
+          "200": {
+            "description": "The product facts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/exports": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "operationId": "createProjectExport",
+        "summary": "Export an approved project",
+        "description": "Renders the approved artifacts of a project into one file. It refuses the export while a review gate is open and names the gate. No absolute path is returned.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new export.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the run scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The review gate is open or no artifact is approved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportBlocked"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/exports/{exportId}": {
+      "get": {
+        "tags": [
+          "exports"
+        ],
+        "operationId": "downloadExport",
+        "summary": "Download one export",
+        "description": "Returns the stored export file.",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export file.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the read scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The export was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/uploads": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "uploadProjectFile",
+        "summary": "Upload one project file",
+        "description": "Stores one project file under a generated name and returns an artifact id. The file may have at most 25 MiB. The extension allowlist is .md, .txt, .png, .jpg, .jpeg and .webp, and the content must match the extension. No absolute path is accepted or returned.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not one multipart file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the run scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 25 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The file type is not allowed or does not match its content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/uploads/{artifactId}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "downloadProjectUpload",
+        "summary": "Download one uploaded project file",
+        "description": "Returns the stored bytes of one upload. The artifact id is the SHA-256 of the content.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored file.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the read scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The upload was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches": {
+      "get": {
+        "tags": [
+          "batches"
+        ],
+        "operationId": "listBatches",
+        "summary": "List batches",
+        "description": "Returns batches newest first, with optional project and status filters.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The matching batches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BatchSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "batches"
+        ],
+        "operationId": "createBatch",
+        "summary": "Start a batch of runs",
+        "description": "Starts one child run per item from the same workflow and returns the batch with its children. No absolute path is returned.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new batch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the run scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project or workflow was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project is archived.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches/{batchId}": {
+      "get": {
+        "tags": [
+          "batches"
+        ],
+        "operationId": "getBatch",
+        "summary": "Read one batch",
+        "description": "Returns the batch and the state of every child run.",
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The batch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The batch was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches/{batchId}/cancel": {
+      "post": {
+        "tags": [
+          "batches"
+        ],
+        "operationId": "cancelBatch",
+        "summary": "Cancel the waiting children of a batch",
+        "description": "Cancels every child run that still waits. A child that already runs is not cancelled.",
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The batch after the cancel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the run scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The batch was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The batch already finished.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/resume": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "resumeRun",
+        "summary": "Resume an interrupted run",
+        "description": "Continues an interrupted run from its last completed step. A step with a successful attempt does not run again. The normal run events are emitted.",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The run continues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the run scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run cannot resume.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRetryRefused"
+                }
               }
             }
           }
@@ -5565,7 +6325,301 @@
             "items": { "$ref": "#/components/schemas/ArtifactChange" }
           }
         }
+      },
+    "Health": {
+      "type": "object",
+      "required": [
+        "status",
+        "version",
+        "uptimeSeconds"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "uptimeSeconds": {
+          "type": "integer",
+          "format": "int64"
+        }
       }
+    },
+    "HealthCheck": {
+      "type": "object",
+      "required": [
+        "name",
+        "status"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "Readiness": {
+      "type": "object",
+      "required": [
+        "status",
+        "checks"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/HealthCheck"
+          }
+        }
+      }
+    },
+    "Info": {
+      "type": "object",
+      "required": [
+        "product",
+        "version",
+        "securityMode",
+        "capabilities"
+      ],
+      "properties": {
+        "product": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "securityMode": {
+          "type": "string"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Export": {
+      "type": "object",
+      "required": [
+        "exportId",
+        "projectId",
+        "fileName",
+        "mediaType",
+        "sizeBytes",
+        "createdAt",
+        "downloadUrl"
+      ],
+      "properties": {
+        "exportId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "downloadUrl": {
+          "type": "string"
+        }
+      }
+    },
+    "ExportBlocked": {
+      "type": "object",
+      "required": [
+        "error",
+        "blockers"
+      ],
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/QaBlocker"
+          }
+        }
+      }
+    },
+    "UploadResult": {
+      "type": "object",
+      "required": [
+        "artifactId",
+        "fileName",
+        "sizeBytes",
+        "contentType"
+      ],
+      "properties": {
+        "artifactId": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "contentType": {
+          "type": "string"
+        }
+      }
+    },
+    "BatchCreateRequest": {
+      "type": "object",
+      "required": [
+        "projectId",
+        "workflowId",
+        "version"
+      ],
+      "properties": {
+        "projectId": {
+          "type": "string"
+        },
+        "workflowId": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/BatchItem"
+          }
+        },
+        "provider": {
+          "type": "string",
+          "nullable": true
+        },
+        "model": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "BatchItem": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "object",
+          "nullable": true
+        }
+      }
+    },
+    "BatchChild": {
+      "type": "object",
+      "required": [
+        "runId",
+        "status"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "BatchSummary": {
+      "type": "object",
+      "required": [
+        "batchId",
+        "projectId",
+        "workflowId",
+        "workflowVersion",
+        "status",
+        "runCount",
+        "createdAt"
+      ],
+      "properties": {
+        "batchId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "workflowId": {
+          "type": "string"
+        },
+        "workflowVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "runCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "BatchDetail": {
+      "type": "object",
+      "required": [
+        "batchId",
+        "projectId",
+        "workflowId",
+        "workflowVersion",
+        "status",
+        "createdAt",
+        "runs"
+      ],
+      "properties": {
+        "batchId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "workflowId": {
+          "type": "string"
+        },
+        "workflowVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/BatchChild"
+          }
+        }
+      }
+    }
     }
   }
 }

@@ -152,6 +152,27 @@ internal static class WorkflowRunEndpoints
             .WithMetadata(new RequiredScope("run"));
 
         app.MapPost(
+            "/api/runs/{runId}/resume",
+            (string runId) =>
+            {
+                try
+                {
+                    return Results.Accepted($"/api/runs/{runId}", runs.Resume(runId));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(
+                        exception.Message,
+                        []));
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(Refused(runs, runId, exception));
+                }
+            })
+            .WithMetadata(new RequiredScope("run"));
+
+        app.MapPost(
             "/api/runs/{runId}/cancel",
             (string runId) =>
                 runs.Cancel(runId)

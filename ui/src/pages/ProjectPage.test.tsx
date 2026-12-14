@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { reply } from '../test/reply';
 import { ProjectPage } from './ProjectPage';
@@ -116,6 +116,35 @@ describe('ProjectPage', () => {
       '/api/projects/project_1/runs?limit=200',
       expect.anything(),
     );
+  });
+
+  it('exports the project and starts the download', async () => {
+    const fetchMock = stubFetch({
+      '/api/projects/project_1/exports': {
+        exportId: 'export-1',
+        projectId: 'project_1',
+        fileName: 'first-project.md',
+        mediaType: 'text/markdown',
+        sizeBytes: 12,
+        createdAt: '2026-12-14T00:00:00Z',
+        downloadUrl: '/api/exports/export-1',
+      },
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Export project' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/projects/project_1/exports',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
   });
 
   it('shows the review queue oldest first with run links', async () => {
