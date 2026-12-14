@@ -821,7 +821,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run one bounded model judgment */
+        /**
+         * Run one bounded model judgment
+         * @description The judgment deadline is 250 ms inside the runtime timeout (half of it at or below 500 ms), so a slow runtime answers 504 rather than 502.
+         */
         post: operations["runQaJudgment"];
         delete?: never;
         options?: never;
@@ -3204,7 +3207,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkflowErrorResponse"];
                 };
             };
-            /** @description The model judgment timed out and stored nothing. */
+            /** @description The judgment passed its deadline (250 ms inside the runtime timeout, or half of it at or below 500 ms) and stored nothing. */
             504: {
                 headers: {
                     [name: string]: unknown;

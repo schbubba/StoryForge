@@ -2324,6 +2324,7 @@
         ],
         "operationId": "runQaJudgment",
         "summary": "Run one bounded model judgment",
+        "description": "The judgment deadline is 250 ms inside the runtime timeout (half of it at or below 500 ms), so a slow runtime answers 504 rather than 502.",
         "parameters": [
           {
             "name": "projectId",
@@ -2366,7 +2367,7 @@
             }
           },
           "504": {
-            "description": "The model judgment timed out and stored nothing.",
+            "description": "The judgment passed its deadline (250 ms inside the runtime timeout, or half of it at or below 500 ms) and stored nothing.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
