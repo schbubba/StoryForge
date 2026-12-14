@@ -629,12 +629,30 @@ public sealed class ArtifactRevisionApiTests
             StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Host_refuses_a_whitespace_text_reply()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   \n")]
+    public async Task Host_refuses_a_reply_with_no_usable_text(string? reply)
     {
         await using var host = await RevisionHost.StartAsync();
-        host.Runtime.Mode = RevisionRuntimeMode.EmptyReply;
+        host.Runtime.Mode = RevisionRuntimeMode.TextReply;
+        host.Runtime.ReplyText = reply;
 
+        await AssertTextRevisionRefused(host);
+    }
+
+    [Fact]
+    public async Task Host_refuses_a_reply_with_no_text_output()
+    {
+        await using var host = await RevisionHost.StartAsync();
+        host.Runtime.Mode = RevisionRuntimeMode.NoTextReply;
+
+        await AssertTextRevisionRefused(host);
+    }
+
+    private static async Task AssertTextRevisionRefused(RevisionHost host)
+    {
         using var response = await host.Client.PostAsJsonAsync(
             $"/api/artifacts/{host.Notes}/versions/1/revisions?projectId={host.Project.ProjectId}",
             new { instruction = "Use B.", actor = "tester" });
@@ -843,7 +861,7 @@ public sealed class ArtifactRevisionApiTests
 
         public string Content { get; private set; } = string.Empty;
 
-        public Task<string> ReviseAsync(
+        public Task<string?> ReviseAsync(
             string revisionId,
             string artifactId,
             int version,
@@ -856,13 +874,13 @@ public sealed class ArtifactRevisionApiTests
             Model = model;
             Instruction = instruction;
             Content = content;
-            return Task.FromResult("{\"title\":\"B\"}");
+            return Task.FromResult<string?>("{\"title\":\"B\"}");
         }
     }
 
     private sealed class SlowReviser : IArtifactReviser
     {
-        public async Task<string> ReviseAsync(
+        public async Task<string?> ReviseAsync(
             string revisionId,
             string artifactId,
             int version,
@@ -1052,7 +1070,8 @@ public sealed class ArtifactRevisionApiTests
     {
         JsonReply,
         ProseReply,
-        EmptyReply,
+        TextReply,
+        NoTextReply,
         Hang,
     }
 
@@ -1061,6 +1080,9 @@ public sealed class ArtifactRevisionApiTests
         public RevisionRuntimeMode Mode { get; set; }
 
         public System.Text.Json.Nodes.JsonNode? LastRequest { get; set; }
+
+        /// <summary>The text a <see cref="RevisionRuntimeMode.TextReply"/> sends back.</summary>
+        public string? ReplyText { get; set; }
     }
 
     /// <summary>A local stand-in for the Python step runtime.</summary>
@@ -1088,6 +1110,12 @@ public sealed class ArtifactRevisionApiTests
         }
 
         public System.Text.Json.Nodes.JsonNode? LastRequest => _mode.LastRequest;
+
+        public string? ReplyText
+        {
+            get => _mode.ReplyText;
+            set => _mode.ReplyText = value;
+        }
 
         public static async Task<RevisionRuntime> StartAsync()
         {
@@ -1127,11 +1155,17 @@ public sealed class ArtifactRevisionApiTests
                                 status = "succeeded",
                                 outputs = new { text = "Here is a new title." },
                             });
-                        case RevisionRuntimeMode.EmptyReply:
+                        case RevisionRuntimeMode.TextReply:
                             return Results.Json(new
                             {
                                 status = "succeeded",
-                                outputs = new { text = "   \n" },
+                                outputs = new { text = mode.ReplyText },
+                            });
+                        case RevisionRuntimeMode.NoTextReply:
+                            return Results.Json(new
+                            {
+                                status = "succeeded",
+                                outputs = new { },
                             });
                         default:
                             return Results.Json(new
@@ -1174,7 +1208,7 @@ public sealed class ArtifactRevisionApiTests
 
     private sealed class ProseReviser : IArtifactReviser
     {
-        public Task<string> ReviseAsync(
+        public Task<string?> ReviseAsync(
             string revisionId,
             string artifactId,
             int version,
@@ -1183,12 +1217,12 @@ public sealed class ArtifactRevisionApiTests
             string instruction,
             string? model,
             CancellationToken cancellationToken) =>
-            Task.FromResult("Here is a new title for you.");
+            Task.FromResult<string?>("Here is a new title for you.");
     }
 
     private sealed class FailingReviser : IArtifactReviser
     {
-        public Task<string> ReviseAsync(
+        public Task<string?> ReviseAsync(
             string revisionId,
             string artifactId,
             int version,
