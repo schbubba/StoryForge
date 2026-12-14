@@ -503,324 +503,178 @@ public sealed class ArtifactRevisionApiTests
     [Fact]
     public async Task Host_covers_the_revision_request_variants()
     {
-        var root = TemporaryDirectory();
-        try
-        {
-            var database = Path.Combine(root, "runs.db");
-            var store = new WorkflowRunStore(database);
-            var projects = new ProjectStore(database);
-            var project = projects.Create("Revisions", null);
-            var other = projects.Create("Other", null);
-            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
-            Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
+        await using var host = await RevisionHost.StartAsync();
+        var client = host.Client;
 
-            await using var runtime = await RevisionRuntime.StartAsync();
-            Directory.CreateDirectory(Path.Combine(root, "workflows"));
-            await using var server = await new WebCommand().StartAsync(
-                new WebCommandOptions
-                {
-                    Port = 0,
-                    WorkflowsDirectory = Path.Combine(root, "workflows"),
-                    DataDirectory = root,
-                    InferenceBaseAddress = runtime.BaseAddress,
-                    InferenceTimeout = TimeSpan.FromSeconds(2),
-                });
-            using var client = server.CreateClient();
+        using var unknown = await client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/99/revisions",
+            new
+            {
+                instruction = "Use B.",
+                actor = "tester",
+                projectId = host.Project.ProjectId,
+            });
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
 
-            using var unknown = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/99/revisions",
-                new
-                {
-                    instruction = "Use B.",
-                    actor = "tester",
-                    projectId = project.ProjectId,
-                });
-            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        // The same family in two projects with no projectId is ambiguous.
+        using var ambiguous = await client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions",
+            new { instruction = "Use B.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.Conflict, ambiguous.StatusCode);
 
-            // The same family in two projects with no projectId is ambiguous.
-            using var ambiguous = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/1/revisions",
-                new { instruction = "Use B.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.Conflict, ambiguous.StatusCode);
+        host.Runtime.Mode = RevisionRuntimeMode.JsonReply;
+        using var requested = await client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use B.", actor = "tester", model = "stub-model" });
+        Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
+        using var requestedBody = JsonDocument.Parse(
+            await requested.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "requested",
+            requestedBody.RootElement.GetProperty("status").GetString());
+        Assert.Equal(
+            2,
+            requestedBody.RootElement.GetProperty("resultVersion").GetInt32());
+        var result = host.Store.GetProjectArtifact(
+            host.Project.ProjectId,
+            host.Outline,
+            2);
+        Assert.NotNull(result);
+        Assert.Equal("application/json", result.MediaType);
 
-            runtime.Mode = RevisionRuntimeMode.JsonReply;
-            using var requested = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
-                new { instruction = "Use B.", actor = "tester", model = "stub-model" });
-            Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
-            using var requestedBody = JsonDocument.Parse(
-                await requested.Content.ReadAsStringAsync());
-            Assert.Equal(
-                "requested",
-                requestedBody.RootElement.GetProperty("status").GetString());
-            Assert.Equal(
-                2,
-                requestedBody.RootElement.GetProperty("resultVersion").GetInt32());
-            var result = store.GetProjectArtifact(project.ProjectId, outline, 2);
-            Assert.NotNull(result);
-            Assert.Equal("application/json", result.MediaType);
+        host.Runtime.Mode = RevisionRuntimeMode.ProseReply;
+        using var refused = await client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use C.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
 
-            runtime.Mode = RevisionRuntimeMode.ProseReply;
-            using var refused = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
-                new { instruction = "Use C.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
+        // A family that exists in one project resolves without projectId.
+        host.Runtime.Mode = RevisionRuntimeMode.JsonReply;
+        using var unique = await client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Script}/versions/1/revisions",
+            new { instruction = "Use T.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.OK, unique.StatusCode);
+        using var uniqueBody = JsonDocument.Parse(
+            await unique.Content.ReadAsStringAsync());
+        var uniqueId = uniqueBody.RootElement.GetProperty("revisionId").GetString();
 
-            // A family that exists in one project resolves without projectId.
-            Seed(store, project.ProjectId, "run_script", "script", "{\"title\":\"S\"}");
-            var script = WorkflowRunStore.FamilyId("artifact-test", "script");
-            store.RecordArtifactDecision(
-                project.ProjectId,
-                script,
-                1,
-                "approved",
-                null,
-                "tester");
-            runtime.Mode = RevisionRuntimeMode.JsonReply;
-            using var unique = await client.PostAsJsonAsync(
-                $"/api/artifacts/{script}/versions/1/revisions",
-                new { instruction = "Use T.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.OK, unique.StatusCode);
-            using var uniqueBody = JsonDocument.Parse(
-                await unique.Content.ReadAsStringAsync());
-            var uniqueId = uniqueBody.RootElement.GetProperty("revisionId").GetString();
+        using var rejected = await client.PostAsJsonAsync(
+            $"/api/revisions/{uniqueId}/reject",
+            new { actor = "reviewer" });
+        Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
+        using var rejectedBody = JsonDocument.Parse(
+            await rejected.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "rejected",
+            rejectedBody.RootElement.GetProperty("status").GetString());
+        Assert.Equal(
+            1,
+            rejectedBody.RootElement.GetProperty("activeVersion").GetInt32());
 
-            using var rejected = await client.PostAsJsonAsync(
-                $"/api/revisions/{uniqueId}/reject",
-                new { actor = "reviewer" });
-            Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
-            using var rejectedBody = JsonDocument.Parse(
-                await rejected.Content.ReadAsStringAsync());
-            Assert.Equal(
-                "rejected",
-                rejectedBody.RootElement.GetProperty("status").GetString());
-            Assert.Equal(
-                1,
-                rejectedBody.RootElement.GetProperty("activeVersion").GetInt32());
+        host.Runtime.Mode = RevisionRuntimeMode.Hang;
+        using var late = await client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use D.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.GatewayTimeout, late.StatusCode);
 
-            runtime.Mode = RevisionRuntimeMode.Hang;
-            using var late = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
-                new { instruction = "Use D.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.GatewayTimeout, late.StatusCode);
-
-            using var list = await client.GetAsync(
-                $"/api/projects/{project.ProjectId}/revisions");
-            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
-            using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
-            Assert.Equal(2, listBody.RootElement.GetProperty("count").GetInt32());
-        }
-        finally
-        {
-            Delete(root);
-        }
+        using var list = await client.GetAsync(
+            $"/api/projects/{host.Project.ProjectId}/revisions");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Equal(2, listBody.RootElement.GetProperty("count").GetInt32());
     }
 
     [Fact]
     public async Task A_revision_for_an_artifact_with_no_content_file_is_not_found()
     {
-        var root = TemporaryDirectory();
-        try
-        {
-            var database = Path.Combine(root, "runs.db");
-            var store = new WorkflowRunStore(database);
-            var projects = new ProjectStore(database);
-            var project = projects.Create("Revisions", null);
-            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+        await using var host = await RevisionHost.StartAsync();
+        File.Delete(host.ContentPath(host.Outline, 1));
+        Assert.Null(
+            new ArtifactApi(host.Store, host.Projects)
+                .Content(host.Project.ProjectId, host.Outline, 1));
 
-            var artifact = store.GetProjectArtifact(project.ProjectId, outline, 1)!;
-            var directory = ProjectStorage.ArtifactsDirectory(
-                database,
-                project.ProjectId);
-            File.Delete(
-                Path.Combine(directory, Path.GetFileName(artifact.RelativePath)));
-            Assert.Null(
-                new ArtifactApi(store, projects)
-                    .Content(project.ProjectId, outline, 1));
+        using var response = await host.Client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use B.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("has no stored content", body, StringComparison.Ordinal);
 
-            Directory.CreateDirectory(Path.Combine(root, "workflows"));
-            await using var server = await new WebCommand().StartAsync(
-                new WebCommandOptions
-                {
-                    Port = 0,
-                    WorkflowsDirectory = Path.Combine(root, "workflows"),
-                    DataDirectory = root,
-                    InferenceBaseAddress = new Uri("http://127.0.0.1:9/"),
-                });
-            using var client = server.CreateClient();
-
-            using var response = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
-                new { instruction = "Use B.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.Contains("has no stored content", body, StringComparison.Ordinal);
-
-            using var list = await client.GetAsync(
-                $"/api/projects/{project.ProjectId}/revisions");
-            using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
-            Assert.Equal(0, listBody.RootElement.GetProperty("count").GetInt32());
-        }
-        finally
-        {
-            Delete(root);
-        }
+        using var list = await host.Client.GetAsync(
+            $"/api/projects/{host.Project.ProjectId}/revisions");
+        using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Equal(0, listBody.RootElement.GetProperty("count").GetInt32());
     }
 
     [Fact]
     public async Task A_revision_for_an_unreadable_content_file_is_a_server_error()
     {
-        var root = TemporaryDirectory();
-        try
-        {
-            var database = Path.Combine(root, "runs.db");
-            var store = new WorkflowRunStore(database);
-            var projects = new ProjectStore(database);
-            var project = projects.Create("Revisions", null);
-            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+        await using var host = await RevisionHost.StartAsync();
+        // Hold the file open with no sharing, so the content read fails.
+        using var locked = new FileStream(
+            host.ContentPath(host.Outline, 1),
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.None);
 
-            var artifact = store.GetProjectArtifact(project.ProjectId, outline, 1)!;
-            var directory = ProjectStorage.ArtifactsDirectory(
-                database,
-                project.ProjectId);
-            var path = Path.Combine(
-                directory,
-                Path.GetFileName(artifact.RelativePath));
-            // Hold the file open with no sharing, so the content read fails.
-            using var locked = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.None);
+        using var response = await host.Client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use B.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("could not be read", body, StringComparison.Ordinal);
 
-            Directory.CreateDirectory(Path.Combine(root, "workflows"));
-            await using var server = await new WebCommand().StartAsync(
-                new WebCommandOptions
-                {
-                    Port = 0,
-                    WorkflowsDirectory = Path.Combine(root, "workflows"),
-                    DataDirectory = root,
-                    InferenceBaseAddress = new Uri("http://127.0.0.1:9/"),
-                });
-            using var client = server.CreateClient();
-
-            using var response = await client.PostAsJsonAsync(
-                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
-                new { instruction = "Use B.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.Contains("could not be read", body, StringComparison.Ordinal);
-
-            using var list = await client.GetAsync(
-                $"/api/projects/{project.ProjectId}/revisions");
-            using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
-            Assert.Equal(0, listBody.RootElement.GetProperty("count").GetInt32());
-        }
-        finally
-        {
-            Delete(root);
-        }
+        using var list = await host.Client.GetAsync(
+            $"/api/projects/{host.Project.ProjectId}/revisions");
+        using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Equal(0, listBody.RootElement.GetProperty("count").GetInt32());
     }
 
     [Fact]
     public async Task Host_serves_the_revision_routes()
     {
-        var root = TemporaryDirectory();
-        try
-        {
-            var database = Path.Combine(root, "runs.db");
-            var store = new WorkflowRunStore(database);
-            var projects = new ProjectStore(database);
-            var project = projects.Create("Revisions", null);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
-            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
-            store.RecordArtifactDecision(
-                project.ProjectId,
-                outline,
-                1,
-                "approved",
-                null,
-                "tester");
+        await using var host = await RevisionHost.StartAsync();
+        var client = host.Client;
+        host.AddApproval(host.Outline);
+        host.AddRevision("qrev_route", host.Outline, 1, "{\"title\":\"B\"}");
 
-            var bytes = Encoding.UTF8.GetBytes("{\"title\":\"B\"}");
-            var hash = Convert.ToHexString(
-                    System.Security.Cryptography.SHA256.HashData(bytes))
-                .ToLowerInvariant();
-            var relativePath = ProjectStorage.ArtifactRelativePath(
-                project.ProjectId,
-                hash + ".json");
-            var directory = ProjectStorage.ArtifactsDirectory(
-                database,
-                project.ProjectId);
-            Directory.CreateDirectory(directory);
-            File.WriteAllBytes(Path.Combine(directory, hash + ".json"), bytes);
-            _ = store.AddArtifactRevision(
-                "qrev_route",
-                project.ProjectId,
-                outline,
-                1,
-                "Use B.",
-                "tester",
-                "application/json",
-                relativePath,
-                bytes.LongLength,
-                hash);
+        using var list = await client.GetAsync(
+            $"/api/projects/{host.Project.ProjectId}/revisions");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Contains(
+            "qrev_route",
+            await list.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
 
-            Directory.CreateDirectory(Path.Combine(root, "workflows"));
-            await using var server = await new WebCommand().StartAsync(
-                new WebCommandOptions
-                {
-                    Port = 0,
-                    WorkflowsDirectory = Path.Combine(root, "workflows"),
-                    DataDirectory = root,
-                });
-            using var client = server.CreateClient();
+        using var missing = await client.PostAsJsonAsync(
+            "/api/artifacts/missing%3Aoutline/versions/1/revisions",
+            new { instruction = "Use B.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 
-            using var list = await client.GetAsync(
-                $"/api/projects/{project.ProjectId}/revisions");
-            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
-            Assert.Contains(
-                "qrev_route",
-                await list.Content.ReadAsStringAsync(),
-                StringComparison.Ordinal);
+        using var accepted = await client.PostAsJsonAsync(
+            "/api/revisions/qrev_route/accept",
+            new { actor = "reviewer" });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        using var acceptedBody = JsonDocument.Parse(
+            await accepted.Content.ReadAsStringAsync());
+        Assert.Equal(
+            2,
+            acceptedBody.RootElement.GetProperty("activeVersion").GetInt32());
 
-            using var missing = await client.PostAsJsonAsync(
-                "/api/artifacts/missing%3Aoutline/versions/1/revisions",
-                new { instruction = "Use B.", actor = "tester" });
-            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var again = await client.PostAsJsonAsync(
+            "/api/revisions/qrev_route/accept",
+            new { actor = "reviewer" });
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
 
-            using var accepted = await client.PostAsJsonAsync(
-                "/api/revisions/qrev_route/accept",
-                new { actor = "reviewer" });
-            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
-            using var acceptedBody = JsonDocument.Parse(
-                await accepted.Content.ReadAsStringAsync());
-            Assert.Equal(
-                2,
-                acceptedBody.RootElement.GetProperty("activeVersion").GetInt32());
+        using var rolled = await client.PostAsJsonAsync(
+            "/api/revisions/qrev_route/rollback",
+            new { actor = "reviewer" });
+        Assert.Equal(HttpStatusCode.OK, rolled.StatusCode);
 
-            using var again = await client.PostAsJsonAsync(
-                "/api/revisions/qrev_route/accept",
-                new { actor = "reviewer" });
-            Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
-
-            using var rolled = await client.PostAsJsonAsync(
-                "/api/revisions/qrev_route/rollback",
-                new { actor = "reviewer" });
-            Assert.Equal(HttpStatusCode.OK, rolled.StatusCode);
-
-            using var unknown = await client.PostAsJsonAsync(
-                "/api/revisions/qrev_missing/accept",
-                new { actor = "reviewer" });
-            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
-        }
-        finally
-        {
-            Delete(root);
-        }
+        using var unknown = await client.PostAsJsonAsync(
+            "/api/revisions/qrev_missing/accept",
+            new { actor = "reviewer" });
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
     private static async Task<ArtifactRevisionDto> RequestAsync(
@@ -948,6 +802,173 @@ public sealed class ArtifactRevisionApiTests
         {
             await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
             return "{}";
+        }
+    }
+
+    /// <summary>
+    /// One host for the revision route tests: a temporary data directory, two
+    /// projects that share the outline family, one script family, a local step
+    /// runtime and a running web server.
+    /// </summary>
+    private sealed class RevisionHost : IAsyncDisposable
+    {
+        private readonly string _root;
+        private readonly WebServerHandle _server;
+        private readonly RevisionRuntime _runtime;
+        private readonly HttpClient _client;
+
+        private RevisionHost(
+            string root,
+            WebServerHandle server,
+            RevisionRuntime runtime,
+            HttpClient client,
+            WorkflowRunStore store,
+            ProjectStore projects,
+            ProjectRecord project)
+        {
+            _root = root;
+            _server = server;
+            _runtime = runtime;
+            _client = client;
+            Store = store;
+            Projects = projects;
+            Project = project;
+        }
+
+        public WorkflowRunStore Store { get; }
+
+        public ProjectStore Projects { get; }
+
+        public ProjectRecord Project { get; }
+
+        public HttpClient Client => _client;
+
+        public RevisionRuntime Runtime => _runtime;
+
+        public string Outline => WorkflowRunStore.FamilyId("artifact-test", "outline");
+
+        public string Script => WorkflowRunStore.FamilyId("artifact-test", "script");
+
+        public static async Task<RevisionHost> StartAsync()
+        {
+            var root = TemporaryDirectory();
+            RevisionRuntime? runtime = null;
+            WebServerHandle? server = null;
+            try
+            {
+                var database = Path.Combine(root, "runs.db");
+                var store = new WorkflowRunStore(database);
+                var projects = new ProjectStore(database);
+                var project = projects.Create("Revisions", null);
+                var other = projects.Create("Other", null);
+                Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+                Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
+                Seed(
+                    store,
+                    project.ProjectId,
+                    "run_script",
+                    "script",
+                    "{\"title\":\"S\"}");
+                store.RecordArtifactDecision(
+                    project.ProjectId,
+                    WorkflowRunStore.FamilyId("artifact-test", "script"),
+                    1,
+                    "approved",
+                    null,
+                    "tester");
+
+                runtime = await RevisionRuntime.StartAsync();
+                Directory.CreateDirectory(Path.Combine(root, "workflows"));
+                server = await new WebCommand().StartAsync(
+                    new WebCommandOptions
+                    {
+                        Port = 0,
+                        WorkflowsDirectory = Path.Combine(root, "workflows"),
+                        DataDirectory = root,
+                        InferenceBaseAddress = runtime.BaseAddress,
+                        InferenceTimeout = TimeSpan.FromSeconds(2),
+                    });
+                return new RevisionHost(
+                    root,
+                    server,
+                    runtime,
+                    server.CreateClient(),
+                    store,
+                    projects,
+                    project);
+            }
+            catch
+            {
+                if (server is not null)
+                {
+                    await server.DisposeAsync();
+                }
+
+                if (runtime is not null)
+                {
+                    await runtime.DisposeAsync();
+                }
+
+                Delete(root);
+                throw;
+            }
+        }
+
+        public string ContentPath(string artifactId, int version)
+        {
+            var artifact = Store.GetProjectArtifact(Project.ProjectId, artifactId, version)
+                ?? throw new InvalidOperationException("The artifact version was not seeded.");
+            return Path.Combine(
+                ProjectStorage.ArtifactsDirectory(Store.DatabasePath, Project.ProjectId),
+                Path.GetFileName(artifact.RelativePath));
+        }
+
+        public void AddApproval(string artifactId) =>
+            Store.RecordArtifactDecision(
+                Project.ProjectId,
+                artifactId,
+                1,
+                "approved",
+                null,
+                "tester");
+
+        public void AddRevision(
+            string revisionId,
+            string artifactId,
+            int version,
+            string content)
+        {
+            var bytes = Encoding.UTF8.GetBytes(content);
+            var hash = Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(bytes))
+                .ToLowerInvariant();
+            var relativePath = ProjectStorage.ArtifactRelativePath(
+                Project.ProjectId,
+                hash + ".json");
+            var directory = ProjectStorage.ArtifactsDirectory(
+                Store.DatabasePath,
+                Project.ProjectId);
+            Directory.CreateDirectory(directory);
+            File.WriteAllBytes(Path.Combine(directory, hash + ".json"), bytes);
+            _ = Store.AddArtifactRevision(
+                revisionId,
+                Project.ProjectId,
+                artifactId,
+                version,
+                "Use B.",
+                "tester",
+                "application/json",
+                relativePath,
+                bytes.LongLength,
+                hash);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _client.Dispose();
+            await _server.DisposeAsync();
+            await _runtime.DisposeAsync();
+            Delete(_root);
         }
     }
 
