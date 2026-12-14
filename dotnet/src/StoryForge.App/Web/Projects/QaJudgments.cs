@@ -10,7 +10,7 @@ namespace StoryForge.App.Web.Projects;
 /// </summary>
 internal sealed class QaJudgments
 {
-    private readonly WorkflowRunStore _store;
+    private readonly QaStore _store;
     private readonly IProjectStore _projects;
     private readonly IQaJudge _judge;
     private readonly QaSummary _summary;
@@ -22,7 +22,7 @@ internal sealed class QaJudgments
     /// than 502.
     /// </param>
     public QaJudgments(
-        WorkflowRunStore store,
+        QaStore store,
         IProjectStore projects,
         IQaJudge judge,
         QaSummary summary,

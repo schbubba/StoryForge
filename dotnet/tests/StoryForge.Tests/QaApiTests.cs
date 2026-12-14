@@ -204,12 +204,13 @@ public sealed class QaApiTests
         try
         {
             var database = Path.Combine(data, "runs.db");
-            var store = new WorkflowRunStore(database);
+            _ = new WorkflowRunStore(database);
             var projects = new ProjectStore(database);
             var project = projects.Create("Judge project", null);
+            var qa = new QaStore(database);
 
             var success = new QaApi(
-                store,
+                qa,
                 projects,
                 new FakeJudge(_ => Task.FromResult(new QaJudgeResult("test-model", "{\"score\":4}"))),
                 TimeSpan.FromSeconds(5));
@@ -219,16 +220,16 @@ public sealed class QaApiTests
                 CancellationToken.None);
             Assert.NotNull(stored);
             Assert.Equal("test-model", stored!.Model);
-            Assert.NotNull(store.LatestQaJudgment(project.ProjectId));
+            Assert.NotNull(qa.LatestQaJudgment(project.ProjectId));
 
             _ = new QaApi(
-                store,
+                qa,
                 projects,
                 new FakeJudge(_ => Task.FromResult(new QaJudgeResult("none", "{}"))),
                 Timeout.InfiniteTimeSpan);
 
             var timeout = new QaApi(
-                store,
+                qa,
                 projects,
                 new FakeJudge(async token =>
                 {
@@ -244,7 +245,7 @@ public sealed class QaApiTests
 
             Assert.Equal(
                 "test-model",
-                store.LatestQaJudgment(project.ProjectId)!.Model);
+                qa.LatestQaJudgment(project.ProjectId)!.Model);
         }
         finally
         {
@@ -259,12 +260,13 @@ public sealed class QaApiTests
         try
         {
             var database = Path.Combine(data, "runs.db");
-            var store = new WorkflowRunStore(database);
+            _ = new WorkflowRunStore(database);
             var projects = new ProjectStore(database);
             var project = projects.Create("Judge shape", null);
+            var qa = new QaStore(database);
             var runtime = new CapturingRuntime();
             var api = new QaApi(
-                store,
+                qa,
                 projects,
                 new RuntimeQaJudge(runtime),
                 TimeSpan.FromSeconds(5));
@@ -287,7 +289,7 @@ public sealed class QaApiTests
             Assert.Equal("model-x", request.Model);
 
             var timeout = new QaApi(
-                store,
+                qa,
                 projects,
                 new RuntimeQaJudge(new HangingRuntime()),
                 TimeSpan.FromMilliseconds(30));
@@ -332,14 +334,15 @@ public sealed class QaApiTests
         try
         {
             var database = Path.Combine(data, "runs.db");
-            var store = new WorkflowRunStore(database);
+            _ = new WorkflowRunStore(database);
             var projects = new ProjectStore(database);
             var project = projects.Create("Judge deadline", null);
+            var qa = new QaStore(database);
 
             // A 1 s runtime timeout gives a 750 ms judgment deadline, so a
             // 900 ms judge must time out and a 100 ms judge must succeed.
             var slow = new QaApi(
-                store,
+                qa,
                 projects,
                 new FakeJudge(async token =>
                 {
@@ -351,10 +354,10 @@ public sealed class QaApiTests
                 project.ProjectId,
                 new QaJudgmentRequestDto(null),
                 CancellationToken.None));
-            Assert.Null(store.LatestQaJudgment(project.ProjectId));
+            Assert.Null(qa.LatestQaJudgment(project.ProjectId));
 
             var fast = new QaApi(
-                store,
+                qa,
                 projects,
                 new FakeJudge(async token =>
                 {

@@ -553,7 +553,7 @@ public sealed class WebCommand
         QaEndpoints.Map(
             app,
             new QaApi(
-                store,
+                new QaStore(store.DatabasePath),
                 projects,
                 new RuntimeQaJudge(runtime),
                 options.InferenceTimeout));
