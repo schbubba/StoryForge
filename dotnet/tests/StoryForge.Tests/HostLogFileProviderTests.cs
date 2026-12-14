@@ -75,6 +75,44 @@ public sealed class HostLogFileProviderTests
         }
     }
 
+    [Fact]
+    public void Files_older_than_the_retention_are_deleted()
+    {
+        var directory = TemporaryDirectory();
+        var clock = new FixedTimeProvider(
+            new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var old = Path.Combine(directory, "host-20261101.jsonl");
+            var boundary = Path.Combine(directory, "host-20261130.jsonl");
+            var recent = Path.Combine(directory, "host-20261201.jsonl");
+            var odd = Path.Combine(directory, "host-backup.jsonl");
+            var other = Path.Combine(directory, "host.log");
+            File.WriteAllText(old, "old\n");
+            File.WriteAllText(boundary, "boundary\n");
+            File.WriteAllText(recent, "recent\n");
+            File.WriteAllText(odd, "odd\n");
+            File.WriteAllText(other, "other\n");
+
+            using (var provider = new HostLogFileProvider(directory, clock))
+            {
+                provider.CreateLogger("test").LogInformation("today");
+            }
+
+            Assert.False(File.Exists(old));
+            // 14 days before today is the first day that is deleted.
+            Assert.False(File.Exists(boundary));
+            Assert.True(File.Exists(recent));
+            Assert.True(File.Exists(odd));
+            Assert.True(File.Exists(other));
+            Assert.True(File.Exists(Path.Combine(directory, "host-20261214.jsonl")));
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
     private static string TimeOf(string path)
     {
         using var line = JsonDocument.Parse(File.ReadAllLines(path)[0]);
