@@ -1,5 +1,4 @@
 using System.Text.Json;
-using StoryForge.Conductor.Projects;
 using StoryForge.Core.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 
@@ -22,9 +21,8 @@ public sealed class QaApi
 
     private readonly WorkflowRunStore _store;
     private readonly IProjectStore _projects;
-    private readonly IQaJudge _judge;
     private readonly QaSummary _summary;
-    private readonly TimeSpan _judgmentTimeout;
+    private readonly QaJudgments _judgments;
 
     /// <param name="runtimeTimeout">
     /// The runtime timeout. Each judgment runs to a deadline 250 ms inside it
@@ -39,12 +37,10 @@ public sealed class QaApi
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(projects);
-        ArgumentNullException.ThrowIfNull(judge);
         _store = store;
         _projects = projects;
-        _judge = judge;
         _summary = new QaSummary(store);
-        _judgmentTimeout = JudgeTimeout(runtimeTimeout);
+        _judgments = new QaJudgments(store, projects, judge, _summary, runtimeTimeout);
     }
 
     /// <summary>Stored reports for a project, or null for an unknown project.</summary>
@@ -72,7 +68,7 @@ public sealed class QaApi
             QaSummary.Gate(summary),
             summary,
             ReportDtos(projectId, 10),
-            LatestJudgment(projectId),
+            _judgments.LatestJudgment(projectId),
             Calibration(_store.LatestQaCalibration(projectId)),
             Review(_store.LatestQaReview(projectId)));
     }
@@ -99,78 +95,15 @@ public sealed class QaApi
             : QaSummary.Gate(Summarize(projectId));
 
     /// <summary>
-    /// Derives the deadline for one judgment from the runtime timeout. The
-    /// deadline sits 250 ms inside that timeout (half of it at or below
-    /// 500 ms), so a slow runtime answers 504 instead of 502. An infinite
-    /// runtime timeout stays infinite.
+    /// Runs one bounded model judgment to the deadline inside the runtime
+    /// timeout. A timeout answers 504 rather than 502 and stores nothing, so
+    /// no partial success is recorded.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// The timeout is zero or negative and not infinite.
-    /// </exception>
-    internal static TimeSpan JudgeTimeout(TimeSpan runtimeTimeout)
-    {
-        if (runtimeTimeout == Timeout.InfiniteTimeSpan)
-        {
-            return Timeout.InfiniteTimeSpan;
-        }
-
-        if (runtimeTimeout <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(runtimeTimeout));
-        }
-
-        // Never return zero for a tiny but valid timeout; the constructor
-        // requires a positive deadline.
-        var deadline = runtimeTimeout > TimeSpan.FromMilliseconds(500)
-            ? runtimeTimeout - TimeSpan.FromMilliseconds(250)
-            : runtimeTimeout / 2;
-        return deadline > TimeSpan.Zero ? deadline : TimeSpan.FromTicks(1);
-    }
-
-    /// <summary>
-    /// Runs one bounded model judgment to the deadline from
-    /// <see cref="JudgeTimeout"/>. A timeout answers 504 rather than 502 and
-    /// stores nothing, so no partial success is recorded.
-    /// </summary>
-    public async Task<QaJudgmentDto?> JudgeAsync(
+    public Task<QaJudgmentDto?> JudgeAsync(
         string projectId,
         QaJudgmentRequestDto request,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        if (_projects.Get(projectId) is null)
-        {
-            return null;
-        }
-
-        var summary = Summarize(projectId);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (_judgmentTimeout != Timeout.InfiniteTimeSpan)
-        {
-            timeout.CancelAfter(_judgmentTimeout);
-        }
-        try
-        {
-            var result = await _judge.JudgeAsync(projectId, summary, request.Model, timeout.Token)
-                .ConfigureAwait(false);
-            var stored = _store.AddQaJudgment(
-                projectId,
-                result.Model,
-                result.Result);
-            return new QaJudgmentDto(
-                stored.JudgmentId,
-                projectId,
-                stored.Model,
-                stored.Result,
-                stored.CreatedAt);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new QaJudgeTimeoutException(
-                "The model judgment did not finish inside its time limit.");
-        }
-    }
+        CancellationToken cancellationToken) =>
+        _judgments.JudgeAsync(projectId, request, cancellationToken);
 
     /// <summary>Records one calibration value from 0 to 1, or null for an unknown project.</summary>
     public QaCalibrationDto? Calibrate(string projectId, QaCalibrationRequestDto request)
@@ -223,16 +156,6 @@ public sealed class QaApi
                     ?? new QaSummaryDto(0, 0, 0, 0, []),
                 report.CreatedAt))
             .ToArray();
-
-    private QaJudgmentDto? LatestJudgment(string projectId) =>
-        _store.LatestQaJudgment(projectId) is { } judgment
-            ? new QaJudgmentDto(
-                judgment.JudgmentId,
-                judgment.ProjectId,
-                judgment.Model,
-                judgment.Result,
-                judgment.CreatedAt)
-            : null;
 
     private static QaCalibrationDto? Calibration(QaCalibrationRecord? calibration) =>
         calibration is null

@@ -380,25 +380,25 @@ public sealed class QaApiTests
     {
         Assert.Equal(
             TimeSpan.FromMinutes(20) - TimeSpan.FromMilliseconds(250),
-            QaApi.JudgeTimeout(TimeSpan.FromMinutes(20)));
+            QaJudgments.JudgeTimeout(TimeSpan.FromMinutes(20)));
         Assert.Equal(
             TimeSpan.FromMilliseconds(250),
-            QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(500)));
+            QaJudgments.JudgeTimeout(TimeSpan.FromMilliseconds(500)));
         Assert.Equal(
             TimeSpan.FromMilliseconds(251),
-            QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(501)));
+            QaJudgments.JudgeTimeout(TimeSpan.FromMilliseconds(501)));
         Assert.True(
-            QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(10)) > TimeSpan.Zero);
+            QaJudgments.JudgeTimeout(TimeSpan.FromMilliseconds(10)) > TimeSpan.Zero);
         Assert.Equal(
             TimeSpan.FromTicks(1),
-            QaApi.JudgeTimeout(TimeSpan.FromTicks(1)));
+            QaJudgments.JudgeTimeout(TimeSpan.FromTicks(1)));
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => QaApi.JudgeTimeout(TimeSpan.Zero));
+            () => QaJudgments.JudgeTimeout(TimeSpan.Zero));
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(-5)));
+            () => QaJudgments.JudgeTimeout(TimeSpan.FromMilliseconds(-5)));
         Assert.Equal(
             Timeout.InfiniteTimeSpan,
-            QaApi.JudgeTimeout(Timeout.InfiniteTimeSpan));
+            QaJudgments.JudgeTimeout(Timeout.InfiniteTimeSpan));
     }
 
     [Fact]
