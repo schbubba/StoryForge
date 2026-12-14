@@ -540,6 +540,103 @@ public sealed class WorkflowRunStore
         transaction.Commit();
     }
 
+    /// <summary>
+    /// Starts a run only while it still has the expected status. A run that
+    /// was cancelled after it was read is left unchanged.
+    /// </summary>
+    public bool TryStart(string runId, string expectedStatus)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedStatus);
+        if (expectedStatus != WorkflowRunStatuses.Queued
+            && expectedStatus != WorkflowRunStatuses.Running)
+        {
+            return false;
+        }
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        int changed;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE runs SET status = $running, error = NULL, updated_at = $now
+                WHERE run_id = $id AND status = $expected;
+                """;
+            command.Parameters.AddWithValue("$running", WorkflowRunStatuses.Running);
+            command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+            command.Parameters.AddWithValue("$id", runId);
+            command.Parameters.AddWithValue("$expected", expectedStatus);
+            changed = command.ExecuteNonQuery();
+        }
+
+        if (changed == 0)
+        {
+            transaction.Rollback();
+            return false;
+        }
+
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "run.started",
+            new { status = WorkflowRunStatuses.Running });
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>
+    /// Cancels a run only while it is still queued. A running or terminal
+    /// run is left unchanged.
+    /// </summary>
+    public bool TryCancelQueued(string runId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        int changed;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE runs SET status = $status, error = $error, updated_at = $now
+                WHERE run_id = $id AND status = $queued;
+                """;
+            command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Cancelled);
+            command.Parameters.AddWithValue("$error", "cancelled");
+            command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+            command.Parameters.AddWithValue("$id", runId);
+            command.Parameters.AddWithValue("$queued", WorkflowRunStatuses.Queued);
+            changed = command.ExecuteNonQuery();
+        }
+
+        if (changed == 0)
+        {
+            transaction.Rollback();
+            return false;
+        }
+
+        InsertEvent(connection, transaction, runId, "run.cancelled", new { });
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>True when the run recorded that its execution started.</summary>
+    public bool HasStarted(string runId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM run_events
+            WHERE run_id = $id AND type = 'run.started';
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
+    }
+
     /// <summary>Events after one sequence, in order.</summary>
     public IReadOnlyList<WorkflowRunEventRecord> GetEvents(string runId, long afterSequence = 0)
     {
