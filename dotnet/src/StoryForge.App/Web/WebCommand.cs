@@ -563,11 +563,11 @@ public sealed class WebCommand
             maxJsonBodyBytes,
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings);
-        var providers = new ProviderSettingsClient(
+        var providers = new ProviderSettingsService(new ProviderSettingsTransport(
             options.InferenceBaseAddress,
             options.BearerToken,
             options.ProviderTimeout,
-            options.RuntimeHttpClient);
+            options.RuntimeHttpClient));
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
         ProviderSettingsEndpoints.Map(app, providers);
         ArtifactEndpoints.Map(

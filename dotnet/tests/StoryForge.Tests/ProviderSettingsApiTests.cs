@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using InferencePlatform.Generated.Models;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Settings;
 
 namespace StoryForge.Tests;
 
@@ -346,6 +348,55 @@ public sealed class ProviderSettingsApiTests
     }
 
     [Fact]
+    public async Task Host_reports_a_config_without_integrations_as_a_bad_gateway()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime { OmitIntegrations = true };
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var response = await client.GetAsync("/api/settings/providers");
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Contains(
+                "does not understand",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public void Provider_patch_names_only_maps_the_runtime_config_declares()
+    {
+        var patch = new ProviderConfigPatch
+        {
+            Providers = new RuntimeConfig_providers(),
+            IntegrationEndpoints = new RuntimeConfig_integration_endpoints(),
+        };
+        patch.Providers.AdditionalData["local-fake"] = true;
+        patch.IntegrationEndpoints.AdditionalData["local-fake"] = "http://127.0.0.1:8081";
+
+        var written = patch.GetFieldDeserializers().Keys.ToArray();
+        Assert.Equal(
+            ["integration_endpoints", "providers"],
+            written.OrderBy(name => name, StringComparer.Ordinal).ToArray());
+
+        // The patch names its maps by hand, so a rename in the contract must
+        // fail here: every key it writes is a field the generated model declares.
+        var declared = new RuntimeConfig()
+            .GetFieldDeserializers()
+            .Keys
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.All(written, name => Assert.Contains(name, declared));
+    }
+
+    [Fact]
     public void Runtime_contract_has_the_field_names_the_client_reads()
     {
         using var document = JsonDocument.Parse(
@@ -482,33 +533,44 @@ public sealed class ProviderSettingsApiTests
 
         public bool RefuseEnable { get; init; }
 
-        public string ConfigBody() => JsonSerializer.Serialize(new
+        public bool OmitIntegrations { get; init; }
+
+        public string ConfigBody()
         {
-            config = new Dictionary<string, object>
+            var config = new Dictionary<string, object>
             {
                 ["providers"] = _providers,
                 ["integration_endpoints"] = _endpoints,
-            },
-            integrations = new object[]
+            };
+            if (OmitIntegrations)
             {
-                new
+                return JsonSerializer.Serialize(new { config });
+            }
+
+            return JsonSerializer.Serialize(new
+            {
+                config,
+                integrations = new object[]
                 {
-                    definition_id = "cloud-fake",
-                    enabled = _providers.GetValueOrDefault("cloud-fake"),
-                    verified = _verified.GetValueOrDefault("cloud-fake"),
-                    api_key_set = true,
-                    api_key = "sk-test-secret",
-                    base_url = "http://127.0.0.1:8082",
+                    new
+                    {
+                        definition_id = "cloud-fake",
+                        enabled = _providers.GetValueOrDefault("cloud-fake"),
+                        verified = _verified.GetValueOrDefault("cloud-fake"),
+                        api_key_set = true,
+                        api_key = "sk-test-secret",
+                        base_url = "http://127.0.0.1:8082",
+                    },
+                    new
+                    {
+                        definition_id = "local-fake",
+                        enabled = true,
+                        verified = _verified.GetValueOrDefault("local-fake"),
+                        base_url = "http://127.0.0.1:8081",
+                    },
                 },
-                new
-                {
-                    definition_id = "local-fake",
-                    enabled = true,
-                    verified = _verified.GetValueOrDefault("local-fake"),
-                    base_url = "http://127.0.0.1:8081",
-                },
-            },
-        });
+            });
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,

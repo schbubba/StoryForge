@@ -573,6 +573,7 @@
         "type": "Project",
         "dependencies": {
           "InferencePlatform.Client": "[1.0.0, )",
+          "InferencePlatform.Client.Generated": "[1.0.0, )",
           "InferencePlatform.Contracts": "[1.0.0, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
           "StoryForge.Conductor": "[1.0.0, )",
