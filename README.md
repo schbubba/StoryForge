@@ -36,7 +36,7 @@ and security and runtime configuration (milestone #9, closed).
 - **Step types:** text and plan steps (`text.generate`, `plan.generate`,
   `text.review`, `text.validate`, `foreach.generate`), deterministic steps
   (`template.render`, `data.select`, `data.collect`, `data.merge`,
-  `shots.plan`, `timeline.build`), media steps (`media.generate`,
+  `timeline.build`), media steps (`media.generate`,
   `timeline.render`), packaging steps (`bundle.package`, `export.package`)
   and `human.approval`.
 - **Durable runs:** a run, its steps, events and approvals live in

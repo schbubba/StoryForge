@@ -7,6 +7,10 @@
 > production package validates; a full media run still needs real image, speech,
 > music and effect engines. The real text run is recorded in
 > `.experiments/workflow-run-e2e-runtime/`.
+>
+> **Update:** `shots.plan` was removed from the platform step catalog. The
+> production package now plans shots with `plan.generate` and
+> `models/shot-plan.yaml`.
 
 The removal of `StoryForge.ShortDrama` deleted assembly, shots, media, approvals
 and jobs. This document plans how to bring those stages back as workflow
@@ -16,7 +20,7 @@ packages and step types. It adds no C# domain project.
 
 | Stage | Deleted code | Current state | Replacement |
 |---|---|---|---|
-| Shots | `ShotPlanBuilder`, `ShotPlan` | None | `shots.plan` step and a `shot-plan` model |
+| Shots | `ShotPlanBuilder`, `ShotPlan` | None | `plan.generate` package step and a `shot-plan` model |
 | Stills | `StillGenerator` | None | `media.generate` with `modality: image` |
 | Voice | `VoiceGenerator` | None | `media.generate` with `modality: speech` |
 | Music | `MusicGenerator` | None | `media.generate` with `modality: music` |
@@ -47,21 +51,11 @@ models, packages, a run store and a scheduler.
 Add these to `WorkflowStepTypes.Platform`. Keep the existing three text types
 unchanged.
 
-### 3.1 `shots.plan` 1.0.0
+### 3.1 Shots
 
-Turn an outline into a shot list. Deterministic.
-
-- Inputs: `outline` (Object, required), `style` (Object, optional).
-- Output: `shots` (Object, required).
-- Config: `shotSeconds` (number as text, default `6`), `maxShots` (default
-  `12`), `aspect` (`16:9`, `9:16` or `1:1`).
-- Requirement: `python`, capabilities `["deterministic-transform"]`.
-- Validation: the outline has at least one scene; `shotSeconds` is between 1
-  and 30; `maxShots` is between 1 and 60.
-
-The handler splits each scene into shots of `shotSeconds`, assigns a stable
-shot id, and copies the scene's location, time of day and action. It reads no
-model.
+Shots are a package concern. `short-drama-production` plans them with the
+general `plan.generate` step and `models/shot-plan.yaml`. The platform has no
+`shots.plan` step.
 
 ### 3.2 `media.generate` 1.0.0
 
@@ -153,7 +147,7 @@ file with `storyforge.data-model/v1`.
 
 | Model | Fields |
 |---|---|
-| `shot-plan` | `shots[]`: `id`, `sceneId`, `index`, `seconds`, `location`, `timeOfDay`, `action`, `camera`, `prompt` |
+| `shot-plan` | `shots[]`: `id`, `sceneId`, `index`, `seconds`, `location`, `timeOfDay`, `action`, `camera`, `prompt`, `aspect` |
 | `voice-line` | `lines[]`: `shotId`, `speaker`, `text`, `voiceId` |
 | `cue-sheet` | `music`: `prompt`, `seconds`; `effects[]`: `shotId`, `prompt`, `seconds` |
 | `timeline` | `fps`, `width`, `height`, `sampleRateHz`, `durationFrames`, `tracks[]`: `kind`, `clips[]` with `artifactId`, `startFrame`, `endFrame` |
@@ -177,7 +171,7 @@ The full path. Steps in order:
 3. `draft` — `text.generate`
 4. `review` — `text.review`
 5. `draft-approval` — `human.approval`
-6. `shots` — `shots.plan`
+6. `shots` — `plan.generate`
 7. `stills` — `media.generate`, `modality: image`
 8. `voice` — `media.generate`, `modality: speech`
 9. `music` — `media.generate`, `modality: music`
@@ -249,7 +243,7 @@ Update `openapi.app.json` and the route test.
 
 - Add `POST /v1/workflow/steps/execute` with a handler registry keyed by step
   type and version.
-- Handlers: `shots.plan`, `media.generate`, `timeline.build`,
+- Handlers: `plan.generate`, `media.generate`, `timeline.build`,
   `timeline.render`, `human.approval`.
 - Deterministic handlers run in Python so every step has one execution path.
 - Add an artifact store: `artifacts/<sha256>.<ext>` plus a manifest. The step
@@ -287,7 +281,7 @@ Do not add conditions in v1. Optional stages become separate packages.
 
 ### Phase 2: shots and stills
 
-- Step types `shots.plan` and `media.generate` for images.
+- The package uses `plan.generate` and `media.generate` for images.
 - Artifact store and the `shot-plan` model.
 - Acceptance: a real run writes one still per shot, each with a hash, and a
   second run with the same seed writes the same hashes.

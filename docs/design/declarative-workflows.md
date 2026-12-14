@@ -354,7 +354,6 @@ The built-in types are:
 | `data.select@1.0.0` | `source` object | `result` object | `fields` |
 | `data.collect@1.0.0` | `source` object with `items` | `result` object with `files` | `nameField`, `mediaType` |
 | `data.merge@1.0.0` | `base` object, `overlay` object | `result` object | none |
-| `shots.plan@1.0.0` | `outline` object, optional `style` object | `shots` object | none |
 | `media.generate@1.0.0` | `items` object, optional `reference` binary | `assets` object | `modality` |
 | `timeline.build@1.0.0` | `shots` object, optional `stills`, `voice`, `music`, `effects` and `style` objects | `timeline` object | none |
 | `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
@@ -467,7 +466,8 @@ execution.
 
 This package covers the text outline, draft and review stages. The separate
 `short-drama-production` package adds approval gates, shots, stills, voice,
-music, effects, a timeline and a render. Its arrays declare item schemas: `cast`
+music, effects, a timeline and a render. It plans shots with `plan.generate`
+and its own `shot-plan` model. Its arrays declare item schemas: `cast`
 uses `cast-member`, `acts` uses `episode-act`, scenes use `episode-scene`, and
 the story-context arrays use their own item models.
 
