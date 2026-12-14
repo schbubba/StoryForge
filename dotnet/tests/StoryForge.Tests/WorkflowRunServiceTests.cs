@@ -52,6 +52,10 @@ public sealed class WorkflowRunServiceTests
                 store.GetSteps(runId)
                     .Where(step => step.Status == WorkflowRunStatuses.Succeeded)
                     .Select(step => step.StepId));
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
         }
         finally
         {
@@ -105,6 +109,10 @@ public sealed class WorkflowRunServiceTests
 
             Assert.Equal(WorkflowRunStatuses.Cancelled, store.GetRun(runId)!.Status);
             Assert.DoesNotContain(store.GetEvents(runId), item => item.Type == "run.succeeded");
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
         }
         finally
         {
@@ -409,6 +417,202 @@ public sealed class WorkflowRunServiceTests
             Assert.Equal(
                 WorkflowRunStatuses.WaitingForApproval,
                 store.GetRun(runId)!.Status);
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Lease_blocks_a_second_owner_and_expires()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            store.CreateRun("run_lease", package, "{}", null, null);
+            var now = DateTimeOffset.UtcNow;
+
+            Assert.True(store.TryAcquireLease(
+                "run_lease",
+                "host-a",
+                now.AddMinutes(5),
+                now));
+            Assert.False(store.TryAcquireLease(
+                "run_lease",
+                "host-b",
+                now.AddMinutes(5),
+                now));
+            Assert.True(store.RenewLease(
+                "run_lease",
+                "host-a",
+                now.AddMinutes(10),
+                now.AddMinutes(1)));
+            Assert.False(store.RenewLease(
+                "run_lease",
+                "host-b",
+                now.AddMinutes(10),
+                now.AddMinutes(1)));
+            Assert.True(store.TryAcquireLease(
+                "run_lease",
+                "host-b",
+                now.AddMinutes(16),
+                now.AddMinutes(11)));
+            Assert.False(store.RenewLease(
+                "run_lease",
+                "host-a",
+                now.AddMinutes(17),
+                now.AddMinutes(12)));
+            Assert.False(store.ReleaseLease("run_lease", "host-a"));
+            Assert.True(store.ReleaseLease("run_lease", "host-b"));
+            Assert.True(store.TryAcquireLease(
+                "run_lease",
+                "host-c",
+                now.AddMinutes(17),
+                now.AddMinutes(12)));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Only_one_host_resumes_a_running_run_and_lease_loss_stops_the_old_owner()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var database = Path.Combine(root, "data", "runs.db");
+            var ownerStore = new WorkflowRunStore(database);
+            var blocking = new BlockingRuntime();
+            var owner = new WorkflowRunService(ownerStore, Loader(), blocking);
+            var runId = owner.Start(package, Inputs(), projectId: "project_test");
+
+            var running = owner.ResumeAsync();
+            await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var secondStore = new WorkflowRunStore(database);
+            var secondRuntime = new FakeRuntime();
+            var second = new WorkflowRunService(secondStore, Loader(), secondRuntime);
+            await second.ResumeAsync();
+
+            Assert.Equal(1, blocking.Calls);
+            Assert.Equal(0, secondRuntime.Calls);
+            Assert.Equal(WorkflowRunStatuses.Running, ownerStore.GetRun(runId)!.Status);
+            Assert.Single(ownerStore.GetStepAttempts(runId));
+
+            var takeover = DateTimeOffset.UtcNow.AddMinutes(20);
+            Assert.True(ownerStore.TryAcquireLease(
+                runId,
+                "takeover",
+                takeover.AddMinutes(5),
+                takeover));
+            blocking.Release.TrySetResult();
+            await running;
+
+            Assert.Equal(1, blocking.Calls);
+            Assert.Equal(0, secondRuntime.Calls);
+            Assert.Equal(WorkflowRunStatuses.Running, ownerStore.GetRun(runId)!.Status);
+            var lostAttempt = Assert.Single(ownerStore.GetStepAttempts(runId));
+            Assert.Equal(WorkflowRunStatuses.Cancelled, lostAttempt.Status);
+            Assert.True(ownerStore.ReleaseLease(runId, "takeover"));
+
+            await second.ResumeAsync();
+
+            Assert.Equal(1, blocking.Calls);
+            Assert.Equal(1, secondRuntime.Calls);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                ownerStore.GetRun(runId)!.Status);
+            Assert.Equal("approve", ownerStore.GetPendingStepId(runId));
+            var attempts = ownerStore.GetStepAttempts(runId);
+            Assert.Equal(2, attempts.Count);
+            Assert.Single(attempts, step => step.Status == WorkflowRunStatuses.Succeeded);
+            Assert.Single(attempts, step => step.Status == WorkflowRunStatuses.Cancelled);
+            Assert.True(ownerStore.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Resume_loop_retries_after_a_crashed_lease_expires()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "crashed",
+                DateTimeOffset.UtcNow.AddMilliseconds(500)));
+
+            using var stop = new CancellationTokenSource();
+            var loop = service.ResumeLoopAsync(
+                TimeSpan.FromMilliseconds(50),
+                stop.Token);
+            await WaitUntilAsync(
+                () => store.GetRun(runId)!.Status == WorkflowRunStatuses.WaitingForApproval,
+                TimeSpan.FromSeconds(5));
+            stop.Cancel();
+            await loop;
+
+            Assert.Equal(1, runtime.Calls);
+            Assert.Equal("approve", store.GetPendingStepId(runId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Stopping_the_resume_loop_does_not_cancel_a_running_step()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var blocking = new BlockingRuntime();
+            var service = new WorkflowRunService(store, Loader(), blocking);
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+
+            using var stop = new CancellationTokenSource();
+            var loop = service.ResumeLoopAsync(
+                TimeSpan.FromMilliseconds(50),
+                stop.Token);
+            await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            stop.Cancel();
+            blocking.Release.TrySetResult();
+            await loop;
+
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal(1, blocking.Calls);
+            Assert.DoesNotContain(store.GetEvents(runId), item => item.Type == "run.cancelled");
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
         }
         finally
         {
@@ -1389,6 +1593,8 @@ public sealed class WorkflowRunServiceTests
 
     private sealed class BlockingRuntime : IWorkflowStepRuntime
     {
+        public int Calls { get; private set; }
+
         public TaskCompletionSource Started { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1399,6 +1605,7 @@ public sealed class WorkflowRunServiceTests
             WorkflowStepRequest request,
             CancellationToken cancellationToken = default)
         {
+            Calls++;
             Started.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken);
             return new WorkflowStepResponse(
@@ -1408,6 +1615,20 @@ public sealed class WorkflowRunServiceTests
                     [request.OutputName] = JsonValue.Create("The switchboard hummed."),
                 },
                 []);
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow.Add(timeout);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                throw new TimeoutException("The condition did not become true.");
+            }
+
+            await Task.Delay(25);
         }
     }
 

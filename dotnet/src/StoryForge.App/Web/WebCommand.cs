@@ -549,17 +549,10 @@ public sealed class WebCommand
             new WorkflowRunApi(runs, loader, projects),
             options.WorkflowsDirectory);
         AuthEndpoints.Map(app, security);
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await runs.ResumeAsync().ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // A resumed run records its own failure in the store.
-            }
-        });
+        _ = Task.Run(
+            () => runs.ResumeLoopAsync(
+                TimeSpan.FromMinutes(1),
+                app.Lifetime.ApplicationStopping));
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         if (port == 0)

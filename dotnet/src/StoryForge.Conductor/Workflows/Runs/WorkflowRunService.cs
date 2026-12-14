@@ -23,10 +23,14 @@ public sealed class WorkflowRunService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan LeaseHeartbeat = TimeSpan.FromMinutes(1);
+
     private readonly WorkflowRunStore _store;
     private readonly WorkflowPackageLoader _loader;
     private readonly IWorkflowStepRuntime _runtime;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly string _ownerId = Guid.NewGuid().ToString("N");
 
     public WorkflowRunService(
         WorkflowRunStore store,
@@ -135,35 +139,102 @@ public sealed class WorkflowRunService
     private static string NewRunId() =>
         $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
 
+    private static DateTimeOffset LeaseExpiry() =>
+        DateTimeOffset.UtcNow.Add(LeaseDuration);
+
+    private async Task RenewLeaseAsync(string runId, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(LeaseHeartbeat);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
     /// <summary>Executes one run until it pauses, fails or succeeds.</summary>
     public async Task ExecuteAsync(string runId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        // A call on a paused or finished run changes no artifact, so it needs
-        // no manifest refresh.
-        var start = _store.GetRun(runId);
-        var writeManifest = start?.Status is
-            WorkflowRunStatuses.Queued or WorkflowRunStatuses.Running;
+        var writeManifest = false;
+        var leased = false;
+        CancellationTokenSource? heartbeatStop = null;
+        Task? heartbeat = null;
         try
         {
-            await ExecuteCoreAsync(runId, cancellationToken).ConfigureAwait(false);
+            // A call on a paused or finished run changes no artifact, so it
+            // needs no manifest refresh.
+            var start = _store.GetRun(runId);
+            writeManifest = start?.Status is
+                WorkflowRunStatuses.Queued or WorkflowRunStatuses.Running;
+            leased = writeManifest
+                && _store.TryAcquireLease(runId, _ownerId, LeaseExpiry());
+            if (leased)
+            {
+                heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                heartbeat = RenewLeaseAsync(runId, heartbeatStop.Token);
+                await ExecuteCoreAsync(runId, cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {
-            // One manifest write per run execution. Writing after each step
-            // re-read the whole project and let two runs race on the same file.
+            heartbeatStop?.Cancel();
+            // One manifest write per run execution, and only while this host
+            // still owns the run. Writing after each step re-read the whole
+            // project and let two runs race on the same file.
             try
             {
-                if (writeManifest)
+                try
                 {
-                    WriteManifest(runId);
+                    if (leased
+                        && writeManifest
+                        && _store.RenewLease(runId, _ownerId, LeaseExpiry()))
+                    {
+                        WriteManifest(runId);
+                    }
+                }
+                finally
+                {
+                    if (leased)
+                    {
+                        _store.ReleaseLease(runId, _ownerId);
+                    }
                 }
             }
             finally
             {
-                _gate.Release();
+                try
+                {
+                    if (heartbeat is not null)
+                    {
+                        try
+                        {
+                            await heartbeat.ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                        }
+                        catch (Exception)
+                        {
+                            // A failed heartbeat must not replace the run result.
+                        }
+                    }
+                }
+                finally
+                {
+                    heartbeatStop?.Dispose();
+                    _gate.Release();
+                }
             }
         }
     }
@@ -358,6 +429,48 @@ public sealed class WorkflowRunService
         }
     }
 
+    /// <summary>
+    /// Resumes now, then repeats. A lease left by a crashed host expires, and
+    /// the next pass picks the run up. The token stops later passes; it does
+    /// not cancel a run that is already executing. Store errors do not stop
+    /// the sweep.
+    /// </summary>
+    public async Task ResumeLoopAsync(
+        TimeSpan interval,
+        CancellationToken cancellationToken = default)
+    {
+        if (interval <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(interval));
+        }
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                // A shutdown stops new passes, not an in-flight run.
+                await ResumeAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception)
+            {
+                // A store error must not stop later passes.
+            }
+
+            try
+            {
+                await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
     private async Task ExecuteCoreAsync(string runId, CancellationToken cancellationToken)
     {
         var run = _store.GetRun(runId)
@@ -400,6 +513,11 @@ public sealed class WorkflowRunService
             foreach (var step in session.Steps)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+            if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
+            {
+                return;
+            }
 
             // A cancel can arrive while an earlier step runs. Re-read the run at
             // every step boundary so a cancelled run never reports success.
@@ -601,6 +719,22 @@ public sealed class WorkflowRunService
                     [exception.Message]);
             }
 
+            if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
+            {
+                // Another host owns the run now, so this result is not recorded.
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Cancelled,
+                    null,
+                    ["The host lost its lease."],
+                    null,
+                    null,
+                    null);
+                return;
+            }
+
             if (!response.Succeeded)
             {
                 var failure = response.Diagnostics.Count == 0
@@ -643,6 +777,11 @@ public sealed class WorkflowRunService
 
             RecordStepArtifact(runId, step.Id, nextAttempt, response.Outputs);
         }
+
+            if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
+            {
+                return;
+            }
 
             var last = _store.GetRun(runId);
             if (last is null || WorkflowRunStatuses.IsTerminal(last.Status))
