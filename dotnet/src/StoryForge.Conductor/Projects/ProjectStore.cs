@@ -16,7 +16,7 @@ public sealed class ProjectStore : IProjectStore
     private const string LegacyProjectName = "Unfiled runs";
     private const string LegacyProjectDescription =
         "Runs that were created before StoryForge had projects.";
-    private const string LegacySettingsJson = """{"legacy":true}""";
+    private const string LegacySettingsJson = """{"version":1}""";
 
     private readonly string _connectionString;
 
@@ -64,6 +64,7 @@ public sealed class ProjectStore : IProjectStore
 
         BackfillLegacyProject(connection);
         BackfillArtifacts(connection);
+        MigrateLegacySettings(connection);
     }
 
     /// <summary>
@@ -111,10 +112,13 @@ public sealed class ProjectStore : IProjectStore
     }
 
     /// <summary>Creates an active project and returns it.</summary>
-    public ProjectRecord Create(string name, string? description)
+    public ProjectRecord Create(string name, string? description, string? settingsJson = null)
     {
         var cleanName = ProjectValidation.Name(name);
         var cleanDescription = ProjectValidation.Description(description);
+        var cleanSettings = string.IsNullOrWhiteSpace(settingsJson)
+            ? ProjectSettings.Empty.ToJson()
+            : settingsJson;
         var nowValue = DateTimeOffset.UtcNow;
         var now = Timestamp(nowValue);
         var projectId = ProjectIds.New();
@@ -125,12 +129,13 @@ public sealed class ProjectStore : IProjectStore
             INSERT INTO projects (
                 project_id, name, description, status, settings_json,
                 root_directory, created_at, updated_at)
-            VALUES ($id, $name, $description, $status, '{}', $root, $now, $now);
+            VALUES ($id, $name, $description, $status, $settings, $root, $now, $now);
             """;
         command.Parameters.AddWithValue("$id", projectId);
         command.Parameters.AddWithValue("$name", cleanName);
         command.Parameters.AddWithValue("$description", (object?)cleanDescription ?? DBNull.Value);
         command.Parameters.AddWithValue("$status", ProjectStatuses.Active);
+        command.Parameters.AddWithValue("$settings", cleanSettings);
         command.Parameters.AddWithValue("$root", Path.Combine(ProjectsDirectory, projectId));
         command.Parameters.AddWithValue("$now", now);
         command.ExecuteNonQuery();
@@ -140,10 +145,25 @@ public sealed class ProjectStore : IProjectStore
             cleanName,
             cleanDescription,
             ProjectStatuses.Active,
-            "{}",
+            cleanSettings,
             Path.Combine(ProjectsDirectory, projectId),
             nowValue,
             nowValue);
+    }
+
+    /// <summary>
+    /// Gives the legacy project the versioned settings shape. An old database
+    /// used a marker key that is not a safe project setting.
+    /// </summary>
+    private static void MigrateLegacySettings(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE projects SET settings_json = '{"version":1}'
+            WHERE project_id = $id AND settings_json = '{"legacy":true}';
+            """;
+        command.Parameters.AddWithValue("$id", LegacyProjectId);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Reads one project, or null.</summary>
@@ -239,12 +259,85 @@ public sealed class ProjectStore : IProjectStore
         }
 
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        if (status == ProjectStatuses.Archived)
+        {
+            var blocking = ActiveRunIds(connection, transaction, projectId);
+            if (blocking.Count > 0)
+            {
+                throw new ProjectArchiveBlockedException(
+                    $"Project '{projectId}' has active runs, so it cannot be archived. "
+                    + "Wait for these runs to finish, fail or be cancelled.",
+                    blocking);
+            }
+        }
+
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE projects SET status = $status, updated_at = $now
+                WHERE project_id = $id;
+                """;
+            command.Parameters.AddWithValue("$status", status);
+            command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+            command.Parameters.AddWithValue("$id", projectId);
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return null;
+            }
+        }
+
+        transaction.Commit();
+        return Get(projectId);
+    }
+
+    /// <summary>
+    /// Runs of one project that are queued, running or waiting for approval.
+    /// The archive check reads them in the same transaction as the status
+    /// change.
+    /// </summary>
+    private static IReadOnlyList<string> ActiveRunIds(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId)
+    {
+        if (!TableExists(connection, "runs"))
+        {
+            return [];
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT run_id FROM runs
+            WHERE project_id = $project
+              AND status IN ('queued', 'running', 'waiting_for_approval')
+            ORDER BY created_at, rowid;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        using var reader = command.ExecuteReader();
+        var runIds = new List<string>();
+        while (reader.Read())
+        {
+            runIds.Add(reader.GetString(0));
+        }
+
+        return runIds;
+    }
+
+    /// <summary>Replaces the safe settings JSON, or returns null when absent.</summary>
+    public ProjectRecord? UpdateSettings(string projectId, string settingsJson)
+    {
+        ArgumentNullException.ThrowIfNull(settingsJson);
+
+        using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE projects SET status = $status, updated_at = $now
+            UPDATE projects SET settings_json = $settings, updated_at = $now
             WHERE project_id = $id;
             """;
-        command.Parameters.AddWithValue("$status", status);
+        command.Parameters.AddWithValue("$settings", settingsJson);
         command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
         command.Parameters.AddWithValue("$id", projectId);
         return command.ExecuteNonQuery() == 0 ? null : Get(projectId);

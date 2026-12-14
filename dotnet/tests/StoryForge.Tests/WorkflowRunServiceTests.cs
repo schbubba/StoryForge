@@ -113,6 +113,32 @@ public sealed class WorkflowRunServiceTests
     }
 
     [Fact]
+    public void A_run_cannot_start_in_an_archived_project()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var database = Path.Combine(root, "data", "runs.db");
+            var store = new WorkflowRunStore(database);
+            var projects = new StoryForge.Conductor.Projects.ProjectStore(database);
+            var project = projects.Create("Archived", null);
+            projects.SetStatus(
+                project.ProjectId,
+                StoryForge.Core.Projects.ProjectStatuses.Archived);
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+
+            Assert.Throws<InvalidOperationException>(
+                () => service.Start(package, Inputs(), projectId: project.ProjectId));
+            Assert.Empty(store.ListRuns(500, 0, project.ProjectId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task A_rejection_cancels_the_run()
     {
         var root = TemporaryDirectory();
@@ -124,9 +150,18 @@ public sealed class WorkflowRunServiceTests
             var runId = service.Start(package, Inputs(), projectId: "project_test");
             await service.ExecuteAsync(runId);
 
+            Assert.Equal("project_test", store.GetRun(runId)!.ProjectId);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal("approve", store.GetPendingStepId(runId));
+            var pending = Assert.Single(store.ListPendingApprovals("project_test"));
+            Assert.Equal("approve", pending.StepId);
+
             var decided = service.Decide(runId, "approve", "rejected", "tester", "Not yet.");
 
             Assert.Equal(WorkflowRunStatuses.Cancelled, decided.Status);
+            Assert.Empty(store.ListPendingApprovals("project_test"));
             Assert.Equal("approval.rejected", decided.Error);
             await service.ExecuteAsync(runId);
             Assert.Equal(WorkflowRunStatuses.Cancelled, store.GetRun(runId)!.Status);
@@ -168,6 +203,9 @@ public sealed class WorkflowRunServiceTests
                 WorkflowRunStatuses.WaitingForApproval,
                 store.GetRun(runId)!.Status);
             Assert.Equal("approve", store.GetPendingStepId(runId));
+            Assert.Equal(
+                2,
+                Assert.Single(store.ListPendingApprovals("project_test")).Attempt);
             Assert.Equal(3, runtime.Calls);
             Assert.Equal(2, store.GetStep(runId, "revise")!.Attempt);
             Assert.Contains(

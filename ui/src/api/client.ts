@@ -12,6 +12,7 @@ export type ProjectSummary = components['schemas']['ProjectSummary'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
+export type ProjectApproval = components['schemas']['ProjectApproval'];
 export type ArtifactVersionSummary = components['schemas']['ArtifactVersionSummary'];
 export type ArtifactFamily = components['schemas']['ArtifactFamily'];
 export type ArtifactList = components['schemas']['ArtifactList'];
@@ -22,12 +23,19 @@ export type ArtifactLink = components['schemas']['ArtifactLink'];
 export class ApiError extends Error {
   readonly status: number;
   readonly diagnostics: Diagnostic[];
+  readonly blockingRunIds: string[];
 
-  constructor(message: string, status: number, diagnostics: Diagnostic[] = []) {
+  constructor(
+    message: string,
+    status: number,
+    diagnostics: Diagnostic[] = [],
+    blockingRunIds: string[] = [],
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.diagnostics = diagnostics;
+    this.blockingRunIds = blockingRunIds;
   }
 }
 
@@ -62,11 +70,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    const problem = body as { error?: string; diagnostics?: Diagnostic[] } | null;
+    const problem = body as {
+      error?: string;
+      diagnostics?: Diagnostic[];
+      blockingRunIds?: string[];
+    } | null;
     throw new ApiError(
       problem?.error ?? `Request failed with status ${response.status}.`,
       response.status,
       problem?.diagnostics ?? [],
+      problem?.blockingRunIds ?? [],
     );
   }
 
@@ -158,6 +171,11 @@ export const api = {
 
   getProject: (projectId: string) =>
     request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`),
+
+  listProjectApprovals: (projectId: string) =>
+    request<ProjectApproval[]>(
+      `/api/projects/${encodeURIComponent(projectId)}/approvals`,
+    ),
 
   createProject: (project: ProjectCreateRequest) =>
     request<ProjectDetail>('/api/projects', {

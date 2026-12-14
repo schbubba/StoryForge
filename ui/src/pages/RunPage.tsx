@@ -201,7 +201,7 @@ export function RunPage() {
           </thead>
           <tbody>
             {run.steps.map((step) => (
-              <tr key={`${step.stepId}-${step.attempt}`}>
+              <tr key={`${step.stepId}-${step.attempt}`} id={`step-${step.stepId}`}>
                 <td className="mono">{step.stepId}</td>
                 <td>
                   <StatusBadge status={step.status} />

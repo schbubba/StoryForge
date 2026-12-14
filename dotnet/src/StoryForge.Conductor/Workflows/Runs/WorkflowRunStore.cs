@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.Core.Artifacts;
+using StoryForge.Core.Projects;
 
 namespace StoryForge.Conductor.Workflows.Runs;
 
@@ -305,6 +306,11 @@ public sealed class WorkflowRunStore
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        if (projectId is not null)
+        {
+            EnsureProjectActive(connection, transaction, projectId);
+        }
+
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
@@ -394,6 +400,78 @@ public sealed class WorkflowRunStore
         }
 
         return runs;
+    }
+
+    /// <summary>
+    /// Refuses a new run in an archived project in the run's own transaction,
+    /// so a run cannot land in a project that was just archived.
+    /// </summary>
+    private static void EnsureProjectActive(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId)
+    {
+        using (var table = connection.CreateCommand())
+        {
+            table.Transaction = transaction;
+            table.CommandText =
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects';";
+            if (Convert.ToInt32(table.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+            {
+                return;
+            }
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT status FROM projects WHERE project_id = $id;";
+        command.Parameters.AddWithValue("$id", projectId);
+        var status = command.ExecuteScalar() as string;
+        if (status is not null && status != ProjectStatuses.Active)
+        {
+            throw new InvalidOperationException(
+                $"Project '{projectId}' is archived, so it cannot start a run.");
+        }
+    }
+
+    /// <summary>
+    /// Pending approvals across a project's waiting runs, oldest first. The
+    /// approval record stays on the run step; this is a read-only view.
+    /// </summary>
+    public IReadOnlyList<ProjectPendingApprovalRecord> ListPendingApprovals(string projectId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT run_id, updated_at FROM runs
+            WHERE project_id = $project AND status = 'waiting_for_approval'
+            ORDER BY updated_at, rowid;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        var waiting = new List<(string RunId, DateTimeOffset Since)>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                waiting.Add((reader.GetString(0), ParseTimestamp(reader.GetString(1))));
+            }
+        }
+
+        var pending = new List<ProjectPendingApprovalRecord>();
+        foreach (var (runId, since) in waiting)
+        {
+            var stepId = GetPendingStepId(runId);
+            if (stepId is null)
+            {
+                continue;
+            }
+
+            // A re-opened gate keeps its earlier approval rows. The decision
+            // records the next round, so show that number.
+            pending.Add(new(runId, stepId, NextApprovalRound(runId, stepId), since));
+        }
+
+        return pending;
     }
 
     /// <summary>Changes the run status and appends one event in one transaction.</summary>

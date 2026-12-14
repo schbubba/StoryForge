@@ -68,7 +68,7 @@ The facts below come from the repository at this design.
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches to `WorkflowCommand` and `WebCommand`. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
 | Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. It lists packages, projects and runs and starts a run in a project. | Artifact content is not served, so the run page shows output names only. There is no project artifact view and no review page. |
-| App API | Workflow list, detail, validate, contracts, durable runs, approvals, projects and the OpenAPI document exist. | There is no artifact content endpoint, no project-scoped run list and no project review queue. |
+| App API | Workflow list, detail, validate, contracts, durable runs, approvals, projects with safe settings, project review queue and the OpenAPI document exist. | There is no hard-delete route; retention is archive only. |
 | Conductor | Discovers and validates packages, stores runs, executes steps and pauses for approval. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files sit on disk. | Artifact files are not yet stored under a project directory. |
@@ -544,6 +544,7 @@ Rules:
 | `PATCH` | `/api/projects/{projectId}` | Rename or change project settings. |
 | `POST` | `/api/projects/{projectId}/archive` | Archive a project. |
 | `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |
+| `GET` | `/api/projects/{projectId}/approvals` | Pending approvals across the project's runs, oldest first. |
 | `GET` | `/api/projects/{projectId}/hierarchy` | Series, season and episode tree. |
 | `GET` | `/api/projects/{projectId}/context` | Story context for a brief. |
 | `GET` | `/api/projects/{projectId}/story-bible` | Characters, locations and canon in one view. |

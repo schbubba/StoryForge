@@ -5,11 +5,26 @@ import {
   type ArtifactDiff,
   type ArtifactFamily,
   type ArtifactVersionDetail,
+  type ProjectApproval,
   type ProjectDetail,
   type WorkflowRunSummary,
 } from '../api/client';
+import { ApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { errorMessage, when } from '../lib/format';
+
+function Age(seconds: number) {
+  if (seconds < 60) {
+    return `${seconds} s`;
+  }
+  if (seconds < 3600) {
+    return `${Math.floor(seconds / 60)} min`;
+  }
+  if (seconds < 86400) {
+    return `${Math.floor(seconds / 3600)} h`;
+  }
+  return `${Math.floor(seconds / 86400)} d`;
+}
 
 function VersionCount(families: ArtifactFamily[]) {
   return families.reduce((sum, family) => sum + family.versions.length, 0);
@@ -43,6 +58,12 @@ export function ProjectPage() {
   const { projectId = '' } = useParams();
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
+  const [approvals, setApprovals] = useState<ProjectApproval[]>([]);
+  const [archiveError, setArchiveError] = useState<{
+    message: string;
+    runIds: string[];
+  } | null>(null);
+  const [projectBusy, setProjectBusy] = useState(false);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
   const [artifactOffset, setArtifactOffset] = useState(0);
   const [artifactTotal, setArtifactTotal] = useState(0);
@@ -64,13 +85,15 @@ export function ProjectPage() {
       api.getProject(projectId),
       api.listProjectRuns(projectId),
       api.listProjectArtifacts(projectId),
+      api.listProjectApprovals(projectId),
     ])
-      .then(([projectDetail, projectRuns, artifactPage]) => {
+      .then(([projectDetail, projectRuns, artifactPage, queue]) => {
         if (!active) {
           return;
         }
         setProject(projectDetail);
         setRuns(projectRuns);
+        setApprovals(queue);
         setArtifacts(artifactPage.families);
         setArtifactOffset(artifactPage.offset + VersionCount(artifactPage.families));
         setArtifactTotal(artifactPage.total);
@@ -156,6 +179,25 @@ export function ProjectPage() {
     }
   };
 
+  const changeStatus = async (archiving: boolean) => {
+    setProjectBusy(true);
+    setArchiveError(null);
+    try {
+      setProject(
+        archiving
+          ? await api.archiveProject(projectId)
+          : await api.restoreProject(projectId),
+      );
+    } catch (cause) {
+      setArchiveError({
+        message: errorMessage(cause),
+        runIds: cause instanceof ApiError ? cause.blockingRunIds : [],
+      });
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
   const compare = async () => {
     if (!detail) {
       return;
@@ -188,6 +230,81 @@ export function ProjectPage() {
         <p className="muted small">
           Created {when(project.createdAt)} · Updated {when(project.updatedAt)}
         </p>
+      )}
+
+      {project && (
+        <section className="project-policy">
+          {project.status === 'active' ? (
+            <button
+              type="button"
+              disabled={projectBusy}
+              onClick={() => void changeStatus(true)}
+            >
+              Archive project
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={projectBusy}
+              onClick={() => void changeStatus(false)}
+            >
+              Restore project
+            </button>
+          )}
+          <p className="muted small">
+            Archive keeps every run and artifact. StoryForge does not hard delete
+            projects, and an active run blocks an archive.
+          </p>
+          {archiveError && (
+            <p className="error" role="alert">
+              {archiveError.message}{' '}
+              {archiveError.runIds.map((runId) => (
+                <Link key={runId} to={`/runs/${runId}`}>
+                  {runId}{' '}
+                </Link>
+              ))}
+            </p>
+          )}
+        </section>
+      )}
+
+      <h2>Review</h2>
+      {project?.settings &&
+        (project.settings.requireApproval !== undefined ||
+          project.settings.reviewer) && (
+          <p className="muted small">
+            Project review preference:{' '}
+            {project.settings.requireApproval
+              ? 'approval required'
+              : 'no approval required'}
+            {project.settings.reviewer
+              ? ` · reviewer ${project.settings.reviewer}`
+              : ''}
+            . Package approval steps still apply.
+          </p>
+        )}
+      {approvals.length === 0 ? (
+        <p className="muted">No approvals are waiting.</p>
+      ) : (
+        <>
+          <p className="muted small">
+            {approvals.length} pending approval
+            {approvals.length === 1 ? '' : 's'}, oldest first.
+          </p>
+          <ul className="review-queue">
+            {approvals.map((approval) => (
+              <li key={`${approval.runId}:${approval.stepId}:${approval.attempt}`}>
+                <Link to={approval.runLink}>{approval.runId}</Link>
+                {' · step '}
+                <code>{approval.stepId}</code>
+                {' · attempt '}
+                {approval.attempt}
+                {' · waiting '}
+                {Age(approval.ageSeconds)}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2>Runs</h2>

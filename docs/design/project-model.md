@@ -257,6 +257,25 @@ hold safe preferences; workflow packages hold definitions; runs hold the values
 that actually ran. This avoids duplicating provider and model configuration
 while keeping history reproducible.
 
+The M11 settings shape is version 1. These keys are safe to persist:
+`version`, `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`
+and `retentionPolicy`. An unknown key is refused with the allowed list. A key
+that names a credential or host setting (`apiKey`, `token`, `endpoint`,
+`certificate`, `baseUrl` and similar) is refused with a host-wide reason, and so
+is a value that looks like a credential: a known key prefix (`sk-`, `sk_live_`,
+`ghp_`, `glpat-`, `AKIA`, `AIza`, `xoxb-`, `Bearer `), a JWT, or 40 or more
+hex characters. Other long text, such as a hosted model path, is allowed.
+Nothing is stored on a refusal.
+`retentionPolicy` accepts only `archive`. The project review section shows
+`requireApproval` and `reviewer`; these are policy notes, and they do not skip
+or remove an approval step that a package defines.
+
+A run start may give `provider` or `model`. The run value wins over the hint,
+and the run records the value it used. The project settings do not change.
+A PATCH that sends `settings` merges them into the stored object, so a partial
+change keeps the other keys; a null value clears one key. Create replaces the
+whole object with the submitted settings.
+
 ## 5. Responsibility map
 
 | Layer | Owns | Must not own |
@@ -308,8 +327,9 @@ direction clean.
 
 ### 7.1 New project routes
 
-The target inventory in `docs/design/architecture.md` is a good fit. The first
-slice needs only:
+The target inventory in `docs/design/architecture.md` is a good fit. Phase 1
+added these routes; Phase 3 adds the settings object to create, PATCH and
+detail, and the approvals view:
 
 - `GET /api/projects`
 - `POST /api/projects`
@@ -317,6 +337,15 @@ slice needs only:
 - `PATCH /api/projects/{projectId}`
 - `POST /api/projects/{projectId}/archive`
 - `POST /api/projects/{projectId}/restore`
+- `GET /api/projects/{projectId}/approvals`
+
+Each queue item carries the run id, step id, decision round (`attempt`), age and
+a run link that points at the step.
+
+Create and PATCH accept a `settings` object and detail returns it. Archive
+returns 409 with `blockingRunIds` while a run is active. The approvals route is
+a read-only view across the project's waiting runs, oldest first; it adds no
+approval record.
 
 ### 7.2 Run routes
 
@@ -463,6 +492,15 @@ define the first slice.
    changes paths, backup and restore at the same time.
 
 These answers do not change the phase order or the M11 issue split.
+
+### Retention policy in M11
+
+M11 archives only. There is no hard delete route. A project is archived or
+restored, and its runs, steps, approvals, artifacts, artifact files, package
+snapshots and exported files stay. Archive is refused while a run is queued,
+running or waiting for approval; the refusal names the blocking runs. Restore
+always works and does not resume a run. A later milestone may add hard delete
+with an explicit window and an audit entry, but only after a new decision.
 
 ## 11. Phased implementation plan
 

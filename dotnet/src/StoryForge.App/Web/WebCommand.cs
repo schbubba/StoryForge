@@ -478,7 +478,9 @@ public sealed class WebCommand
         app.Lifetime.ApplicationStopped.Register(runtime.Dispose);
 
         WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
-        ProjectEndpoints.Map(app, new ProjectApi(projects));
+        ProjectEndpoints.Map(
+            app,
+            new ProjectApi(projects, store.ListPendingApprovals));
         ArtifactEndpoints.Map(app, new ArtifactApi(store, projects));
         WorkflowRunEndpoints.Map(
             app,
