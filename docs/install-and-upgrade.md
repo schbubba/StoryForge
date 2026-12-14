@@ -79,8 +79,9 @@ The installer:
 
 Use `--no-start` or `-NoStart` to install without starting the host. The host
 writes `<root>/data/logs/host-<date>.jsonl` itself, so a diagnostics bundle
-includes it. The installer also captures stdout in
-`<root>/data/logs/host.log`.
+includes it. The host deletes a dated log file once it is 14 days old. The
+installer also captures stdout in `<root>/data/logs/host.log`, which it
+truncates at each start.
 
 ## Upgrade
 

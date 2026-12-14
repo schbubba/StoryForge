@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,12 @@ namespace StoryForge.App.Web.Logging;
 /// </summary>
 internal sealed class HostLogFileProvider : ILoggerProvider
 {
+    /// <summary>How many days of host log files the host keeps, today included.</summary>
+    private const int RetentionDays = 14;
+
+    private const string FilePrefix = "host-";
+    private const int DateLength = 8;
+
     private readonly string _directory;
     private readonly TimeProvider _time;
     private readonly object _gate = new();
@@ -62,12 +69,15 @@ internal sealed class HostLogFileProvider : ILoggerProvider
                 });
 
                 var today = DateOnly.FromDateTime(now.UtcDateTime);
+                var opened = false;
                 if (_writer is null || _day != today)
                 {
                     _writer?.Dispose();
                     Directory.CreateDirectory(_directory);
                     HostPermissions.RestrictDirectory(_directory);
-                    var path = Path.Combine(_directory, $"host-{today:yyyyMMdd}.jsonl");
+                    var path = Path.Combine(
+                        _directory,
+                        $"{FilePrefix}{today:yyyyMMdd}.jsonl");
                     _writer = new StreamWriter(
                         new FileStream(
                             path,
@@ -80,14 +90,64 @@ internal sealed class HostLogFileProvider : ILoggerProvider
                     };
                     HostPermissions.RestrictFile(path);
                     _day = today;
+                    opened = true;
                 }
 
                 _writer.WriteLine(line);
+                if (opened)
+                {
+                    // Prune after the line is safe, so a failed sweep cannot
+                    // drop the entry.
+                    DeleteExpired(today);
+                }
             }
             catch (Exception)
             {
                 // A log write must never break a request or the host.
             }
+        }
+    }
+
+    /// <summary>
+    /// Deletes a host log file older than the retention. Only a name this
+    /// provider writes is a candidate, so another file in the directory stays.
+    /// </summary>
+    private void DeleteExpired(DateOnly today)
+    {
+        var oldestKept = today.AddDays(-(RetentionDays - 1));
+        foreach (var path in Directory.EnumerateFiles(_directory, $"{FilePrefix}*.jsonl"))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (!name.StartsWith(FilePrefix, StringComparison.Ordinal)
+                || name.Length != FilePrefix.Length + DateLength
+                || !DateOnly.TryParseExact(
+                    name[FilePrefix.Length..],
+                    "yyyyMMdd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var day))
+            {
+                continue;
+            }
+
+            if (day < oldestKept)
+            {
+                TryDelete(path);
+            }
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

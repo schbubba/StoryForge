@@ -463,7 +463,8 @@ import one; in Network mode a change needs a host restart.
   have an extension allowlist and a content check. Larger media goes through a
   runtime workspace, not a JSON body.
 - The host writes one JSON line per entry to `data/logs/host-<date>.jsonl`, so
-  a diagnostics bundle carries logs however the host was started.
+  a diagnostics bundle carries logs however the host was started. It keeps
+  today and the 13 days before, and deletes a file once it is 14 days old.
 - Logs redact `Authorization`, cookies, provider keys, setup tokens and pairing
   codes.
 - A diagnostics bundle removes secrets and absolute home paths.
