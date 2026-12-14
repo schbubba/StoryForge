@@ -90,13 +90,30 @@ public sealed class WorkflowRunService
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // A call on a paused or finished run changes no artifact, so it needs
+        // no manifest refresh.
+        var start = _store.GetRun(runId);
+        var writeManifest = start?.Status is
+            WorkflowRunStatuses.Queued or WorkflowRunStatuses.Running;
         try
         {
             await ExecuteCoreAsync(runId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            // One manifest write per run execution. Writing after each step
+            // re-read the whole project and let two runs race on the same file.
+            try
+            {
+                if (writeManifest)
+                {
+                    WriteManifest(runId);
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
     }
 
@@ -574,6 +591,12 @@ public sealed class WorkflowRunService
             bytes.LongLength,
             $"step:{stepId}#{attempt}",
             DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Writes the project artifact manifest once, after the run stops.</summary>
+    private void WriteManifest(string runId)
+    {
+        var projectId = _store.GetRun(runId)?.ProjectId;
         if (projectId is not null)
         {
             ProjectStorage.WriteManifest(_store.DatabasePath, projectId);
