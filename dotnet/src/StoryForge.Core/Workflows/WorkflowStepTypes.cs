@@ -1,8 +1,8 @@
 namespace StoryForge.Core.Workflows;
 
 /// <summary>
-/// The step types this build supports. These are platform operations, not
-/// short-drama definitions; a workflow package composes them.
+/// The step types this build supports. These are platform operations;
+/// a workflow package composes them.
 /// </summary>
 public static class WorkflowStepTypes
 {
@@ -249,29 +249,6 @@ public static class WorkflowStepTypes
                 new("merge-objects", "Both inputs must be JSON objects.")
             ]),
         new(
-            "shots.plan",
-            "1.0.0",
-            "Turn an outline into a shot list.",
-            "The runtime splits each outline scene into timed shots with a stable id and copies the scene action, location and time of day.",
-            [
-                new("outline", WorkflowDataKind.Object, true, "Structured outline with acts and scenes."),
-                new("style", WorkflowDataKind.Object, false, "Optional style or aspect direction.")
-            ],
-            [
-                new("shots", WorkflowDataKind.Object, true, "Shot list.")
-            ],
-            [
-                new("shotSeconds", WorkflowFieldType.Number, false, "Target shot length in seconds; default 6."),
-                new("maxShots", WorkflowFieldType.Integer, false, "Most shots to produce; default 12."),
-                new("aspect", WorkflowFieldType.String, false, "16:9, 9:16 or 1:1; default 16:9.")
-            ],
-            new("python", ["deterministic-transform"]),
-            [
-                new("shots-outline-scenes", "The outline must contain at least one scene."),
-                new("shots-range", "shotSeconds must be between 1 and 30 and maxShots between 1 and 60."),
-                new("shots-aspect", "aspect must be 16:9, 9:16 or 1:1.")
-            ]),
-        new(
             "media.generate",
             "1.0.0",
             "Generate one or more media assets for a list of items.",
@@ -353,7 +330,7 @@ public static class WorkflowStepTypes
         new(
             "export.package",
             "1.0.0",
-            "Package a rendered episode and its manifest.",
+            "Package a rendered video and its manifest.",
             "The runtime copies the rendered MP4 into the artifact store and writes one JSON manifest with the hashes and source ids. Artifact writes are capped; a cap failure names the limit.",
             [
                 new("video", WorkflowDataKind.Binary, true, "Rendered video artifact.")
