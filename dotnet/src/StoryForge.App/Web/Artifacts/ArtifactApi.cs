@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using StoryForge.App.Web.Uploads;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
@@ -23,16 +24,24 @@ public sealed class ArtifactContentUnreadableException : Exception
 /// </summary>
 public sealed class ArtifactApi
 {
+    /// <summary>The artifact type of an uploaded project file.</summary>
+    public const string UploadType = "upload";
+
     private readonly WorkflowRunStore _store;
     private readonly IProjectStore _projects;
+    private readonly ProjectUploadStore? _uploads;
 
-    public ArtifactApi(WorkflowRunStore store, IProjectStore projects)
+    public ArtifactApi(
+        WorkflowRunStore store,
+        IProjectStore projects,
+        ProjectUploadStore? uploads = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(projects);
 
         _store = store;
         _projects = projects;
+        _uploads = uploads;
     }
 
     /// <summary>
@@ -52,7 +61,7 @@ public sealed class ArtifactApi
 
         var pageLimit = Math.Clamp(limit, 1, 500);
         var pageOffset = Math.Max(offset, 0);
-        var total = _store.CountProjectArtifacts(projectId);
+        var artifacts = _store.CountProjectArtifacts(projectId);
         var families = _store.ListProjectArtifacts(projectId, pageLimit, pageOffset)
             .GroupBy(artifact => artifact.ArtifactId, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
@@ -67,12 +76,20 @@ public sealed class ArtifactApi
             })
             .ToArray();
 
+        // An upload has no run and no step, so it is not a project artifact row.
+        // It joins the first page as a family with one version.
+        var uploads = _uploads?.List(projectId) ?? [];
+        var total = artifacts + uploads.Count;
+        var page = pageOffset == 0
+            ? families.Concat(uploads.Select(UploadFamily)).ToArray()
+            : families;
+
         return new ArtifactListDto(
-            families,
+            page,
             pageOffset,
             pageLimit,
             total,
-            pageOffset + families.Sum(family => family.Versions.Count) < total);
+            pageOffset + families.Sum(family => family.Versions.Count) < artifacts);
     }
 
     /// <summary>One version with its lineage, or null when it is not in the project.</summary>
@@ -84,7 +101,14 @@ public sealed class ArtifactApi
         }
 
         var artifact = _store.GetProjectArtifact(projectId, artifactId, version);
-        return artifact is null ? null : Detail(artifact);
+        if (artifact is not null)
+        {
+            return Detail(artifact);
+        }
+
+        return version == 1 && _uploads?.Get(projectId, artifactId) is { } upload
+            ? UploadDetail(projectId, upload)
+            : null;
     }
 
     /// <summary>
@@ -97,7 +121,9 @@ public sealed class ArtifactApi
         var artifact = _store.GetProjectArtifact(projectId, artifactId, version);
         if (artifact is null)
         {
-            return null;
+            return version == 1 && _uploads?.Get(projectId, artifactId) is { } upload
+                ? UploadContent(upload)
+                : null;
         }
 
         var data = Path.GetDirectoryName(_store.DatabasePath)!;
@@ -175,6 +201,79 @@ public sealed class ArtifactApi
             Compare(
                 JsonNode.Parse(beforeContent.Bytes) ?? new JsonObject(),
                 JsonNode.Parse(afterContent.Bytes) ?? new JsonObject()));
+    }
+
+    private static ArtifactFamilyDto UploadFamily(ProjectUploadRecord upload) => new(
+        upload.ArtifactId,
+        UploadType,
+        null,
+        [UploadVersion(upload)]);
+
+    private static ArtifactVersionSummaryDto UploadVersion(ProjectUploadRecord upload) => new(
+        upload.ArtifactId,
+        1,
+        UploadType,
+        "draft",
+        null,
+        upload.ArtifactId,
+        string.Empty,
+        string.Empty,
+        0,
+        upload.MediaType,
+        upload.ByteLength,
+        upload.CreatedAt,
+        upload.FileName);
+
+    private static ArtifactVersionDetailDto UploadDetail(
+        string projectId,
+        ProjectUploadRecord upload) => new(
+        upload.ArtifactId,
+        1,
+        UploadType,
+        "draft",
+        null,
+        upload.ArtifactId,
+        string.Empty,
+        string.Empty,
+        0,
+        upload.MediaType,
+        upload.ByteLength,
+        upload.CreatedAt,
+        null,
+        [],
+        [],
+        $"/api/projects/{Uri.EscapeDataString(projectId)}"
+        + $"/uploads/{Uri.EscapeDataString(upload.ArtifactId)}",
+        null,
+        upload.FileName);
+
+    private ArtifactContent? UploadContent(ProjectUploadRecord upload)
+    {
+        var path = ProjectUploadStore.ResolvePath(_store.DatabasePath, upload);
+        if (path is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new ArtifactContent(
+                File.ReadAllBytes(path),
+                upload.MediaType,
+                upload.FileName);
+        }
+        catch (Exception exception) when (
+            exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ArtifactContentUnreadableException(
+                $"The stored content of upload '{upload.ArtifactId}' could not be read.",
+                exception);
+        }
     }
 
     private static ArtifactVersionSummaryDto Summary(ProjectArtifactRecord artifact) => new(

@@ -255,6 +255,43 @@ public static class ProjectStorage
             }
         }
 
+        using (var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = databasePath }.ToString()))
+        {
+            connection.Open();
+            if (TableExists(connection, "project_uploads"))
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    SELECT artifact_id, file_name, media_type, byte_length,
+                           relative_path, created_at
+                    FROM project_uploads
+                    WHERE project_id = $project
+                    ORDER BY created_at, artifact_id;
+                    """;
+                command.Parameters.AddWithValue("$project", projectId);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    artifacts.Add(new JsonObject
+                    {
+                        ["artifactId"] = reader.GetString(0),
+                        ["version"] = 1,
+                        ["artifactType"] = "upload",
+                        ["status"] = "draft",
+                        ["contentHash"] = reader.GetString(0),
+                        ["runId"] = string.Empty,
+                        ["stepId"] = string.Empty,
+                        ["attempt"] = 0,
+                        ["createdAt"] = reader.GetString(5),
+                        ["mediaType"] = reader.GetString(2),
+                        ["byteLength"] = reader.GetInt64(3),
+                        ["file"] = reader.GetString(1),
+                    });
+                }
+            }
+        }
+
         var manifest = new JsonObject
         {
             ["format"] = "storyforge-project-artifacts",
