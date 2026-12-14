@@ -13,14 +13,18 @@ namespace StoryForge.App.Web.Logging;
 internal sealed class HostLogFileProvider : ILoggerProvider
 {
     private readonly string _directory;
+    private readonly TimeProvider _time;
     private readonly object _gate = new();
     private StreamWriter? _writer;
     private DateOnly _day;
 
-    public HostLogFileProvider(string directory)
+    /// <param name="directory">The directory that holds the log files.</param>
+    /// <param name="time">The clock. A test passes a fixed clock to move the day.</param>
+    public HostLogFileProvider(string directory, TimeProvider? time = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         _directory = Path.GetFullPath(directory);
+        _time = time ?? TimeProvider.System;
     }
 
     public ILogger CreateLogger(string categoryName) =>
@@ -46,9 +50,10 @@ internal sealed class HostLogFileProvider : ILoggerProvider
         {
             try
             {
+                var now = _time.GetUtcNow();
                 var line = JsonSerializer.Serialize(new
                 {
-                    time = DateTimeOffset.UtcNow,
+                    time = now,
                     level = level.ToString(),
                     category,
                     eventId = eventId.Id,
@@ -56,7 +61,7 @@ internal sealed class HostLogFileProvider : ILoggerProvider
                     exception = exception?.ToString(),
                 });
 
-                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                var today = DateOnly.FromDateTime(now.UtcDateTime);
                 if (_writer is null || _day != today)
                 {
                     _writer?.Dispose();
