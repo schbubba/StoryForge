@@ -287,6 +287,14 @@ public sealed class ArtifactRevisionApi
                 "The revision did not finish inside the runtime timeout.");
         }
 
+        // An empty text replacement would store an unusable version, and a
+        // text artifact has no JSON check to catch it.
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new ArtifactRevisionFailedException(
+                "The revision returned no usable text.");
+        }
+
         if (string.Equals(
                 artifact.MediaType,
                 "application/json",

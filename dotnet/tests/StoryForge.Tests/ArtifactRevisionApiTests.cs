@@ -630,6 +630,26 @@ public sealed class ArtifactRevisionApiTests
     }
 
     [Fact]
+    public async Task Host_refuses_a_whitespace_text_reply()
+    {
+        await using var host = await RevisionHost.StartAsync();
+        host.Runtime.Mode = RevisionRuntimeMode.EmptyReply;
+
+        using var response = await host.Client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Notes}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use B.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("no usable text", body, StringComparison.Ordinal);
+
+        Assert.Null(host.Store.GetProjectArtifact(host.Project.ProjectId, host.Notes, 2));
+        using var list = await host.Client.GetAsync(
+            $"/api/projects/{host.Project.ProjectId}/revisions");
+        using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Equal(0, listBody.RootElement.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
     public async Task A_revision_for_an_artifact_with_no_content_file_is_not_found()
     {
         await using var host = await RevisionHost.StartAsync();
@@ -1032,6 +1052,7 @@ public sealed class ArtifactRevisionApiTests
     {
         JsonReply,
         ProseReply,
+        EmptyReply,
         Hang,
     }
 
@@ -1105,6 +1126,12 @@ public sealed class ArtifactRevisionApiTests
                             {
                                 status = "succeeded",
                                 outputs = new { text = "Here is a new title." },
+                            });
+                        case RevisionRuntimeMode.EmptyReply:
+                            return Results.Json(new
+                            {
+                                status = "succeeded",
+                                outputs = new { text = "   \n" },
                             });
                         default:
                             return Results.Json(new
