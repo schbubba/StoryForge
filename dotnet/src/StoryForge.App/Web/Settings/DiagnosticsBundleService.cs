@@ -16,6 +16,7 @@ namespace StoryForge.App.Web.Settings;
 internal sealed partial class DiagnosticsBundleService
 {
     private const int MaxLogLines = 200;
+    private const int MaxLogFiles = 7;
 
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
@@ -184,18 +185,29 @@ internal sealed partial class DiagnosticsBundleService
             return [];
         }
 
+        // A long-lived host writes one file per day. Keep the newest files, so
+        // a bundle stays small.
         var logs = new List<BundleLog>();
         foreach (var path in Directory
                      .EnumerateFiles(directory)
                      .Where(path => path.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
                          || path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+                     .OrderByDescending(value => value, StringComparer.Ordinal)
+                     .Take(MaxLogFiles)
                      .OrderBy(value => value, StringComparer.Ordinal))
         {
             try
             {
-                // Keep only the tail, so a large log is not buffered whole.
+                // Keep only the tail, so a large log is not buffered whole. The
+                // writer holds the file open, so share read and write.
                 var tail = new Queue<string>(MaxLogLines);
-                foreach (var line in File.ReadLines(path))
+                using var stream = new FileStream(
+                    path,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite);
+                using var reader = new StreamReader(stream);
+                while (reader.ReadLine() is { } line)
                 {
                     if (tail.Count == MaxLogLines)
                     {
@@ -237,6 +249,9 @@ internal sealed partial class DiagnosticsBundleService
             text,
             match => "\"" + match.Groups["name"].Value + "\": \"***\"");
         text = BearerPattern().Replace(text, "Bearer ***");
+        text = PairingCodePattern().Replace(
+            text,
+            match => match.Groups["prefix"].Value + "***");
         return CookiePattern().Replace(
             text,
             match => match.Groups["name"].Value + "=***");
@@ -326,6 +341,13 @@ internal sealed partial class DiagnosticsBundleService
         @"(?<name>sf_session|sf_csrf)=[^;\s""]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CookiePattern();
+
+    // A pairing code travels in the query string, and request logging records
+    // the full URL.
+    [GeneratedRegex(
+        @"(?<prefix>[?&]code=)[^&\s""']+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PairingCodePattern();
 
     private sealed record BundleContent(
         string AppVersion,
