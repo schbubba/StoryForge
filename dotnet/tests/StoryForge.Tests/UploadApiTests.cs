@@ -55,6 +55,37 @@ public sealed class UploadApiTests
             using var unknown = await client.GetAsync(
                 $"/api/projects/{projectId}/uploads/{new string('a', 64)}");
             Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+
+            // The upload is a project artifact the client can list and open.
+            using var list = await client.GetAsync(
+                $"/api/projects/{projectId}/artifacts?limit=200&offset=0");
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using var listJson = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            var family = listJson.RootElement
+                .GetProperty("families")
+                .EnumerateArray()
+                .Single(item => item.GetProperty("artifactId").GetString() == artifactId);
+            Assert.Equal("upload", family.GetProperty("artifactType").GetString());
+            var version = Assert.Single(family.GetProperty("versions").EnumerateArray());
+            Assert.Equal(1, version.GetProperty("version").GetInt32());
+            Assert.Equal("brief.md", version.GetProperty("fileName").GetString());
+            Assert.Equal(
+                "# Brief\n"u8.Length,
+                version.GetProperty("byteLength").GetInt64());
+
+            using var detail = await client.GetAsync(
+                $"/api/artifacts/{artifactId}/versions/1?projectId={projectId}");
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+            using var detailJson = JsonDocument.Parse(
+                await detail.Content.ReadAsStringAsync());
+            Assert.Equal(
+                $"/api/projects/{projectId}/uploads/{artifactId}",
+                detailJson.RootElement.GetProperty("contentLink").GetString());
+
+            using var content = await client.GetAsync(
+                $"/api/artifacts/{artifactId}/versions/1/content?projectId={projectId}");
+            Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+            Assert.Equal("# Brief\n", await content.Content.ReadAsStringAsync());
         }
         finally
         {

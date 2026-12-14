@@ -5681,7 +5681,8 @@
           "attempt": { "type": "integer", "minimum": 1 },
           "mediaType": { "type": "string" },
           "byteLength": { "type": "integer", "format": "int64" },
-          "createdAt": { "type": "string", "format": "date-time" }
+          "createdAt": { "type": "string", "format": "date-time" },
+          "fileName": { "type": "string", "nullable": true }
         }
       },
       "ArtifactList": {
@@ -6089,6 +6090,7 @@
           "mediaType": { "type": "string" },
           "byteLength": { "type": "integer", "format": "int64" },
           "createdAt": { "type": "string", "format": "date-time" },
+          "fileName": { "type": "string", "nullable": true },
           "decision": {
             "allOf": [{ "$ref": "#/components/schemas/ArtifactDecision" }],
             "nullable": true

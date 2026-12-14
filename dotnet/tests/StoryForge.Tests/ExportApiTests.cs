@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
@@ -60,6 +61,57 @@ public sealed class ExportApiTests
             var text = await download.Content.ReadAsStringAsync();
             Assert.Contains("Export test", text, StringComparison.Ordinal);
             Assert.Contains("{\"title\":\"A\"}", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(data, text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_exports_an_uploaded_file()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var (store, _, project) = Seed(data);
+            RevisionFixture.Seed(
+                store,
+                project.ProjectId,
+                "run_a",
+                "outline",
+                "{\"title\":\"A\"}");
+            store.RecordArtifactDecision(
+                project.ProjectId,
+                WorkflowRunStore.FamilyId("artifact-test", "outline"),
+                1,
+                "approved",
+                null,
+                "tester");
+
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+
+            using var upload = await client.PostAsync(
+                $"/api/projects/{project.ProjectId}/uploads",
+                Form("brief.md", "text/markdown", "# Brief\n"u8.ToArray()));
+            Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+
+            using var created = await client.PostAsync(
+                $"/api/projects/{project.ProjectId}/exports",
+                null);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            using var dto = JsonDocument.Parse(
+                await created.Content.ReadAsStringAsync());
+            var exportId = dto.RootElement.GetProperty("exportId").GetString();
+
+            using var download = await client.GetAsync($"/api/exports/{exportId}");
+            Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+            var text = await download.Content.ReadAsStringAsync();
+            Assert.Contains("## Uploaded files", text, StringComparison.Ordinal);
+            Assert.Contains("### brief.md", text, StringComparison.Ordinal);
+            Assert.Contains("# Brief", text, StringComparison.Ordinal);
             Assert.DoesNotContain(data, text, StringComparison.Ordinal);
         }
         finally
@@ -155,6 +207,18 @@ public sealed class ExportApiTests
         {
             Delete(data);
         }
+    }
+
+    private static MultipartFormDataContent Form(
+        string fileName,
+        string contentType,
+        byte[] bytes)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        form.Add(file, "file", fileName);
+        return form;
     }
 
     private static (WorkflowRunStore Store, ProjectStore Projects, ProjectRecord Project) Seed(

@@ -30,6 +30,7 @@ public static class ProjectBackup
         ("run_artifacts", "run_id IN (SELECT run_id FROM main.runs WHERE project_id = $id)"),
         ("project_artifacts", "project_id = $id"),
         ("project_artifact_edges", "project_id = $id"),
+        ("project_uploads", "project_id = $id"),
     ];
 
     /// <summary>Writes one project archive and returns the file path.</summary>
@@ -234,7 +235,12 @@ public static class ProjectBackup
         using var transaction = connection.BeginTransaction();
         foreach (var (table, scope) in ProjectTables)
         {
-            var columns = Columns(connection, transaction, table);
+            // A database written before a table existed has no rows to copy.
+            if (TryColumns(connection, transaction, table) is not { } columns)
+            {
+                continue;
+            }
+
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText =
@@ -266,6 +272,16 @@ public static class ProjectBackup
         using var transaction = connection.BeginTransaction();
         if (overwrite)
         {
+            if (TryColumns(connection, transaction, "project_uploads") is not null)
+            {
+                using var uploads = connection.CreateCommand();
+                uploads.Transaction = transaction;
+                uploads.CommandText =
+                    "DELETE FROM project_uploads WHERE project_id = $id;";
+                uploads.Parameters.AddWithValue("$id", projectId);
+                uploads.ExecuteNonQuery();
+            }
+
             using var delete = connection.CreateCommand();
             delete.Transaction = transaction;
             delete.CommandText = """
@@ -290,7 +306,35 @@ public static class ProjectBackup
         // a column addition does not depend on physical order.
         foreach (var (table, _) in ProjectTables)
         {
-            var columns = Columns(connection, transaction, table, "backup");
+            // An archive written before a table existed carries no rows for it.
+            if (TryColumns(connection, transaction, table, "backup") is not { } columns)
+            {
+                continue;
+            }
+
+            // A target database written before the table existed gets the
+            // archive's own statement, so keys and constraints return with it.
+            if (TryColumns(connection, transaction, table) is null)
+            {
+                using var read = connection.CreateCommand();
+                read.Transaction = transaction;
+                read.CommandText =
+                    "SELECT sql FROM backup.sqlite_master "
+                    + "WHERE type = 'table' AND name = $name;";
+                read.Parameters.AddWithValue("$name", table);
+                var statement = read.ExecuteScalar() as string;
+                if (string.IsNullOrWhiteSpace(statement))
+                {
+                    throw new InvalidOperationException(
+                        $"The archive has no table '{table}'.");
+                }
+
+                using var create = connection.CreateCommand();
+                create.Transaction = transaction;
+                create.CommandText = statement;
+                create.ExecuteNonQuery();
+            }
+
             var columnList = string.Join(", ", columns.Select(column => $"\"{column}\""));
             using var insert = connection.CreateCommand();
             insert.Transaction = transaction;
@@ -306,7 +350,8 @@ public static class ProjectBackup
         detach.ExecuteNonQuery();
     }
 
-    private static IReadOnlyList<string> Columns(
+    /// <summary>The columns of a table, or null when the table is absent.</summary>
+    private static IReadOnlyList<string>? TryColumns(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string table,
@@ -322,13 +367,7 @@ public static class ProjectBackup
             columns.Add(reader.GetString(1));
         }
 
-        if (columns.Count == 0)
-        {
-            throw new InvalidOperationException(
-                $"The backup table '{schema}.{table}' has no columns.");
-        }
-
-        return columns;
+        return columns.Count == 0 ? null : columns;
     }
 
     private static string SelectList(IReadOnlyList<string> columns) =>

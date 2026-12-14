@@ -589,7 +589,7 @@ Section 2.1 lists the current host API and the gaps.
 | `GET` | `/api/projects` | List projects. Excludes archived by default; `includeArchived=true` includes them. |
 | `POST` | `/api/projects` | Create a project. |
 | `GET` | `/api/projects/{projectId}` | Project summary and counts. |
-| `POST` | `/api/projects/{projectId}/uploads` | Store a brief or cover file; returns an artifact id. |
+| `POST` | `/api/projects/{projectId}/uploads` | Store a brief or cover file; returns an artifact id. The file joins the artifact list as a family of type `upload` and appears in the project export. |
 | `PATCH` | `/api/projects/{projectId}` | Rename or change project settings. |
 | `POST` | `/api/projects/{projectId}/archive` | Archive a project. |
 | `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |

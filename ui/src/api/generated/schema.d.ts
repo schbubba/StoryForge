@@ -1821,6 +1821,7 @@ export interface components {
             byteLength: number;
             /** Format: date-time */
             createdAt: string;
+            fileName?: string | null;
         };
         ArtifactList: {
             families: components["schemas"]["ArtifactFamily"][];
@@ -1992,6 +1993,7 @@ export interface components {
             byteLength: number;
             /** Format: date-time */
             createdAt: string;
+            fileName?: string | null;
             decision?: components["schemas"]["ArtifactDecision"] | null;
             parents: components["schemas"]["ArtifactLink"][];
             children: components["schemas"]["ArtifactLink"][];

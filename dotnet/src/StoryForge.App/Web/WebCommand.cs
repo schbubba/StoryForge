@@ -565,13 +565,15 @@ public sealed class WebCommand
         ProjectEndpoints.Map(
             app,
             new ProjectApi(projects, store.ListPendingApprovals));
-        UploadEndpoints.Map(app, new UploadService(projects, store.DatabasePath));
+        var uploads = new ProjectUploadStore(store.DatabasePath);
+        UploadEndpoints.Map(app, new UploadService(projects, store.DatabasePath, uploads));
         ExportEndpoints.Map(
             app,
             new ExportService(
                 projects,
-                new ArtifactApi(store, projects),
+                new ArtifactApi(store, projects, uploads),
                 new QaStore(store.DatabasePath),
+                uploads,
                 options.DataDirectory));
         var hostSettings = new HostSettingsService(
             options.DataDirectory,
@@ -607,7 +609,7 @@ public sealed class WebCommand
         ProviderSettingsEndpoints.Map(app, providers);
         ArtifactEndpoints.Map(
             app,
-            new ArtifactApi(store, projects),
+            new ArtifactApi(store, projects, uploads),
             new ArtifactReviewApi(store),
             new ArtifactRevisionApi(
                 store,

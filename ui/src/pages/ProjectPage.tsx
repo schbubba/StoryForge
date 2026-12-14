@@ -26,7 +26,15 @@ function Age(seconds: number) {
   return `${Math.floor(seconds / 86400)} d`;
 }
 
+// The server pages artifact versions only. An upload rides on the first page
+// and must not move the offset, or the next page skips a version.
 function VersionCount(families: ArtifactFamily[]) {
+  return families
+    .filter((family) => family.artifactType !== 'upload')
+    .reduce((sum, family) => sum + family.versions.length, 0);
+}
+
+function ShownCount(families: ArtifactFamily[]) {
   return families.reduce((sum, family) => sum + family.versions.length, 0);
 }
 
@@ -389,7 +397,7 @@ export function ProjectPage() {
       )}
       {artifacts.length > 0 && (
         <p className="muted small">
-          Showing {VersionCount(artifacts)} of {artifactTotal} artifact versions.
+          Showing {ShownCount(artifacts)} of {artifactTotal} artifact versions.
           {artifactHasMore && (
             <>
               {' '}
@@ -403,7 +411,7 @@ export function ProjectPage() {
       {artifacts.map((family) => (
         <section key={family.artifactId} className="artifact-family">
           <h3>
-            {family.artifactId}{' '}
+            {family.versions[0]?.fileName ?? family.artifactId}{' '}
             <span className="muted small">{family.artifactType}</span>
           </h3>
           <table className="table">
@@ -442,7 +450,11 @@ export function ProjectPage() {
                   </td>
                   <td className="muted">{version.byteLength}</td>
                   <td>
-                    <Link to={`/runs/${version.runId}`}>{version.runId}</Link>
+                    {version.runId ? (
+                      <Link to={`/runs/${version.runId}`}>{version.runId}</Link>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
                   </td>
                   <td className="muted">{when(version.createdAt)}</td>
                 </tr>
@@ -458,9 +470,14 @@ export function ProjectPage() {
             {detail.artifactId}@{detail.version}
           </h3>
           <p className="muted small">
+            {detail.fileName ? `${detail.fileName} · ` : ''}
             {detail.artifactType} · {detail.mediaType} · {detail.byteLength} bytes ·{' '}
-            created {when(detail.createdAt)} · run{' '}
-            <Link to={`/runs/${detail.runId}`}>{detail.runId}</Link>
+            created {when(detail.createdAt)}
+            {detail.runId && (
+              <>
+                {' '}· run <Link to={`/runs/${detail.runId}`}>{detail.runId}</Link>
+              </>
+            )}
           </p>
           <p className="muted small">
             Content hash {detail.contentHash ?? '—'}

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
 using StoryForge.Conductor.Workflows.Runs;
@@ -34,23 +35,27 @@ public sealed class ExportService
     private readonly ArtifactApi _artifacts;
     private readonly QaStore _qa;
     private readonly QaSummary _summary;
+    private readonly ProjectUploadStore _uploads;
     private readonly string _directory;
 
     public ExportService(
         IProjectStore projects,
         ArtifactApi artifacts,
         QaStore qa,
+        ProjectUploadStore uploads,
         string dataDirectory)
     {
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentNullException.ThrowIfNull(artifacts);
         ArgumentNullException.ThrowIfNull(qa);
+        ArgumentNullException.ThrowIfNull(uploads);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
 
         _projects = projects;
         _artifacts = artifacts;
         _qa = qa;
         _summary = new QaSummary(qa);
+        _uploads = uploads;
         _directory = Path.Combine(Path.GetFullPath(dataDirectory), "exports");
     }
 
@@ -101,7 +106,7 @@ public sealed class ExportService
             + createdAt.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)
             + "-"
             + RandomNumberGenerator.GetHexString(8, lowercase: true);
-        var text = Render(project.Name, approved);
+        var text = Render(projectId, project.Name, approved);
 
         Directory.CreateDirectory(_directory);
         HostPermissions.RestrictDirectory(_directory);
@@ -151,6 +156,7 @@ public sealed class ExportService
     }
 
     private string Render(
+        string projectId,
         string projectName,
         IReadOnlyList<(ProjectArtifactRecord Artifact, ArtifactDecisionRecord? Decision)> approved)
     {
@@ -173,6 +179,25 @@ public sealed class ExportService
             builder.AppendLine(content is null
                 ? "_The stored content is missing._"
                 : Text(content));
+        }
+
+        // An upload has no review decision, so it never blocks the export. It is
+        // named here so a file the user supplied is not lost from the result.
+        var uploads = _uploads.List(projectId);
+        if (uploads.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("## Uploaded files");
+            foreach (var upload in uploads)
+            {
+                builder.AppendLine();
+                builder.Append("### ").AppendLine(upload.FileName);
+                builder.AppendLine();
+                var content = _artifacts.Content(projectId, upload.ArtifactId, 1);
+                builder.AppendLine(content is null
+                    ? "_The stored file is missing._"
+                    : Text(content));
+            }
         }
 
         return builder.ToString();

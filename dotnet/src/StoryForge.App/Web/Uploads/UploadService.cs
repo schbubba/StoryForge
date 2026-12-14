@@ -47,14 +47,20 @@ public sealed class UploadService
 
     private readonly IProjectStore _projects;
     private readonly string _databasePath;
+    private readonly ProjectUploadStore _uploads;
 
-    public UploadService(IProjectStore projects, string databasePath)
+    public UploadService(
+        IProjectStore projects,
+        string databasePath,
+        ProjectUploadStore uploads)
     {
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentNullException.ThrowIfNull(uploads);
 
         _projects = projects;
         _databasePath = Path.GetFullPath(databasePath);
+        _uploads = uploads;
     }
 
     /// <summary>
@@ -127,11 +133,21 @@ public sealed class UploadService
             HostPermissions.RestrictFile(path);
         }
 
+        var mediaType = declared.Length > 0 ? declared : allowed[0];
+        _uploads.Add(new ProjectUploadRecord(
+            projectId,
+            artifactId,
+            displayName,
+            mediaType,
+            bytes.LongLength,
+            $"projects/{projectId}/uploads/{artifactId}{extension}",
+            DateTimeOffset.UtcNow));
+
         return new UploadResultDto(
             artifactId,
             displayName,
             bytes.LongLength,
-            declared.Length > 0 ? declared : allowed[0]);
+            mediaType);
     }
 
     /// <summary>
@@ -146,22 +162,22 @@ public sealed class UploadService
             return null;
         }
 
-        var directory = Path.Combine(
-            ProjectStorage.ProjectDirectory(_databasePath, projectId),
-            "uploads");
-        foreach (var (extension, types) in AllowedTypes)
+        var upload = _uploads.Get(projectId, artifactId);
+        if (upload is null)
         {
-            var path = Path.Combine(directory, artifactId + extension);
-            if (File.Exists(path))
-            {
-                return new UploadFile(
-                    File.ReadAllBytes(path),
-                    types[0],
-                    artifactId + extension);
-            }
+            return null;
         }
 
-        return null;
+        var path = ProjectUploadStore.ResolvePath(_databasePath, upload);
+        if (path is null || !File.Exists(path))
+        {
+            return null;
+        }
+
+        return new UploadFile(
+            File.ReadAllBytes(path),
+            upload.MediaType,
+            upload.FileName);
     }
 
     private static bool IsArtifactId(string value) =>

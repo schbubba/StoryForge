@@ -13,7 +13,8 @@ public sealed record ArtifactVersionSummaryDto(
     int Attempt,
     string MediaType,
     long ByteLength,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? FileName = null);
 
 /// <summary>One page of artifact families, with paging values.</summary>
 public sealed record ArtifactListDto(
@@ -51,7 +52,8 @@ public sealed record ArtifactVersionDetailDto(
     IReadOnlyList<ArtifactLinkDto> Parents,
     IReadOnlyList<ArtifactLinkDto> Children,
     string ContentLink,
-    string? DiffLink);
+    string? DiffLink,
+    string? FileName = null);
 
 /// <summary>One changed JSON path between two artifact versions.</summary>
 public sealed record ArtifactChangeDto(string Path, string? Before, string? After);
