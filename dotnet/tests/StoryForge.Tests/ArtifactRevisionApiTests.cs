@@ -664,18 +664,51 @@ public sealed class ArtifactRevisionApiTests
         await AssertRevisionRefusedForNoUsableText(host, host.Outline);
     }
 
-    private static async Task AssertRevisionRefusedForNoUsableText(
-        RevisionHost host,
-        string artifactId)
+    [Fact]
+    public async Task Host_refuses_a_json_artifact_reply_that_is_not_json()
     {
+        await using var host = await RevisionHost.StartAsync();
+        // Non-empty text, so only the JSON check can refuse it.
+        host.Runtime.Mode = RevisionRuntimeMode.TextReply;
+        host.Runtime.ReplyText = "Here is a new title.";
+
+        await AssertRevisionRefused(
+            host,
+            host.Outline,
+            "did not return valid JSON",
+            "no usable text");
+    }
+
+    private static Task AssertRevisionRefusedForNoUsableText(
+        RevisionHost host,
+        string artifactId) =>
+        AssertRevisionRefused(
+            host,
+            artifactId,
+            "no usable text",
+            "did not return valid JSON");
+
+    private static async Task AssertRevisionRefused(
+        RevisionHost host,
+        string artifactId,
+        string expectedMessage,
+        string unexpectedMessage)
+    {
+        var artifactsDirectory = ProjectStorage.ArtifactsDirectory(
+            host.Store.DatabasePath,
+            host.Project.ProjectId);
+        var filesBefore = Directory.GetFiles(artifactsDirectory).Length;
+
         using var response = await host.Client.PostAsJsonAsync(
             $"/api/artifacts/{artifactId}/versions/1/revisions?projectId={host.Project.ProjectId}",
             new { instruction = "Use B.", actor = "tester" });
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Contains("no usable text", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("valid JSON", body, StringComparison.Ordinal);
+        Assert.Contains(expectedMessage, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(unexpectedMessage, body, StringComparison.Ordinal);
 
+        // A refused reply must store no row and no content file.
+        Assert.Equal(filesBefore, Directory.GetFiles(artifactsDirectory).Length);
         Assert.Null(host.Store.GetProjectArtifact(host.Project.ProjectId, artifactId, 2));
         using var list = await host.Client.GetAsync(
             $"/api/projects/{host.Project.ProjectId}/revisions");
