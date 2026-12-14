@@ -22,7 +22,7 @@ public sealed record WorkflowRunSeed(
 /// The durable run store. It is the only writer of runs, steps, events and
 /// approvals, so a paused run survives a restart.
 /// </summary>
-public sealed class WorkflowRunStore
+public class WorkflowRunStore
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -96,6 +96,12 @@ public sealed class WorkflowRunStore
                 payload_json TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 PRIMARY KEY (run_id, sequence)
+            );
+            CREATE TABLE IF NOT EXISTS run_leases (
+                run_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                acquired_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS approvals (
                 run_id TEXT NOT NULL,
@@ -621,6 +627,73 @@ public sealed class WorkflowRunStore
         InsertEvent(connection, transaction, runId, "run.cancelled", new { });
         transaction.Commit();
         return true;
+    }
+
+    /// <summary>
+    /// Takes the run lease for one owner when it is free, expired, or already
+    /// held by that owner. One statement keeps two hosts from both winning.
+    /// </summary>
+    public bool TryAcquireLease(
+        string runId,
+        string ownerId,
+        DateTimeOffset expiresAt,
+        DateTimeOffset? utcNow = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        var now = Timestamp(utcNow ?? DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO run_leases (run_id, owner_id, acquired_at, expires_at)
+            VALUES ($id, $owner, $now, $expires)
+            ON CONFLICT(run_id) DO UPDATE SET
+                owner_id = excluded.owner_id,
+                acquired_at = excluded.acquired_at,
+                expires_at = excluded.expires_at
+            WHERE run_leases.expires_at <= $now OR run_leases.owner_id = $owner;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$owner", ownerId);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$expires", Timestamp(expiresAt));
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    /// <summary>Extends a live lease only while the same owner still holds it.</summary>
+    public virtual bool RenewLease(
+        string runId,
+        string ownerId,
+        DateTimeOffset expiresAt,
+        DateTimeOffset? utcNow = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        var now = Timestamp(utcNow ?? DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE run_leases SET expires_at = $expires
+            WHERE run_id = $id AND owner_id = $owner AND expires_at > $now;
+            """;
+        command.Parameters.AddWithValue("$expires", Timestamp(expiresAt));
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$owner", ownerId);
+        command.Parameters.AddWithValue("$now", now);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    /// <summary>Releases the lease only for the owner that holds it.</summary>
+    public bool ReleaseLease(string runId, string ownerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM run_leases WHERE run_id = $id AND owner_id = $owner;";
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$owner", ownerId);
+        return command.ExecuteNonQuery() == 1;
     }
 
     /// <summary>True when the run recorded that its execution started.</summary>

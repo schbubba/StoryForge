@@ -92,6 +92,12 @@ status and error, and exits 4 when one failed. The report also has `total`,
 An interrupted batch cancels the runs that have not started, so the
 report shows their final cancelled status and no run is left `queued`.
 
+The web host resumes queued or interrupted runs when it starts and then once
+a minute. Each run holds a lease in `runs.db` while it executes, so a second
+host cannot run the same run. The owner renews the 5-minute lease once a minute
+and before each step. A host that loses the lease stops before the next step.
+A lease left by a crashed host expires, and the next sweep resumes the run.
+
 `workflow artifacts` lists the results of a finished or paused run. Every
 successful step result is stored as a JSON artifact under
 `<data>/projects/<projectId>/artifacts/`, named by its SHA-256. The host writes
