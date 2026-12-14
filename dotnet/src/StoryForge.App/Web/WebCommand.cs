@@ -532,6 +532,14 @@ public sealed class WebCommand
             options.InferenceTimeout);
         var runs = new WorkflowRunService(store, loader, runtime);
         app.Lifetime.ApplicationStopped.Register(runtime.Dispose);
+        // A revision owns its deadline. Its client must not time out first, or a
+        // slow runtime would be reported as a runtime failure instead of a
+        // timeout.
+        var revisionRuntime = new WorkflowStepRuntimeClient(
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            Timeout.InfiniteTimeSpan);
+        app.Lifetime.ApplicationStopped.Register(revisionRuntime.Dispose);
 
         WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
         ProjectEndpoints.Map(
@@ -554,7 +562,7 @@ public sealed class WebCommand
                 store,
                 projects,
                 new ArtifactApi(store, projects),
-                new RuntimeArtifactReviser(runtime),
+                new RuntimeArtifactReviser(revisionRuntime),
                 options.InferenceTimeout));
         QaEndpoints.Map(
             app,
