@@ -1909,6 +1909,16 @@
           "404": {
             "description": "The artifact, version or content was not found."
           },
+          "500": {
+            "description": "The stored content file exists but could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
           "416": {
             "description": "The range is past the end of the content.",
             "headers": {
@@ -1977,7 +1987,17 @@
             }
           },
           "404": {
-            "description": "The artifact or version was not found."
+            "description": "The artifact, version or stored content was not found."
+          },
+          "500": {
+            "description": "A stored content file exists but could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
           }
         }
       }

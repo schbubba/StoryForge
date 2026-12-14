@@ -2960,6 +2960,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The stored content file exists but could not be read. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
         };
     };
     getArtifactDiff: {
@@ -2985,7 +2994,7 @@ export interface operations {
                     "application/json": components["schemas"]["ArtifactDiff"];
                 };
             };
-            /** @description The artifact or version was not found. */
+            /** @description The artifact, version or stored content was not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2994,6 +3003,15 @@ export interface operations {
             };
             /** @description The version has no parent to compare with. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description A stored content file exists but could not be read. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

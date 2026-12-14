@@ -53,14 +53,21 @@ internal static class ArtifactEndpoints
                     return problem;
                 }
 
-                var content = artifacts.Content(projectId!, artifactId, version);
-                return content is null
-                    ? NotFound($"Artifact '{artifactId}@{version}' was not found.")
-                    : Results.File(
-                        content.Bytes,
-                        content.MediaType,
-                        content.FileName,
-                        enableRangeProcessing: true);
+                try
+                {
+                    var content = artifacts.Content(projectId!, artifactId, version);
+                    return content is null
+                        ? NotFound($"Artifact '{artifactId}@{version}' was not found.")
+                        : Results.File(
+                            content.Bytes,
+                            content.MediaType,
+                            content.FileName,
+                            enableRangeProcessing: true);
+                }
+                catch (ArtifactContentUnreadableException exception)
+                {
+                    return ContentUnreadable(exception);
+                }
             });
 
         app.MapGet(
@@ -78,6 +85,10 @@ internal static class ArtifactEndpoints
                     return diff is null
                         ? NotFound($"Artifact '{artifactId}@{version}' was not found.")
                         : Results.Ok(diff);
+                }
+                catch (ArtifactContentUnreadableException exception)
+                {
+                    return ContentUnreadable(exception);
                 }
                 catch (InvalidOperationException exception)
                 {
@@ -289,6 +300,11 @@ internal static class ArtifactEndpoints
                 new WorkflowErrorResponseDto(exception.Message, []),
                 statusCode: StatusCodes.Status502BadGateway),
         };
+
+    private static IResult ContentUnreadable(ArtifactContentUnreadableException exception) =>
+        Results.Json(
+            new WorkflowErrorResponseDto(exception.Message, []),
+            statusCode: StatusCodes.Status500InternalServerError);
 
     private static IResult? MissingProject(string? projectId) =>
         string.IsNullOrWhiteSpace(projectId)

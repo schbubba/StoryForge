@@ -251,11 +251,10 @@ public sealed class ArtifactRevisionApi
         {
             content = _artifacts.Content(artifact.ProjectId, artifact.ArtifactId, version);
         }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException)
+        catch (ArtifactContentUnreadableException exception)
         {
             throw new ArtifactRevisionSourceUnreadableException(
-                $"The stored content of artifact '{artifactId}@{version}' could not be read.",
+                exception.Message,
                 exception);
         }
 
