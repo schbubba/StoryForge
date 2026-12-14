@@ -55,9 +55,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-mkdir -p "$root" "$root/versions" "$root/data" "$root/logs"
+mkdir -p "$root" "$root/versions" "$root/data" "$root/data/logs"
 # An earlier install may have used a wider umask; tighten the existing folders.
-chmod 700 "$root" "$root/data" "$root/logs"
+chmod 700 "$root" "$root/data" "$root/data/logs"
 history="$root/history"
 current="$root/current"
 
@@ -71,9 +71,9 @@ start_host() {
     --workflows "$target/workflows" \
     --host 127.0.0.1 \
     --port 5180 \
-    >"$root/logs/host.log" 2>&1 &
+    >"$root/data/logs/host.log" 2>&1 &
   echo $! >"$root/host.pid"
-  echo "host: http://127.0.0.1:5180 (log: $root/logs/host.log)"
+  echo "host: http://127.0.0.1:5180 (log: $root/data/logs/host.log)"
   if command -v xdg-open >/dev/null 2>&1; then
     xdg-open http://127.0.0.1:5180 >/dev/null 2>&1 || true
   elif command -v open >/dev/null 2>&1; then

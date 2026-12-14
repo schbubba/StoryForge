@@ -319,6 +319,626 @@
         }
       }
     },
+    "/api/settings/providers/{providerId}/models": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "listProviderModels",
+        "summary": "List one provider's models",
+        "description": "Returns the models the runtime knows for one enabled provider.",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The provider's models.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderModelList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The provider is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The provider is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/providers/{providerId}/models/{modelId}/load": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "loadProviderModel",
+        "summary": "Load one model",
+        "description": "Loads one model through its provider and returns its new state. A disabled provider or a model that is already loading or loaded answers 409.",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "modelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model after the load.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The provider id or model id is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The provider or the model is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The provider is disabled, or the model is already loading or loaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider rejected the load or the inference service could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/providers/{providerId}/models/{modelId}/unload": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "unloadProviderModel",
+        "summary": "Unload one model",
+        "description": "Unloads one model through its provider and returns its new state.",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "modelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model after the unload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderModel"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The provider or the model is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The provider is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider rejected the unload or the inference service could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/models": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "listRuntimeModels",
+        "summary": "List every runtime model",
+        "description": "Returns every model the runtime knows, with its provider and state.",
+        "responses": {
+          "200": {
+            "description": "Every known model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeModelList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the runtime's admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/backups": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "listHostBackups",
+        "summary": "List host backups",
+        "description": "Returns every backup on this host, newest first. No absolute path is returned.",
+        "responses": {
+          "200": {
+            "description": "Every backup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostBackupList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "createHostBackup",
+        "summary": "Create one host backup",
+        "description": "Writes one consistent archive of the app database, the run database, the projects and the host settings.",
+        "responses": {
+          "201": {
+            "description": "The new backup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostBackup"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/diagnostics": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "createDiagnosticsBundle",
+        "summary": "Create a diagnostics bundle",
+        "description": "Writes one JSON bundle with versions, mode, runtime status and recent logs. Secrets and absolute home paths are removed.",
+        "responses": {
+          "200": {
+            "description": "The new bundle and its download link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsBundle"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/diagnostics/{bundleId}": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "downloadDiagnosticsBundle",
+        "summary": "Download a diagnostics bundle",
+        "description": "Returns the bundle file. An unknown or expired bundle answers 404.",
+        "parameters": [
+          {
+            "name": "bundleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bundle file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The bundle is unknown or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/tls": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "getTlsStatus",
+        "summary": "Read certificate status",
+        "description": "Returns the certificate state. It never carries key material or an absolute path.",
+        "responses": {
+          "200": {
+            "description": "The certificate state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TlsStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/tls/ca": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "downloadLocalCa",
+        "summary": "Download the local CA certificate",
+        "description": "Returns the local CA certificate in PEM form. It answers 404 when the host has no local CA.",
+        "responses": {
+          "200": {
+            "description": "The CA certificate.",
+            "content": {
+              "application/x-pem-file": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The host has no local CA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/tls/generate": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "generateHostCertificate",
+        "summary": "Create a local CA and leaf certificate",
+        "description": "Creates a local CA and a leaf for the bind address. An existing certificate is not replaced.",
+        "responses": {
+          "200": {
+            "description": "The new certificate state. In Network mode a restart is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TlsStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A host certificate already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/tls/import": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "importHostCertificate",
+        "summary": "Import a certificate and key",
+        "description": "Stores a matching certificate and private key in PEM form. A mismatched pair answers 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TlsImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new certificate state. In Network mode a restart is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TlsStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The pair is missing, invalid or mismatched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workflows": {
       "get": {
         "tags": [
@@ -4823,6 +5443,109 @@
           "statusCode": { "type": "integer" },
           "latencyMs": { "type": "number" },
           "verifiedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ProviderModel": {
+        "type": "object",
+        "required": ["providerId", "modelId", "state", "capabilities"],
+        "properties": {
+          "providerId": { "type": "string" },
+          "modelId": { "type": "string" },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "not_loaded",
+              "loading",
+              "loaded",
+              "unloading",
+              "unmanaged",
+              "error"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "ProviderModelList": {
+        "type": "object",
+        "required": ["providerId", "models"],
+        "properties": {
+          "providerId": { "type": "string" },
+          "models": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProviderModel" }
+          }
+        }
+      },
+      "RuntimeModelList": {
+        "type": "object",
+        "required": ["models"],
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProviderModel" }
+          }
+        }
+      },
+      "HostBackup": {
+        "type": "object",
+        "required": ["backupId", "createdAt", "sizeBytes"],
+        "properties": {
+          "backupId": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "sizeBytes": { "type": "integer", "format": "int64" }
+        }
+      },
+      "HostBackupList": {
+        "type": "object",
+        "required": ["backups"],
+        "properties": {
+          "backups": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/HostBackup" }
+          }
+        }
+      },
+      "DiagnosticsBundle": {
+        "type": "object",
+        "required": ["bundleId", "createdAt", "sizeBytes", "downloadUrl"],
+        "properties": {
+          "bundleId": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "sizeBytes": { "type": "integer", "format": "int64" },
+          "downloadUrl": { "type": "string" }
+        }
+      },
+      "TlsStatus": {
+        "type": "object",
+        "required": [
+          "mode",
+          "hasCertificate",
+          "daysRemaining",
+          "restartRequired"
+        ],
+        "properties": {
+          "mode": { "type": "string", "enum": ["local", "network"] },
+          "hasCertificate": { "type": "boolean" },
+          "subject": { "type": "string", "nullable": true },
+          "issuer": { "type": "string", "nullable": true },
+          "notBefore": { "type": "string", "format": "date-time", "nullable": true },
+          "notAfter": { "type": "string", "format": "date-time", "nullable": true },
+          "fingerprint": { "type": "string", "nullable": true },
+          "daysRemaining": { "type": "integer" },
+          "restartRequired": { "type": "boolean" }
+        }
+      },
+      "TlsImportRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["certificatePem", "privateKeyPem"],
+        "properties": {
+          "certificatePem": { "type": "string" },
+          "privateKeyPem": { "type": "string" }
         }
       },
       "ArtifactDiff": {

@@ -563,6 +563,22 @@ public sealed class WebCommand
             maxJsonBodyBytes,
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings);
+        HostBackupEndpoints.Map(app, new HostBackupService(options.DataDirectory));
+        var diagnostics = new DiagnosticsBundleService(
+            options.DataDirectory,
+            security.Mode,
+            host,
+            port,
+            options.InferenceBaseAddress,
+            options.BearerToken);
+        DiagnosticsEndpoints.Map(app, diagnostics);
+        TlsSettingsEndpoints.Map(
+            app,
+            new TlsSettingsService(
+                options.DataDirectory,
+                security.Mode,
+                host,
+                security.Certificate));
         var providers = new ProviderSettingsService(new ProviderSettingsTransport(
             options.InferenceBaseAddress,
             options.BearerToken,
@@ -607,6 +623,7 @@ public sealed class WebCommand
         }
 
         hostSettings.SetBoundPort(port);
+        diagnostics.SetBoundPort(port);
 
         var advertised = host;
         if (security.Mode == SecurityMode.Network

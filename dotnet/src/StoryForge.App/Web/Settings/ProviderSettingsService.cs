@@ -136,6 +136,86 @@ internal sealed class ProviderSettingsService : IDisposable
         }
     }
 
+    /// <summary>The models one enabled provider exposes.</summary>
+    public async Task<ProviderModelList> ListModelsAsync(
+        string providerId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        var config = await _transport.ReadConfigAsync(cancellationToken).ConfigureAwait(false);
+        EnsureEnabled(providerId, config);
+
+        var response = await _transport
+            .ReadProviderModelsAsync(providerId, cancellationToken)
+            .ConfigureAwait(false);
+        return new ProviderModelList(providerId, ToModels(response, providerId));
+    }
+
+    /// <summary>Every model the runtime knows.</summary>
+    public async Task<RuntimeModelList> ListRuntimeModelsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var response = await _transport
+            .ReadModelsAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return new RuntimeModelList(ToModels(response, null));
+    }
+
+    /// <summary>Loads one model and returns its new state.</summary>
+    public async Task<ProviderModel> LoadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+
+        var config = await _transport.ReadConfigAsync(cancellationToken).ConfigureAwait(false);
+        EnsureEnabled(providerId, config);
+        var current = await FindModelAsync(providerId, modelId, cancellationToken)
+            .ConfigureAwait(false);
+        if (current.State is ModelState.Loading or ModelState.Loaded)
+        {
+            throw new ProviderSettingsException(
+                409,
+                $"Model '{modelId}' is already {StateText(current.State)}.");
+        }
+
+        var loaded = await _transport
+            .LoadModelAsync(providerId, modelId, cancellationToken)
+            .ConfigureAwait(false);
+        return ToDto(loaded, providerId, modelId);
+    }
+
+    /// <summary>Unloads one model and reports its new state.</summary>
+    public async Task<ProviderModel> UnloadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+
+        var config = await _transport.ReadConfigAsync(cancellationToken).ConfigureAwait(false);
+        EnsureEnabled(providerId, config);
+        var current = await FindModelAsync(providerId, modelId, cancellationToken)
+            .ConfigureAwait(false);
+
+        await _transport
+            .UnloadModelAsync(providerId, modelId, cancellationToken)
+            .ConfigureAwait(false);
+
+        // The runtime answers 204, so read the model back for its new state.
+        var models = await ListModelsAsync(providerId, cancellationToken)
+            .ConfigureAwait(false);
+        return models.Models.FirstOrDefault(model => model.ModelId == modelId)
+            ?? new ProviderModel(
+                providerId,
+                modelId,
+                StateText(ModelState.Not_loaded),
+                Capabilities(current));
+    }
+
     public void Dispose() => _transport.Dispose();
 
     private async Task<Dictionary<string, int>> ReadModelCountsAsync(
@@ -201,6 +281,71 @@ internal sealed class ProviderSettingsService : IDisposable
         Entries(config).FirstOrDefault(entry => entry.ProviderId == providerId)
         ?? throw new ProviderSettingsException(
             404, $"Unknown provider '{providerId}'.");
+
+    private static ProviderEntry EnsureEnabled(string providerId, RuntimeConfigResponse config)
+    {
+        var entry = EnsureKnown(providerId, config);
+        if (!entry.Enabled)
+        {
+            throw new ProviderSettingsException(
+                409,
+                $"Provider '{providerId}' is disabled. Enable it before managing its models.");
+        }
+
+        return entry;
+    }
+
+    private async Task<ModelInfo> FindModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken)
+    {
+        var response = await _transport
+            .ReadProviderModelsAsync(providerId, cancellationToken)
+            .ConfigureAwait(false);
+        return Models(response).FirstOrDefault(model => model.ModelId == modelId)
+            ?? throw new ProviderSettingsException(
+                404, $"Unknown model '{modelId}' for provider '{providerId}'.");
+    }
+
+    private static IReadOnlyList<ModelInfo> Models(ModelListResponse response) =>
+        (response.Models ?? [])
+            .Where(model => !string.IsNullOrWhiteSpace(model.ModelId))
+            .ToArray();
+
+    private static IReadOnlyList<ProviderModel> ToModels(
+        ModelListResponse response,
+        string? providerId) =>
+        Models(response)
+            .Select(model => ToDto(model, providerId, model.ModelId!))
+            .ToArray();
+
+    private static ProviderModel ToDto(
+        ModelInfo model,
+        string? providerId,
+        string modelId) =>
+        new(
+            string.IsNullOrWhiteSpace(model.ProviderId)
+                ? providerId ?? string.Empty
+                : model.ProviderId,
+            string.IsNullOrWhiteSpace(model.ModelId) ? modelId : model.ModelId,
+            StateText(model.State),
+            Capabilities(model));
+
+    private static IReadOnlyList<string> Capabilities(ModelInfo model) =>
+        model.Capabilities?.Values?.ToArray() ?? [];
+
+    /// <summary>The runtime's wire spelling of a model state.</summary>
+    private static string StateText(ModelState? state) => state switch
+    {
+        ModelState.Not_loaded => "not_loaded",
+        ModelState.Loading => "loading",
+        ModelState.Loaded => "loaded",
+        ModelState.Unloading => "unloading",
+        ModelState.Unmanaged => "unmanaged",
+        ModelState.Error => "error",
+        _ => "unknown",
+    };
 
     private static void ValidateBaseUrl(string? baseUrl)
     {
