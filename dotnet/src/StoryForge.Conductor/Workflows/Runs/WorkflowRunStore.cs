@@ -22,7 +22,7 @@ public sealed record WorkflowRunSeed(
 /// The durable run store. It is the only writer of runs, steps, events and
 /// approvals, so a paused run survives a restart.
 /// </summary>
-public class WorkflowRunStore
+public partial class WorkflowRunStore
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -181,6 +181,8 @@ public class WorkflowRunStore
                 """;
             review.ExecuteNonQuery();
         }
+
+        CreateRevisionTables(connection);
 
         AddOutPathColumn(connection);
         AddApprovalRoundColumn(connection);
@@ -1748,6 +1750,11 @@ public class WorkflowRunStore
                     winner,
                     !string.Equals(winner.Decision, decision, StringComparison.Ordinal));
             }
+        }
+
+        if (string.Equals(decision, "approved", StringComparison.Ordinal))
+        {
+            ActivateApprovedVersion(connection, transaction, projectId, artifactId, version);
         }
 
         transaction.Commit();

@@ -11,11 +11,13 @@ internal static class ArtifactEndpoints
     public static void Map(
         WebApplication app,
         ArtifactApi artifacts,
-        ArtifactReviewApi reviews)
+        ArtifactReviewApi reviews,
+        ArtifactRevisionApi revisions)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(artifacts);
         ArgumentNullException.ThrowIfNull(reviews);
+        ArgumentNullException.ThrowIfNull(revisions);
 
         app.MapGet(
             "/api/projects/{projectId}/artifacts",
@@ -166,7 +168,123 @@ internal static class ArtifactEndpoints
                 }
             })
             .WithMetadata(new RequiredScope("run"));
+
+        app.MapGet(
+            "/api/projects/{projectId}/revisions",
+            (string projectId) =>
+            {
+                return revisions.List(projectId) is { } list
+                    ? Results.Ok(list)
+                    : NotFound($"Project '{projectId}' was not found.");
+            });
+
+        app.MapPost(
+            "/api/artifacts/{artifactId}/versions/{version:int}/revisions",
+            async (
+                string artifactId,
+                int version,
+                string? projectId,
+                ArtifactRevisionRequestDto request,
+                CancellationToken cancellationToken) =>
+            {
+                try
+                {
+                    return await revisions.RequestAsync(
+                            artifactId,
+                            version,
+                            projectId,
+                            request,
+                            cancellationToken)
+                        .ConfigureAwait(false) is { } revision
+                        ? Results.Ok(revision)
+                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                }
+                catch (Exception exception) when (IsRevisionError(exception))
+                {
+                    return RevisionError(exception);
+                }
+            })
+            .WithMetadata(new RequiredScope("run"));
+
+        app.MapPost(
+            "/api/revisions/{revisionId}/accept",
+            (string revisionId, ArtifactRevisionDecisionRequestDto request) =>
+            {
+                try
+                {
+                    var revision = revisions.Accept(revisionId, request);
+                    return revision is null
+                        ? NotFound($"Revision '{revisionId}' was not found.")
+                        : Results.Ok(revision);
+                }
+                catch (Exception exception) when (IsRevisionError(exception))
+                {
+                    return RevisionError(exception);
+                }
+            })
+            .WithMetadata(new RequiredScope("approve"));
+
+        app.MapPost(
+            "/api/revisions/{revisionId}/reject",
+            (string revisionId, ArtifactRevisionDecisionRequestDto request) =>
+            {
+                try
+                {
+                    var revision = revisions.Reject(revisionId, request);
+                    return revision is null
+                        ? NotFound($"Revision '{revisionId}' was not found.")
+                        : Results.Ok(revision);
+                }
+                catch (Exception exception) when (IsRevisionError(exception))
+                {
+                    return RevisionError(exception);
+                }
+            })
+            .WithMetadata(new RequiredScope("approve"));
+
+        app.MapPost(
+            "/api/revisions/{revisionId}/rollback",
+            (string revisionId, ArtifactRevisionDecisionRequestDto request) =>
+            {
+                try
+                {
+                    var revision = revisions.Rollback(revisionId, request);
+                    return revision is null
+                        ? NotFound($"Revision '{revisionId}' was not found.")
+                        : Results.Ok(revision);
+                }
+                catch (Exception exception) when (IsRevisionError(exception))
+                {
+                    return RevisionError(exception);
+                }
+            })
+            .WithMetadata(new RequiredScope("approve"));
     }
+
+    private static bool IsRevisionError(Exception exception) =>
+        exception is ArgumentException
+            or KeyNotFoundException
+            or ArtifactReviewConflictException
+            or ArtifactRevisionTimeoutException
+            or ArtifactRevisionFailedException;
+
+    private static IResult RevisionError(Exception exception) =>
+        exception switch
+        {
+            ArgumentException => Results.BadRequest(new WorkflowErrorResponseDto(
+                exception.Message,
+                [])),
+            KeyNotFoundException => NotFound(exception.Message),
+            ArtifactReviewConflictException => Results.Conflict(new WorkflowErrorResponseDto(
+                exception.Message,
+                [])),
+            ArtifactRevisionTimeoutException => Results.Json(
+                new WorkflowErrorResponseDto(exception.Message, []),
+                statusCode: StatusCodes.Status504GatewayTimeout),
+            _ => Results.Json(
+                new WorkflowErrorResponseDto(exception.Message, []),
+                statusCode: StatusCodes.Status502BadGateway),
+        };
 
     private static IResult? MissingProject(string? projectId) =>
         string.IsNullOrWhiteSpace(projectId)

@@ -127,6 +127,33 @@ public sealed record ArtifactDecisionRecord(
     string Actor,
     DateTimeOffset DecidedAt);
 
+/// <summary>One revision request and the version it produced.</summary>
+public sealed record ArtifactRevisionRecord(
+    string RevisionId,
+    string ProjectId,
+    string ArtifactId,
+    int SourceVersion,
+    int ResultVersion,
+    string Instruction,
+    string Actor,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? DecidedAt,
+    string? DecidedBy,
+    int? PreviousVersion);
+
+/// <summary>The states one revision request can hold.</summary>
+public static class ArtifactRevisionStatuses
+{
+    public const string Requested = "requested";
+
+    public const string Accepted = "accepted";
+
+    public const string Rejected = "rejected";
+
+    public const string RolledBack = "rolled_back";
+}
+
 /// <summary>One human rating for an artifact version.</summary>
 public sealed record ArtifactRatingRecord(
     long RatingId,

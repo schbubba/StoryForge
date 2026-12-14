@@ -549,7 +549,13 @@ public sealed class WebCommand
         ArtifactEndpoints.Map(
             app,
             new ArtifactApi(store, projects),
-            new ArtifactReviewApi(store));
+            new ArtifactReviewApi(store),
+            new ArtifactRevisionApi(
+                store,
+                projects,
+                new ArtifactApi(store, projects),
+                new RuntimeArtifactReviser(runtime),
+                options.InferenceTimeout));
         QaEndpoints.Map(
             app,
             new QaApi(

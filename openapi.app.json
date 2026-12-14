@@ -2053,6 +2053,305 @@
         }
       }
     },
+    "/api/projects/{projectId}/revisions": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "listArtifactRevisions",
+        "summary": "List revision requests for one project",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revision requests, newest first.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRevisionList" }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artifacts/{artifactId}/versions/{version}/revisions": {
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "requestArtifactRevision",
+        "summary": "Request a complete replacement for one artifact version",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArtifactRevisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored revision and its replacement version.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRevision" }
+              }
+            }
+          },
+          "400": {
+            "description": "The instruction or actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or version was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "projectId is needed to choose one project.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "The runtime failed the revision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "504": {
+            "description": "The runtime did not answer before the timeout.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/revisions/{revisionId}/accept": {
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "acceptArtifactRevision",
+        "summary": "Accept a revision and make its result active",
+        "parameters": [
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArtifactRevisionDecisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The accepted revision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRevision" }
+              }
+            }
+          },
+          "400": {
+            "description": "The actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The revision was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "The revision is not waiting for a decision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/revisions/{revisionId}/reject": {
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "rejectArtifactRevision",
+        "summary": "Reject a revision and keep the active version",
+        "parameters": [
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArtifactRevisionDecisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rejected revision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRevision" }
+              }
+            }
+          },
+          "400": {
+            "description": "The actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The revision was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "The revision is not waiting for a decision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/revisions/{revisionId}/rollback": {
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "operationId": "rollbackArtifactRevision",
+        "summary": "Roll back an accepted revision to the earlier active version",
+        "parameters": [
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArtifactRevisionDecisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rolled back revision.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArtifactRevision" }
+              }
+            }
+          },
+          "400": {
+            "description": "The actor is invalid.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "The revision was not found.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "The revision has no earlier active version, or is not accepted.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artifacts/{artifactId}/versions/{version}/ratings": {
       "get": {
         "tags": [
@@ -3738,7 +4037,10 @@
           "status": { "type": "string" },
           "episodeId": { "type": "string", "nullable": true },
           "contentHash": { "type": "string", "nullable": true },
-          "runId": { "type": "string" },
+          "runId": {
+            "type": "string",
+            "description": "The run that produced this version. For a version produced by a revision, this is the revision id and no run exists under it."
+          },
           "stepId": { "type": "string" },
           "attempt": { "type": "integer", "minimum": 1 },
           "mediaType": { "type": "string" },
@@ -3824,6 +4126,70 @@
           "comment": { "type": "string", "nullable": true },
           "actor": { "type": "string" },
           "decidedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArtifactRevisionRequest": {
+        "type": "object",
+        "required": [
+          "instruction",
+          "actor"
+        ],
+        "properties": {
+          "instruction": { "type": "string", "maxLength": 2000 },
+          "actor": { "type": "string" },
+          "model": { "type": "string", "nullable": true }
+        }
+      },
+      "ArtifactRevisionDecisionRequest": {
+        "type": "object",
+        "required": [
+          "actor"
+        ],
+        "properties": {
+          "actor": { "type": "string" },
+          "note": { "type": "string", "nullable": true, "maxLength": 1000 }
+        }
+      },
+      "ArtifactRevision": {
+        "type": "object",
+        "required": [
+          "revisionId",
+          "projectId",
+          "artifactId",
+          "sourceVersion",
+          "resultVersion",
+          "instruction",
+          "actor",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "revisionId": { "type": "string" },
+          "projectId": { "type": "string" },
+          "artifactId": { "type": "string" },
+          "sourceVersion": { "type": "integer", "minimum": 1 },
+          "resultVersion": { "type": "integer", "minimum": 2 },
+          "instruction": { "type": "string" },
+          "actor": { "type": "string" },
+          "status": { "type": "string", "enum": ["requested", "accepted", "rejected", "rolled_back"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "decidedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "decidedBy": { "type": "string", "nullable": true },
+          "activeVersion": { "type": "integer", "minimum": 1, "nullable": true }
+        }
+      },
+      "ArtifactRevisionList": {
+        "type": "object",
+        "required": [
+          "revisions",
+          "count"
+        ],
+        "properties": {
+          "revisions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ArtifactRevision" }
+          },
+          "count": { "type": "integer" }
         }
       },
       "ArtifactRatingRequest": {
@@ -4078,7 +4444,10 @@
           "status": { "type": "string" },
           "episodeId": { "type": "string", "nullable": true },
           "contentHash": { "type": "string", "nullable": true },
-          "runId": { "type": "string" },
+          "runId": {
+            "type": "string",
+            "description": "The run that produced this version. For a version produced by a revision, this is the revision id and no run exists under it."
+          },
           "stepId": { "type": "string" },
           "attempt": { "type": "integer", "minimum": 1 },
           "mediaType": { "type": "string" },
