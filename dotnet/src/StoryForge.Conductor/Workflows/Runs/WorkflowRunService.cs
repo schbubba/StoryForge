@@ -7,6 +7,11 @@ using StoryForge.Core.Workflows;
 
 namespace StoryForge.Conductor.Workflows.Runs;
 
+/// <summary>One package and inputs to start in a batch.</summary>
+public sealed record WorkflowBatchStart(
+    WorkflowPackage Package,
+    IReadOnlyDictionary<string, JsonNode?> Inputs);
+
 /// <summary>
 /// Runs packages step by step and records every transition. One run executes
 /// at a time; a run that waits for approval releases the gate.
@@ -46,43 +51,89 @@ public sealed class WorkflowRunService
         IReadOnlyDictionary<string, JsonNode?> inputs,
         string? provider = null,
         string? model = null,
-        string? projectId = null)
-    {
-        ArgumentNullException.ThrowIfNull(package);
-        ArgumentNullException.ThrowIfNull(inputs);
-        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
-
-        string packageHash;
-        try
-        {
-            packageHash = PackageContentHash.Compute(package.RootDirectory);
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException)
-        {
-            throw new IOException(
-                $"Package '{package.Id}@{package.Version}' content could not be hashed: "
-                + exception.Message,
-                exception);
-        }
-
-        var snapshot = ProjectStorage.EnsurePackageSnapshot(
-            _store.DatabasePath,
-            projectId,
-            package.RootDirectory,
-            packageHash);
-        var runId = $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
-        _store.CreateRun(
-            runId,
-            package,
-            JsonSerializer.Serialize(inputs, Json),
+        string? projectId = null) =>
+        StartBatch(
+            [new WorkflowBatchStart(package, inputs)],
             provider,
             model,
-            projectId,
-            packageHash,
-            snapshot);
-        return runId;
+            projectId)[0];
+
+    /// <summary>Creates every queued run in one transaction, or none.</summary>
+    public IReadOnlyList<string> StartBatch(
+        IReadOnlyList<WorkflowBatchStart> runs,
+        string? provider = null,
+        string? model = null,
+        string? projectId = null,
+        string? outRoot = null)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        if (runs.Count == 0)
+        {
+            return [];
+        }
+
+        var seeds = new List<WorkflowRunSeed>(runs.Count);
+        var runIds = new List<string>(runs.Count);
+        foreach (var run in runs)
+        {
+            ArgumentNullException.ThrowIfNull(run);
+            ArgumentNullException.ThrowIfNull(run.Package);
+            ArgumentNullException.ThrowIfNull(run.Inputs);
+            string packageHash;
+            try
+            {
+                packageHash = PackageContentHash.Compute(run.Package.RootDirectory);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(
+                    $"Package '{run.Package.Id}@{run.Package.Version}' content could not be hashed: "
+                    + exception.Message,
+                    exception);
+            }
+
+            string snapshot;
+            try
+            {
+                snapshot = ProjectStorage.EnsurePackageSnapshot(
+                    _store.DatabasePath,
+                    projectId,
+                    run.Package.RootDirectory,
+                    packageHash);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(
+                    $"Package '{run.Package.Id}@{run.Package.Version}' snapshot could not be written: "
+                    + exception.Message,
+                    exception);
+            }
+
+            var runId = NewRunId();
+            runIds.Add(runId);
+            seeds.Add(new WorkflowRunSeed(
+                runId,
+                run.Package,
+                JsonSerializer.Serialize(run.Inputs, Json),
+                provider,
+                model,
+                projectId,
+                packageHash,
+                snapshot,
+                string.IsNullOrWhiteSpace(outRoot)
+                    ? null
+                    : Path.GetFullPath(Path.Combine(outRoot, runId))));
+        }
+
+        _store.CreateRuns(seeds);
+        return runIds;
     }
+
+    private static string NewRunId() =>
+        $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
 
     /// <summary>Executes one run until it pauses, fails or succeeds.</summary>
     public async Task ExecuteAsync(string runId, CancellationToken cancellationToken = default)

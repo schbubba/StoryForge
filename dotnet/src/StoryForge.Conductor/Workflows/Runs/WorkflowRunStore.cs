@@ -6,6 +6,18 @@ using StoryForge.Core.Projects;
 
 namespace StoryForge.Conductor.Workflows.Runs;
 
+/// <summary>One queued run to create.</summary>
+public sealed record WorkflowRunSeed(
+    string RunId,
+    WorkflowPackage Package,
+    string InputsJson,
+    string? Provider,
+    string? Model,
+    string? ProjectId,
+    string? PackageHash,
+    string? PackageSnapshotPath,
+    string? OutPath);
+
 /// <summary>
 /// The durable run store. It is the only writer of runs, steps, events and
 /// approvals, so a paused run survives a restart.
@@ -299,47 +311,78 @@ public sealed class WorkflowRunStore
         string? packageHash = null,
         string? packageSnapshotPath = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
-        ArgumentNullException.ThrowIfNull(package);
-        ArgumentNullException.ThrowIfNull(inputsJson);
+        CreateRuns(
+            [
+                new WorkflowRunSeed(
+                    runId,
+                    package,
+                    inputsJson,
+                    provider,
+                    model,
+                    projectId,
+                    packageHash,
+                    packageSnapshotPath,
+                    null),
+            ]);
+    }
+
+    /// <summary>Inserts queued runs and their first events in one transaction.</summary>
+    public void CreateRuns(IReadOnlyList<WorkflowRunSeed> runs)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        if (runs.Count == 0)
+        {
+            return;
+        }
 
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        if (projectId is not null)
+        var projects = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var run in runs)
         {
-            EnsureProjectActive(connection, transaction, projectId);
+            ArgumentNullException.ThrowIfNull(run);
+            ArgumentException.ThrowIfNullOrWhiteSpace(run.RunId);
+            ArgumentNullException.ThrowIfNull(run.Package);
+            ArgumentNullException.ThrowIfNull(run.InputsJson);
+            if (run.ProjectId is not null && projects.Add(run.ProjectId))
+            {
+                EnsureProjectActive(connection, transaction, run.ProjectId);
+            }
+
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = """
+                    INSERT INTO runs (
+                        run_id, workflow_id, workflow_version, package_path, status,
+                        provider, model, inputs_json, error, created_at, updated_at,
+                        project_id, package_hash, package_snapshot_path, out_path)
+                    VALUES ($id, $workflow, $version, $path, $status, $provider,
+                        $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot,
+                        $out);
+                    """;
+                command.Parameters.AddWithValue("$id", run.RunId);
+                command.Parameters.AddWithValue("$workflow", run.Package.Id);
+                command.Parameters.AddWithValue("$version", run.Package.Version);
+                command.Parameters.AddWithValue("$path", run.Package.RootDirectory);
+                command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Queued);
+                command.Parameters.AddWithValue("$provider", (object?)run.Provider ?? DBNull.Value);
+                command.Parameters.AddWithValue("$model", (object?)run.Model ?? DBNull.Value);
+                command.Parameters.AddWithValue("$inputs", run.InputsJson);
+                command.Parameters.AddWithValue("$project", (object?)run.ProjectId ?? DBNull.Value);
+                command.Parameters.AddWithValue("$hash", (object?)run.PackageHash ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$snapshot",
+                    (object?)run.PackageSnapshotPath ?? DBNull.Value);
+                command.Parameters.AddWithValue("$out", (object?)run.OutPath ?? DBNull.Value);
+                command.Parameters.AddWithValue("$now", now);
+                command.ExecuteNonQuery();
+            }
+
+            InsertEvent(connection, transaction, run.RunId, "run.queued", new { });
         }
 
-        using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO runs (
-                    run_id, workflow_id, workflow_version, package_path, status,
-                    provider, model, inputs_json, error, created_at, updated_at,
-                    project_id, package_hash, package_snapshot_path)
-                VALUES ($id, $workflow, $version, $path, $status, $provider,
-                    $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot);
-                """;
-            command.Parameters.AddWithValue("$id", runId);
-            command.Parameters.AddWithValue("$workflow", package.Id);
-            command.Parameters.AddWithValue("$version", package.Version);
-            command.Parameters.AddWithValue("$path", package.RootDirectory);
-            command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Queued);
-            command.Parameters.AddWithValue("$provider", (object?)provider ?? DBNull.Value);
-            command.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
-            command.Parameters.AddWithValue("$inputs", inputsJson);
-            command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
-            command.Parameters.AddWithValue("$hash", (object?)packageHash ?? DBNull.Value);
-            command.Parameters.AddWithValue(
-                "$snapshot",
-                (object?)packageSnapshotPath ?? DBNull.Value);
-            command.Parameters.AddWithValue("$now", now);
-            command.ExecuteNonQuery();
-        }
-
-        InsertEvent(connection, transaction, runId, "run.queued", new { });
         transaction.Commit();
     }
 
