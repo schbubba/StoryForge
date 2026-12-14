@@ -41,6 +41,9 @@ public sealed class ProjectStore : IProjectStore
     public string ProjectsDirectory =>
         Path.Combine(Path.GetDirectoryName(DatabasePath)!, "projects");
 
+    /// <summary>The data directory that holds the database and project files.</summary>
+    private string DataDirectory => Path.GetDirectoryName(DatabasePath)!;
+
     /// <summary>Creates the table and files existing runs into the legacy project.</summary>
     public void Initialize()
     {
@@ -65,6 +68,8 @@ public sealed class ProjectStore : IProjectStore
         BackfillLegacyProject(connection);
         BackfillArtifacts(connection);
         MigrateLegacySettings(connection);
+        ProjectStorage.MigrateArtifacts(connection, DataDirectory);
+        ProjectStorage.WriteAllManifests(DatabasePath, AllProjectIds(connection));
     }
 
     /// <summary>
@@ -149,6 +154,21 @@ public sealed class ProjectStore : IProjectStore
             Path.Combine(ProjectsDirectory, projectId),
             nowValue,
             nowValue);
+    }
+
+    /// <summary>Every project id, for a manifest pass after migration.</summary>
+    private static IReadOnlyList<string> AllProjectIds(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT project_id FROM projects ORDER BY project_id;";
+        using var reader = command.ExecuteReader();
+        var ids = new List<string>();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
     }
 
     /// <summary>

@@ -53,6 +53,8 @@ StoryForge.App workflow artifacts <runId> [--data <dir>]
 StoryForge.App workflow batch --inputs <json> --project <projectId>
     [--episodes <n>] [--id <id>] [--version <v>] [--provider <id>]
     [--model <id>] [--out <dir>] [--data <dir>]
+StoryForge.App project backup <projectId> --to <archive> [--data <dir>]
+StoryForge.App project restore <archive> [--data <dir>] [--force]
 StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
@@ -87,9 +89,65 @@ at each approval. A failed episode does not stop the batch; it writes
 when one failed.
 
 `workflow artifacts` lists the results of a finished or paused run. Every
-successful step result is stored as a JSON artifact under `<data>/artifacts`,
-named by its SHA-256. Each row records the step, the attempt, the media type,
-the byte length and a `source` link such as `step:outline#1`.
+successful step result is stored as a JSON artifact under
+`<data>/projects/<projectId>/artifacts/`, named by its SHA-256. The host also
+writes `manifest.json` there. Each row records the step, the attempt, the media
+type, the byte length and a `source` link such as `step:outline#1`.
+
+## Project storage, backup and restore
+
+One run stores a copy of its package, named by the package content hash:
+
+```text
+<data>/
+    runs.db
+    artifacts/                              # files from before P4.1 only
+    projects/<projectId>/
+        artifacts/<hash>.json
+        artifacts/manifest.json
+        packages/<packageHash>/             # the package a run started from
+```
+
+A second run with the same package hash reuses one snapshot. The stored run
+keeps the snapshot path, so a later edit to the live package does not change an
+old run. A run from before the snapshot change falls back to its live package
+path when no snapshot exists.
+
+On start, the host copies old global artifact files into the project directory
+and updates the rows. It keeps the old file as a fallback; it does not delete
+`<data>/artifacts/`. The copy goes through a temporary name and the row changes
+only after the copy lands, so an interrupted migration leaves the old file or
+the new file, never a truncated one. The next start checks the SHA-256 and
+repairs a missing or wrong target without a second copy. Content links resolve
+only below `<data>` and never return an absolute host path.
+
+```bash
+dotnet run --project dotnet/src/StoryForge.App -- project backup project_abc \
+  --to backups/project_abc.zip
+dotnet run --project dotnet/src/StoryForge.App -- project restore \
+  backups/project_abc.zip --data restored
+```
+
+`project backup` writes one zip: the project rows in `project.db`, the project
+directory with artifact files and package snapshots, and `format.json` (format
+`storyforge-project`, version 1). `project restore` creates the current schema
+on a clean data directory, then writes the rows and files. It refuses an
+unknown format version, and it refuses an existing project id unless `--force`
+is set. A restored run points at the restored package snapshot. The exit code
+is 2 for a usage error and 3 for a refused backup or restore.
+
+Limits and exclusions:
+
+- A backup holds one project. There is no cross-project archive.
+- The archive is not encrypted. Store it where the artifact content may live.
+- Rows and files grow without an automatic size or age limit. There is no hard
+  delete and no automatic cleanup of old snapshots or archives. Archive is the
+  only retention action, so a project directory keeps its files until the owner
+  removes it.
+- Approval decisions, run events, settings and artifact lineage rows are
+  included. Inference service state, host credentials, `.env` files, the UI
+  build and logs outside the project directory are not.
+- Restore does not resume a run. A waiting approval stays waiting.
 
 ## Workflow commands and stages
 

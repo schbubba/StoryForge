@@ -520,7 +520,7 @@ public sealed class WorkflowCommand
             await output.WriteLineAsync(
                     $"run={run.RunId} status={run.Status} step={pendingStep}")
                 .ConfigureAwait(false);
-            var loaded = _loader.Load(run.PackagePath);
+            var loaded = _loader.Load(run.ResolvedPackagePath);
             var pending = loaded.Package?.Steps.FirstOrDefault(step =>
                 string.Equals(step.Id, pendingStep, StringComparison.Ordinal));
             if (pending?.Configuration.TryGetValue("prompt", out var prompt) == true

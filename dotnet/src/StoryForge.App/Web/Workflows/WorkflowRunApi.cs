@@ -253,7 +253,7 @@ public sealed class WorkflowRunApi
         IReadOnlyList<string>? pendingInputs = null;
         if (pendingStepId is not null)
         {
-            var loaded = _loader.Load(run.PackagePath);
+            var loaded = _loader.Load(run.ResolvedPackagePath);
             var pending = loaded.Package?.Steps.FirstOrDefault(step =>
                 string.Equals(step.Id, pendingStepId, StringComparison.Ordinal));
             if (pending is not null)

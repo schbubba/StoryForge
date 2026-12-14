@@ -37,7 +37,18 @@ public sealed record WorkflowRunRecord(
     string? OutPath = null,
     string? ProjectId = null,
     string? PackageHash = null,
-    string? PackageSnapshotPath = null);
+    string? PackageSnapshotPath = null)
+{
+    /// <summary>
+    /// The package directory to load for this run: the stored snapshot when it
+    /// exists, otherwise the live package path of a run from before P4.2.
+    /// </summary>
+    public string ResolvedPackagePath =>
+        !string.IsNullOrWhiteSpace(PackageSnapshotPath)
+        && Directory.Exists(PackageSnapshotPath)
+            ? PackageSnapshotPath
+            : PackagePath;
+}
 
 /// <summary>One attempt at one step.</summary>
 public sealed record WorkflowRunStepRecord(

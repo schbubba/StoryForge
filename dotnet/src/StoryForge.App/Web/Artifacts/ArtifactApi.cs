@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
 
@@ -87,13 +88,14 @@ public sealed class ArtifactApi
             return null;
         }
 
-        var root = Path.GetFullPath(_store.ArtifactsDirectory);
+        var data = Path.GetDirectoryName(_store.DatabasePath)!;
         var path = Path.GetFullPath(
-            Path.Combine(Path.GetDirectoryName(_store.DatabasePath)!, artifact.RelativePath));
-        if (!path.StartsWith(
-                root + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase)
-            || !File.Exists(path))
+            Path.Combine(
+                data,
+                artifact.RelativePath
+                    .Replace('\\', '/')
+                    .Replace('/', Path.DirectorySeparatorChar)));
+        if (!ProjectStorage.IsUnderData(data, path) || !File.Exists(path))
         {
             return null;
         }
