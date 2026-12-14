@@ -585,6 +585,51 @@ public sealed class ArtifactRevisionApiTests
     }
 
     [Fact]
+    public async Task Host_revises_a_text_artifact_and_skips_the_json_check()
+    {
+        await using var host = await RevisionHost.StartAsync();
+        // A prose reply is not JSON, so only the text path can accept it.
+        host.Runtime.Mode = RevisionRuntimeMode.ProseReply;
+
+        using var response = await host.Client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Notes}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use B.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "requested",
+            body.RootElement.GetProperty("status").GetString());
+        Assert.Equal(
+            2,
+            body.RootElement.GetProperty("resultVersion").GetInt32());
+
+        var result = host.Store.GetProjectArtifact(host.Project.ProjectId, host.Notes, 2);
+        Assert.NotNull(result);
+        Assert.Equal("text/plain", result.MediaType);
+        Assert.EndsWith(".txt", result.RelativePath, StringComparison.Ordinal);
+
+        var content = new ArtifactApi(host.Store, host.Projects)
+            .Content(host.Project.ProjectId, host.Notes, 2);
+        Assert.NotNull(content);
+        Assert.Equal("text/plain", content.MediaType);
+        Assert.Equal(
+            "Here is a new title.",
+            Encoding.UTF8.GetString(content.Bytes));
+
+        // The runtime is asked for text, and it receives the source text.
+        var request = host.Runtime.LastRequest;
+        Assert.NotNull(request);
+        Assert.Equal(
+            "text",
+            request["configuration"]!["format"]!.GetValue<string>());
+        Assert.Contains(
+            "Once upon a time.",
+            request["inputs"]!["context"]!.GetValue<string>(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_revision_for_an_artifact_with_no_content_file_is_not_found()
     {
         await using var host = await RevisionHost.StartAsync();
@@ -717,15 +762,22 @@ public sealed class ArtifactRevisionApiTests
         string projectId,
         string runId,
         string stepId,
-        string json)
+        string content,
+        string mediaType = "application/json")
     {
-        var bytes = Encoding.UTF8.GetBytes(json);
+        var bytes = Encoding.UTF8.GetBytes(content);
         var hash = Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(bytes))
             .ToLowerInvariant();
+        var extension = string.Equals(
+                mediaType,
+                "application/json",
+                StringComparison.Ordinal)
+            ? ".json"
+            : ".txt";
         var directory = ProjectStorage.ArtifactsDirectory(store.DatabasePath, projectId);
         Directory.CreateDirectory(directory);
-        File.WriteAllBytes(Path.Combine(directory, hash + ".json"), bytes);
+        File.WriteAllBytes(Path.Combine(directory, hash + extension), bytes);
 
         store.CreateRun(
             runId,
@@ -742,8 +794,8 @@ public sealed class ArtifactRevisionApiTests
             stepId,
             1,
             hash,
-            "application/json",
-            ProjectStorage.ArtifactRelativePath(projectId, hash + ".json"),
+            mediaType,
+            ProjectStorage.ArtifactRelativePath(projectId, hash + extension),
             bytes.LongLength,
             $"step:{stepId}#1",
             DateTimeOffset.UtcNow));
@@ -849,6 +901,8 @@ public sealed class ArtifactRevisionApiTests
 
         public string Script => WorkflowRunStore.FamilyId("artifact-test", "script");
 
+        public string Notes => WorkflowRunStore.FamilyId("artifact-test", "notes");
+
         public static async Task<RevisionHost> StartAsync()
         {
             var root = TemporaryDirectory();
@@ -863,12 +917,14 @@ public sealed class ArtifactRevisionApiTests
                 var other = projects.Create("Other", null);
                 Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
                 Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
+                Seed(store, project.ProjectId, "run_script", "script", "{\"title\":\"S\"}");
                 Seed(
                     store,
                     project.ProjectId,
-                    "run_script",
-                    "script",
-                    "{\"title\":\"S\"}");
+                    "run_notes",
+                    "notes",
+                    "Once upon a time.",
+                    "text/plain");
                 store.RecordArtifactDecision(
                     project.ProjectId,
                     WorkflowRunStore.FamilyId("artifact-test", "script"),
@@ -982,6 +1038,8 @@ public sealed class ArtifactRevisionApiTests
     private sealed class RevisionRuntimeModeHolder
     {
         public RevisionRuntimeMode Mode { get; set; }
+
+        public System.Text.Json.Nodes.JsonNode? LastRequest { get; set; }
     }
 
     /// <summary>A local stand-in for the Python step runtime.</summary>
@@ -1008,6 +1066,8 @@ public sealed class ArtifactRevisionApiTests
             set => _mode.Mode = value;
         }
 
+        public System.Text.Json.Nodes.JsonNode? LastRequest => _mode.LastRequest;
+
         public static async Task<RevisionRuntime> StartAsync()
         {
             var builder = WebApplication.CreateSlimBuilder();
@@ -1019,6 +1079,12 @@ public sealed class ArtifactRevisionApiTests
                 "/v1/workflow/steps/execute",
                 async (HttpContext context) =>
                 {
+                    using (var reader = new StreamReader(context.Request.Body))
+                    {
+                        mode.LastRequest = System.Text.Json.Nodes.JsonNode.Parse(
+                            await reader.ReadToEndAsync());
+                    }
+
                     switch (mode.Mode)
                     {
                         case RevisionRuntimeMode.Hang:
