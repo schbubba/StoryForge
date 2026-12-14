@@ -4,7 +4,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Workflows;
@@ -217,6 +221,12 @@ public sealed class QaApiTests
             Assert.Equal("test-model", stored!.Model);
             Assert.NotNull(store.LatestQaJudgment(project.ProjectId));
 
+            _ = new QaApi(
+                store,
+                projects,
+                new FakeJudge(_ => Task.FromResult(new QaJudgeResult("none", "{}"))),
+                Timeout.InfiniteTimeSpan);
+
             var timeout = new QaApi(
                 store,
                 projects,
@@ -313,6 +323,250 @@ public sealed class QaApiTests
                     new Dictionary<string, JsonNode?>(),
                     "result"),
                 stop.Token));
+    }
+
+    [Fact]
+    public void Judge_deadline_stays_inside_the_runtime_timeout()
+    {
+        Assert.Equal(
+            TimeSpan.FromMinutes(20) - TimeSpan.FromMilliseconds(250),
+            WebCommand.QaJudgeTimeout(TimeSpan.FromMinutes(20)));
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(250),
+            WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(500)));
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(251),
+            WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(501)));
+        Assert.True(
+            WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(10)) > TimeSpan.Zero);
+        Assert.Equal(
+            TimeSpan.FromTicks(1),
+            WebCommand.QaJudgeTimeout(TimeSpan.FromTicks(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => WebCommand.QaJudgeTimeout(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(-5)));
+        Assert.Equal(
+            Timeout.InfiniteTimeSpan,
+            WebCommand.QaJudgeTimeout(Timeout.InfiniteTimeSpan));
+    }
+
+    [Fact]
+    public async Task Host_runs_judgments_against_the_runtime()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(data, "runs.db");
+            _ = new WorkflowRunStore(database);
+            var projects = new ProjectStore(database);
+            var success = projects.Create("Judge success", null);
+            var failed = projects.Create("Judge failure", null);
+            var timeout = projects.Create("Judge timeout", null);
+
+            await using var stub = await StubRuntime.StartAsync();
+            await using var server = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
+                    InferenceBaseAddress = stub.BaseAddress,
+                    InferenceTimeout = TimeSpan.FromSeconds(2),
+                });
+            using var client = server.CreateClient();
+
+            stub.Mode = StubRuntimeMode.Success;
+            using var judged = await client.PostAsJsonAsync(
+                $"/api/projects/{success.ProjectId}/qa/judgments",
+                new { model = "stub-model" });
+            Assert.Equal(HttpStatusCode.OK, judged.StatusCode);
+            using var judgment = JsonDocument.Parse(
+                await judged.Content.ReadAsStringAsync());
+            Assert.Equal(
+                "stub-model",
+                judgment.RootElement.GetProperty("model").GetString());
+            Assert.False(string.IsNullOrWhiteSpace(
+                judgment.RootElement.GetProperty("judgmentId").GetString()));
+            using var result = JsonDocument.Parse(
+                judgment.RootElement.GetProperty("result").GetString()!);
+            Assert.Equal(4, result.RootElement.GetProperty("score").GetInt32());
+
+            using var status = await GetJsonAsync(
+                client,
+                $"/api/projects/{success.ProjectId}/qa/status");
+            Assert.Equal(
+                "stub-model",
+                status.RootElement
+                    .GetProperty("latestJudgment")
+                    .GetProperty("model")
+                    .GetString());
+
+            stub.Mode = StubRuntimeMode.Failed;
+            using var refused = await client.PostAsJsonAsync(
+                $"/api/projects/{failed.ProjectId}/qa/judgments",
+                new { model = (string?)null });
+            Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
+            using var noFailedJudgment = await GetJsonAsync(
+                client,
+                $"/api/projects/{failed.ProjectId}/qa/status");
+            Assert.Equal(
+                JsonValueKind.Null,
+                noFailedJudgment.RootElement.GetProperty("latestJudgment").ValueKind);
+
+            stub.Mode = StubRuntimeMode.Hang;
+            using var timedOut = await client.PostAsJsonAsync(
+                $"/api/projects/{timeout.ProjectId}/qa/judgments",
+                new { model = (string?)null });
+            Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
+
+            using var empty = await GetJsonAsync(
+                client,
+                $"/api/projects/{timeout.ProjectId}/qa/status");
+            Assert.Equal(
+                JsonValueKind.Null,
+                empty.RootElement.GetProperty("latestJudgment").ValueKind);
+
+            // An infinite runtime timeout must start and must not impose a
+            // judgment deadline.
+            var unboundedData = Path.Combine(data, "unbounded");
+            Directory.CreateDirectory(unboundedData);
+            var unboundedDatabase = Path.Combine(unboundedData, "runs.db");
+            _ = new WorkflowRunStore(unboundedDatabase);
+            var unboundedProjects = new ProjectStore(unboundedDatabase);
+            var unboundedProject = unboundedProjects.Create("Judge unbounded", null);
+            stub.Mode = StubRuntimeMode.SlowSuccess;
+            await using var unboundedServer = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = unboundedData,
+                    InferenceBaseAddress = stub.BaseAddress,
+                    InferenceTimeout = Timeout.InfiniteTimeSpan,
+                });
+            using var unboundedClient = unboundedServer.CreateClient();
+            using var unbounded = await unboundedClient.PostAsJsonAsync(
+                $"/api/projects/{unboundedProject.ProjectId}/qa/judgments",
+                new { model = "stub-model" });
+            Assert.Equal(HttpStatusCode.OK, unbounded.StatusCode);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    private enum StubRuntimeMode
+    {
+        Success,
+        SlowSuccess,
+        Failed,
+        Hang
+    }
+
+    private sealed class StubRuntimeModeHolder
+    {
+        public StubRuntimeMode Mode { get; set; }
+    }
+
+    /// <summary>A local stand-in for the Python step runtime.</summary>
+    private sealed class StubRuntime : IAsyncDisposable
+    {
+        private readonly WebApplication _app;
+        private readonly StubRuntimeModeHolder _mode;
+
+        private StubRuntime(
+            WebApplication app,
+            Uri baseAddress,
+            StubRuntimeModeHolder mode)
+        {
+            _app = app;
+            BaseAddress = baseAddress;
+            _mode = mode;
+        }
+
+        public Uri BaseAddress { get; }
+
+        public StubRuntimeMode Mode
+        {
+            get => _mode.Mode;
+            set => _mode.Mode = value;
+        }
+
+        public static async Task<StubRuntime> StartAsync()
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            var app = builder.Build();
+            var mode = new StubRuntimeModeHolder();
+            app.MapPost(
+                "/v1/workflow/steps/execute",
+                async (HttpContext context) =>
+                {
+                    switch (mode.Mode)
+                    {
+                        case StubRuntimeMode.Hang:
+                            try
+                            {
+                                await Task.Delay(
+                                    TimeSpan.FromSeconds(30),
+                                    context.RequestAborted);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                return Results.Empty;
+                            }
+
+                            return Results.Json(new { status = "failed" });
+                        case StubRuntimeMode.SlowSuccess:
+                            await Task.Delay(
+                                TimeSpan.FromMilliseconds(400),
+                                context.RequestAborted);
+                            return Results.Json(new
+                            {
+                                status = "succeeded",
+                                outputs = new
+                                {
+                                    result = new { score = 4, notes = "Slow stub." },
+                                },
+                                model = "stub-model",
+                            });
+                        case StubRuntimeMode.Failed:
+                            return Results.Json(new
+                            {
+                                status = "failed",
+                                outputs = new { },
+                                diagnostics = new[]
+                                {
+                                    "The stub runtime failed the judgment.",
+                                },
+                            });
+                        default:
+                            return Results.Json(new
+                            {
+                                status = "succeeded",
+                                outputs = new
+                                {
+                                    result = new { score = 4, notes = "Stub." },
+                                },
+                                model = "stub-model",
+                            });
+                    }
+                });
+            await app.StartAsync();
+            return new StubRuntime(
+                app,
+                new Uri(app.Urls.First()),
+                mode);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+        }
     }
 
     private sealed class FakeJudge : IQaJudge
