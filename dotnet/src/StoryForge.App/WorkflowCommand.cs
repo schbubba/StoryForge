@@ -338,7 +338,6 @@ public sealed class WorkflowCommand
             await WriteBatchReportAsync(
                     arguments,
                     [],
-                    0,
                     output,
                     batchRuns.Count,
                     exception.Message)
@@ -351,12 +350,10 @@ public sealed class WorkflowCommand
             await output.WriteLineAsync($"run={runId}").ConfigureAwait(false);
         }
 
-        var failed = 0;
         var results = new List<BatchRunResult>();
         for (var index = 0; index < runIds.Count; index++)
         {
             var runId = runIds[index];
-            int code;
             BatchRunResult result;
             try
             {
@@ -366,7 +363,7 @@ public sealed class WorkflowCommand
                 var reportArguments = OutPathFor(runId) is { } runOutPath
                     ? arguments with { OutPath = runOutPath }
                     : arguments;
-                code = await ReportAsync(
+                await ReportAsync(
                         runId,
                         reportArguments,
                         output,
@@ -384,16 +381,10 @@ public sealed class WorkflowCommand
                 await WriteBatchReportAsync(
                         arguments,
                         results,
-                        failed,
                         output,
                         batchRuns.Count)
                     .ConfigureAwait(false);
                 return 130;
-            }
-
-            if (code != 0)
-            {
-                failed++;
             }
 
             await output.WriteLineAsync(
@@ -403,9 +394,9 @@ public sealed class WorkflowCommand
                 .ConfigureAwait(false);
         }
 
-        await WriteBatchReportAsync(arguments, results, failed, output, batchRuns.Count)
+        await WriteBatchReportAsync(arguments, results, output, batchRuns.Count)
             .ConfigureAwait(false);
-        return failed == 0 ? 0 : 4;
+        return FailedCount(results) == 0 ? 0 : 4;
     }
 
     private BatchRunResult Result(int index, string runId)
@@ -420,14 +411,25 @@ public sealed class WorkflowCommand
             run?.Error);
     }
 
+    private static int StartedCount(IReadOnlyList<BatchRunResult> runs) =>
+        runs.Count(run => !string.Equals(
+            run.Status,
+            WorkflowRunStatuses.Queued,
+            StringComparison.Ordinal));
+
+    private static int FailedCount(IReadOnlyList<BatchRunResult> runs) =>
+        runs.Count(run => run.Status is WorkflowRunStatuses.Failed
+            or WorkflowRunStatuses.Cancelled);
+
     private async Task WriteBatchReportAsync(
         WorkflowCommandArguments arguments,
         IReadOnlyList<BatchRunResult> runs,
-        int failed,
         TextWriter output,
         int total,
         string? error = null)
     {
+        var started = StartedCount(runs);
+        var failed = FailedCount(runs);
         var directory = string.IsNullOrWhiteSpace(arguments.OutPath)
             ? arguments.DataDirectory
             : arguments.OutPath;
@@ -438,6 +440,7 @@ public sealed class WorkflowCommand
                 JsonSerializer.Serialize(new
                 {
                     total,
+                    started,
                     failed,
                     error,
                     runs,
