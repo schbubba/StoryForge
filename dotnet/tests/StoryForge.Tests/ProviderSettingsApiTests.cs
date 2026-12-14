@@ -1,0 +1,651 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using StoryForge.App.Web;
+
+namespace StoryForge.Tests;
+
+/// <summary>Provider settings routes, driven by a stub runtime over a stub transport.</summary>
+public sealed class ProviderSettingsApiTests
+{
+    [Fact]
+    public async Task Host_lists_provider_state_and_model_counts_without_a_key()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            var body = await client.GetStringAsync("/api/settings/providers");
+            using var document = JsonDocument.Parse(body);
+            var providers = document.RootElement
+                .GetProperty("providers")
+                .EnumerateArray()
+                .ToArray();
+
+            Assert.Equal(2, providers.Length);
+            Assert.Equal("cloud-fake", providers[0].GetProperty("providerId").GetString());
+            Assert.False(providers[0].GetProperty("enabled").GetBoolean());
+            Assert.False(providers[0].GetProperty("verified").GetBoolean());
+            Assert.Equal(0, providers[0].GetProperty("modelCount").GetInt32());
+            Assert.Equal("local-fake", providers[1].GetProperty("providerId").GetString());
+            Assert.True(providers[1].GetProperty("enabled").GetBoolean());
+            Assert.True(providers[1].GetProperty("verified").GetBoolean());
+            Assert.Equal(2, providers[1].GetProperty("modelCount").GetInt32());
+            Assert.DoesNotContain("sk-test-secret", body, StringComparison.Ordinal);
+            Assert.DoesNotContain(data, body, StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_verifies_a_known_provider_and_refuses_an_unknown_one()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var verified = await client.PostAsJsonAsync(
+                "/api/settings/providers/local-fake/verify",
+                new { });
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+            var body = await verified.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(body);
+            Assert.Equal(
+                "local-fake",
+                document.RootElement.GetProperty("providerId").GetString());
+            Assert.Equal(
+                "http://127.0.0.1:8081/v1/models",
+                document.RootElement.GetProperty("baseUrl").GetString());
+            Assert.Equal(200, document.RootElement.GetProperty("statusCode").GetInt32());
+            Assert.DoesNotContain("sk-test-secret", body, StringComparison.Ordinal);
+
+            using var unknown = await client.PostAsJsonAsync(
+                "/api/settings/providers/missing/verify",
+                new { });
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+            Assert.DoesNotContain(
+                runtime.Requests,
+                request => request.Path.Contains("missing", StringComparison.Ordinal));
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_verifies_without_a_body_and_refuses_invalid_json()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var bodyless = await client.PostAsync(
+                "/api/settings/providers/local-fake/verify",
+                null);
+            Assert.Equal(HttpStatusCode.OK, bodyless.StatusCode);
+
+            using var empty = await client.PostAsync(
+                "/api/settings/providers/local-fake/verify",
+                new StringContent(string.Empty, Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
+
+            using var invalid = await client.PostAsync(
+                "/api/settings/providers/local-fake/verify",
+                new StringContent("not json", Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+            using var notJson = await client.PostAsync(
+                "/api/settings/providers/local-fake/verify",
+                new StringContent("{}", Encoding.UTF8, "text/plain"));
+            Assert.Equal(HttpStatusCode.BadRequest, notJson.StatusCode);
+
+            Assert.Equal(
+                2,
+                runtime.Requests.Count(
+                    request => request.Path.Contains("/verify", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_a_refused_enable_as_a_bad_request()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime { RefuseEnable = true };
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var response = await client.PatchAsJsonAsync(
+                "/api/settings/providers/cloud-fake",
+                new { enabled = true });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(
+                "verification",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_enables_a_provider_and_refuses_an_invalid_change()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var enabled = await client.PatchAsJsonAsync(
+                "/api/settings/providers/cloud-fake",
+                new { enabled = true });
+            Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
+            var body = await enabled.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(body);
+            Assert.True(document.RootElement.GetProperty("enabled").GetBoolean());
+            Assert.DoesNotContain("sk-test-secret", body, StringComparison.Ordinal);
+
+            var update = Assert.Single(
+                runtime.Requests,
+                request => request.Method == HttpMethod.Put);
+            Assert.Contains(
+                "\"cloud-fake\":true",
+                update.Body,
+                StringComparison.Ordinal);
+            // The runtime replaces a submitted map whole, so the sibling's
+            // enable flag must travel in the same body or it would be cleared.
+            Assert.Contains(
+                "\"local-fake\":true",
+                update.Body,
+                StringComparison.Ordinal);
+            // An enable must not re-submit the endpoint map: the runtime's
+            // verification gate reads every enabled provider in it.
+            Assert.DoesNotContain(
+                "integration_endpoints",
+                update.Body,
+                StringComparison.Ordinal);
+
+            var listed = await client.GetStringAsync("/api/settings/providers");
+            using var after = JsonDocument.Parse(listed);
+            var local = after.RootElement
+                .GetProperty("providers")
+                .EnumerateArray()
+                .Single(entry => entry.GetProperty("providerId").GetString() == "local-fake");
+            Assert.True(local.GetProperty("enabled").GetBoolean());
+
+            using var empty = await client.PatchAsJsonAsync(
+                "/api/settings/providers/cloud-fake",
+                new { });
+            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+
+            using var bodyless = await client.PatchAsync(
+                "/api/settings/providers/cloud-fake",
+                null);
+            Assert.Equal(HttpStatusCode.BadRequest, bodyless.StatusCode);
+
+            using var unknownField = await client.PatchAsJsonAsync(
+                "/api/settings/providers/cloud-fake",
+                new { enabled = true, apiKey = "sk-test-secret" });
+            Assert.Equal(HttpStatusCode.BadRequest, unknownField.StatusCode);
+
+            using var unknown = await client.PatchAsJsonAsync(
+                "/api/settings/providers/missing",
+                new { enabled = true });
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+
+            using var badUrl = await client.PostAsJsonAsync(
+                "/api/settings/providers/local-fake/verify",
+                new { baseUrl = "not a url" });
+            Assert.Equal(HttpStatusCode.BadRequest, badUrl.StatusCode);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_a_moved_endpoint_as_unverified()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var moved = await client.PatchAsJsonAsync(
+                "/api/settings/providers/local-fake",
+                new { baseUrl = "http://127.0.0.1:9090" });
+            Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+            using var document = JsonDocument.Parse(
+                await moved.Content.ReadAsStringAsync());
+            Assert.False(document.RootElement.GetProperty("verified").GetBoolean());
+
+            var update = Assert.Single(
+                runtime.Requests,
+                request => request.Method == HttpMethod.Put);
+            Assert.Contains(
+                "\"cloud-fake\":\"http://127.0.0.1:8082\"",
+                update.Body,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "\"providers\"",
+                update.Body,
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_a_slow_runtime_as_a_gateway_timeout()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime { Delay = TimeSpan.FromSeconds(2) };
+        try
+        {
+            await using var server = await StartAsync(
+                data,
+                runtime,
+                TimeSpan.FromMilliseconds(50));
+            using var client = server.CreateClient();
+
+            using var response = await client.GetAsync("/api/settings/providers");
+            Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+            Assert.Contains(
+                "did not answer",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_a_missing_admin_scope_as_forbidden()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime { ConfigStatus = HttpStatusCode.Forbidden };
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var response = await client.GetAsync("/api/settings/providers");
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Contains(
+                "admin scope",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_an_unreachable_runtime_as_a_bad_gateway()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime { Unreachable = true };
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var response = await client.GetAsync("/api/settings/providers");
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Contains("could not be reached", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("sk-test-secret", body, StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public void Runtime_contract_has_the_field_names_the_client_reads()
+    {
+        using var document = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(RepositoryRoot(), "openapi.json")));
+        var schemas = document.RootElement
+            .GetProperty("components")
+            .GetProperty("schemas");
+
+        AssertProperties(
+            schemas,
+            "IntegrationConfigView",
+            "definition_id",
+            "enabled",
+            "verified");
+        AssertProperties(
+            schemas,
+            "IntegrationVerificationResponse",
+            "definition_id",
+            "base_url",
+            "health_method",
+            "health_path",
+            "status_code",
+            "latency_ms",
+            "verified_at");
+        AssertProperties(schemas, "ProviderCapabilityEntry", "provider_id", "model_count");
+        AssertProperties(schemas, "RuntimeConfig", "providers", "integration_endpoints");
+    }
+
+    private static void AssertProperties(
+        JsonElement schemas,
+        string schema,
+        params string[] names)
+    {
+        Assert.True(schemas.TryGetProperty(schema, out var value), schema);
+        var properties = value.GetProperty("properties");
+        foreach (var name in names)
+        {
+            Assert.True(properties.TryGetProperty(name, out _), $"{schema}.{name}");
+        }
+    }
+
+    private static async Task<WebServerHandle> StartAsync(
+        string data,
+        StubRuntime runtime,
+        TimeSpan? providerTimeout = null)
+    {
+        var http = new HttpClient(runtime)
+        {
+            BaseAddress = new Uri("http://runtime.test"),
+        };
+        // Serve a UI build, as the shipped host does, so an unmatched API path
+        // takes the same fallback route here as in production.
+        var ui = Path.Combine(data, "ui");
+        Directory.CreateDirectory(ui);
+        File.WriteAllText(Path.Combine(ui, "index.html"), "<!doctype html><title>test</title>");
+        return await new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Port = 0,
+            WorkflowsDirectory = WorkflowsDirectory(),
+            DataDirectory = data,
+            UiDirectory = ui,
+            RuntimeHttpClient = http,
+            ProviderTimeout = providerTimeout,
+        });
+    }
+
+    private static string WorkflowsDirectory() =>
+        Path.Combine(RepositoryRoot(), "workflows");
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("The repository root was not found.");
+    }
+
+    private static string TemporaryDirectory()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            $"storyforge-providers-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void Delete(string path)
+    {
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(path, true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>A runtime stand-in that replaces the free-form maps whole, as the runtime does.</summary>
+    private sealed class StubRuntime : HttpMessageHandler
+    {
+        private readonly Dictionary<string, bool> _providers = new(StringComparer.Ordinal)
+        {
+            ["local-fake"] = true,
+        };
+
+        private readonly Dictionary<string, string> _endpoints = new(StringComparer.Ordinal)
+        {
+            ["local-fake"] = "http://127.0.0.1:8081",
+            ["cloud-fake"] = "http://127.0.0.1:8082",
+        };
+
+        private readonly Dictionary<string, bool> _verified = new(StringComparer.Ordinal)
+        {
+            ["local-fake"] = true,
+            ["cloud-fake"] = false,
+        };
+
+        public List<(HttpMethod Method, string Path, string Body)> Requests { get; } = [];
+
+        public bool Unreachable { get; init; }
+
+        public TimeSpan Delay { get; init; }
+
+        public HttpStatusCode ConfigStatus { get; init; } = HttpStatusCode.OK;
+
+        public bool RefuseEnable { get; init; }
+
+        public string ConfigBody() => JsonSerializer.Serialize(new
+        {
+            config = new Dictionary<string, object>
+            {
+                ["providers"] = _providers,
+                ["integration_endpoints"] = _endpoints,
+            },
+            integrations = new object[]
+            {
+                new
+                {
+                    definition_id = "cloud-fake",
+                    enabled = _providers.GetValueOrDefault("cloud-fake"),
+                    verified = _verified.GetValueOrDefault("cloud-fake"),
+                    api_key_set = true,
+                    api_key = "sk-test-secret",
+                    base_url = "http://127.0.0.1:8082",
+                },
+                new
+                {
+                    definition_id = "local-fake",
+                    enabled = true,
+                    verified = _verified.GetValueOrDefault("local-fake"),
+                    base_url = "http://127.0.0.1:8081",
+                },
+            },
+        });
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var body = request.Content is null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            Requests.Add((request.Method, request.RequestUri!.AbsolutePath, body));
+
+            if (Unreachable)
+            {
+                throw new HttpRequestException("The runtime refused the connection.");
+            }
+
+            if (Delay > TimeSpan.Zero)
+            {
+                await Task.Delay(Delay, cancellationToken);
+            }
+
+            if (request.Method == HttpMethod.Get
+                && request.RequestUri.AbsolutePath == "/v1/admin/config")
+            {
+                if (ConfigStatus != HttpStatusCode.OK)
+                {
+                    return Error(
+                        ConfigStatus,
+                        "The host token has no admin scope.");
+                }
+
+                return Json(ConfigBody());
+            }
+
+            if (request.Method == HttpMethod.Get
+                && request.RequestUri.AbsolutePath == "/v1/capabilities")
+            {
+                return Json("""
+                    {
+                      "capabilities": [],
+                      "providers": [
+                        { "provider_id": "local-fake", "model_count": 2 },
+                        { "provider_id": "cloud-fake", "model_count": 0 }
+                      ],
+                      "models": [],
+                      "media_engines": []
+                    }
+                    """);
+            }
+
+            if (request.Method == HttpMethod.Put
+                && request.RequestUri.AbsolutePath == "/v1/admin/config")
+            {
+                if (RefuseEnable)
+                {
+                    return Error(
+                        HttpStatusCode.BadRequest,
+                        "Integration 'cloud-fake' has not passed endpoint verification; "
+                        + "test the connection before enabling it");
+                }
+
+                // The runtime replaces a free-form map; it does not merge it.
+                using var document = JsonDocument.Parse(body);
+                if (document.RootElement.TryGetProperty("providers", out var providers))
+                {
+                    _providers.Clear();
+                    foreach (var entry in providers.EnumerateObject())
+                    {
+                        _providers[entry.Name] = entry.Value.ValueKind == JsonValueKind.True;
+                    }
+                }
+
+                if (document.RootElement.TryGetProperty(
+                        "integration_endpoints",
+                        out var endpoints))
+                {
+                    var before = new Dictionary<string, string>(
+                        _endpoints,
+                        StringComparer.Ordinal);
+                    _endpoints.Clear();
+                    foreach (var entry in endpoints.EnumerateObject())
+                    {
+                        if (entry.Value.GetString() is { } value)
+                        {
+                            _endpoints[entry.Name] = value;
+                        }
+                    }
+
+                    // A moved endpoint no longer matches its verification record.
+                    foreach (var entry in _endpoints)
+                    {
+                        if (!before.TryGetValue(entry.Key, out var previous)
+                            || previous != entry.Value)
+                        {
+                            _verified[entry.Key] = false;
+                        }
+                    }
+                }
+
+                return Json("""{"restart_required":true,"updated_at":"2026-12-14T18:00:00Z"}""");
+            }
+
+            if (request.Method == HttpMethod.Post
+                && request.RequestUri.AbsolutePath
+                    == "/v1/admin/integrations/local-fake/verify")
+            {
+                return Json("""
+                    {
+                      "definition_id": "local-fake",
+                      "base_url": "http://127.0.0.1:8081/v1/models",
+                      "health_method": "GET",
+                      "health_path": "/v1/models",
+                      "status_code": 200,
+                      "latency_ms": 12.5,
+                      "verified_at": "2026-12-14T18:00:00Z"
+                    }
+                    """);
+            }
+
+            return Error(HttpStatusCode.NotFound, "No such route.");
+        }
+
+        private static HttpResponseMessage Json(string body) =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            };
+
+        private static HttpResponseMessage Error(HttpStatusCode status, string message) =>
+            new(status)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new
+                    {
+                        error = new { code = "refused", message },
+                    }),
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+    }
+}

@@ -693,6 +693,17 @@ The routes below exist today. Keep their shapes and add the run routes.
 | `POST` | `/api/settings/diagnostics` | Create a diagnostics bundle and return a download link. |
 | `GET` | `/api/settings/diagnostics/{bundleId}` | Download a diagnostics bundle. |
 
+The provider routes call the runtime's admin API, so the host's runtime bearer
+token (`StoryForge:Inference:BearerToken`) must carry the runtime's `admin`
+scope. Without it every provider route answers `403`. A change sends the whole
+map it touches, because the runtime replaces a free-form map whole and keeps a
+map the request omits. The runtime's verification gate reads every enabled
+provider in a submitted `providers` map, so an enable can be refused with `400`
+when another stored enabled provider has no valid verification record; the
+message names that provider. The runtime also refuses a map that names a
+definition it no longer has, so a removed definition left in the stored maps
+makes every change fail `400`.
+
 #### Exports
 
 | Method | Path | Purpose |

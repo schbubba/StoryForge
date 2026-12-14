@@ -87,6 +87,15 @@ public sealed record WebCommandOptions
     public TimeSpan InferenceTimeout { get; init; } = TimeSpan.FromMinutes(20);
 
     /// <summary>
+    /// Transport for the provider settings routes. Tests supply one; production
+    /// builds one from <see cref="InferenceBaseAddress"/> and the bearer token.
+    /// </summary>
+    internal HttpClient? RuntimeHttpClient { get; init; }
+
+    /// <summary>Bound for one provider settings call; tests shorten it.</summary>
+    internal TimeSpan? ProviderTimeout { get; init; }
+
+    /// <summary>
     /// Parses <c>web [--workflows &lt;dir&gt;] [--data &lt;dir&gt;] [--ui &lt;dir&gt;]
     /// [--mode local|network] [--host &lt;addr&gt;] [--port &lt;n&gt;]
     /// [--cert &lt;pfx&gt;] [--cert-password-file &lt;path&gt;] [--create-cert]
@@ -554,6 +563,13 @@ public sealed class WebCommand
             maxJsonBodyBytes,
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings);
+        var providers = new ProviderSettingsClient(
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            options.ProviderTimeout,
+            options.RuntimeHttpClient);
+        app.Lifetime.ApplicationStopped.Register(providers.Dispose);
+        ProviderSettingsEndpoints.Map(app, providers);
         ArtifactEndpoints.Map(
             app,
             new ArtifactApi(store, projects),
