@@ -1,0 +1,217 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using StoryForge.App.Security;
+using StoryForge.App.Web.Artifacts;
+using StoryForge.App.Web.Projects;
+using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Projects;
+
+namespace StoryForge.App.Web.Exports;
+
+/// <summary>Raised when the review gate blocks an export.</summary>
+public sealed class ExportBlockedException : Exception
+{
+    public ExportBlockedException(string message, IReadOnlyList<QaBlockerDto> blockers)
+        : base(message)
+    {
+        Blockers = blockers;
+    }
+
+    public IReadOnlyList<QaBlockerDto> Blockers { get; }
+}
+
+/// <summary>
+/// Renders the approved artifacts of one project into one Markdown file under
+/// <c>data/exports</c>. No response carries an absolute path.
+/// </summary>
+public sealed class ExportService
+{
+    private const string MediaType = "text/markdown; charset=utf-8";
+    private const string IdPrefix = "export-";
+
+    private readonly IProjectStore _projects;
+    private readonly ArtifactApi _artifacts;
+    private readonly QaStore _qa;
+    private readonly QaSummary _summary;
+    private readonly string _directory;
+
+    public ExportService(
+        IProjectStore projects,
+        ArtifactApi artifacts,
+        QaStore qa,
+        string dataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
+        ArgumentNullException.ThrowIfNull(artifacts);
+        ArgumentNullException.ThrowIfNull(qa);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+
+        _projects = projects;
+        _artifacts = artifacts;
+        _qa = qa;
+        _summary = new QaSummary(qa);
+        _directory = Path.Combine(Path.GetFullPath(dataDirectory), "exports");
+    }
+
+    /// <summary>
+    /// Renders one export, or returns null for an unknown project. Throws
+    /// <see cref="ExportBlockedException"/> when the review gate is open or the
+    /// project has no approved artifact.
+    /// </summary>
+    public ExportDto? Create(string projectId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+
+        var project = _projects.Get(projectId);
+        if (project is null)
+        {
+            return null;
+        }
+
+        var summary = _summary.Summarize(projectId);
+        if (summary.Blockers.Count > 0)
+        {
+            var names = string.Join(
+                ", ",
+                summary.Blockers
+                    .Take(3)
+                    .Select(blocker => $"{blocker.ArtifactId} v{blocker.Version}"));
+            var more = summary.Blockers.Count > 3
+                ? $" and {summary.Blockers.Count - 3} more"
+                : string.Empty;
+            throw new ExportBlockedException(
+                $"The review gate is open: {names}{more} not approved.",
+                summary.Blockers);
+        }
+
+        var approved = _qa.ListLatestProjectArtifactsWithDecisions(projectId)
+            .Where(pair => pair.Decision?.Decision == "approved")
+            .OrderBy(pair => pair.Artifact.ArtifactId, StringComparer.Ordinal)
+            .ToArray();
+        if (approved.Length == 0)
+        {
+            throw new ExportBlockedException(
+                "The project has no approved artifact to export.",
+                []);
+        }
+
+        var createdAt = DateTimeOffset.UtcNow;
+        var exportId = IdPrefix
+            + createdAt.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)
+            + "-"
+            + RandomNumberGenerator.GetHexString(8, lowercase: true);
+        var text = Render(project.Name, approved);
+
+        Directory.CreateDirectory(_directory);
+        HostPermissions.RestrictDirectory(_directory);
+        var path = Path.Combine(_directory, exportId + ".md");
+        File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        HostPermissions.RestrictFile(path);
+
+        return new ExportDto(
+            exportId,
+            projectId,
+            FileName(project.Name),
+            MediaType,
+            new FileInfo(path).Length,
+            createdAt,
+            $"/api/exports/{exportId}");
+    }
+
+    /// <summary>The stored bytes of one export, or null when the id is unknown.</summary>
+    public ExportFile? Get(string exportId)
+    {
+        if (!IsValidId(exportId))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(_directory, exportId + ".md");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new ExportFile(
+                File.ReadAllBytes(path),
+                MediaType,
+                exportId + ".md");
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private string Render(
+        string projectName,
+        IReadOnlyList<(ProjectArtifactRecord Artifact, ArtifactDecisionRecord? Decision)> approved)
+    {
+        var builder = new StringBuilder();
+        builder.Append("# ").AppendLine(projectName);
+        foreach (var (artifact, _) in approved)
+        {
+            builder.AppendLine();
+            builder.Append("## ")
+                .Append(artifact.ArtifactId)
+                .Append(" (version ")
+                .Append(artifact.Version)
+                .AppendLine(")");
+            builder.AppendLine();
+
+            var content = _artifacts.Content(
+                artifact.ProjectId,
+                artifact.ArtifactId,
+                artifact.Version);
+            builder.AppendLine(content is null
+                ? "_The stored content is missing._"
+                : Text(content));
+        }
+
+        return builder.ToString();
+    }
+
+    private static string Text(ArtifactContent content)
+    {
+        var isText = content.MediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            || content.MediaType.Contains("json", StringComparison.OrdinalIgnoreCase)
+            || content.MediaType.Contains("xml", StringComparison.OrdinalIgnoreCase);
+        return isText
+            ? Encoding.UTF8.GetString(content.Bytes)
+            : $"_Binary content: {content.MediaType}, {content.Bytes.Length} bytes._";
+    }
+
+    /// <summary>A generated id only. A caller cannot name a path.</summary>
+    private static bool IsValidId(string exportId) =>
+        exportId.Length > IdPrefix.Length
+        && exportId.Length <= 80
+        && exportId.StartsWith(IdPrefix, StringComparison.Ordinal)
+        && exportId.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character == '-');
+
+    private static string FileName(string projectName)
+    {
+        var builder = new StringBuilder();
+        foreach (var character in projectName.Trim().ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(character))
+            {
+                builder.Append(character);
+            }
+            else if (builder.Length > 0 && builder[^1] != '-')
+            {
+                builder.Append('-');
+            }
+        }
+
+        var slug = builder.ToString().Trim('-');
+        return (slug.Length == 0 ? "project" : slug) + ".md";
+    }
+}

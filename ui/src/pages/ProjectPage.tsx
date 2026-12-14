@@ -64,6 +64,8 @@ export function ProjectPage() {
     runIds: string[];
   } | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
   const [artifactOffset, setArtifactOffset] = useState(0);
   const [artifactTotal, setArtifactTotal] = useState(0);
@@ -179,6 +181,22 @@ export function ProjectPage() {
     }
   };
 
+  const exportProject = async () => {
+    setExportBusy(true);
+    setExportError(null);
+    try {
+      const file = await api.createExport(projectId);
+      const link = document.createElement('a');
+      link.href = file.downloadUrl;
+      link.download = file.fileName;
+      link.click();
+    } catch (cause) {
+      setExportError(errorMessage(cause));
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const changeStatus = async (archiving: boolean) => {
     setProjectBusy(true);
     setArchiveError(null);
@@ -251,10 +269,22 @@ export function ProjectPage() {
               Restore project
             </button>
           )}
+          <button
+            type="button"
+            disabled={exportBusy || project?.status !== 'active'}
+            onClick={() => void exportProject()}
+          >
+            Export project
+          </button>
           <p className="muted small">
             Archive keeps every run and artifact. StoryForge does not hard delete
             projects, and an active run blocks an archive.
           </p>
+          {exportError && (
+            <p className="error" role="alert">
+              {exportError}
+            </p>
+          )}
           {archiveError && (
             <p className="error" role="alert">
               {archiveError.message}{' '}

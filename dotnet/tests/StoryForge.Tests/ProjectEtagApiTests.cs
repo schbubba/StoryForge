@@ -1,0 +1,171 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using StoryForge.App.Web;
+
+namespace StoryForge.Tests;
+
+/// <summary>Project ETag and If-Match over the real host.</summary>
+public sealed class ProjectEtagApiTests
+{
+    [Fact]
+    public async Task A_stale_project_edit_returns_412()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateAsync(client);
+
+            using var read = await client.GetAsync($"/api/projects/{projectId}");
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            var etag = Assert.Single(read.Headers.GetValues("ETag"));
+
+            using var first = await PatchAsync(client, projectId, "Two", etag);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            var next = Assert.Single(first.Headers.GetValues("ETag"));
+            Assert.NotEqual(etag, next);
+
+            using var stale = await PatchAsync(client, projectId, "Three", etag);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+
+            // A client that sends no If-Match keeps working.
+            using var noHeader = await client.PatchAsJsonAsync(
+                $"/api/projects/{projectId}",
+                new { name = "Four" });
+            Assert.Equal(HttpStatusCode.OK, noHeader.StatusCode);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task A_stale_archive_returns_412()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateAsync(client);
+
+            using var read = await client.GetAsync($"/api/projects/{projectId}");
+            var etag = Assert.Single(read.Headers.GetValues("ETag"));
+
+            using var changed = await PatchAsync(client, projectId, "Two", etag);
+            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+
+            using var stale = await PostAsync(
+                client,
+                $"/api/projects/{projectId}/archive",
+                etag);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+
+            var current = Assert.Single(changed.Headers.GetValues("ETag"));
+            using var archived = await PostAsync(
+                client,
+                $"/api/projects/{projectId}/archive",
+                current);
+            Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    private static async Task<string> CreateAsync(HttpClient client)
+    {
+        using var created = await client.PostAsJsonAsync("/api/projects", new { name = "One" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var document = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("projectId").GetString()
+            ?? throw new InvalidOperationException("The project id was absent.");
+    }
+
+    private static async Task<HttpResponseMessage> PatchAsync(
+        HttpClient client,
+        string projectId,
+        string name,
+        string etag)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Patch,
+            $"/api/projects/{projectId}")
+        {
+            Content = JsonContent.Create(new { name }),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", etag);
+        return await client.SendAsync(request);
+    }
+
+    private static async Task<HttpResponseMessage> PostAsync(
+        HttpClient client,
+        string path,
+        string etag)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        request.Headers.TryAddWithoutValidation("If-Match", etag);
+        return await client.SendAsync(request);
+    }
+
+    private static async Task<WebServerHandle> StartAsync(string data)
+    {
+        // Serve a UI build, as the shipped host does, so an unmatched API path
+        // takes the same fallback route here as in production.
+        var ui = Path.Combine(data, "ui");
+        Directory.CreateDirectory(ui);
+        File.WriteAllText(Path.Combine(ui, "index.html"), "<!doctype html><title>test</title>");
+        return await new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Port = 0,
+            WorkflowsDirectory = WorkflowsDirectory(),
+            DataDirectory = data,
+            UiDirectory = ui,
+        });
+    }
+
+    private static string WorkflowsDirectory() =>
+        Path.Combine(RepositoryRoot(), "workflows");
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("The repository root was not found.");
+    }
+
+    private static string TemporaryDirectory()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            $"storyforge-etag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void Delete(string path)
+    {
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(path, true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}

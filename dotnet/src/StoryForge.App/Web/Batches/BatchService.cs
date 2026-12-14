@@ -1,0 +1,299 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using StoryForge.App.Web.Workflows;
+using StoryForge.Conductor.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Projects;
+
+namespace StoryForge.App.Web.Batches;
+
+/// <summary>
+/// Starts, reads and cancels batches of runs. A batch is a group of child runs
+/// that share one workflow; the run store stays the only writer of run rows.
+/// </summary>
+internal sealed class BatchService
+{
+    private const int MaxItems = 100;
+
+    private readonly BatchStore _store;
+    private readonly WorkflowRunApi _runs;
+    private readonly WorkflowPackageLoader _loader;
+    private readonly IProjectStore _projects;
+    private readonly string _workflowsDirectory;
+    private readonly bool _autoRun;
+
+    public BatchService(
+        BatchStore store,
+        WorkflowRunApi runs,
+        WorkflowPackageLoader loader,
+        IProjectStore projects,
+        string workflowsDirectory,
+        bool autoRun = true)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(runs);
+        ArgumentNullException.ThrowIfNull(loader);
+        ArgumentNullException.ThrowIfNull(projects);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
+
+        _store = store;
+        _runs = runs;
+        _loader = loader;
+        _projects = projects;
+        _workflowsDirectory = workflowsDirectory;
+        _autoRun = autoRun;
+    }
+
+    /// <summary>Starts every child run and returns the new batch.</summary>
+    /// <exception cref="ArgumentException">The request is invalid.</exception>
+    /// <exception cref="KeyNotFoundException">The project or workflow is unknown.</exception>
+    /// <exception cref="InvalidOperationException">The project is archived.</exception>
+    public BatchDetailDto Create(BatchCreateRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw new ArgumentException("A projectId is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.WorkflowId)
+            || string.IsNullOrWhiteSpace(request.Version))
+        {
+            throw new ArgumentException("A workflowId and version are required.");
+        }
+
+        var items = request.Items ?? [];
+        if (items.Count == 0)
+        {
+            throw new ArgumentException("A batch needs at least one item.");
+        }
+
+        if (items.Count > MaxItems)
+        {
+            throw new ArgumentException($"A batch holds at most {MaxItems} items.");
+        }
+
+        var discovery = _loader.Discover(_workflowsDirectory);
+        var package = discovery.Packages.FirstOrDefault(candidate =>
+            candidate.Id == request.WorkflowId
+            && candidate.Version == request.Version);
+        if (package is null)
+        {
+            throw new KeyNotFoundException(
+                $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");
+        }
+
+        var projectId = request.ProjectId.Trim();
+        var project = _projects.Get(projectId)
+            ?? throw new KeyNotFoundException($"Project '{projectId}' was not found.");
+        if (project.Status != ProjectStatuses.Active)
+        {
+            throw new InvalidOperationException(
+                $"Project '{projectId}' is archived, so it cannot start a batch.");
+        }
+
+        var starts = new List<WorkflowBatchStart>(items.Count);
+        for (var index = 0; index < items.Count; index++)
+        {
+            starts.Add(new WorkflowBatchStart(package, ParseInputs(items[index], index)));
+        }
+
+        // One transaction creates every queued run, so a failure starts none.
+        var runIds = _runs.Runs.StartBatch(
+            starts,
+            request.Provider,
+            request.Model,
+            projectId);
+        var batch = new BatchRecord(
+            NewBatchId(),
+            projectId,
+            package.Id,
+            package.Version,
+            DateTimeOffset.UtcNow,
+            runIds);
+        _store.Create(batch);
+
+        if (_autoRun)
+        {
+            foreach (var runId in runIds)
+            {
+                RunInBackground(runId);
+            }
+        }
+
+        return Detail(batch);
+    }
+
+    /// <summary>Batches newest first, optionally filtered by project and status.</summary>
+    public IReadOnlyList<BatchSummaryDto> List(
+        int limit = 50,
+        int offset = 0,
+        string? projectId = null,
+        string? status = null)
+    {
+        var summaries = _store
+            .List(string.IsNullOrWhiteSpace(projectId) ? null : projectId.Trim())
+            .Select(record =>
+            {
+                var detail = Detail(record);
+                return new BatchSummaryDto(
+                    record.BatchId,
+                    record.ProjectId,
+                    record.WorkflowId,
+                    record.WorkflowVersion,
+                    detail.Status,
+                    detail.Runs.Count,
+                    record.CreatedAt);
+            });
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            summaries = summaries.Where(summary =>
+                string.Equals(summary.Status, status, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return summaries
+            .Skip(Math.Max(0, offset))
+            .Take(Math.Clamp(limit, 1, 200))
+            .ToArray();
+    }
+
+    /// <summary>One batch with its children, or null.</summary>
+    public BatchDetailDto? Get(string batchId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
+        var batch = _store.Get(batchId);
+        return batch is null ? null : Detail(batch);
+    }
+
+    /// <summary>Cancels every child that still waits. A finished batch is refused.</summary>
+    /// <exception cref="KeyNotFoundException">The batch is unknown.</exception>
+    /// <exception cref="InvalidOperationException">The batch has finished.</exception>
+    public BatchDetailDto Cancel(string batchId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
+        var batch = _store.Get(batchId)
+            ?? throw new KeyNotFoundException($"Batch '{batchId}' was not found.");
+        var detail = Detail(batch);
+        if (IsFinished(detail.Status))
+        {
+            throw new InvalidOperationException(
+                $"Batch '{batchId}' has finished with status '{detail.Status}'.");
+        }
+
+        foreach (var child in detail.Runs)
+        {
+            if (child.Status == WorkflowRunStatuses.Queued)
+            {
+                _runs.Runs.TryCancelQueued(child.RunId);
+            }
+        }
+
+        return Detail(batch);
+    }
+
+    private BatchDetailDto Detail(BatchRecord batch)
+    {
+        var children = batch.RunIds
+            .Select(runId => new BatchChildDto(
+                runId,
+                _runs.Runs.Store.GetRun(runId)?.Status ?? "missing"))
+            .ToArray();
+        return new BatchDetailDto(
+            batch.BatchId,
+            batch.ProjectId,
+            batch.WorkflowId,
+            batch.WorkflowVersion,
+            Status(children),
+            batch.CreatedAt,
+            children);
+    }
+
+    private static string Status(IReadOnlyList<BatchChildDto> children)
+    {
+        if (children.Count == 0)
+        {
+            return "empty";
+        }
+
+        if (children.Any(child => child.Status is
+            WorkflowRunStatuses.Running
+            or WorkflowRunStatuses.WaitingForApproval))
+        {
+            return "running";
+        }
+
+        if (children.Any(child => child.Status == WorkflowRunStatuses.Queued))
+        {
+            return "queued";
+        }
+
+        if (children.All(child => child.Status == WorkflowRunStatuses.Succeeded))
+        {
+            return "succeeded";
+        }
+
+        if (children.All(child => child.Status == WorkflowRunStatuses.Cancelled))
+        {
+            return "cancelled";
+        }
+
+        return children.Any(child => child.Status == WorkflowRunStatuses.Failed)
+            ? "failed"
+            : "partial";
+    }
+
+    private static bool IsFinished(string status) =>
+        status is "succeeded" or "failed" or "cancelled" or "partial";
+
+    private static IReadOnlyDictionary<string, JsonNode?> ParseInputs(
+        BatchItemDto item,
+        int index)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var inputs = item.Inputs;
+        if (inputs is null || inputs.Value.ValueKind == JsonValueKind.Null)
+        {
+            return new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+        }
+
+        if (inputs.Value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException($"Item {index} inputs must be a JSON object.");
+        }
+
+        return inputs.Value.EnumerateObject().ToDictionary(
+            property => property.Name,
+            property => JsonNode.Parse(property.Value.GetRawText()),
+            StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Runs one child off the request thread. The run records its own failure,
+    /// so an exception here must not become an unobserved task exception.
+    /// </summary>
+    private void RunInBackground(string runId)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _runs.Runs.ExecuteAsync(runId).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The store holds the failure; the request has already returned.
+            }
+        });
+    }
+
+    private static string NewBatchId()
+    {
+        var stamp = DateTimeOffset.UtcNow.ToString(
+            "yyyyMMdd'T'HHmmss'Z'",
+            CultureInfo.InvariantCulture);
+        var suffix = RandomNumberGenerator.GetHexString(8, lowercase: true);
+        return $"batch-{stamp}-{suffix}";
+    }
+}
