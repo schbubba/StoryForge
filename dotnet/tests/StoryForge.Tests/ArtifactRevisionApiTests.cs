@@ -2,11 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
-using StoryForge.App.Web;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
@@ -25,11 +20,11 @@ public sealed class ArtifactRevisionApiTests
     [Fact]
     public async Task Request_stores_a_linked_version_and_returns_it()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, projects, api, reviser, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
 
             var revision = await api.RequestAsync(
@@ -62,18 +57,18 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Accept_activates_the_result_and_records_a_decision()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, _, api, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             var revision = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
 
@@ -99,18 +94,18 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Reject_keeps_the_source_active()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, _, api, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             store.RecordArtifactDecision(project.ProjectId, outline, 1, "approved", null, "tester");
             var revision = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
@@ -131,18 +126,18 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Rollback_restores_the_version_that_was_active()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, _, api, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             var first = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
             api.Accept(first.RevisionId, new ArtifactRevisionDecisionRequestDto("reviewer", null));
@@ -177,18 +172,18 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Rollback_restores_a_version_approved_by_a_decision()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, _, api, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             store.RecordArtifactDecision(project.ProjectId, outline, 1, "approved", null, "tester");
             var revision = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
@@ -211,19 +206,92 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_text_revision_is_accepted_and_rolled_back()
+    {
+        var root = RevisionFixture.TemporaryDirectory();
+        try
+        {
+            var (store, projects, api, _, project) = Setup(root);
+            RevisionFixture.Seed(
+                store,
+                project.ProjectId,
+                "run_notes",
+                "notes",
+                "Once upon a time.",
+                "text/plain");
+            var notes = WorkflowRunStore.FamilyId("artifact-test", "notes");
+            store.RecordArtifactDecision(
+                project.ProjectId,
+                notes,
+                1,
+                "approved",
+                null,
+                "tester");
+
+            var revision = await RequestAsync(api, notes, 1, project.ProjectId, "Use B.");
+            Assert.Equal(ArtifactRevisionStatuses.Requested, revision.Status);
+            Assert.Equal(1, revision.SourceVersion);
+            Assert.Equal(2, revision.ResultVersion);
+            var accepted = api.Accept(
+                revision.RevisionId,
+                new ArtifactRevisionDecisionRequestDto("reviewer", null));
+
+            Assert.NotNull(accepted);
+            Assert.Equal(ArtifactRevisionStatuses.Accepted, accepted.Status);
+            Assert.Equal(2, accepted.ActiveVersion);
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                store.GetProjectArtifact(project.ProjectId, notes, 2)!.Status);
+            Assert.Equal(
+                ArtifactStatus.Superseded,
+                store.GetProjectArtifact(project.ProjectId, notes, 1)!.Status);
+            Assert.Equal(
+                "approved",
+                store.GetArtifactDecision(project.ProjectId, notes, 2)!.Decision);
+            var content = new ArtifactApi(store, projects)
+                .Content(project.ProjectId, notes, 2);
+            Assert.NotNull(content);
+            Assert.Equal("text/plain", content.MediaType);
+            Assert.EndsWith(".txt", content.FileName, StringComparison.Ordinal);
+            Assert.Equal("{\"title\":\"B\"}", Encoding.UTF8.GetString(content.Bytes));
+
+            var rolledBack = api.Rollback(
+                revision.RevisionId,
+                new ArtifactRevisionDecisionRequestDto("reviewer", null));
+
+            Assert.NotNull(rolledBack);
+            Assert.Equal(ArtifactRevisionStatuses.RolledBack, rolledBack.Status);
+            Assert.Equal(1, rolledBack.ActiveVersion);
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                store.GetProjectArtifact(project.ProjectId, notes, 1)!.Status);
+            Assert.Equal(
+                ArtifactStatus.Superseded,
+                store.GetProjectArtifact(project.ProjectId, notes, 2)!.Status);
+            Assert.Equal(
+                "rejected",
+                store.GetArtifactDecision(project.ProjectId, notes, 2)!.Decision);
+        }
+        finally
+        {
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task An_approval_from_before_the_active_table_still_rolls_back()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var database = Path.Combine(root, "runs.db");
             var (store, projects, _, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             store.RecordArtifactDecision(
                 project.ProjectId,
@@ -234,7 +302,7 @@ public sealed class ArtifactRevisionApiTests
                 "tester");
 
             // An old database has the decision but no active-version row.
-            DeleteActiveRow(database, project.ProjectId, outline);
+            RevisionFixture.DeleteActiveRow(database, project.ProjectId, outline);
             Assert.Null(store.GetActiveArtifactVersion(project.ProjectId, outline));
 
             var reopened = new WorkflowRunStore(database);
@@ -257,21 +325,21 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task A_non_json_replacement_is_refused()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var database = Path.Combine(root, "runs.db");
             var store = new WorkflowRunStore(database);
             var projects = new ProjectStore(database);
             var project = projects.Create("Revisions", null);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             var api = new ArtifactRevisionApi(
                 store,
@@ -292,18 +360,18 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task A_second_accept_and_a_rollback_with_no_earlier_version_conflict()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, _, api, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             var revision = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
 
@@ -320,14 +388,14 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Unknown_artifacts_revisions_and_projects_read_as_null()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (_, _, api, _, project) = Setup(root);
@@ -351,18 +419,18 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Requests_are_validated()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, _, api, _, project) = Setup(root);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
 
             await Assert.ThrowsAsync<ArgumentException>(() => api.RequestAsync(
@@ -383,21 +451,21 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task A_slow_runtime_times_out_and_a_failure_stores_nothing()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var database = Path.Combine(root, "runs.db");
             var store = new WorkflowRunStore(database);
             var projects = new ProjectStore(database);
             var project = projects.Create("Revisions", null);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
             var artifacts = new ArtifactApi(store, projects);
 
@@ -432,20 +500,20 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
     [Fact]
     public async Task Revisions_are_listed_newest_first_for_one_project()
     {
-        var root = TemporaryDirectory();
+        var root = RevisionFixture.TemporaryDirectory();
         try
         {
             var (store, projects, api, _, project) = Setup(root);
             var other = projects.Create("Other", null);
-            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
-            Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            RevisionFixture.Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
             var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
 
             var first = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
@@ -463,7 +531,7 @@ public sealed class ArtifactRevisionApiTests
         }
         finally
         {
-            Delete(root);
+            RevisionFixture.Delete(root);
         }
     }
 
@@ -828,445 +896,6 @@ public sealed class ArtifactRevisionApiTests
         return (store, projects, api, reviser, project);
     }
 
-    private static void Seed(
-        WorkflowRunStore store,
-        string projectId,
-        string runId,
-        string stepId,
-        string content,
-        string mediaType = "application/json")
-    {
-        var bytes = Encoding.UTF8.GetBytes(content);
-        var hash = Convert.ToHexString(
-                System.Security.Cryptography.SHA256.HashData(bytes))
-            .ToLowerInvariant();
-        var extension = string.Equals(
-                mediaType,
-                "application/json",
-                StringComparison.Ordinal)
-            ? ".json"
-            : ".txt";
-        var directory = ProjectStorage.ArtifactsDirectory(store.DatabasePath, projectId);
-        Directory.CreateDirectory(directory);
-        File.WriteAllBytes(Path.Combine(directory, hash + extension), bytes);
-
-        store.CreateRun(
-            runId,
-            Package(),
-            "{}",
-            null,
-            null,
-            projectId,
-            new string('a', 64),
-            "package");
-        store.Transition(runId, WorkflowRunStatuses.Succeeded, null, "run.succeeded");
-        store.AddArtifact(new WorkflowArtifactRecord(
-            runId,
-            stepId,
-            1,
-            hash,
-            mediaType,
-            ProjectStorage.ArtifactRelativePath(projectId, hash + extension),
-            bytes.LongLength,
-            $"step:{stepId}#1",
-            DateTimeOffset.UtcNow));
-    }
-
-    private static WorkflowPackage Package() => new(
-        "package",
-        "schema",
-        "artifact-test",
-        "Artifact test",
-        "1.0.0",
-        string.Empty,
-        "1.0",
-        [],
-        [],
-        [],
-        [],
-        new Dictionary<string, string>());
-
-    private sealed class FakeReviser : IArtifactReviser
-    {
-        public string? Model { get; private set; }
-
-        public string? Instruction { get; private set; }
-
-        public string Content { get; private set; } = string.Empty;
-
-        public Task<string?> ReviseAsync(
-            string revisionId,
-            string artifactId,
-            int version,
-            string mediaType,
-            string content,
-            string instruction,
-            string? model,
-            CancellationToken cancellationToken)
-        {
-            Model = model;
-            Instruction = instruction;
-            Content = content;
-            return Task.FromResult<string?>("{\"title\":\"B\"}");
-        }
-    }
-
-    private sealed class SlowReviser : IArtifactReviser
-    {
-        public async Task<string?> ReviseAsync(
-            string revisionId,
-            string artifactId,
-            int version,
-            string mediaType,
-            string content,
-            string instruction,
-            string? model,
-            CancellationToken cancellationToken)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
-            return "{}";
-        }
-    }
-
-    /// <summary>
-    /// One host for the revision route tests: a temporary data directory, two
-    /// projects that share the outline family, one script family, a local step
-    /// runtime and a running web server.
-    /// </summary>
-    private sealed class RevisionHost : IAsyncDisposable
-    {
-        private readonly string _root;
-        private readonly WebServerHandle _server;
-        private readonly RevisionRuntime _runtime;
-        private readonly HttpClient _client;
-
-        private RevisionHost(
-            string root,
-            WebServerHandle server,
-            RevisionRuntime runtime,
-            HttpClient client,
-            WorkflowRunStore store,
-            ProjectStore projects,
-            ProjectRecord project)
-        {
-            _root = root;
-            _server = server;
-            _runtime = runtime;
-            _client = client;
-            Store = store;
-            Projects = projects;
-            Project = project;
-        }
-
-        public WorkflowRunStore Store { get; }
-
-        public ProjectStore Projects { get; }
-
-        public ProjectRecord Project { get; }
-
-        public HttpClient Client => _client;
-
-        public RevisionRuntime Runtime => _runtime;
-
-        public string Outline => WorkflowRunStore.FamilyId("artifact-test", "outline");
-
-        public string Script => WorkflowRunStore.FamilyId("artifact-test", "script");
-
-        public string Notes => WorkflowRunStore.FamilyId("artifact-test", "notes");
-
-        public static async Task<RevisionHost> StartAsync()
-        {
-            var root = TemporaryDirectory();
-            RevisionRuntime? runtime = null;
-            WebServerHandle? server = null;
-            try
-            {
-                var database = Path.Combine(root, "runs.db");
-                var store = new WorkflowRunStore(database);
-                var projects = new ProjectStore(database);
-                var project = projects.Create("Revisions", null);
-                var other = projects.Create("Other", null);
-                Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
-                Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
-                Seed(store, project.ProjectId, "run_script", "script", "{\"title\":\"S\"}");
-                Seed(
-                    store,
-                    project.ProjectId,
-                    "run_notes",
-                    "notes",
-                    "Once upon a time.",
-                    "text/plain");
-                store.RecordArtifactDecision(
-                    project.ProjectId,
-                    WorkflowRunStore.FamilyId("artifact-test", "script"),
-                    1,
-                    "approved",
-                    null,
-                    "tester");
-
-                runtime = await RevisionRuntime.StartAsync();
-                Directory.CreateDirectory(Path.Combine(root, "workflows"));
-                server = await new WebCommand().StartAsync(
-                    new WebCommandOptions
-                    {
-                        Port = 0,
-                        WorkflowsDirectory = Path.Combine(root, "workflows"),
-                        DataDirectory = root,
-                        InferenceBaseAddress = runtime.BaseAddress,
-                        InferenceTimeout = TimeSpan.FromSeconds(2),
-                    });
-                return new RevisionHost(
-                    root,
-                    server,
-                    runtime,
-                    server.CreateClient(),
-                    store,
-                    projects,
-                    project);
-            }
-            catch
-            {
-                if (server is not null)
-                {
-                    await server.DisposeAsync();
-                }
-
-                if (runtime is not null)
-                {
-                    await runtime.DisposeAsync();
-                }
-
-                Delete(root);
-                throw;
-            }
-        }
-
-        public string ContentPath(string artifactId, int version)
-        {
-            var artifact = Store.GetProjectArtifact(Project.ProjectId, artifactId, version)
-                ?? throw new InvalidOperationException("The artifact version was not seeded.");
-            return Path.Combine(
-                ProjectStorage.ArtifactsDirectory(Store.DatabasePath, Project.ProjectId),
-                Path.GetFileName(artifact.RelativePath));
-        }
-
-        public void AddApproval(string artifactId) =>
-            Store.RecordArtifactDecision(
-                Project.ProjectId,
-                artifactId,
-                1,
-                "approved",
-                null,
-                "tester");
-
-        public void AddRevision(
-            string revisionId,
-            string artifactId,
-            int version,
-            string content)
-        {
-            var bytes = Encoding.UTF8.GetBytes(content);
-            var hash = Convert.ToHexString(
-                    System.Security.Cryptography.SHA256.HashData(bytes))
-                .ToLowerInvariant();
-            var relativePath = ProjectStorage.ArtifactRelativePath(
-                Project.ProjectId,
-                hash + ".json");
-            var directory = ProjectStorage.ArtifactsDirectory(
-                Store.DatabasePath,
-                Project.ProjectId);
-            Directory.CreateDirectory(directory);
-            File.WriteAllBytes(Path.Combine(directory, hash + ".json"), bytes);
-            _ = Store.AddArtifactRevision(
-                revisionId,
-                Project.ProjectId,
-                artifactId,
-                version,
-                "Use B.",
-                "tester",
-                "application/json",
-                relativePath,
-                bytes.LongLength,
-                hash);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            _client.Dispose();
-            await _server.DisposeAsync();
-            await _runtime.DisposeAsync();
-            Delete(_root);
-        }
-    }
-
-    public enum RevisionRuntimeMode
-    {
-        JsonReply,
-        ProseReply,
-        TextReply,
-        NoTextReply,
-        Hang,
-    }
-
-    private sealed class RevisionRuntimeModeHolder
-    {
-        public RevisionRuntimeMode Mode { get; set; }
-
-        public System.Text.Json.Nodes.JsonNode? LastRequest { get; set; }
-
-        /// <summary>The text a <see cref="RevisionRuntimeMode.TextReply"/> sends back.</summary>
-        public string? ReplyText { get; set; }
-    }
-
-    /// <summary>A local stand-in for the Python step runtime.</summary>
-    private sealed class RevisionRuntime : IAsyncDisposable
-    {
-        private readonly WebApplication _app;
-        private readonly RevisionRuntimeModeHolder _mode;
-
-        private RevisionRuntime(
-            WebApplication app,
-            Uri baseAddress,
-            RevisionRuntimeModeHolder mode)
-        {
-            _app = app;
-            BaseAddress = baseAddress;
-            _mode = mode;
-        }
-
-        public Uri BaseAddress { get; }
-
-        public RevisionRuntimeMode Mode
-        {
-            get => _mode.Mode;
-            set => _mode.Mode = value;
-        }
-
-        public System.Text.Json.Nodes.JsonNode? LastRequest => _mode.LastRequest;
-
-        public string? ReplyText
-        {
-            get => _mode.ReplyText;
-            set => _mode.ReplyText = value;
-        }
-
-        public static async Task<RevisionRuntime> StartAsync()
-        {
-            var builder = WebApplication.CreateSlimBuilder();
-            builder.Logging.ClearProviders();
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
-            var app = builder.Build();
-            var mode = new RevisionRuntimeModeHolder();
-            app.MapPost(
-                "/v1/workflow/steps/execute",
-                async (HttpContext context) =>
-                {
-                    using (var reader = new StreamReader(context.Request.Body))
-                    {
-                        mode.LastRequest = System.Text.Json.Nodes.JsonNode.Parse(
-                            await reader.ReadToEndAsync());
-                    }
-
-                    switch (mode.Mode)
-                    {
-                        case RevisionRuntimeMode.Hang:
-                            try
-                            {
-                                await Task.Delay(
-                                    TimeSpan.FromSeconds(30),
-                                    context.RequestAborted);
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                return Results.Empty;
-                            }
-
-                            return Results.Json(new { status = "failed" });
-                        case RevisionRuntimeMode.ProseReply:
-                            return Results.Json(new
-                            {
-                                status = "succeeded",
-                                outputs = new { text = "Here is a new title." },
-                            });
-                        case RevisionRuntimeMode.TextReply:
-                            return Results.Json(new
-                            {
-                                status = "succeeded",
-                                outputs = new { text = mode.ReplyText },
-                            });
-                        case RevisionRuntimeMode.NoTextReply:
-                            return Results.Json(new
-                            {
-                                status = "succeeded",
-                                outputs = new { },
-                            });
-                        default:
-                            return Results.Json(new
-                            {
-                                status = "succeeded",
-                                outputs = new { text = "{\"title\":\"B\"}" },
-                            });
-                    }
-                });
-            await app.StartAsync();
-            return new RevisionRuntime(app, new Uri(app.Urls.First()), mode);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
-        }
-    }
-
-    private sealed class CapturingStepRuntime : IWorkflowStepRuntime
-    {
-        public WorkflowStepRequest? Request { get; private set; }
-
-        public Task<WorkflowStepResponse> ExecuteAsync(
-            WorkflowStepRequest request,
-            CancellationToken cancellationToken = default)
-        {
-            Request = request;
-            return Task.FromResult(new WorkflowStepResponse(
-                "succeeded",
-                new Dictionary<string, System.Text.Json.Nodes.JsonNode?>(StringComparer.Ordinal)
-                {
-                    ["text"] = System.Text.Json.Nodes.JsonValue.Create("{\"title\":\"B\"}"),
-                },
-                [],
-                Model: request.Model));
-        }
-    }
-
-    private sealed class ProseReviser : IArtifactReviser
-    {
-        public Task<string?> ReviseAsync(
-            string revisionId,
-            string artifactId,
-            int version,
-            string mediaType,
-            string content,
-            string instruction,
-            string? model,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<string?>("Here is a new title for you.");
-    }
-
-    private sealed class FailingReviser : IArtifactReviser
-    {
-        public Task<string?> ReviseAsync(
-            string revisionId,
-            string artifactId,
-            int version,
-            string mediaType,
-            string content,
-            string instruction,
-            string? model,
-            CancellationToken cancellationToken) =>
-            throw new ArtifactRevisionFailedException("The revision failed.");
-    }
-
     private static void WaitForClock()
     {
         var before = DateTimeOffset.UtcNow;
@@ -1280,41 +909,4 @@ public sealed class ArtifactRevisionApiTests
         }
     }
 
-    private static void DeleteActiveRow(string database, string projectId, string artifactId)
-    {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
-            $"Data Source={database}");
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText =
-            "DELETE FROM artifact_active_versions WHERE project_id = $project AND artifact_id = $artifact;";
-        command.Parameters.AddWithValue("$project", projectId);
-        command.Parameters.AddWithValue("$artifact", artifactId);
-        command.ExecuteNonQuery();
-    }
-
-    private static string TemporaryDirectory()
-    {
-        var path = Path.Combine(
-            Path.GetTempPath(),
-            $"storyforge-revision-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(path);
-        return path;
-    }
-
-    private static void Delete(string path)
-    {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try
-        {
-            Directory.Delete(path, true);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
 }
