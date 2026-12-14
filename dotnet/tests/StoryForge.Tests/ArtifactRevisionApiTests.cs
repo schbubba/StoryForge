@@ -629,71 +629,55 @@ public sealed class ArtifactRevisionApiTests
             StringComparison.Ordinal);
     }
 
+    // An empty reply is refused for both artifact types, so the empty-text
+    // rule must win over the JSON check. The JSON check refuses non-empty text.
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   \n")]
-    public async Task Host_refuses_a_reply_with_no_usable_text(string? reply)
+    [InlineData(false, RevisionRuntimeMode.TextReply, null, "no usable text")]
+    [InlineData(false, RevisionRuntimeMode.TextReply, "", "no usable text")]
+    [InlineData(
+        false,
+        RevisionRuntimeMode.TextReply,
+        "   \n",
+        "no usable text")]
+    [InlineData(false, RevisionRuntimeMode.NoTextReply, null, "no usable text")]
+    [InlineData(true, RevisionRuntimeMode.TextReply, null, "no usable text")]
+    [InlineData(true, RevisionRuntimeMode.TextReply, "   \n", "no usable text")]
+    [InlineData(
+        true,
+        RevisionRuntimeMode.TextReply,
+        "Here is a new title.",
+        "did not return valid JSON")]
+    public async Task Host_refuses_a_reply_it_cannot_use(
+        bool jsonArtifact,
+        RevisionRuntimeMode mode,
+        string? reply,
+        string expectedMessage)
     {
         await using var host = await RevisionHost.StartAsync();
-        host.Runtime.Mode = RevisionRuntimeMode.TextReply;
-        host.Runtime.ReplyText = reply;
-
-        await AssertRevisionRefusedForNoUsableText(host, host.Notes);
-    }
-
-    [Fact]
-    public async Task Host_refuses_a_reply_with_no_text_output()
-    {
-        await using var host = await RevisionHost.StartAsync();
-        host.Runtime.Mode = RevisionRuntimeMode.NoTextReply;
-
-        await AssertRevisionRefusedForNoUsableText(host, host.Notes);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("   \n")]
-    public async Task Host_refuses_a_json_artifact_reply_with_no_usable_text(string? reply)
-    {
-        await using var host = await RevisionHost.StartAsync();
-        host.Runtime.Mode = RevisionRuntimeMode.TextReply;
-        host.Runtime.ReplyText = reply;
-
-        // The empty-text rule must win over the JSON check for a JSON artifact.
-        await AssertRevisionRefusedForNoUsableText(host, host.Outline);
-    }
-
-    [Fact]
-    public async Task Host_refuses_a_json_artifact_reply_that_is_not_json()
-    {
-        await using var host = await RevisionHost.StartAsync();
-        // Non-empty text, so only the JSON check can refuse it.
-        host.Runtime.Mode = RevisionRuntimeMode.TextReply;
-        host.Runtime.ReplyText = "Here is a new title.";
+        // Only TextReply reads the reply; NoTextReply sends no text key.
+        host.Runtime.ReplyText = mode == RevisionRuntimeMode.TextReply ? reply : null;
+        host.Runtime.Mode = mode;
 
         await AssertRevisionRefused(
             host,
-            host.Outline,
-            "did not return valid JSON",
-            "no usable text");
+            jsonArtifact ? host.Outline : host.Notes,
+            expectedMessage);
     }
-
-    private static Task AssertRevisionRefusedForNoUsableText(
-        RevisionHost host,
-        string artifactId) =>
-        AssertRevisionRefused(
-            host,
-            artifactId,
-            "no usable text",
-            "did not return valid JSON");
 
     private static async Task AssertRevisionRefused(
         RevisionHost host,
         string artifactId,
-        string expectedMessage,
-        string unexpectedMessage)
+        string expectedMessage)
     {
+        const string EmptyText = "no usable text";
+        const string InvalidJson = "did not return valid JSON";
+        var unexpectedMessage = string.Equals(
+                expectedMessage,
+                EmptyText,
+                StringComparison.Ordinal)
+            ? InvalidJson
+            : EmptyText;
+
         var artifactsDirectory = ProjectStorage.ArtifactsDirectory(
             host.Store.DatabasePath,
             host.Project.ProjectId);
@@ -1115,7 +1099,7 @@ public sealed class ArtifactRevisionApiTests
         }
     }
 
-    private enum RevisionRuntimeMode
+    public enum RevisionRuntimeMode
     {
         JsonReply,
         ProseReply,
