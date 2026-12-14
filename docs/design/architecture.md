@@ -462,6 +462,8 @@ import one; in Network mode a change needs a host restart.
 - JSON request bodies are limited to 1 MiB. Uploads are limited to 25 MiB and
   have an extension allowlist and a content check. Larger media goes through a
   runtime workspace, not a JSON body.
+- The host writes one JSON line per entry to `data/logs/host-<date>.jsonl`, so
+  a diagnostics bundle carries logs however the host was started.
 - Logs redact `Authorization`, cookies, provider keys, setup tokens and pairing
   codes.
 - A diagnostics bundle removes secrets and absolute home paths.
@@ -714,9 +716,10 @@ A backup is one zip under `data/backups` with the app database, the run
 database, the host settings and the project directories, plus a manifest. A
 diagnostics bundle is one JSON file under `data/diagnostics` with versions,
 mode, runtime health and the tail of each log; it removes secrets and absolute
-home paths and expires after a day. TLS status never carries key material. A
-generate or import writes `data/certs`; in Network mode it needs a host restart,
-so the status reports `restartRequired`.
+home paths and expires after a day. The host writes its own log under
+`data/logs`, so the bundle does not depend on a stdout redirect. TLS status
+never carries key material. A generate or import writes `data/certs`; in
+Network mode it needs a host restart, so the status reports `restartRequired`.
 
 #### Exports
 

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
+using StoryForge.App.Web.Logging;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.Workflows;
@@ -454,6 +455,10 @@ public sealed class WebCommand
             ContentRootPath = AppContext.BaseDirectory,
         });
         builder.Logging.ClearProviders();
+        // The diagnostics bundle reads this file, so a host started by hand or
+        // by a service manager still carries logs.
+        builder.Logging.AddProvider(
+            new HostLogFileProvider(Path.Combine(options.DataDirectory, "logs")));
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.Limits.MaxRequestBodySize = maxUploadBytes;

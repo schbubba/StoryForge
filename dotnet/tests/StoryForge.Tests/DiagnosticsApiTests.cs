@@ -71,6 +71,41 @@ public sealed class DiagnosticsApiTests
     }
 
     [Fact]
+    public async Task Host_writes_its_own_log_file_for_the_bundle()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+
+            using var created = await client.PostAsync("/api/settings/diagnostics", null);
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+            using var dto = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            var path = Path.Combine(
+                data,
+                "diagnostics",
+                dto.RootElement.GetProperty("bundleId").GetString() + ".json");
+            using var bundle = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+
+            var logs = bundle.RootElement.GetProperty("logs").EnumerateArray().ToArray();
+            var host = Assert.Single(
+                logs,
+                entry => entry.GetProperty("name").GetString()!
+                    .StartsWith("host-", StringComparison.Ordinal));
+            Assert.NotEmpty(host.GetProperty("lines").EnumerateArray());
+            Assert.True(File.Exists(Path.Combine(
+                data,
+                "logs",
+                host.GetProperty("name").GetString()!)));
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Host_removes_secrets_and_home_paths_from_the_bundle()
     {
         var data = TemporaryDirectory();
@@ -84,6 +119,7 @@ public sealed class DiagnosticsApiTests
                 "start key=sk-test-secret token=sf_abcdefghijklmnop\n"
                 + "cookie sf_session=cookiesecret\n"
                 + "setup token: AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab\n"
+                + "request /pair?code=SECRETPAIR123\n"
                 + $"path {Path.Combine(home, "notes.txt")}\n");
 
             await using var server = await StartAsync(data);
@@ -106,6 +142,8 @@ public sealed class DiagnosticsApiTests
                 "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab",
                 text,
                 StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRETPAIR123", text, StringComparison.Ordinal);
+            Assert.Contains("code=***", text, StringComparison.Ordinal);
             if (!string.IsNullOrWhiteSpace(home) && home.Length > 1)
             {
                 // The log line carries the raw path; the bundle holds it escaped.
