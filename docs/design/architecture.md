@@ -1,11 +1,15 @@
 # StoryForge target architecture
 
-Status: design complete. This document is the target for StoryForge v1. It
-answers the open architecture questions in issue #386 and the runtime questions
-in `docs/design/declarative-workflows.md`. It does not implement the design.
+Status: target design complete; the current state is checked against the code.
+This document is the target for StoryForge v1. It answers the open architecture
+questions in issue #386 and the runtime questions in
+`docs/design/declarative-workflows.md`. It does not implement the design.
 
 Commands shown as `storyforge host …` are target commands. The host today has
-`web`, `diagnostics` and the `workflow` group; it has no `host` group.
+`web`, `project`, `diagnostics` and the `workflow` group; it has no `host` group.
+
+Every endpoint in §6.3 is the target. Section 2.1 lists what the host serves
+today. The difference is tracked as backlog issues #500 to #506.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers package
@@ -14,8 +18,8 @@ covers deferred work and resource limits, [`provider-specialization.md`](provide
 covers domain metadata and evaluation, and [`vocabulary-frequency.md`](vocabulary-frequency.md)
 covers usage word counts.
 
-Checked against the merged implementation on 2026-12-12. Phases 0, 2 and 3 are
-done; phase 1 is in progress.
+Checked against the merged implementation on 2026-12-14. M11 (project model) is
+complete. Phases 0, 2 and 3 are done. Phases 1, 4, 5, 6 and 8 are partial.
 
 The words in this document have these meanings:
 
@@ -66,15 +70,43 @@ The facts below come from the repository at this design.
 
 | Area | Today | Gap for the target |
 |---|---|---|
-| Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches to `WorkflowCommand` and `WebCommand`. | The host is not a reusable application service layer. The web host is one command inside the CLI. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. It lists packages, projects and runs and starts a run in a project. | Artifact content is not served, so the run page shows output names only. There is no project artifact view and no review page. |
-| App API | Workflow list, detail, validate, contracts, durable runs, approvals, projects with safe settings, project review queue and the OpenAPI document exist. | There is no hard-delete route; retention is archive only. |
-| Conductor | Discovers and validates packages, stores runs, executes steps and pauses for approval. | It runs one package at a time; there is no parallel scheduler. |
+| Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows runs, the approval queue, artifact versions, text preview and diff. | No provider or host settings screen. No artifact decision, rating or revision screen. No media viewer and no export action. |
+| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel and approval; projects with safe settings, archive, restore and approval queue; project runs; artifact families, versions, content and diff; auth, devices and pairing. | Target families are missing: host settings and providers, project uploads and story bible, artifact decisions and revisions, QA, run control beyond cancel and approval, batches, exports and system health. See §2.1. |
+| Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
-| Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files sit on disk. | Artifact files are not yet stored under a project directory. |
-| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF and device pairing. The Python service has optional Bearer keys and TLS rules. | No CORS policy, no rate limit and no multi-user roles. |
-| Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no update path. |
-| Workflow I/O | Steps and packages declare inputs. A run validates its top-level inputs. | Packages do not declare workflow-level outputs. |
+| Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
+| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF, login limits and device pairing. Bearer tokens have scopes. The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit and no multi-user role model. |
+| Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
+| Workflow I/O | Packages declare workflow inputs; a run validates them before any step runs. Steps declare outputs. | Packages do not declare workflow-level outputs, so a client cannot list final deliverables before a run. |
+
+### 2.1 Current host API and UI
+
+The current API snapshot is at commit `62cf343` (2026-12-14). The host serves
+these route families today:
+
+| Area | Routes |
+|---|---|
+| Contract | `GET /openapi.app.json` |
+| Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
+| Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
+| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}`; archive and restore; `GET /api/projects/{projectId}/approvals` |
+| Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; `POST /api/runs/{runId}/cancel`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
+| Artifacts | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content`; `/diff` |
+
+These API gaps block parts of the UI design. Each has a backlog issue:
+
+| Gap | Issue |
+|---|---|
+| Host settings, providers, TLS, backups and diagnostics | #505 |
+| Project uploads, hierarchy, context and story bible | #504 |
+| Artifact decision, ratings, revisions, QA and media ranges | #503 |
+| Run steps, resume, retry and batches | #502 |
+| Workflow-level outputs | #500 |
+| Project exports | #506 |
+| Health, info, idempotency and ETag | #501 |
+
+There is no hard-delete route. That is the archive-only policy, not a gap.
 
 ## 3. Target shape
 
@@ -225,7 +257,7 @@ Vite dev server -> proxy /api -> Host -> loopback -> fake or real Runtime
 ```
 
 - Vite runs on another port.
-- CORS is allowed only for the Vite origin in Development.
+- The Vite proxy keeps every API call same-origin. The host sends no CORS headers.
 - The fake runtime returns deterministic step outputs.
 - No provider key is needed for the full run path.
 
@@ -276,7 +308,10 @@ These checks already exist in `WebRequestGuard`. Keep them.
 ### 5.4 Network mode authentication
 
 Network mode needs an owner and TLS. The owner is created in `LocalOwner`
-before the switch. Use the setup page and Settings today.
+before the switch. The host has the setup, login, session and pairing routes
+today. It has no `/api/settings` route, and the Settings page has no certificate
+controls. Create a certificate with `web --create-cert` today. The settings
+steps below are the target.
 
 1. On every start while no owner exists, the host prints a new one-time setup
    token and invalidates the previous token. When its output is redirected to a
@@ -286,14 +321,14 @@ before the switch. Use the setup page and Settings today.
 2. The owner opens the setup page or runs `storyforge host setup` and sends the
    token, name and password to `POST /api/auth/setup`. This is loopback only.
    Owner setup is optional for `LocalOwner`, but Network mode needs it.
-3. The owner generates or imports a TLS certificate in Settings, or runs
-   `storyforge host tls create`.
+3. The owner generates or imports a TLS certificate in Settings (target), or
+   runs `storyforge host tls create` (target).
 4. The owner sets `security.mode=network`. The host accepts this only when the
    owner and certificate exist, then asks for a restart.
 5. On restart, the host binds the configured LAN address with TLS.
 
-`PATCH /api/settings` rejects Network mode when the owner or certificate is
-missing. The setup token is accepted only from a loopback client.
+The target `PATCH /api/settings` rejects Network mode when the owner or
+certificate is missing. The setup token is accepted only from a loopback client.
 
 - Password hash: PBKDF2-HMAC-SHA256 with a per-user salt, 600,000 iterations
   and a 256-bit result. This uses the .NET base library and adds no dependency.
@@ -328,10 +363,10 @@ The owner session has all scopes. A paired device gets `read` and `run` by
 default, so it can start and cancel a run but cannot approve one. Granting
 `approve` or `admin` to a device needs an owner confirmation at pairing.
 Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
-public, rate-limited and needs a valid one-time code. The health, info, OpenAPI,
-login, setup and `/pair` routes are public. Every other API route needs a valid
-session or token in Network mode. Setup is loopback-only and needs its one-time
-token.
+public, rate-limited and needs a valid one-time code. Login, setup, `/pair` and
+`/openapi.app.json` are public today. The `/api/health` and `/api/info` routes
+are target routes (#501). Every other API route needs a valid session or token
+in Network mode. Setup is loopback-only and needs its one-time token.
 
 ### 5.5 Pairing a mobile device
 
@@ -358,6 +393,9 @@ provider key.
 
 ### 5.6 TLS
 
+Current: `web --create-cert` creates the local CA and leaf certificate. The
+`/api/settings/tls/*` routes below are the target.
+
 - `Network` mode uses a certificate from a file or the OS certificate store.
 - The host can create a local certificate authority and a leaf certificate for
   the LAN address. The key and certificate files live under `data/certs` with
@@ -368,7 +406,8 @@ provider key.
 - The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
   native TLS delegate. No user CA install is needed. A different leaf refuses
   the connection, and certificate rotation needs a new pairing.
-- The host can import a certificate and key from Settings.
+- The target Settings page can import a certificate and key. No such control
+  exists today.
 - HSTS is on in `Network` mode. It is off in `LocalOwner` mode.
 - HTML responses also send `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'` and
@@ -380,13 +419,11 @@ provider key.
 
 ### 5.7 CORS
 
-- Production: no CORS. The browser and the Capacitor WebView load the UI from
-  the host, so every API call is same-origin.
-- Development: only the Vite origin is allowed, with credentials, so the dev
-  page can use the session cookie.
-- Allowed development headers: `Authorization`, `Content-Type`,
-  `X-CSRF-Token`, `X-Request-Id`, `Idempotency-Key`.
-- No wildcard origin and no wildcard header.
+- The host sends no CORS headers in any mode.
+- The browser and the Capacitor WebView load the UI from the host, so every API
+  call is same-origin.
+- Development uses the Vite proxy for `/api`; there is no cross-origin request.
+- A browser page from another origin cannot read a response.
 
 ### 5.8 Python runtime security
 
@@ -435,7 +472,8 @@ provider key.
 - JSON only. Request and response fields use `camelCase`.
 - Times are UTC ISO 8601 strings.
 - Ids are opaque strings. A client does not parse them.
-- Lists use cursor pagination. The default page is 50, the maximum is 100.
+- The target lists use cursor pagination. The default page is 50, the maximum
+  is 100. Current routes use `limit` and `offset`.
 - A state-changing request may carry `Idempotency-Key`. The host keeps the
   result for 24 hours.
 - Mutable resources use `ETag` and `If-Match` for lost-update protection.
@@ -496,6 +534,9 @@ Rules:
 
 ### 6.3 Endpoint inventory
 
+The tables below are the target. They are not a list of routes that exist today.
+Section 2.1 lists the current host API and the gaps.
+
 #### System
 
 | Method | Path | Purpose |
@@ -518,6 +559,7 @@ Rules:
 |---|---|---|
 | `POST` | `/api/auth/login` | Owner login. Sets a session cookie. |
 | `POST` | `/api/auth/logout` | Revoke the session. |
+| `POST` | `/api/auth/password` | Change the owner password. |
 | `GET` | `/api/auth/me` | Current owner or device. |
 | `POST` | `/api/auth/pairing-codes` | Create a one-time pairing code with allowed scopes and a QR payload. Admin. |
 | `GET` | `/api/auth/tokens` | List API tokens for the CLI and automation. Admin. |
@@ -582,6 +624,8 @@ The routes below exist today. Keep their shapes and add the run routes.
 | `POST` | `/api/runs` | Start a run. Returns `202`. |
 | `GET` | `/api/runs` | List runs. Filter by project, workflow and status. |
 | `GET` | `/api/runs/{runId}` | Run status and summary. |
+| `GET` | `/api/projects/{projectId}/runs` | List the runs of one project. |
+| `GET` | `/api/runs/{runId}/artifacts` | Step-result artifacts of one run. |
 | `GET` | `/api/runs/{runId}/steps` | Step attempts and diagnostics. |
 | `GET` | `/api/runs/{runId}/events` | SSE event stream. Supports `Last-Event-ID`. |
 | `POST` | `/api/runs/{runId}/cancel` | Request cancellation. |
@@ -657,22 +701,11 @@ The routes below exist today. Keep their shapes and add the run routes.
 Exports are synchronous in v1 because they render text. A future long export
 becomes a run.
 
-#### Phase 1 route migration
+#### Canonical review routes
 
-Phase 1 moves the current review routes to the canonical routes. It keeps the
-current route as an alias until the UI moves. Remove the aliases before the v1
-freeze.
-
-| Current route | Canonical route |
-|---|---|
-| `GET /api/projects/{projectId}/artifacts/{artifactId}/{version}` | `GET /api/artifacts/{artifactId}/versions/{version}` |
-| `GET /api/projects/{projectId}/diff?artifact=&from=&to=` | `GET /api/artifacts/{artifactId}/versions/{version}/diff` |
-| `POST /api/projects/{projectId}/artifacts/{artifactId}/{version}/review` | `POST /api/artifacts/{artifactId}/versions/{version}/decision` |
-| `GET /api/projects/{projectId}` | `GET /api/projects/{projectId}` |
-| `GET /api/health` | `GET /api/health` (liveness and version only; no project path) |
-
-The current health handler returns `projects.Directory`. Phase 1 removes that
-field. The API never returns an absolute path.
+The host serves the canonical artifact detail, content and diff routes. It does
+not serve the old project-scoped aliases. The remaining review gap is the
+artifact decision route (#503). No route returns an absolute path.
 
 ### 6.4 Representative contracts
 
@@ -816,8 +849,9 @@ Rules:
 - `from: <step>.<output>` reads an earlier step output, as today.
 - The source must use the same model. A mismatch is
   `step.connection-model`.
-- The run request is validated against the input models before the queued run
-  record is created.
+- The target validates the run request against the input models before the
+  queued run record is created. Today the queued run row exists first, and
+  validation happens before the first step runs.
 - The output model validates the final artifact.
 - A run pins the package content hash. A later package edit does not change a
   run that already started. The hash is SHA-256 over the sorted list of
@@ -1506,14 +1540,14 @@ the Python runtime were needed to test the app API.
 | Phase | Issue | Depends on | Status | Done when |
 |---|---|---|---|---|
 | 0 | Workflow foundation and workflow API | None | Done (PR #401, PR #402) | Packages validate, and the workflow API lists, inspects and validates them. |
-| 1 | #403 | 0 | In progress | CLI behavior is unchanged and the review API has a contract. |
+| 1 | #403 | 0 | Partial | Project and review routes exist. The canonical artifact detail, content and diff routes are live. The artifact decision route is not built (#503). |
 | 2 | Run store, run API and workflow inputs v2 | 1 | Done (PR #404) | The example package starts a run with a typed brief, reaches `succeeded` with fake steps and survives a restart. |
 | 3 | Python workflow step runtime | 2 | Done (PR #404) | A real package run produces an artifact and waits for approval. |
-| 4 | #408 | 3 | Planned | A browser can run and review a project end to end. |
-| 5 | #407 | 4 | Planned | A paired tablet runs and reviews over LAN; non-loopback is refused otherwise. |
-| 6 | #409 | 3, 4 | Planned | The CLI and the UI use the same run for those stages. |
+| 4 | #408 | 3 | Partial | A browser runs a project and views its artifacts and approvals. It cannot record an artifact decision, rating or revision (#503, #506). |
+| 5 | #407 | 4 | Partial | Network mode, login and pairing exist. End-to-end tablet review is not verified. |
+| 6 | #409 | 3, 4 | Partial | The CLI and the UI share run state. The media stages have fake engines only. |
 | 7 | #410 | 6 | Planned | A full episode can be produced from a package. |
-| 8 | #405 | 7 | Planned | A clean machine can install and run without Python or .NET preinstalled. |
+| 8 | #405 | 7 | Partial | Package and install scripts support upgrade and rollback. Code signing and an automatic update check are missing. |
 
 ### Decision points
 
