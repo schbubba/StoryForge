@@ -9,9 +9,9 @@ namespace StoryForge.App.Web.Projects;
 /// </summary>
 internal sealed class QaSummary
 {
-    private readonly WorkflowRunStore _store;
+    private readonly QaStore _store;
 
-    public QaSummary(WorkflowRunStore store)
+    public QaSummary(QaStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;

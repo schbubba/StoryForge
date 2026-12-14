@@ -178,34 +178,6 @@ public class WorkflowRunStore
                     actor TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
-                CREATE TABLE IF NOT EXISTS qa_reports (
-                    report_id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL,
-                    summary_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS qa_judgments (
-                    judgment_id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    result TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS qa_calibrations (
-                    calibration_id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL,
-                    value REAL NOT NULL,
-                    actor TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS qa_reviews (
-                    review_id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL,
-                    decision TEXT NOT NULL,
-                    note TEXT NULL,
-                    actor TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
                 """;
             review.ExecuteNonQuery();
         }
@@ -1302,7 +1274,7 @@ public class WorkflowRunStore
         command.Parameters.AddWithValue("$artifact", artifactId);
         command.Parameters.AddWithValue("$version", version);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? ReadProjectArtifact(reader) : null;
+        return reader.Read() ? ProjectArtifactRow.Read(reader) : null;
     }
 
     /// <summary>Project artifact versions, oldest family and version first.</summary>
@@ -1326,61 +1298,10 @@ public class WorkflowRunStore
         var artifacts = new List<ProjectArtifactRecord>();
         while (reader.Read())
         {
-            artifacts.Add(ReadProjectArtifact(reader));
+            artifacts.Add(ProjectArtifactRow.Read(reader));
         }
 
         return artifacts;
-    }
-
-    /// <summary>
-    /// The latest version of every artifact family with its decision, ordered by
-    /// family id. A family without a decision has a null decision.
-    /// </summary>
-    public IReadOnlyList<(ProjectArtifactRecord Artifact, ArtifactDecisionRecord? Decision)>
-        ListLatestProjectArtifactsWithDecisions(string projectId)
-    {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
-                   a.episode_id, a.content_hash, a.run_id, a.step_id, a.attempt,
-                   a.created_at, r.media_type, r.byte_length, r.relative_path,
-                   d.decision, d.comment, d.actor, d.decided_at
-            FROM project_artifacts a
-            LEFT JOIN run_artifacts r
-              ON r.run_id = a.run_id AND r.step_id = a.step_id AND r.attempt = a.attempt
-            LEFT JOIN artifact_decisions d
-              ON d.project_id = a.project_id AND d.artifact_id = a.artifact_id
-                 AND d.version = a.version
-            JOIN (
-                SELECT artifact_id, MAX(version) AS version
-                FROM project_artifacts WHERE project_id = $project
-                GROUP BY artifact_id
-            ) latest
-              ON latest.artifact_id = a.artifact_id AND latest.version = a.version
-            WHERE a.project_id = $project
-            ORDER BY a.artifact_id;
-            """;
-        command.Parameters.AddWithValue("$project", projectId);
-        using var reader = command.ExecuteReader();
-        var rows = new List<(ProjectArtifactRecord, ArtifactDecisionRecord?)>();
-        while (reader.Read())
-        {
-            var artifact = ReadProjectArtifact(reader);
-            var decision = reader.IsDBNull(14)
-                ? null
-                : new ArtifactDecisionRecord(
-                    artifact.ProjectId,
-                    artifact.ArtifactId,
-                    artifact.Version,
-                    reader.GetString(14),
-                    reader.IsDBNull(15) ? null : reader.GetString(15),
-                    reader.GetString(16),
-                    ParseTimestamp(reader.GetString(17)));
-            rows.Add((artifact, decision));
-        }
-
-        return rows;
     }
 
     /// <summary>How many artifact version rows one project holds.</summary>
@@ -1537,7 +1458,7 @@ public class WorkflowRunStore
         var artifacts = new List<ProjectArtifactRecord>();
         while (reader.Read())
         {
-            artifacts.Add(ReadProjectArtifact(reader));
+            artifacts.Add(ProjectArtifactRow.Read(reader));
         }
 
         return artifacts;
@@ -1579,22 +1500,6 @@ public class WorkflowRunStore
         LEFT JOIN run_artifacts r
           ON r.run_id = a.run_id AND r.step_id = a.step_id AND r.attempt = a.attempt
         """;
-
-    private static ProjectArtifactRecord ReadProjectArtifact(SqliteDataReader reader) => new(
-        reader.GetString(0),
-        reader.GetString(1),
-        reader.GetInt32(2),
-        reader.GetString(3),
-        reader.GetString(4),
-        reader.IsDBNull(5) ? null : reader.GetString(5),
-        reader.IsDBNull(6) ? null : reader.GetString(6),
-        reader.GetString(7),
-        reader.GetString(8),
-        reader.GetInt32(9),
-        ParseTimestamp(reader.GetString(10)),
-        reader.IsDBNull(11) ? "application/octet-stream" : reader.GetString(11),
-        reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
-        reader.IsDBNull(13) ? string.Empty : reader.GetString(13));
 
     private static (string? ProjectId, string? WorkflowId) RunScope(
         SqliteConnection connection,
@@ -1728,7 +1633,7 @@ public class WorkflowRunStore
         var artifacts = new List<ProjectArtifactRecord>();
         while (reader.Read())
         {
-            artifacts.Add(ReadProjectArtifact(reader));
+            artifacts.Add(ProjectArtifactRow.Read(reader));
         }
 
         return artifacts;
@@ -1915,195 +1820,6 @@ public class WorkflowRunStore
         }
 
         return ratings;
-    }
-
-    /// <summary>Stores one deterministic QA report for a project.</summary>
-    public QaReportRecord AddQaReport(string projectId, string summaryJson)
-    {
-        var report = new QaReportRecord(
-            $"qa_{Guid.NewGuid():N}"[..35],
-            projectId,
-            summaryJson,
-            DateTimeOffset.UtcNow);
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO qa_reports (report_id, project_id, summary_json, created_at)
-            VALUES ($id, $project, $summary, $now);
-            """;
-        command.Parameters.AddWithValue("$id", report.ReportId);
-        command.Parameters.AddWithValue("$project", projectId);
-        command.Parameters.AddWithValue("$summary", summaryJson);
-        command.Parameters.AddWithValue("$now", Timestamp(report.CreatedAt));
-        command.ExecuteNonQuery();
-        return report;
-    }
-
-    /// <summary>QA reports for a project, newest first.</summary>
-    public IReadOnlyList<QaReportRecord> ListQaReports(string projectId, int limit = 50)
-    {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT report_id, project_id, summary_json, created_at FROM qa_reports
-            WHERE project_id = $project ORDER BY created_at DESC, report_id DESC
-            LIMIT $limit;
-            """;
-        command.Parameters.AddWithValue("$project", projectId);
-        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
-        using var reader = command.ExecuteReader();
-        var reports = new List<QaReportRecord>();
-        while (reader.Read())
-        {
-            reports.Add(new QaReportRecord(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                ParseTimestamp(reader.GetString(3))));
-        }
-
-        return reports;
-    }
-
-    /// <summary>Stores one model judgment for a project.</summary>
-    public QaJudgmentRecord AddQaJudgment(string projectId, string model, string result)
-    {
-        var judgment = new QaJudgmentRecord(
-            $"qj_{Guid.NewGuid():N}"[..35],
-            projectId,
-            model,
-            result,
-            DateTimeOffset.UtcNow);
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO qa_judgments (judgment_id, project_id, model, result, created_at)
-            VALUES ($id, $project, $model, $result, $now);
-            """;
-        command.Parameters.AddWithValue("$id", judgment.JudgmentId);
-        command.Parameters.AddWithValue("$project", projectId);
-        command.Parameters.AddWithValue("$model", model);
-        command.Parameters.AddWithValue("$result", result);
-        command.Parameters.AddWithValue("$now", Timestamp(judgment.CreatedAt));
-        command.ExecuteNonQuery();
-        return judgment;
-    }
-
-    /// <summary>The newest judgment for a project, or null.</summary>
-    public QaJudgmentRecord? LatestQaJudgment(string projectId)
-    {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT judgment_id, project_id, model, result, created_at FROM qa_judgments
-            WHERE project_id = $project ORDER BY created_at DESC, judgment_id DESC LIMIT 1;
-            """;
-        command.Parameters.AddWithValue("$project", projectId);
-        using var reader = command.ExecuteReader();
-        return reader.Read()
-            ? new QaJudgmentRecord(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetString(3),
-                ParseTimestamp(reader.GetString(4)))
-            : null;
-    }
-
-    /// <summary>Stores one QA calibration.</summary>
-    public QaCalibrationRecord AddQaCalibration(
-        string projectId,
-        double value,
-        string actor)
-    {
-        var calibration = new QaCalibrationRecord(
-            $"qc_{Guid.NewGuid():N}"[..35],
-            value,
-            actor,
-            DateTimeOffset.UtcNow);
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO qa_calibrations (calibration_id, project_id, value, actor, created_at)
-            VALUES ($id, $project, $value, $actor, $now);
-            """;
-        command.Parameters.AddWithValue("$id", calibration.CalibrationId);
-        command.Parameters.AddWithValue("$project", projectId);
-        command.Parameters.AddWithValue("$value", value);
-        command.Parameters.AddWithValue("$actor", actor);
-        command.Parameters.AddWithValue("$now", Timestamp(calibration.CreatedAt));
-        command.ExecuteNonQuery();
-        return calibration;
-    }
-
-    /// <summary>The newest calibration for a project, or null.</summary>
-    public QaCalibrationRecord? LatestQaCalibration(string projectId)
-    {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT calibration_id, value, actor, created_at FROM qa_calibrations
-            WHERE project_id = $project ORDER BY created_at DESC, calibration_id DESC LIMIT 1;
-            """;
-        command.Parameters.AddWithValue("$project", projectId);
-        using var reader = command.ExecuteReader();
-        return reader.Read()
-            ? new QaCalibrationRecord(
-                reader.GetString(0),
-                reader.GetDouble(1),
-                reader.GetString(2),
-                ParseTimestamp(reader.GetString(3)))
-            : null;
-    }
-
-    /// <summary>Stores one human QA review.</summary>
-    public QaReviewRecord AddQaReview(
-        string projectId,
-        string decision,
-        string? note,
-        string actor)
-    {
-        var review = new QaReviewRecord(
-            $"qr_{Guid.NewGuid():N}"[..35],
-            decision,
-            note,
-            actor,
-            DateTimeOffset.UtcNow);
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO qa_reviews (review_id, project_id, decision, note, actor, created_at)
-            VALUES ($id, $project, $decision, $note, $actor, $now);
-            """;
-        command.Parameters.AddWithValue("$id", review.ReviewId);
-        command.Parameters.AddWithValue("$project", projectId);
-        command.Parameters.AddWithValue("$decision", decision);
-        command.Parameters.AddWithValue("$note", (object?)note ?? DBNull.Value);
-        command.Parameters.AddWithValue("$actor", actor);
-        command.Parameters.AddWithValue("$now", Timestamp(review.CreatedAt));
-        command.ExecuteNonQuery();
-        return review;
-    }
-
-    /// <summary>The newest QA review for a project, or null.</summary>
-    public QaReviewRecord? LatestQaReview(string projectId)
-    {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT review_id, decision, note, actor, created_at FROM qa_reviews
-            WHERE project_id = $project ORDER BY created_at DESC, review_id DESC LIMIT 1;
-            """;
-        command.Parameters.AddWithValue("$project", projectId);
-        using var reader = command.ExecuteReader();
-        return reader.Read()
-            ? new QaReviewRecord(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.IsDBNull(2) ? null : reader.GetString(2),
-                reader.GetString(3),
-                ParseTimestamp(reader.GetString(4)))
-            : null;
     }
 
     private static string Timestamp(DateTimeOffset value) =>
