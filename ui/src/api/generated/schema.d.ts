@@ -1488,6 +1488,7 @@ export interface components {
             runtimeContract: string;
             requiredCapabilities: string[];
             inputs: components["schemas"]["WorkflowInput"][];
+            outputs: components["schemas"]["WorkflowOutput"][];
             models: components["schemas"]["WorkflowModel"][];
             steps: components["schemas"]["WorkflowStep"][];
         };
@@ -1497,6 +1498,13 @@ export interface components {
             model: string;
             required: boolean;
             description?: string | null;
+        };
+        WorkflowOutput: {
+            name: string;
+            /** @description Package-relative model path. */
+            model: string;
+            /** @description The step output it reads as <step>.<output>. */
+            from: string;
         };
         WorkflowModel: {
             id: string;

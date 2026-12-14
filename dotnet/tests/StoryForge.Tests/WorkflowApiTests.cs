@@ -54,6 +54,14 @@ public sealed class WorkflowApiTests
             detail.Inputs.Select(input => input.Name));
         Assert.All(detail.Inputs, input => Assert.True(input.Required));
         Assert.All(detail.Models, model => Assert.False(Path.IsPathRooted(model.Path)));
+        Assert.Empty(detail.Outputs);
+        var kit = service.Find("freelancer-onboarding-kit", "1.0.0").Package;
+        Assert.NotNull(kit);
+        Assert.Contains(
+            kit.Outputs,
+            output => output.Name == "kit"
+                && output.Model == "models/bundle-asset.yaml"
+                && output.From == "bundle.bundle");
         var plan = detail.Steps
             .Single(step => step.Id == "draft")
             .Inputs
@@ -262,6 +270,7 @@ public sealed class WorkflowApiTests
             "TlsImportRequest",
             "WorkflowListResponse",
             "WorkflowPackageDetail",
+            "WorkflowOutput",
             "WorkflowValidationRequest",
             "WorkflowValidationResponse",
             "WorkflowContractsResponse",
@@ -440,6 +449,7 @@ public sealed class WorkflowApiTests
         (typeof(WorkflowPackageSummaryDto), "WorkflowPackageSummary"),
         (typeof(WorkflowPackageDetailDto), "WorkflowPackageDetail"),
         (typeof(WorkflowInputDto), "WorkflowInput"),
+        (typeof(WorkflowOutputDto), "WorkflowOutput"),
         (typeof(WorkflowModelDto), "WorkflowModel"),
         (typeof(WorkflowModelFieldDto), "WorkflowModelField"),
         (typeof(WorkflowModelArrayItemDto), "WorkflowModelArrayItem"),

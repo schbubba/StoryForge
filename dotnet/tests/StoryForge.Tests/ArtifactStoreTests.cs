@@ -244,6 +244,7 @@ public sealed class ArtifactStoreTests
         [],
         [],
         [],
+        [],
         new Dictionary<string, string>());
 
     private static string TemporaryDirectory()

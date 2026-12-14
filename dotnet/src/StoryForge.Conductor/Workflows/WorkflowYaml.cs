@@ -20,6 +20,8 @@ internal sealed class WorkflowYaml
 
     public List<InputYaml>? Inputs { get; set; }
 
+    public List<WorkflowOutputYaml>? Outputs { get; set; }
+
     public List<ModelReferenceYaml>? Models { get; set; }
 
     public List<StepYaml>? Steps { get; set; }
@@ -113,6 +115,15 @@ internal sealed class InputYaml
     public bool Required { get; set; }
 
     public string? Description { get; set; }
+}
+
+internal sealed class WorkflowOutputYaml
+{
+    public string? Name { get; set; }
+
+    public string? Model { get; set; }
+
+    public string? From { get; set; }
 }
 
 internal sealed class OutputYaml

@@ -66,6 +66,7 @@ internal static class RevisionFixture
         [],
         [],
         [],
+        [],
         new Dictionary<string, string>());
 
     public static void DeleteActiveRow(string database, string projectId, string artifactId)

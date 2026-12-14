@@ -78,7 +78,7 @@ The facts below come from the repository at this design.
 | Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
 | Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF, login limits and device pairing. Bearer tokens have scopes. The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit and no multi-user role model. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
-| Workflow I/O | Packages declare workflow inputs; a run validates them before any step runs. Steps declare outputs. | Packages do not declare workflow-level outputs, so a client cannot list final deliverables before a run. |
+| Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs. | Run artifacts do not show their declared outputs in the UI yet. |
 
 ### 2.1 Current host API and UI
 
@@ -105,7 +105,6 @@ These API gaps block parts of the UI design. Each has a backlog issue:
 | Host settings, providers, TLS, backups and diagnostics | #505 |
 | Project uploads, hierarchy, context and story bible | #504 |
 | Artifact decision, ratings, revisions, QA and media ranges | #503 |
-| Workflow-level outputs | #500 |
 
 There is no hard-delete route. That is the archive-only policy, not a gap.
 
@@ -934,6 +933,14 @@ Conditional execution stays out of v1.
 All model paths are relative to the package root. The Start run screen uses the
 input models to build and validate its form. A v1 package returns empty arrays
 and cannot start a run.
+
+Implemented: the package validator rejects an output that names a missing model,
+a missing step output or a different model than the step output it reads, and
+refuses outputs in a v1 package. A run artifact in
+`GET /api/runs/{runId}/artifacts` carries `outputs`, the names of the declared
+outputs whose source step produced it. The Start run screen lists the
+declared outputs in a "Final outputs" section. The run screen does not show
+the artifact outputs yet.
 
 ## 7. Runs and the conductor
 

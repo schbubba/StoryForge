@@ -320,6 +320,7 @@ public sealed class ArtifactApiTests
         [],
         [],
         [],
+        [],
         new Dictionary<string, string>());
 
     private static string WorkflowsDirectory() =>

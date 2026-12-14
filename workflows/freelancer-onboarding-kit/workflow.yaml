@@ -24,6 +24,13 @@ inputs:
     model: models/product-brief.yaml
     required: true
     description: The product brief.
+outputs:
+  - name: kit
+    model: models/bundle-asset.yaml
+    from: bundle.bundle
+  - name: manifest
+    model: models/bundle-manifest.yaml
+    from: bundle.manifest
 models:
   - path: models/product-brief.yaml
   - path: models/product-plan.yaml

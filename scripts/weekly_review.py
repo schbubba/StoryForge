@@ -7,9 +7,10 @@ hand-off only after all five issues exist or are found. Checking reports the
 closed and open tracks, an earlier open cycle, and any week with no tracking
 issues.
 
-The hand-off is one ``repository_dispatch`` event. The repository has no
-machine-to-machine Freebuff endpoint, so a listener must subscribe to the event;
-until one does, the five issues are the queue. See
+The hand-off is one ``repository_dispatch`` event plus one recorded marker
+comment on each of the five issues. The repository has no machine-to-machine
+Freebuff endpoint and no listener, so a person or agent picks the five issues up
+manually; the marker proves the dispatch was sent. See
 ``docs/design/weekly-review-cycle.md``.
 """
 
@@ -30,6 +31,7 @@ from typing import Any, Protocol
 API_URL = "https://api.github.com"
 API_VERSION = "2022-11-28"
 DISPATCH_EVENT = "storyforge-review-cycle"
+HANDOFF_MARKER_PREFIX = "<!-- storyforge-review-handoff:"
 TIMEOUT_SECONDS = 30.0
 PAGE_SIZE = 100
 # The issue list is bounded so an unexpected repository state fails loudly
@@ -111,15 +113,48 @@ class CycleStatus:
 
 @dataclass(frozen=True)
 class StatusReport:
-    """What one status check knows: the cycle, earlier open cycles and gaps."""
+    """What one status check knows: the cycle, the hand-off, earlier cycles and gaps."""
 
     current: CycleStatus
     earlier_open: tuple[CycleStatus, ...]
     missed_weeks: tuple[str, ...]
+    handoff: bool = False
+
+    @property
+    def missing_handoff(self) -> bool:
+        """The five issues exist but no hand-off marker was recorded."""
+        return self.current.missing_count == 0 and not self.handoff
+
+    @property
+    def out_of_order_documentation(self) -> bool:
+        """The documentation track closed while an audit track is still open."""
+        documentation = next(
+            track for track in self.current.tracks if track.review.key == "documentation"
+        )
+        audits = (
+            track for track in self.current.tracks if track.review.key != "documentation"
+        )
+        return documentation.closed and any(track.open for track in audits)
 
     @property
     def needs_attention(self) -> bool:
-        return self.current.missing_count > 0
+        return bool(self.problems())
+
+    def problems(self) -> list[str]:
+        """What the Friday check fails on, in a stable order."""
+        messages: list[str] = []
+        if self.current.missing_count > 0:
+            missing = self.current.missing_count
+            messages.append(
+                f"cycle {self.current.cycle} has {missing} missing tracking issue(s)"
+            )
+        elif self.missing_handoff:
+            messages.append(f"cycle {self.current.cycle} has no hand-off record")
+        if self.out_of_order_documentation:
+            messages.append(
+                f"cycle {self.current.cycle} documentation track closed before the audit tracks"
+            )
+        return messages
 
 
 REVIEWS: tuple[Review, ...] = (
@@ -216,6 +251,10 @@ class Backend(Protocol):
 
     def dispatch(self, payload: dict[str, Any]) -> None: ...
 
+    def handoff_recorded(self, cycle: str, issues: Sequence[Issue]) -> bool: ...
+
+    def record_handoff(self, cycle: str, sha: str, issues: Sequence[Issue]) -> None: ...
+
 
 def cycle_for(day: date) -> str:
     """Return the ISO-8601 week id for one UTC day."""
@@ -225,6 +264,24 @@ def cycle_for(day: date) -> str:
 
 def issue_title(cycle: str, review: Review) -> str:
     return f"{TITLE_PREFIX}{cycle}] {review.title}"
+
+
+def handoff_marker(cycle: str) -> str:
+    """The hidden marker that proves the hand-off for one cycle was sent."""
+    return f"{HANDOFF_MARKER_PREFIX}{cycle} -->"
+
+
+def handoff_comment(cycle: str, sha: str) -> str:
+    """The marker comment added to each tracking issue after the dispatch."""
+    return "\n".join(
+        [
+            handoff_marker(cycle),
+            f"Cycle `{cycle}` hand-off: sent `{DISPATCH_EVENT}` for snapshot `{sha}`.",
+            "",
+            "No listener subscribes to the event yet. A person or agent picks the five "
+            "tracking issues up from the queue.",
+        ]
+    )
 
 
 def issue_body(cycle: str, sha: str, review: Review, index: int) -> str:
@@ -258,6 +315,12 @@ def issue_body(cycle: str, sha: str, review: Review, index: int) -> str:
             "results unless this track needs them.",
             "- Report a failure or an unfinished area in this issue. Do not call the cycle "
             "complete while work remains.",
+            (
+                "- Gate: start this documentation review only after the four audit "
+                "tracks are closed. Closing this issue early fails the Friday check."
+                if review.key == "documentation"
+                else "- The documentation track starts after the four audit tracks close."
+            ),
             "",
         ]
     )
@@ -305,8 +368,15 @@ def open_cycle(backend: Backend, cycle: str, sha: str) -> CycleOutcome:
         )
     except CycleError as exc:
         # The issues exist and are the queue; only the notification failed. Say
-        # that plainly so an operator can retry without recreating them.
+        # that plainly so an operator can retry without recreating them. No
+        # marker is recorded, so the Friday check reports the missing hand-off.
         raise CycleError(f"the five issues exist, but the hand-off failed: {exc}") from exc
+    try:
+        backend.record_handoff(cycle, sha, issues)
+    except CycleError as exc:
+        raise CycleError(
+            f"the hand-off was sent, but its record on the five issues failed: {exc}"
+        ) from exc
     return CycleOutcome(
         cycle=cycle,
         sha=sha,
@@ -349,7 +419,7 @@ def render_summary(outcome: CycleOutcome) -> str:
     lines.extend(
         [
             "",
-            f"Hand-off: `{DISPATCH_EVENT}` repository dispatch sent."
+            f"Hand-off: `{DISPATCH_EVENT}` repository dispatch sent and recorded on the issues."
             if outcome.dispatched
             else "Hand-off: not sent.",
         ]
@@ -408,14 +478,17 @@ def missed_weeks(tracked: set[str], cycle: str) -> tuple[str, ...]:
 def collect_status(backend: Backend, cycle: str) -> StatusReport:
     """Read every cycle and report the current one, open cycles and gaps."""
     cycles = backend.all_cycles()
+    current = status_for(cycle, cycles.get(cycle, {}))
+    issues = [track.issue for track in current.tracks if track.issue is not None]
     return StatusReport(
-        current=status_for(cycle, cycles.get(cycle, {})),
+        current=current,
         earlier_open=tuple(
             status_for(other, issues)
             for other, issues in sorted(cycles.items())
             if other < cycle and any(not issue.closed for issue in issues.values())
         ),
         missed_weeks=missed_weeks(set(cycles), cycle),
+        handoff=bool(issues) and backend.handoff_recorded(cycle, issues),
     )
 
 
@@ -425,8 +498,15 @@ def render_status(report: StatusReport) -> str:
     lines = [f"## Review cycle {current.cycle} status", ""]
     if current.missing_count == len(REVIEWS):
         lines.extend(["Status: no tracking issues. The weekly run did not open this cycle.", ""])
-    elif current.complete:
+    elif current.complete and report.handoff:
         lines.extend([f"Status: complete. All {len(REVIEWS)} tracks are closed.", ""])
+    elif current.complete:
+        lines.extend(
+            [
+                f"Status: all {len(REVIEWS)} tracks are closed, hand-off not recorded.",
+                "",
+            ]
+        )
     else:
         lines.extend(
             [
@@ -446,6 +526,18 @@ def render_status(report: StatusReport) -> str:
             f"| {track.review.title} | [#{track.issue.number}]({track.issue.url}) | {state} |"
         )
 
+    if current.missing_count < len(REVIEWS):
+        handoff = "recorded" if report.handoff else "not recorded"
+        lines.extend(["", f"Hand-off: {handoff}."])
+    if report.out_of_order_documentation:
+        lines.extend(
+            [
+                "",
+                "The documentation track closed while the audit tracks are still open. "
+                "It must start after the four audit tracks close.",
+            ]
+        )
+
     if report.earlier_open:
         lines.extend(["", "### Earlier cycles still open", ""])
         for earlier in report.earlier_open:
@@ -460,7 +552,8 @@ def render_status(report: StatusReport) -> str:
             lines.append(f"- {week}: no tracking issues.")
 
     if report.needs_attention:
-        lines.extend(["", "A missing track fails the Friday check."])
+        lines.extend(["", "A missing track, a missing hand-off record or an early "
+                      "documentation track fails the Friday check."])
     return "\n".join(lines) + "\n"
 
 
@@ -486,13 +579,13 @@ def report_status(backend: Backend, cycle: str, *, strict: bool = True) -> int:
         print(f"::warning::cycle {week} has no tracking issues")
     for earlier in report.earlier_open:
         print(f"::warning::cycle {earlier.cycle} still has {earlier.open_count} open track(s)")
-    if report.needs_attention:
-        detail = f"cycle {cycle} has {report.current.missing_count} missing tracking issue(s)"
+    problems = report.problems()
+    for detail in problems:
         if strict:
             print(f"::error::{detail}")
-            return 1
-        print(f"::warning::{detail}")
-    return 0
+        else:
+            print(f"::warning::{detail}")
+    return 1 if strict and problems else 0
 
 
 class GitHubBackend:
@@ -599,6 +692,54 @@ class GitHubBackend:
             f"/repos/{self.repository}/dispatches",
             {"event_type": DISPATCH_EVENT, "client_payload": payload},
         )
+
+    def _comments(self, number: int) -> list[dict[str, Any]]:
+        """Every comment on one issue."""
+        comments: list[dict[str, Any]] = []
+        for page in range(1, MAX_ISSUE_PAGES + 1):
+            batch = (
+                self._request(
+                    "GET",
+                    f"/repos/{self.repository}/issues/{number}/comments"
+                    f"?per_page={PAGE_SIZE}&page={page}",
+                )
+                or []
+            )
+            comments.extend(batch)
+            if len(batch) < PAGE_SIZE:
+                return comments
+        raise CycleError(
+            f"issue {number} has more than {MAX_ISSUE_PAGES * PAGE_SIZE} comments"
+        )
+
+    def handoff_recorded(self, cycle: str, issues: Sequence[Issue]) -> bool:
+        """True when every tracking issue carries the hand-off marker for the cycle."""
+        if not issues:
+            return False
+        marker = handoff_marker(cycle)
+        for issue in issues:
+            if not self._has_marker(issue.number, marker):
+                return False
+        return True
+
+    def _has_marker(self, number: int, marker: str) -> bool:
+        return any(
+            marker in (comment.get("body") or "")
+            for comment in self._comments(number)
+        )
+
+    def record_handoff(self, cycle: str, sha: str, issues: Sequence[Issue]) -> None:
+        """Add the hand-off marker comment to each issue that lacks it."""
+        marker = handoff_marker(cycle)
+        body = handoff_comment(cycle, sha)
+        for issue in issues:
+            if self._has_marker(issue.number, marker):
+                continue
+            self._request(
+                "POST",
+                f"/repos/{self.repository}/issues/{issue.number}/comments",
+                {"body": body},
+            )
 
 
 def write_step_summary(markdown: str) -> None:

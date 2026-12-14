@@ -22,6 +22,7 @@ internal sealed class WorkflowPackageValidator
         var modelsByPath = ValidateModels(package, diagnostics);
         ValidateInputs(package, modelsByPath, diagnostics);
         var stepsById = ValidateSteps(package, modelsByPath, diagnostics);
+        ValidateOutputs(package, modelsByPath, stepsById, diagnostics);
         ValidateDependencies(package.Steps, stepsById, diagnostics);
         ValidateBundleApproval(stepsById, diagnostics);
         ValidateRuntimeRequirements(package, capabilities, diagnostics);
@@ -262,6 +263,112 @@ internal sealed class WorkflowPackageValidator
         }
 
         return stepsById;
+    }
+
+    private static void ValidateOutputs(
+        WorkflowPackage package,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
+        IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (package.Outputs.Count > 0
+            && package.Schema != WorkflowPackageConstants.WorkflowSchemaV2)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.InvalidPackage,
+                "Workflow outputs need schema 'storyforge.workflow/v2'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var output in package.Outputs)
+        {
+            if (string.IsNullOrWhiteSpace(output.Name))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    "A workflow output needs a name.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            if (!names.Add(output.Name))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.InvalidPackage,
+                    $"Workflow output '{output.Name}' is declared more than once.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+
+            if (!modelsByPath.ContainsKey(output.ModelPath))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.ModelMissing,
+                    $"Workflow output '{output.Name}' references missing model "
+                    + $"'{output.ModelPath}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+
+            if (output.From.StartsWith("inputs.", StringComparison.Ordinal))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Workflow output '{output.Name}' must read a step output, not a "
+                    + $"workflow input '{output.From}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            var dot = output.From.IndexOf('.', StringComparison.Ordinal);
+            if (dot <= 0 || dot == output.From.Length - 1)
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Workflow output '{output.Name}' must read '<step>.<output>'.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            var sourceId = output.SourceStep;
+            var sourceOutput = output.SourceOutput;
+            if (!stepsById.TryGetValue(sourceId, out var source))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Workflow output '{output.Name}' references missing step '{sourceId}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            var sourcePort = source.Outputs.FirstOrDefault(
+                item => string.Equals(item.Name, sourceOutput, StringComparison.Ordinal));
+            if (sourcePort is null)
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionMissing,
+                    $"Workflow output '{output.Name}' references missing output '{output.From}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+                continue;
+            }
+
+            if (!string.Equals(output.ModelPath, sourcePort.ModelPath, StringComparison.Ordinal))
+            {
+                WorkflowValidatorSupport.Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConnectionModel,
+                    $"Workflow output '{output.Name}' declares model '{output.ModelPath}', "
+                    + $"but '{output.From}' uses '{sourcePort.ModelPath}'.",
+                    WorkflowPackageConstants.ManifestFileName);
+            }
+        }
     }
 
     private static void ValidateBundleApproval(

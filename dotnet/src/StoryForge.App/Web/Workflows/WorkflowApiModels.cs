@@ -21,6 +21,7 @@ public sealed record WorkflowPackageDetailDto(
     string RuntimeContract,
     IReadOnlyList<string> RequiredCapabilities,
     IReadOnlyList<WorkflowInputDto> Inputs,
+    IReadOnlyList<WorkflowOutputDto> Outputs,
     IReadOnlyList<WorkflowModelDto> Models,
     IReadOnlyList<WorkflowStepDto> Steps);
 
@@ -30,6 +31,12 @@ public sealed record WorkflowInputDto(
     string Model,
     bool Required,
     string? Description);
+
+/// <summary>One named final output of a workflow and the step output it reads.</summary>
+public sealed record WorkflowOutputDto(
+    string Name,
+    string Model,
+    string From);
 
 /// <summary>One declarative data model in a package.</summary>
 public sealed record WorkflowModelDto(

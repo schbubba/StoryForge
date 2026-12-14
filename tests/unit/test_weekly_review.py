@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -28,8 +29,11 @@ class FakeBackend:
         self.titles: list[str] = []
         self.bodies: list[str] = []
         self.payloads: list[dict[str, Any]] = []
+        self.handoffs: set[str] = set()
+        self.markers: list[tuple[int, str]] = []
         self.fail_at: int | None = None
         self.fail_dispatch = False
+        self.fail_handoff_record = False
 
     def open_cycles(self) -> set[str]:
         return set(self.open)
@@ -62,6 +66,19 @@ class FakeBackend:
             raise weekly_review.CycleError("HTTP 403")
         self.calls.append("dispatch")
         self.payloads.append(payload)
+
+    def handoff_recorded(self, cycle: str, issues: list[Issue]) -> bool:
+        return cycle in self.handoffs
+
+    def record_handoff(self, cycle: str, sha: str, issues: list[Issue]) -> None:
+        if self.fail_handoff_record:
+            raise weekly_review.CycleError("HTTP 500")
+        if cycle in self.handoffs:
+            return
+        self.calls.append("handoff")
+        self.handoffs.add(cycle)
+        for issue in issues:
+            self.markers.append((issue.number, weekly_review.handoff_marker(cycle)))
 
 
 def test_cycle_id_uses_the_iso_week_and_year() -> None:
@@ -99,7 +116,16 @@ def test_the_hand_off_comes_after_all_five_issues() -> None:
 
     weekly_review.open_cycle(backend, CYCLE, SHA)
 
-    assert backend.calls == ["list", "create", "create", "create", "create", "create", "dispatch"]
+    assert backend.calls == [
+        "list",
+        "create",
+        "create",
+        "create",
+        "create",
+        "create",
+        "dispatch",
+        "handoff",
+    ]
     assert len(backend.payloads) == 1
     assert backend.payloads[0]["cycle"] == CYCLE
     assert backend.payloads[0]["sha"] == SHA
@@ -114,6 +140,7 @@ def test_a_failed_create_sends_no_hand_off() -> None:
         weekly_review.open_cycle(backend, CYCLE, SHA)
 
     assert "dispatch" not in backend.calls
+    assert "handoff" not in backend.calls
 
 
 def test_a_failed_hand_off_says_the_issues_exist() -> None:
@@ -124,6 +151,112 @@ def test_a_failed_hand_off_says_the_issues_exist() -> None:
         weekly_review.open_cycle(backend, CYCLE, SHA)
 
     assert len(backend.titles) == 5
+    # No marker is recorded, so the Friday check reports the missing hand-off.
+    assert backend.markers == []
+
+
+def test_the_open_run_records_the_hand_off_on_every_issue() -> None:
+    backend = FakeBackend()
+
+    weekly_review.open_cycle(backend, CYCLE, SHA)
+
+    assert [number for number, _ in backend.markers] == [100, 101, 102, 103, 104]
+    assert all(marker == weekly_review.handoff_marker(CYCLE) for _, marker in backend.markers)
+    assert backend.calls.index("dispatch") < backend.calls.index("handoff")
+
+
+def test_a_retry_does_not_record_a_second_hand_off() -> None:
+    backend = FakeBackend()
+    weekly_review.open_cycle(backend, CYCLE, SHA)
+    first = list(backend.markers)
+    backend.calls.clear()
+
+    weekly_review.open_cycle(backend, CYCLE, SHA)
+
+    assert backend.markers == first
+    assert "handoff" not in backend.calls
+
+
+def test_a_failed_hand_off_record_is_reported() -> None:
+    backend = FakeBackend()
+    backend.fail_handoff_record = True
+
+    with pytest.raises(weekly_review.CycleError, match="was sent, but its record"):
+        weekly_review.open_cycle(backend, CYCLE, SHA)
+
+
+def test_the_check_fails_without_a_hand_off_record(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=0, handoff=False)
+
+    assert weekly_review.report_status(backend, CYCLE) == 1
+
+    output = capsys.readouterr().out
+    assert "Hand-off: not recorded." in output
+    assert f"::error::cycle {CYCLE} has no hand-off record" in output
+
+
+def test_a_closed_cycle_without_a_hand_off_is_not_called_complete(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=5, handoff=False)
+
+    assert weekly_review.report_status(backend, CYCLE) == 1
+
+    output = capsys.readouterr().out
+    assert "Status: all 5 tracks are closed, hand-off not recorded." in output
+    assert "Status: complete" not in output
+
+
+def test_the_check_passes_with_a_hand_off_record(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=0)
+
+    assert weekly_review.report_status(backend, CYCLE) == 0
+
+    output = capsys.readouterr().out
+    assert "Hand-off: recorded." in output
+    assert "no hand-off record" not in output
+
+
+def test_the_open_run_warns_but_does_not_fail_on_a_missing_hand_off(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=0, handoff=False)
+
+    assert weekly_review.report_status(backend, CYCLE, strict=False) == 0
+    assert f"::warning::cycle {CYCLE} has no hand-off record" in capsys.readouterr().out
+
+
+def test_the_documentation_track_cannot_close_before_the_audit_tracks(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=0)
+    title = weekly_review.issue_title(CYCLE, weekly_review.REVIEWS[-1])
+    backend.existing[title] = replace(backend.existing[title], closed=True)
+
+    assert weekly_review.report_status(backend, CYCLE) == 1
+
+    output = capsys.readouterr().out
+    assert f"::error::cycle {CYCLE} documentation track closed before the audit tracks" in output
+    assert "must start after the four audit tracks close" in output
+
+
+def test_the_documentation_track_may_close_after_the_audit_tracks(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backend = FakeBackend()
+    seed_cycle(backend, CYCLE, closed=4)
+
+    assert weekly_review.report_status(backend, CYCLE) == 0
+    assert "documentation track closed before" not in capsys.readouterr().out
 
 
 def test_a_retry_reuses_existing_issues() -> None:
@@ -335,13 +468,109 @@ def test_the_backend_sends_the_issue_and_dispatch_bodies(
     )
 
 
+def test_the_backend_records_and_reads_the_handoff_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posted: list[tuple[str, dict[str, Any] | None]] = []
+    comments: dict[int, list[dict[str, Any]]] = {1: [], 2: []}
+    backend = weekly_review.GitHubBackend("o/r", "token", "https://api.example")
+
+    def fake_request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if method == "GET" and "/comments?" in path:
+            number = int(path.split("/issues/", 1)[1].split("/", 1)[0])
+            return comments.get(number, [])
+        if method == "POST" and "/comments" in path:
+            posted.append((path, body))
+            number = int(path.split("/issues/", 1)[1].split("/", 1)[0])
+            comments.setdefault(number, []).append(body)
+            return {"id": len(posted)}
+        raise AssertionError(f"unexpected call {method} {path}")
+
+    monkeypatch.setattr(backend, "_request", fake_request)
+    issues = [Issue(number=1, url="https://example.test/issues/1"), Issue(number=2, url="https://example.test/issues/2")]
+
+    assert backend.handoff_recorded(CYCLE, issues) is False
+    backend.record_handoff(CYCLE, SHA, issues)
+
+    assert len(posted) == 2
+    assert all(
+        body is not None and weekly_review.handoff_marker(CYCLE) in body["body"]
+        for _, body in posted
+    )
+    assert all("No listener subscribes" in (body or {}).get("body", "") for _, body in posted)
+    assert backend.handoff_recorded(CYCLE, issues) is True
+
+    # A second record call sees the marker and adds no comment.
+    posted.clear()
+    backend.record_handoff(CYCLE, SHA, issues)
+    assert posted == []
+
+
+def test_a_partial_handoff_record_is_completed_on_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posted: list[str] = []
+    comments: dict[int, list[dict[str, Any]]] = {
+        1: [{"body": weekly_review.handoff_marker(CYCLE)}],
+        2: [],
+    }
+    backend = weekly_review.GitHubBackend("o/r", "token", "https://api.example")
+
+    def fake_request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        number = int(path.split("/issues/", 1)[1].split("/", 1)[0])
+        if method == "GET":
+            return comments.get(number, [])
+        posted.append(path)
+        comments.setdefault(number, []).append(body)
+        return {"id": len(posted)}
+
+    monkeypatch.setattr(backend, "_request", fake_request)
+    issues = [
+        Issue(number=1, url="https://example.test/issues/1"),
+        Issue(number=2, url="https://example.test/issues/2"),
+    ]
+
+    # One issue is missing the marker, so the record is incomplete.
+    assert backend.handoff_recorded(CYCLE, issues) is False
+
+    backend.record_handoff(CYCLE, SHA, issues)
+
+    assert len(posted) == 1
+    assert "/issues/2/comments" in posted[0]
+    assert backend.handoff_recorded(CYCLE, issues) is True
+
+
+def test_a_marker_for_another_cycle_is_not_this_cycles_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = weekly_review.GitHubBackend("o/r", "token")
+    monkeypatch.setattr(
+        backend,
+        "_comments",
+        lambda number: [{"body": weekly_review.handoff_marker("2026-W50")}],
+    )
+
+    assert backend.handoff_recorded(CYCLE, [Issue(number=1, url="u")]) is False
+
+
+def test_issue_bodies_state_the_documentation_gate() -> None:
+    documentation = weekly_review.issue_body(CYCLE, SHA, weekly_review.REVIEWS[-1], 5)
+    code = weekly_review.issue_body(CYCLE, SHA, weekly_review.REVIEWS[0], 1)
+
+    assert "start this documentation review only after the four audit" in documentation
+    assert "Closing this issue early fails the Friday check." in documentation
+    assert "Closing this issue early fails the Friday check." not in code
+
+
 def test_reviews_are_five_distinct_tracks() -> None:
     assert len(weekly_review.REVIEWS) == 5
     assert len({review.key for review in weekly_review.REVIEWS}) == 5
     assert all(isinstance(review, Review) for review in weekly_review.REVIEWS)
 
 
-def seed_cycle(backend: FakeBackend, cycle: str, closed: int) -> None:
+def seed_cycle(
+    backend: FakeBackend, cycle: str, closed: int, handoff: bool = True
+) -> None:
     for index, review in enumerate(weekly_review.REVIEWS):
         number = 200 + index
         backend.existing[weekly_review.issue_title(cycle, review)] = Issue(
@@ -349,6 +578,8 @@ def seed_cycle(backend: FakeBackend, cycle: str, closed: int) -> None:
             url=f"https://example.test/issues/{number}",
             closed=index < closed,
         )
+    if handoff:
+        backend.handoffs.add(cycle)
 
 
 def test_status_counts_closed_open_and_missing_tracks() -> None:

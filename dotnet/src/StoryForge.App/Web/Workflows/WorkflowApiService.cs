@@ -115,6 +115,10 @@ public sealed class WorkflowApiService
             input.ModelPath,
             input.Required,
             input.Description)).ToArray(),
+        package.Outputs.Select(output => new WorkflowOutputDto(
+            output.Name,
+            output.ModelPath,
+            output.From)).ToArray(),
         package.Models.Select(Model).ToArray(),
         package.Steps.Select(Step).ToArray());
 

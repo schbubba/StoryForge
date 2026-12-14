@@ -188,6 +188,94 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Freelancer_kit_declares_its_final_outputs()
+    {
+        var result = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "freelancer-onboarding-kit"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Equal(2, result.Package!.Outputs.Count);
+        Assert.Contains(
+            result.Package.Outputs,
+            output => output.Name == "kit"
+                && output.ModelPath == "models/bundle-asset.yaml"
+                && output.From == "bundle.bundle");
+        Assert.Contains(
+            result.Package.Outputs,
+            output => output.Name == "manifest"
+                && output.ModelPath == "models/bundle-manifest.yaml"
+                && output.From == "bundle.manifest");
+    }
+
+    [Fact]
+    public void A_workflow_output_must_read_a_step_output_with_the_same_model()
+    {
+        using var package = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        package.Replace(
+            "models:\n",
+            "outputs:\n"
+            + "  - name: draft\n"
+            + "    model: models/episode-draft.yaml\n"
+            + "    from: outline.plan\n"
+            + "models:\n");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionModel
+                && diagnostic.Message.Contains("outline.plan", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_workflow_output_must_name_an_existing_step_output()
+    {
+        using var package = new PackageDirectory(
+            TemporaryDirectory(),
+            Path.Combine("workflows", "short-drama-episode"));
+        package.Replace(
+            "models:\n",
+            "outputs:\n"
+            + "  - name: draft\n"
+            + "    model: models/episode-draft.yaml\n"
+            + "    from: draft.missing\n"
+            + "models:\n");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.StepConnectionMissing
+                && diagnostic.Message.Contains("draft.missing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_v1_package_cannot_declare_workflow_outputs()
+    {
+        using var package = new PackageDirectory();
+        package.Replace(
+            "models:\n",
+            "outputs:\n"
+            + "  - name: draft\n"
+            + "    model: models/draft.yaml\n"
+            + "    from: draft.text\n"
+            + "models:\n");
+
+        var result = Loader.Load(package.Path);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Diagnostics,
+            diagnostic => diagnostic.Message.Contains(
+                "storyforge.workflow/v2",
+                StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Freelancer_kit_refuses_a_bundle_input_the_approval_does_not_name()
     {
         using var package = new PackageDirectory(

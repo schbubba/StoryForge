@@ -339,6 +339,20 @@ A required input must be present before a step runs. Schema v1 packages stay
 valid for discovery and validation, but they cannot start a run until they
 declare named inputs.
 
+Schema v2 also declares named workflow outputs:
+
+```yaml
+outputs:
+  - name: draft
+    model: models/episode-draft.yaml
+    from: draft.text
+```
+
+`from` names a step output. The step output must use the same model; a mismatch
+is `step.connection-model`. The workflow detail lists the outputs, and a
+run artifact carries the names of the declared outputs whose source step
+produced it. A v1 package cannot declare outputs.
+
 The built-in types are:
 
 | Step type | Inputs | Outputs | Required configuration |
@@ -672,8 +686,6 @@ in a workflow package.
 These are implementation follow-ups. The target design is in
 [StoryForge architecture](architecture.md).
 
-- Workflow-level run outputs. Schema v2 named inputs are implemented; named
-  outputs are still open.
 - Configuration values are strings in v1. Typed configuration needs a runtime
   representation.
 - Nested object schemas and model reference cycles.
