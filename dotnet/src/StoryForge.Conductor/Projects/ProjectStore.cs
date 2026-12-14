@@ -382,7 +382,9 @@ public sealed class ProjectStore : IProjectStore
         string name,
         string? description)
     {
-        if (Get(projectId) is null)
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!ProjectExists(connection, transaction, projectId))
         {
             return null;
         }
@@ -399,9 +401,9 @@ public sealed class ProjectStore : IProjectStore
             nowValue,
             nowValue);
 
-        using var connection = Open();
         using (var command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO project_locations (
                     project_id, location_id, name, description, created_at, updated_at)
@@ -417,7 +419,8 @@ public sealed class ProjectStore : IProjectStore
             command.ExecuteNonQuery();
         }
 
-        TouchProject(connection, projectId);
+        TouchProject(connection, transaction, projectId);
+        transaction.Commit();
         return location;
     }
 
@@ -428,56 +431,67 @@ public sealed class ProjectStore : IProjectStore
         string? name,
         string? description)
     {
-        var current = ListLocations(projectId)
-            .FirstOrDefault(location =>
-                string.Equals(location.LocationId, locationId, StringComparison.Ordinal));
-        if (current is null)
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!LocationExists(connection, transaction, projectId, locationId))
         {
             return null;
         }
 
         var cleanName = name is null
-            ? current.Name
+            ? null
             : ProjectContentValidation.Name(name, "location");
         var cleanDescription = description is null
-            ? current.Description
+            ? null
             : ProjectContentValidation.Description(description);
-        var nowValue = DateTimeOffset.UtcNow;
-
-        using var connection = Open();
+        ProjectLocationRecord? updated = null;
         using (var command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             command.CommandText = """
                 UPDATE project_locations
-                SET name = $name, description = $description, updated_at = $now
-                WHERE project_id = $project AND location_id = $id;
+                SET name = COALESCE($name, name),
+                    description = CASE WHEN $hasDescription = 1
+                        THEN $description ELSE description END,
+                    updated_at = $now
+                WHERE project_id = $project AND location_id = $id
+                RETURNING project_id, location_id, name, description,
+                    created_at, updated_at;
                 """;
-            command.Parameters.AddWithValue("$name", cleanName);
+            command.Parameters.AddWithValue("$name", (object?)cleanName ?? DBNull.Value);
+            command.Parameters.AddWithValue("$hasDescription", description is not null);
             command.Parameters.AddWithValue(
                 "$description",
                 (object?)cleanDescription ?? DBNull.Value);
-            command.Parameters.AddWithValue("$now", Timestamp(nowValue));
+            command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
             command.Parameters.AddWithValue("$project", projectId);
             command.Parameters.AddWithValue("$id", locationId);
-            command.ExecuteNonQuery();
+            using var reader = command.ExecuteReader();
+            if (reader.Read())
+            {
+                updated = ReadLocation(reader);
+            }
         }
 
-        TouchProject(connection, projectId);
-        return current with
+        if (updated is null)
         {
-            Name = cleanName,
-            Description = cleanDescription,
-            UpdatedAt = nowValue,
-        };
+            return null;
+        }
+
+        TouchProject(connection, transaction, projectId);
+        transaction.Commit();
+        return updated;
     }
 
     /// <summary>Removes one location. False when it is absent.</summary>
     public bool DeleteLocation(string projectId, string locationId)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
         int changed;
         using (var command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             command.CommandText =
                 "DELETE FROM project_locations WHERE project_id = $project AND location_id = $id;";
             command.Parameters.AddWithValue("$project", projectId);
@@ -485,17 +499,52 @@ public sealed class ProjectStore : IProjectStore
             changed = command.ExecuteNonQuery();
         }
 
-        if (changed > 0)
+        if (changed == 0)
         {
-            TouchProject(connection, projectId);
+            return false;
         }
 
-        return changed > 0;
+        TouchProject(connection, transaction, projectId);
+        transaction.Commit();
+        return true;
     }
 
-    private static void TouchProject(SqliteConnection connection, string projectId)
+    private static bool ProjectExists(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM projects WHERE project_id = $id;";
+        command.Parameters.AddWithValue("$id", projectId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static bool LocationExists(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId,
+        string locationId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1 FROM project_locations
+            WHERE project_id = $project AND location_id = $id;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$id", locationId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static void TouchProject(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "UPDATE projects SET updated_at = $now WHERE project_id = $id;";
         command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
         command.Parameters.AddWithValue("$id", projectId);

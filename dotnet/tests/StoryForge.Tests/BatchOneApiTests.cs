@@ -125,6 +125,11 @@ public sealed class BatchOneApiTests
                 $"/api/projects/{projectId}/locations/{locationId}");
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
 
+            using var patchDeleted = await client.PatchAsJsonAsync(
+                $"/api/projects/{projectId}/locations/{locationId}",
+                new { name = "Gone" });
+            Assert.Equal(HttpStatusCode.NotFound, patchDeleted.StatusCode);
+
             using var missing = await client.DeleteAsync(
                 $"/api/projects/{projectId}/locations/{locationId}");
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
