@@ -49,6 +49,18 @@ public sealed class ArtifactRevisionTimeoutException : Exception
     }
 }
 
+/// <summary>
+/// Raised when the stored content of a source version exists but cannot be
+/// read. This is a local storage fault, so it stays a server error.
+/// </summary>
+public sealed class ArtifactRevisionSourceUnreadableException : Exception
+{
+    public ArtifactRevisionSourceUnreadableException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+}
+
 /// <summary>Raised when the runtime fails or returns an unusable replacement.</summary>
 public sealed class ArtifactRevisionFailedException : Exception
 {
@@ -228,9 +240,25 @@ public sealed class ArtifactRevisionApi
             return null;
         }
 
-        var content = _artifacts.Content(artifact.ProjectId, artifact.ArtifactId, version)
-            ?? throw new KeyNotFoundException(
+        ArtifactContent? content;
+        try
+        {
+            content = _artifacts.Content(artifact.ProjectId, artifact.ArtifactId, version);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ArtifactRevisionSourceUnreadableException(
+                $"The stored content of artifact '{artifactId}@{version}' could not be read.",
+                exception);
+        }
+
+        if (content is null)
+        {
+            throw new KeyNotFoundException(
                 $"Artifact '{artifactId}@{version}' has no stored content.");
+        }
+
         var revisionId = $"qrev_{Guid.NewGuid():N}"[..35];
         string text;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

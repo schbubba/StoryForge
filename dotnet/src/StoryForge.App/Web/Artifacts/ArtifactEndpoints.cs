@@ -266,7 +266,8 @@ internal static class ArtifactEndpoints
             or KeyNotFoundException
             or ArtifactReviewConflictException
             or ArtifactRevisionTimeoutException
-            or ArtifactRevisionFailedException;
+            or ArtifactRevisionFailedException
+            or ArtifactRevisionSourceUnreadableException;
 
     private static IResult RevisionError(Exception exception) =>
         exception switch
@@ -281,6 +282,9 @@ internal static class ArtifactEndpoints
             ArtifactRevisionTimeoutException => Results.Json(
                 new WorkflowErrorResponseDto(exception.Message, []),
                 statusCode: StatusCodes.Status504GatewayTimeout),
+            ArtifactRevisionSourceUnreadableException => Results.Json(
+                new WorkflowErrorResponseDto(exception.Message, []),
+                statusCode: StatusCodes.Status500InternalServerError),
             _ => Results.Json(
                 new WorkflowErrorResponseDto(exception.Message, []),
                 statusCode: StatusCodes.Status502BadGateway),
