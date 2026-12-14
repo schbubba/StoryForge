@@ -5,6 +5,7 @@ using System.Text.Json;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
+using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.Tests;
@@ -176,12 +177,18 @@ public sealed class WorkflowApiTests
             "/api/runs/{runId}",
             "/api/runs/{runId}/cancel",
             "/api/runs/{runId}/artifacts",
+            "/api/runs/{runId}/steps",
+            "/api/runs/{runId}/retry",
+            "/api/runs/{runId}/steps/{stepId}/retry",
             "/api/runs/{runId}/steps/{stepId}/decision",
             "/api/runs/{runId}/events",
             "/api/projects",
             "/api/projects/{projectId}",
             "/api/projects/{projectId}/archive",
             "/api/projects/{projectId}/restore",
+            "/api/projects/{projectId}/locations",
+            "/api/projects/{projectId}/locations/{locationId}",
+            "/api/settings",
             "/api/auth/setup",
             "/api/auth/login",
             "/api/auth/logout",
@@ -203,6 +210,14 @@ public sealed class WorkflowApiTests
             .GetProperty("schemas");
         foreach (var schema in new[]
         {
+            "WorkflowRunSteps",
+            "WorkflowRunAttempt",
+            "WorkflowRetryRefused",
+            "ProjectLocation",
+            "ProjectLocationCreateRequest",
+            "ProjectLocationUpdateRequest",
+            "HostSettings",
+            "HostSettingsUpdateRequest",
             "WorkflowListResponse",
             "WorkflowPackageDetail",
             "WorkflowValidationRequest",
@@ -393,6 +408,9 @@ public sealed class WorkflowApiTests
         (typeof(WorkflowRunStartResponseDto), "WorkflowRunStartResponse"),
         (typeof(WorkflowRunSummaryDto), "WorkflowRunSummary"),
         (typeof(WorkflowRunStepDto), "WorkflowRunStep"),
+        (typeof(WorkflowRunAttemptDto), "WorkflowRunAttempt"),
+        (typeof(WorkflowRunStepsDto), "WorkflowRunSteps"),
+        (typeof(WorkflowRetryRefusedDto), "WorkflowRetryRefused"),
         (typeof(WorkflowApprovalDto), "WorkflowApproval"),
         (typeof(WorkflowRunDetailDto), "WorkflowRunDetail"),
         (typeof(WorkflowRunEventDto), "WorkflowRunEvent"),
@@ -403,6 +421,10 @@ public sealed class WorkflowApiTests
         (typeof(ProjectDetailDto), "ProjectDetail"),
         (typeof(ProjectApprovalDto), "ProjectApproval"),
         (typeof(ProjectArchiveBlockedDto), "ProjectArchiveBlocked"),
+        (typeof(ProjectLocationDto), "ProjectLocation"),
+        (typeof(ProjectLocationCreateRequestDto), "ProjectLocationCreateRequest"),
+        (typeof(ProjectLocationUpdateRequestDto), "ProjectLocationUpdateRequest"),
+        (typeof(HostSettingsDto), "HostSettings"),
         (typeof(ArtifactVersionSummaryDto), "ArtifactVersionSummary"),
         (typeof(ArtifactListDto), "ArtifactList"),
         (typeof(ArtifactFamilyDto), "ArtifactFamily"),

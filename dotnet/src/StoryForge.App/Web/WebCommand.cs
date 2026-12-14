@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
+using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Projects;
@@ -45,6 +46,12 @@ public sealed record WebCommandOptions
 
     /// <summary>LocalOwner by default; Network adds login, sessions and TLS.</summary>
     public SecurityMode Mode { get; init; } = SecurityMode.LocalOwner;
+
+    internal bool HostSpecified { get; init; }
+
+    internal bool PortSpecified { get; init; }
+
+    internal bool ModeSpecified { get; init; }
 
     /// <summary>A PFX certificate for Network mode. Defaults to data/certs/host.pfx.</summary>
     public string? CertificatePath { get; init; }
@@ -101,7 +108,11 @@ public sealed record WebCommandOptions
                     index++;
                     break;
                 case "--host":
-                    options = options with { Host = RequireValue(argument, value) };
+                    options = options with
+                    {
+                        Host = RequireValue(argument, value),
+                        HostSpecified = true,
+                    };
                     index++;
                     break;
                 case "--port":
@@ -112,7 +123,7 @@ public sealed record WebCommandOptions
                         throw new ArgumentException("--port must be between 0 and 65535.");
                     }
 
-                    options = options with { Port = port };
+                    options = options with { Port = port, PortSpecified = true };
                     index++;
                     break;
                 case "--data":
@@ -133,6 +144,7 @@ public sealed record WebCommandOptions
                     options = options with
                     {
                         Mode = ParseMode(RequireValue(argument, value)),
+                        ModeSpecified = true,
                     };
                     index++;
                     break;
@@ -380,15 +392,37 @@ public sealed class WebCommand
                 nameof(options));
         }
 
-        var address = ParseAddress(options.Host);
-        var port = options.Port;
         // The data folder holds the owner password hash, sessions, token hashes
         // and the provider key cache. Create it private before anything is written.
         HostPermissions.RestrictDirectory(options.DataDirectory);
-        var security = new SecurityService(
-            options.Mode,
+        var securityStore = new SecurityStore(
+            Path.Combine(options.DataDirectory, "app.db"));
+        var saved = HostSettingsService.LoadSaved(
             options.DataDirectory,
-            options.Host,
+            securityStore.HasOwner(),
+            File.Exists(
+                options.CertificatePath
+                    ?? HostSettingsService.DefaultCertificatePath(options.DataDirectory)));
+        var mode = saved is not null && !options.ModeSpecified
+            ? saved.SecurityMode == "network"
+                ? SecurityMode.Network
+                : SecurityMode.LocalOwner
+            : options.Mode;
+        var host = saved is not null && !options.HostSpecified
+            ? saved.Host
+            : options.Host;
+        var port = saved is not null && !options.PortSpecified
+            ? saved.Port
+            : options.Port;
+        var address = ParseAddress(host);
+        var maxJsonBodyBytes = saved?.MaxJsonBodyBytes
+            ?? HostSettingsService.MaxJsonBodyBytes;
+        var maxUploadBytes = saved?.MaxUploadBytes
+            ?? HostSettingsService.MaxUploadBytes;
+        var security = new SecurityService(
+            mode,
+            options.DataDirectory,
+            host,
             options.CertificatePath,
             ResolveCertificatePassword(options),
             options.CreateCertificate);
@@ -410,7 +444,7 @@ public sealed class WebCommand
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
-            kestrel.Limits.MaxRequestBodySize = 1024 * 1024;
+            kestrel.Limits.MaxRequestBodySize = maxUploadBytes;
             if (security.Mode == SecurityMode.Network)
             {
                 kestrel.Listen(
@@ -425,10 +459,29 @@ public sealed class WebCommand
         });
 
         var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.ContentType?.StartsWith(
+                    "application/json",
+                    StringComparison.OrdinalIgnoreCase) == true
+                && context.Request.ContentLength > maxJsonBodyBytes)
+            {
+                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                await context.Response
+                    .WriteAsJsonAsync(new
+                    {
+                        error = $"A JSON body can have at most {maxJsonBodyBytes} bytes.",
+                    })
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            await next(context).ConfigureAwait(false);
+        });
         SecurityHeaders.Use(app, security.Mode == SecurityMode.Network);
         var scheme = security.Mode == SecurityMode.Network ? "https" : "http";
         var allowedHosts = security.Mode == SecurityMode.Network
-            ? WebRequestGuard.AllowedHosts(options.Host)
+            ? WebRequestGuard.AllowedHosts(host)
             : null;
         app.Use(async (context, next) =>
         {
@@ -481,6 +534,15 @@ public sealed class WebCommand
         ProjectEndpoints.Map(
             app,
             new ProjectApi(projects, store.ListPendingApprovals));
+        var hostSettings = new HostSettingsService(
+            options.DataDirectory,
+            security.Mode,
+            host,
+            port,
+            security,
+            maxJsonBodyBytes,
+            maxUploadBytes);
+        SettingsEndpoints.Map(app, hostSettings);
         ArtifactEndpoints.Map(app, new ArtifactApi(store, projects));
         WorkflowRunEndpoints.Map(
             app,
@@ -508,7 +570,9 @@ public sealed class WebCommand
             port = BoundPort(app);
         }
 
-        var advertised = options.Host;
+        hostSettings.SetBoundPort(port);
+
+        var advertised = host;
         if (security.Mode == SecurityMode.Network
             && (advertised is "0.0.0.0" or "::" or "[::]"))
         {

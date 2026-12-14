@@ -138,6 +138,47 @@ public sealed class WorkflowRunApi
         return run is null ? null : Detail(run);
     }
 
+    /// <summary>Every step attempt of one run, or null when the run is absent.</summary>
+    public WorkflowRunStepsDto? Steps(string runId)
+    {
+        if (_runs.Store.GetRun(runId) is null)
+        {
+            return null;
+        }
+
+        return new(
+            runId,
+            _runs.Store.GetStepAttempts(runId)
+                .Select(step => new WorkflowRunAttemptDto(
+                    step.StepId,
+                    step.Attempt,
+                    step.Status,
+                    OutputNames(step.OutputsJson),
+                    Diagnostics(step.DiagnosticsJson),
+                    step.Provider,
+                    step.Model,
+                    step.RequestId,
+                    step.StartedAt,
+                    step.FinishedAt))
+                .ToArray());
+    }
+
+    /// <summary>Retries a failed run before its first step.</summary>
+    public WorkflowRunDetailDto RetryRun(string runId)
+    {
+        _runs.RetryRun(runId);
+        RunInBackground(runId);
+        return Detail(_runs.Store.GetRun(runId)!);
+    }
+
+    /// <summary>Retries one failed step.</summary>
+    public WorkflowRunDetailDto RetryStep(string runId, string stepId)
+    {
+        _runs.RetryStep(runId, stepId);
+        RunInBackground(runId);
+        return Detail(_runs.Store.GetRun(runId)!);
+    }
+
     /// <summary>Cancels one run.</summary>
     public bool Cancel(string runId) => _runs.Cancel(runId);
 

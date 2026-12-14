@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -99,13 +100,63 @@ public sealed class ArtifactApiTests
             Assert.Equal("\"B\"", change.GetProperty("after").GetString());
             Assert.DoesNotContain(data, diff.RootElement.ToString(), StringComparison.Ordinal);
 
-            using var content = await client.GetAsync(
+                        using var content = await client.GetAsync(
                 $"/api/artifacts/{familyId}/versions/2/content?projectId={project.ProjectId}");
             Assert.Equal(HttpStatusCode.OK, content.StatusCode);
-            Assert.Equal("application/json", content.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(
+                "application/json",
+                content.Content.Headers.ContentType?.MediaType);
+            Assert.Contains(
+                "bytes",
+                content.Headers.AcceptRanges,
+                StringComparer.Ordinal);
             Assert.Contains(
                 "\"B\"",
                 await content.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            using var rangedRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/api/artifacts/{familyId}/versions/2/content?projectId={project.ProjectId}");
+            rangedRequest.Headers.Range = new RangeHeaderValue(0, 3);
+            using var ranged = await client.SendAsync(rangedRequest);
+            Assert.Equal(HttpStatusCode.PartialContent, ranged.StatusCode);
+            Assert.StartsWith(
+                "bytes 0-3/",
+                ranged.Content.Headers.ContentRange?.ToString(),
+                StringComparison.Ordinal);
+            Assert.Equal(4, (await ranged.Content.ReadAsByteArrayAsync()).Length);
+
+            using var suffixRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/api/artifacts/{familyId}/versions/2/content?projectId={project.ProjectId}");
+            suffixRequest.Headers.Range = new RangeHeaderValue(null, 2);
+            using var suffix = await client.SendAsync(suffixRequest);
+            Assert.Equal(HttpStatusCode.PartialContent, suffix.StatusCode);
+            Assert.Equal(2, (await suffix.Content.ReadAsByteArrayAsync()).Length);
+
+            var total = ranged.Content.Headers.ContentRange!.Length!.Value;
+            using var openRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/api/artifacts/{familyId}/versions/2/content?projectId={project.ProjectId}");
+            openRequest.Headers.Range = new RangeHeaderValue(5, null);
+            using var open = await client.SendAsync(openRequest);
+            Assert.Equal(HttpStatusCode.PartialContent, open.StatusCode);
+            Assert.Equal(
+                total - 5,
+                (await open.Content.ReadAsByteArrayAsync()).LongLength);
+
+            using var invalidRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/api/artifacts/{familyId}/versions/2/content?projectId={project.ProjectId}");
+            invalidRequest.Headers.Range = new RangeHeaderValue(999, null);
+            using var invalid = await client.SendAsync(invalidRequest);
+            Assert.Equal(
+                HttpStatusCode.RequestedRangeNotSatisfiable,
+                invalid.StatusCode);
+            Assert.StartsWith(
+                "bytes */",
+                invalid.Content.Headers.ContentRange?.ToString(),
                 StringComparison.Ordinal);
 
             using var noParent = await client.GetAsync(

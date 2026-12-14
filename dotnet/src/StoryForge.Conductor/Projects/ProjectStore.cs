@@ -61,6 +61,15 @@ public sealed class ProjectStore : IProjectStore
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS project_locations (
+                    project_id TEXT NOT NULL,
+                    location_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    description TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (project_id, location_id)
+                );
                 """;
             command.ExecuteNonQuery();
         }
@@ -345,6 +354,167 @@ public sealed class ProjectStore : IProjectStore
 
         return runIds;
     }
+
+    /// <summary>Locations of one project in stable order. Unknown projects return an empty list.</summary>
+    public IReadOnlyList<ProjectLocationRecord> ListLocations(string projectId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT project_id, location_id, name, description, created_at, updated_at
+            FROM project_locations WHERE project_id = $project
+            ORDER BY name COLLATE NOCASE, location_id;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        using var reader = command.ExecuteReader();
+        var locations = new List<ProjectLocationRecord>();
+        while (reader.Read())
+        {
+            locations.Add(ReadLocation(reader));
+        }
+
+        return locations;
+    }
+
+    /// <summary>Adds one location. An unknown project returns null.</summary>
+    public ProjectLocationRecord? CreateLocation(
+        string projectId,
+        string name,
+        string? description)
+    {
+        if (Get(projectId) is null)
+        {
+            return null;
+        }
+
+        var cleanName = ProjectContentValidation.Name(name, "location");
+        var cleanDescription = ProjectContentValidation.Description(description);
+        var nowValue = DateTimeOffset.UtcNow;
+        var now = Timestamp(nowValue);
+        var location = new ProjectLocationRecord(
+            projectId,
+            $"location_{Guid.NewGuid():N}",
+            cleanName,
+            cleanDescription,
+            nowValue,
+            nowValue);
+
+        using var connection = Open();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO project_locations (
+                    project_id, location_id, name, description, created_at, updated_at)
+                VALUES ($project, $id, $name, $description, $now, $now);
+                """;
+            command.Parameters.AddWithValue("$project", projectId);
+            command.Parameters.AddWithValue("$id", location.LocationId);
+            command.Parameters.AddWithValue("$name", cleanName);
+            command.Parameters.AddWithValue(
+                "$description",
+                (object?)cleanDescription ?? DBNull.Value);
+            command.Parameters.AddWithValue("$now", now);
+            command.ExecuteNonQuery();
+        }
+
+        TouchProject(connection, projectId);
+        return location;
+    }
+
+    /// <summary>Changes one location. A null field stays unchanged; an unknown row returns null.</summary>
+    public ProjectLocationRecord? UpdateLocation(
+        string projectId,
+        string locationId,
+        string? name,
+        string? description)
+    {
+        var current = ListLocations(projectId)
+            .FirstOrDefault(location =>
+                string.Equals(location.LocationId, locationId, StringComparison.Ordinal));
+        if (current is null)
+        {
+            return null;
+        }
+
+        var cleanName = name is null
+            ? current.Name
+            : ProjectContentValidation.Name(name, "location");
+        var cleanDescription = description is null
+            ? current.Description
+            : ProjectContentValidation.Description(description);
+        var nowValue = DateTimeOffset.UtcNow;
+
+        using var connection = Open();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                UPDATE project_locations
+                SET name = $name, description = $description, updated_at = $now
+                WHERE project_id = $project AND location_id = $id;
+                """;
+            command.Parameters.AddWithValue("$name", cleanName);
+            command.Parameters.AddWithValue(
+                "$description",
+                (object?)cleanDescription ?? DBNull.Value);
+            command.Parameters.AddWithValue("$now", Timestamp(nowValue));
+            command.Parameters.AddWithValue("$project", projectId);
+            command.Parameters.AddWithValue("$id", locationId);
+            command.ExecuteNonQuery();
+        }
+
+        TouchProject(connection, projectId);
+        return current with
+        {
+            Name = cleanName,
+            Description = cleanDescription,
+            UpdatedAt = nowValue,
+        };
+    }
+
+    /// <summary>Removes one location. False when it is absent.</summary>
+    public bool DeleteLocation(string projectId, string locationId)
+    {
+        using var connection = Open();
+        int changed;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                "DELETE FROM project_locations WHERE project_id = $project AND location_id = $id;";
+            command.Parameters.AddWithValue("$project", projectId);
+            command.Parameters.AddWithValue("$id", locationId);
+            changed = command.ExecuteNonQuery();
+        }
+
+        if (changed > 0)
+        {
+            TouchProject(connection, projectId);
+        }
+
+        return changed > 0;
+    }
+
+    private static void TouchProject(SqliteConnection connection, string projectId)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE projects SET updated_at = $now WHERE project_id = $id;";
+        command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$id", projectId);
+        command.ExecuteNonQuery();
+    }
+
+    private static ProjectLocationRecord ReadLocation(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetString(2),
+        reader.IsDBNull(3) ? null : reader.GetString(3),
+        DateTimeOffset.Parse(
+            reader.GetString(4),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind),
+        DateTimeOffset.Parse(
+            reader.GetString(5),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind));
 
     /// <summary>Replaces the safe settings JSON, or returns null when absent.</summary>
     public ProjectRecord? UpdateSettings(string projectId, string settingsJson)

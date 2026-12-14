@@ -255,6 +255,7 @@ public sealed class ProjectReviewTests
     {
         private readonly Dictionary<string, ProjectRecord> _projects =
             new(StringComparer.Ordinal);
+        private readonly List<ProjectLocationRecord> _locations = [];
         private int _next;
 
         public ProjectRecord Create(
@@ -337,5 +338,61 @@ public sealed class ProjectReviewTests
             _projects[projectId] = changed;
             return changed;
         }
+
+        public IReadOnlyList<ProjectLocationRecord> ListLocations(string projectId) =>
+            _locations
+                .Where(location => location.ProjectId == projectId)
+                .OrderBy(location => location.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+        public ProjectLocationRecord? CreateLocation(
+            string projectId,
+            string name,
+            string? description)
+        {
+            if (Get(projectId) is null)
+            {
+                return null;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var location = new ProjectLocationRecord(
+                projectId,
+                $"location_{_next++}",
+                name,
+                description,
+                now,
+                now);
+            _locations.Add(location);
+            return location;
+        }
+
+        public ProjectLocationRecord? UpdateLocation(
+            string projectId,
+            string locationId,
+            string? name,
+            string? description)
+        {
+            var index = _locations.FindIndex(location =>
+                location.ProjectId == projectId && location.LocationId == locationId);
+            if (index < 0)
+            {
+                return null;
+            }
+
+            var current = _locations[index];
+            var changed = current with
+            {
+                Name = name ?? current.Name,
+                Description = description ?? current.Description,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            _locations[index] = changed;
+            return changed;
+        }
+
+        public bool DeleteLocation(string projectId, string locationId) =>
+            _locations.RemoveAll(location =>
+                location.ProjectId == projectId && location.LocationId == locationId) > 0;
     }
 }

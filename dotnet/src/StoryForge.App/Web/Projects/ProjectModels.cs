@@ -47,3 +47,17 @@ public sealed record ProjectApprovalDto(
 public sealed record ProjectArchiveBlockedDto(
     string Error,
     IReadOnlyList<string> BlockingRunIds);
+
+/// <summary>One story-bible location.</summary>
+public sealed record ProjectLocationDto(
+    string LocationId,
+    string Name,
+    string? Description,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>Adds one story-bible location.</summary>
+public sealed record ProjectLocationCreateRequestDto(string Name, string? Description);
+
+/// <summary>Changes one location. A null field stays unchanged.</summary>
+public sealed record ProjectLocationUpdateRequestDto(string? Name, string? Description);

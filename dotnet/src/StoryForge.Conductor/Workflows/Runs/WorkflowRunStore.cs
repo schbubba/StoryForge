@@ -655,6 +655,27 @@ public sealed class WorkflowRunStore
         return GetSteps(runId).LastOrDefault(step => string.Equals(step.StepId, stepId, StringComparison.Ordinal));
     }
 
+    /// <summary>Every step attempt in start order, including old attempts.</summary>
+    public IReadOnlyList<WorkflowRunStepRecord> GetStepAttempts(string runId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT run_id, step_id, attempt, status, outputs_json, diagnostics_json,
+                   provider, model, request_id, started_at, finished_at
+            FROM run_steps WHERE run_id = $id ORDER BY rowid;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        using var reader = command.ExecuteReader();
+        var steps = new List<WorkflowRunStepRecord>();
+        while (reader.Read())
+        {
+            steps.Add(ReadStep(reader));
+        }
+
+        return steps;
+    }
+
     /// <summary>The latest attempt at every step, in start order.</summary>
     public IReadOnlyList<WorkflowRunStepRecord> GetSteps(string runId)
     {
@@ -677,22 +698,24 @@ public sealed class WorkflowRunStore
         var steps = new List<WorkflowRunStepRecord>();
         while (reader.Read())
         {
-            steps.Add(new(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetInt32(2),
-                reader.GetString(3),
-                reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : reader.GetString(7),
-                reader.IsDBNull(8) ? null : reader.GetString(8),
-                reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
-                reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10))));
+            steps.Add(ReadStep(reader));
         }
 
         return steps;
     }
+
+    private static WorkflowRunStepRecord ReadStep(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetInt32(2),
+        reader.GetString(3),
+        reader.IsDBNull(4) ? null : reader.GetString(4),
+        reader.IsDBNull(5) ? null : reader.GetString(5),
+        reader.IsDBNull(6) ? null : reader.GetString(6),
+        reader.IsDBNull(7) ? null : reader.GetString(7),
+        reader.IsDBNull(8) ? null : reader.GetString(8),
+        reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
+        reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10)));
 
     /// <summary>
     /// Records one decision for one round. Every round keeps its own row, so a

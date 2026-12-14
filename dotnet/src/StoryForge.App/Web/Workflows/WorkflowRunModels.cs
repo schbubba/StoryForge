@@ -36,6 +36,27 @@ public sealed record WorkflowRunStepDto(
     string? Model,
     string? RequestId);
 
+/// <summary>One step attempt with its timing and diagnostics.</summary>
+public sealed record WorkflowRunAttemptDto(
+    string StepId,
+    int Attempt,
+    string Status,
+    IReadOnlyList<string> Outputs,
+    IReadOnlyList<string> Diagnostics,
+    string? Provider,
+    string? Model,
+    string? RequestId,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? FinishedAt);
+
+/// <summary>A refused retry with the run state that caused it.</summary>
+public sealed record WorkflowRetryRefusedDto(string Error, string Status);
+
+/// <summary>Every attempt of a run, oldest first.</summary>
+public sealed record WorkflowRunStepsDto(
+    string RunId,
+    IReadOnlyList<WorkflowRunAttemptDto> Steps);
+
 /// <summary>One recorded approval decision.</summary>
 public sealed record WorkflowApprovalDto(
     string StepId,

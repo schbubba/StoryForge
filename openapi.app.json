@@ -11,6 +11,78 @@
     }
   ],
   "paths": {
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "getHostSettings",
+        "summary": "Read safe host settings",
+        "description": "Returns the settings that are safe to show. It never carries a secret or an absolute path.",
+        "responses": {
+          "200": {
+            "description": "The current safe settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "updateHostSettings",
+        "summary": "Change safe host settings",
+        "description": "An unknown key is refused. A bind, port or security change needs a restart. Network mode needs an owner and a certificate.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostSettingsUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved settings, with the restart flag set when a restart is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is invalid or has an unknown key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Network mode has no owner or certificate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workflows": {
       "get": {
         "tags": [
@@ -805,6 +877,218 @@
         }
       }
     },
+    "/api/projects/{projectId}/locations": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "listProjectLocations",
+        "summary": "List story-bible locations",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Locations by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectLocation"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "createProjectLocation",
+        "summary": "Add a story-bible location",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectLocationCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLocation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name or description is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/locations/{locationId}": {
+      "patch": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "updateProjectLocation",
+        "summary": "Change a story-bible location",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectLocationUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLocation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name or description is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project or location was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "deleteProjectLocation",
+        "summary": "Delete a story-bible location",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The location was deleted."
+          },
+          "404": {
+            "description": "The project or location was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/openapi.app.json": {
       "get": {
         "tags": [
@@ -991,6 +1275,158 @@
           },
           "404": {
             "description": "The run was not found."
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/steps": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "listRunStepAttempts",
+        "summary": "List every step attempt of a run",
+        "description": "Includes old attempts, oldest first, with timing and diagnostics.",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every recorded attempt of the run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunSteps"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/retry": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "retryRun",
+        "summary": "Retry a failed run before its first step",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The re-opened run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run is not failed, or a step already ran.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRetryRefused"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/steps/{stepId}/retry": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "retryRunStep",
+        "summary": "Retry one failed step",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stepId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The re-opened run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run or step was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run or step is not failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRetryRefused"
+                }
+              }
+            }
           }
         }
       }
@@ -1435,6 +1871,29 @@
         "responses": {
           "200": {
             "description": "The stored bytes with their media type.",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always bytes.",
+                "schema": { "type": "string" }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range.",
+            "headers": {
+              "Content-Range": {
+                "description": "The returned range and the full size.",
+                "schema": { "type": "string" }
+              }
+            },
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -1449,6 +1908,15 @@
           },
           "404": {
             "description": "The artifact, version or content was not found."
+          },
+          "416": {
+            "description": "The range is past the end of the content.",
+            "headers": {
+              "Content-Range": {
+                "description": "The full size: bytes */<size>.",
+                "schema": { "type": "string" }
+              }
+            }
           }
         }
       }
@@ -2297,6 +2765,64 @@
           }
         }
       },
+      "WorkflowRunAttempt": {
+        "type": "object",
+        "required": [
+          "stepId",
+          "attempt",
+          "status",
+          "outputs",
+          "diagnostics",
+          "provider",
+          "model",
+          "requestId",
+          "startedAt",
+          "finishedAt"
+        ],
+        "properties": {
+          "stepId": { "type": "string" },
+          "attempt": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string" },
+          "outputs": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "provider": { "type": "string", "nullable": true },
+          "model": { "type": "string", "nullable": true },
+          "requestId": { "type": "string", "nullable": true },
+          "startedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "finishedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "WorkflowRetryRefused": {
+        "type": "object",
+        "required": [
+          "error",
+          "status"
+        ],
+        "properties": {
+          "error": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      },
+      "WorkflowRunSteps": {
+        "type": "object",
+        "required": [
+          "runId",
+          "steps"
+        ],
+        "properties": {
+          "runId": { "type": "string" },
+          "steps": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WorkflowRunAttempt" }
+          }
+        }
+      },
       "WorkflowApproval": {
         "type": "object",
         "required": [
@@ -2660,6 +3186,40 @@
           }
         }
       },
+      "ProjectLocation": {
+        "type": "object",
+        "required": [
+          "locationId",
+          "name",
+          "description",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "locationId": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ProjectLocationCreateRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true }
+        }
+      },
+      "ProjectLocationUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "nullable": true },
+          "description": { "type": "string", "nullable": true }
+        }
+      },
       "ArtifactVersionSummary": {
         "type": "object",
         "required": [
@@ -2789,6 +3349,39 @@
           "path": { "type": "string" },
           "before": { "type": "string", "nullable": true },
           "after": { "type": "string", "nullable": true }
+        }
+      },
+      "HostSettings": {
+        "type": "object",
+        "required": [
+          "securityMode",
+          "host",
+          "port",
+          "maxJsonBodyBytes",
+          "maxUploadBytes",
+          "restartRequired",
+          "featureFlags"
+        ],
+        "properties": {
+          "securityMode": { "type": "string", "enum": ["local", "network"] },
+          "host": { "type": "string" },
+          "port": { "type": "integer" },
+          "maxJsonBodyBytes": { "type": "integer" },
+          "maxUploadBytes": { "type": "integer" },
+          "restartRequired": { "type": "boolean" },
+          "featureFlags": {
+            "type": "object",
+            "additionalProperties": { "type": "boolean" }
+          }
+        }
+      },
+      "HostSettingsUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "securityMode": { "type": "string", "enum": ["local", "network"] },
+          "host": { "type": "string" },
+          "port": { "type": "integer" }
         }
       },
       "ArtifactDiff": {
