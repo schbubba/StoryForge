@@ -739,11 +739,14 @@
             }
           },
           "409": {
-            "description": "The project is already archived.",
+            "description": "The project is already archived, or active runs block the archive.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ProjectArchiveBlocked" },
+                    { "$ref": "#/components/schemas/WorkflowErrorResponse" }
+                  ]
                 }
               }
             }
@@ -1141,6 +1144,50 @@
           },
           "404": {
             "description": "The run was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/approvals": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "listProjectApprovals",
+        "summary": "List pending approvals across a project's runs",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending approvals, oldest first. Empty when nothing waits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectApproval"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2357,6 +2404,14 @@
           "packageHash": {
             "type": "string",
             "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -2420,6 +2475,9 @@
           "description": {
             "type": "string",
             "nullable": true
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProjectSettings"
           }
         }
       },
@@ -2433,6 +2491,88 @@
           "description": {
             "type": "string",
             "nullable": true
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProjectSettings"
+          }
+        }
+      },
+      "ProjectSettings": {
+        "type": "object",
+        "description": "Safe project preferences. Credentials and host configuration stay host-wide.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "defaultProvider": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultModel": {
+            "type": "string",
+            "nullable": true
+          },
+          "requireApproval": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "reviewer": {
+            "type": "string",
+            "nullable": true
+          },
+          "retentionPolicy": {
+            "type": "string",
+            "enum": [
+              "archive"
+            ]
+          }
+        }
+      },
+      "ProjectApproval": {
+        "type": "object",
+        "required": [
+          "runId",
+          "stepId",
+          "attempt",
+          "ageSeconds",
+          "runLink"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer"
+          },
+          "ageSeconds": {
+            "type": "integer"
+          },
+          "runLink": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjectArchiveBlocked": {
+        "type": "object",
+        "required": [
+          "error",
+          "blockingRunIds"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "blockingRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2506,6 +2646,9 @@
               "active",
               "archived"
             ]
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProjectSettings"
           },
           "createdAt": {
             "type": "string",

@@ -87,6 +87,9 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (url === '/api/projects/project_1') {
       return Promise.resolve(reply(detail));
     }
+    if (url === '/api/projects/project_1/approvals') {
+      return Promise.resolve(reply([]));
+    }
     if (url === '/api/projects/project_1/runs?limit=200') {
       return Promise.resolve(reply([run]));
     }
@@ -112,6 +115,97 @@ describe('ProjectPage', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/projects/project_1/runs?limit=200',
       expect.anything(),
+    );
+  });
+
+  it('shows the review queue oldest first with run links', async () => {
+    stubFetch({
+      '/api/projects/project_1/approvals': [
+        {
+          runId: 'run_early',
+          stepId: 'review',
+          attempt: 1,
+          ageSeconds: 7200,
+          runLink: '/runs/run_early#step-review',
+        },
+        {
+          runId: 'run_late',
+          stepId: 'draft',
+          attempt: 2,
+          ageSeconds: 300,
+          runLink: '/runs/run_late#step-draft',
+        },
+      ],
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/2 pending approvals, oldest first/)).toBeInTheDocument();
+    const items = screen.getAllByRole('listitem').filter((item) =>
+      item.textContent?.includes('waiting'),
+    );
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('run_early');
+    expect(items[0]).toHaveTextContent('review');
+    expect(items[0]).toHaveTextContent('attempt 1');
+    expect(items[0]).toHaveTextContent('waiting 2 h');
+    expect(items[1]).toHaveTextContent('run_late');
+    expect(items[1]).toHaveTextContent('draft');
+    expect(items[1]).toHaveTextContent('attempt 2');
+    expect(screen.getByRole('link', { name: 'run_early' })).toHaveAttribute(
+      'href',
+      '/runs/run_early#step-review',
+    );
+  });
+
+  it('shows the project review preference when one is set', async () => {
+    stubFetch({
+      '/api/projects/project_1': {
+        ...detail,
+        settings: { requireApproval: true, reviewer: 'sam' },
+      },
+    });
+
+    renderPage();
+
+    expect(
+      await screen.findByText(/approval required · reviewer sam/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the empty review state', async () => {
+    stubFetch();
+
+    renderPage();
+
+    expect(await screen.findByText('No approvals are waiting.')).toBeInTheDocument();
+  });
+
+  it('names the runs that block an archive', async () => {
+    stubFetch({
+      '/api/projects/project_1/archive': new Response(
+        JSON.stringify({
+          error: 'Project has active runs, so it cannot be archived.',
+          blockingRunIds: ['run_a', 'run_b'],
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByText('Archive project'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'cannot be archived',
+    );
+    expect(screen.getByRole('link', { name: 'run_a' })).toHaveAttribute(
+      'href',
+      '/runs/run_a',
+    );
+    expect(screen.getByRole('link', { name: 'run_b' })).toHaveAttribute(
+      'href',
+      '/runs/run_b',
     );
   });
 

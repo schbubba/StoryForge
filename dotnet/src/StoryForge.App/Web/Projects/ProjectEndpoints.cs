@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
+using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Projects;
 
@@ -72,6 +73,12 @@ internal static class ProjectEndpoints
                         ? Results.Ok(project)
                         : NotFound(projectId);
                 }
+                catch (ProjectArchiveBlockedException exception)
+                {
+                    return Results.Conflict(new ProjectArchiveBlockedDto(
+                        exception.Message,
+                        exception.RunIds));
+                }
                 catch (InvalidOperationException exception)
                 {
                     return Results.Conflict(new WorkflowErrorResponseDto(
@@ -80,6 +87,13 @@ internal static class ProjectEndpoints
                 }
             })
             .WithMetadata(new RequiredScope("run"));
+
+        app.MapGet(
+            "/api/projects/{projectId}/approvals",
+            (string projectId) =>
+                projects.Approvals(projectId) is { } approvals
+                    ? Results.Ok(approvals)
+                    : NotFound(projectId));
 
         app.MapPost(
             "/api/projects/{projectId}/restore",

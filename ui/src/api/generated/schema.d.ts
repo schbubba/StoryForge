@@ -493,6 +493,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List pending approvals across a project's runs */
+        get: operations["listProjectApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/runs": {
         parameters: {
             query?: never;
@@ -812,6 +829,8 @@ export interface components {
             pendingInputs?: string[] | null;
             projectId?: string | null;
             packageHash?: string | null;
+            provider?: string | null;
+            model?: string | null;
         };
         WorkflowRunEvent: {
             sequence: number;
@@ -829,10 +848,34 @@ export interface components {
         ProjectCreateRequest: {
             name: string;
             description?: string | null;
+            settings?: components["schemas"]["ProjectSettings"];
         };
         ProjectUpdateRequest: {
             name?: string | null;
             description?: string | null;
+            settings?: components["schemas"]["ProjectSettings"];
+        };
+        /** @description Safe project preferences. Credentials and host configuration stay host-wide. */
+        ProjectSettings: {
+            /** @enum {integer} */
+            version?: 1;
+            defaultProvider?: string | null;
+            defaultModel?: string | null;
+            requireApproval?: boolean | null;
+            reviewer?: string | null;
+            /** @enum {string} */
+            retentionPolicy?: "archive";
+        };
+        ProjectApproval: {
+            runId: string;
+            stepId: string;
+            attempt: number;
+            ageSeconds: number;
+            runLink: string;
+        };
+        ProjectArchiveBlocked: {
+            error: string;
+            blockingRunIds: string[];
         };
         ProjectSummary: {
             projectId: string;
@@ -853,6 +896,7 @@ export interface components {
             description: string | null;
             /** @enum {string} */
             status: "active" | "archived";
+            settings?: components["schemas"]["ProjectSettings"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1542,13 +1586,13 @@ export interface operations {
                     "application/json": components["schemas"]["WorkflowErrorResponse"];
                 };
             };
-            /** @description The project is already archived. */
+            /** @description The project is already archived, or active runs block the archive. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                    "application/json": components["schemas"]["ProjectArchiveBlocked"] | components["schemas"]["WorkflowErrorResponse"];
                 };
             };
         };
@@ -1828,6 +1872,37 @@ export interface operations {
                 };
             };
             /** @description The run was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listProjectApprovals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending approvals, oldest first. Empty when nothing waits. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectApproval"][];
+                };
+            };
+            /** @description The project was not found. */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -82,11 +82,21 @@ public sealed class WorkflowRunApi
                 $"Project '{projectId}' is archived, so it cannot start a run.");
         }
 
+        // A run value wins over a project hint. The run keeps what it used;
+        // the project settings do not change.
+        var settings = ProjectSettings.Parse(project.SettingsJson);
+        var provider = string.IsNullOrWhiteSpace(request.Provider)
+            ? settings.DefaultProvider
+            : request.Provider;
+        var model = string.IsNullOrWhiteSpace(request.Model)
+            ? settings.DefaultModel
+            : request.Model;
+
         var runId = _runs.Start(
             package,
             inputs,
-            request.Provider,
-            request.Model,
+            provider,
+            model,
             projectId);
         if (_autoRun)
         {
@@ -267,7 +277,9 @@ public sealed class WorkflowRunApi
             pendingPrompt,
             pendingInputs,
             run.ProjectId,
-            run.PackageHash);
+            run.PackageHash,
+            run.Provider,
+            run.Model);
     }
 
     private static IReadOnlyList<string> OutputNames(string? outputsJson)

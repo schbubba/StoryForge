@@ -181,9 +181,10 @@ Network mode every route needs a session or token, and the host adds the
 | `GET` | `/api/projects` | List projects, with run counts. |
 | `POST` | `/api/projects` | Create a project. |
 | `GET` | `/api/projects/{projectId}` | Inspect one project. |
-| `PATCH` | `/api/projects/{projectId}` | Change a project name or description. |
-| `POST` | `/api/projects/{projectId}/archive` | Archive an active project. |
-| `POST` | `/api/projects/{projectId}/restore` | Restore an archived project. |
+| `PATCH` | `/api/projects/{projectId}` | Change a project name, description or safe settings. |
+| `POST` | `/api/projects/{projectId}/archive` | Archive an active project; 409 with `blockingRunIds` while a run is active. |
+| `POST` | `/api/projects/{projectId}/restore` | Restore an archived project; runs and artifacts stay. |
+| `GET` | `/api/projects/{projectId}/approvals` | List pending approvals across the project's runs, oldest first. |
 | `GET` | `/api/runs` | List runs; filter with `projectId` and `status`, page with `limit` and `offset`. |
 | `GET` | `/api/projects/{projectId}/runs` | List the runs of one project. |
 | `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions; page with `limit` and `offset`. |
