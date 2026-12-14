@@ -73,7 +73,11 @@ public sealed class ArtifactRevisionFailedException : Exception
 /// <summary>Produces the complete replacement for one artifact version.</summary>
 public interface IArtifactReviser
 {
-    Task<string> ReviseAsync(
+    /// <summary>
+    /// Returns the complete replacement, or null when the runtime gave nothing.
+    /// The caller decides what a null replacement means.
+    /// </summary>
+    Task<string?> ReviseAsync(
         string revisionId,
         string artifactId,
         int version,
@@ -103,7 +107,7 @@ public sealed class RuntimeArtifactReviser : IArtifactReviser
         _runtime = runtime;
     }
 
-    public async Task<string> ReviseAsync(
+    public async Task<string?> ReviseAsync(
         string revisionId,
         string artifactId,
         int version,
@@ -153,9 +157,11 @@ public sealed class RuntimeArtifactReviser : IArtifactReviser
                     : response.Diagnostics[0]);
         }
 
+        // A missing output is the caller's decision: one rule covers a missing,
+        // empty or whitespace replacement.
         if (!response.Outputs.TryGetValue("text", out var text) || text is null)
         {
-            throw new ArtifactRevisionFailedException("The revision returned no text.");
+            return null;
         }
 
         return text is JsonValue value && value.TryGetValue<string>(out var plain)
@@ -260,7 +266,7 @@ public sealed class ArtifactRevisionApi
         }
 
         var revisionId = $"qrev_{Guid.NewGuid():N}"[..35];
-        string text;
+        string? text;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_timeout != Timeout.InfiniteTimeSpan)
         {
@@ -287,8 +293,8 @@ public sealed class ArtifactRevisionApi
                 "The revision did not finish inside the runtime timeout.");
         }
 
-        // An empty text replacement would store an unusable version, and a
-        // text artifact has no JSON check to catch it.
+        // The one rule for a replacement with nothing in it. An empty text
+        // version is unusable, and a text artifact has no JSON check.
         if (string.IsNullOrWhiteSpace(text))
         {
             throw new ArtifactRevisionFailedException(
