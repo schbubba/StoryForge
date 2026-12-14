@@ -395,8 +395,9 @@ provider key.
 
 ### 5.6 TLS
 
-Current: `web --create-cert` creates the local CA and leaf certificate. The
-`/api/settings/tls/*` routes below are the target.
+`web --create-cert` creates the local CA and leaf certificate. The
+`/api/settings/tls/*` routes report the stored certificate and can create or
+import one; in Network mode a change needs a host restart.
 
 - `Network` mode uses a certificate from a file or the OS certificate store.
 - The host can create a local certificate authority and a leaf certificate for
@@ -408,8 +409,8 @@ Current: `web --create-cert` creates the local CA and leaf certificate. The
 - The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
   native TLS delegate. No user CA install is needed. A different leaf refuses
   the connection, and certificate rotation needs a new pairing.
-- The target Settings page can import a certificate and key. No such control
-  exists today.
+- The Settings page can import a certificate and key through
+  `POST /api/settings/tls/import`.
 - HSTS is on in `Network` mode. It is off in `LocalOwner` mode.
 - HTML responses also send `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'` and
@@ -703,6 +704,19 @@ when another stored enabled provider has no valid verification record; the
 message names that provider. The runtime also refuses a map that names a
 definition it no longer has, so a removed definition left in the stored maps
 makes every change fail `400`.
+
+The model routes read and change the runtime's model state. A disabled provider
+answers `409`, an unknown provider or model answers `404`, and a load of a model
+that is already loading or loaded answers `409`. A load or unload returns the
+model's new state.
+
+A backup is one zip under `data/backups` with the app database, the run
+database, the host settings and the project directories, plus a manifest. A
+diagnostics bundle is one JSON file under `data/diagnostics` with versions,
+mode, runtime health and the tail of each log; it removes secrets and absolute
+home paths and expires after a day. TLS status never carries key material. A
+generate or import writes `data/certs`; in Network mode it needs a host restart,
+so the status reports `restartRequired`.
 
 #### Exports
 
@@ -1203,10 +1217,12 @@ data/
   certs/
     ca.crt
     host.crt
-    host.key
+    host.pfx
+    host.pfx.password
   diagnostics/
-    bundle-<id>.zip
+    diag-<id>.json
   backups/
+    backup-<id>.zip
   projects/
     <projectId>/
       project.db
@@ -1275,8 +1291,9 @@ committed version.
 
 - Each database has a schema version and forward-only migrations.
 - Back up before a migration. If the backup fails, do not migrate.
-- A backup includes `app.db`, each `project.db`, `inference.db`, `data/certs`,
-  the package snapshots and the artifact files. The certificate key and runtime
+- The host backup route writes one zip with `app.db`, `runs.db`,
+  `host-settings.json` and the project directories. A full operator backup also
+  includes `inference.db` and `data/certs`; the certificate key and runtime
   database need the same protection as the originals.
 - A live backup uses SQLite's backup API or a WAL checkpoint, not a raw copy of
   an open database.

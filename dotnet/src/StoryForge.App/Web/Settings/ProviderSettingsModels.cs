@@ -46,3 +46,18 @@ public sealed record ProviderVerificationDto(
     int StatusCode,
     double LatencyMs,
     DateTimeOffset VerifiedAt);
+
+/// <summary>One model as its provider exposes it.</summary>
+public sealed record ProviderModel(
+    string ProviderId,
+    string ModelId,
+    string State,
+    IReadOnlyList<string> Capabilities);
+
+/// <summary>The models one provider exposes.</summary>
+public sealed record ProviderModelList(
+    string ProviderId,
+    IReadOnlyList<ProviderModel> Models);
+
+/// <summary>Every model the runtime knows.</summary>
+public sealed record RuntimeModelList(IReadOnlyList<ProviderModel> Models);

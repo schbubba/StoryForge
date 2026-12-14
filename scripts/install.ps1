@@ -23,7 +23,7 @@ function Stop-Install {
 
 $versionsDir = Join-Path $Root 'versions'
 $dataDir = Join-Path $Root 'data'
-$logsDir = Join-Path $Root 'logs'
+$logsDir = Join-Path $dataDir 'logs'
 $historyFile = Join-Path $Root 'history'
 $currentDir = Join-Path $Root 'current'
 

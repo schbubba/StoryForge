@@ -397,6 +397,138 @@ public sealed class ProviderSettingsApiTests
     }
 
     [Fact]
+    public async Task Host_lists_provider_models_and_refuses_a_disabled_provider()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            var body = await client.GetStringAsync("/api/settings/providers/local-fake/models");
+            using var document = JsonDocument.Parse(body);
+            Assert.Equal(
+                "local-fake",
+                document.RootElement.GetProperty("providerId").GetString());
+            var models = document.RootElement
+                .GetProperty("models")
+                .EnumerateArray()
+                .ToArray();
+            Assert.Equal(2, models.Length);
+            Assert.Equal("llama", models[0].GetProperty("modelId").GetString());
+            Assert.Equal("loaded", models[0].GetProperty("state").GetString());
+            var capabilities = models[0]
+                .GetProperty("capabilities")
+                .EnumerateArray()
+                .ToArray();
+            Assert.Single(capabilities);
+            Assert.Equal("chat", capabilities[0].GetString());
+
+            using var disabled = await client.GetAsync(
+                "/api/settings/providers/cloud-fake/models");
+            Assert.Equal(HttpStatusCode.Conflict, disabled.StatusCode);
+
+            using var unknown = await client.GetAsync(
+                "/api/settings/providers/missing/models");
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_loads_and_unloads_a_model_and_refuses_a_second_load()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var loaded = await client.PostAsync(
+                "/api/settings/providers/local-fake/models/qwen/load",
+                null);
+            Assert.Equal(HttpStatusCode.OK, loaded.StatusCode);
+            using var loadedBody = JsonDocument.Parse(
+                await loaded.Content.ReadAsStringAsync());
+            Assert.Equal("qwen", loadedBody.RootElement.GetProperty("modelId").GetString());
+            Assert.Equal("loaded", loadedBody.RootElement.GetProperty("state").GetString());
+
+            using var second = await client.PostAsync(
+                "/api/settings/providers/local-fake/models/qwen/load",
+                null);
+            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+
+            using var already = await client.PostAsync(
+                "/api/settings/providers/local-fake/models/llama/load",
+                null);
+            Assert.Equal(HttpStatusCode.Conflict, already.StatusCode);
+
+            using var unknown = await client.PostAsync(
+                "/api/settings/providers/local-fake/models/missing/load",
+                null);
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+
+            using var unloaded = await client.PostAsync(
+                "/api/settings/providers/local-fake/models/qwen/unload",
+                null);
+            Assert.Equal(HttpStatusCode.OK, unloaded.StatusCode);
+            using var unloadedBody = JsonDocument.Parse(
+                await unloaded.Content.ReadAsStringAsync());
+            Assert.Equal(
+                "not_loaded",
+                unloadedBody.RootElement.GetProperty("state").GetString());
+
+            var unload = Assert.Single(
+                runtime.Requests,
+                request => request.Path.EndsWith("/unload", StringComparison.Ordinal));
+            Assert.Equal(HttpMethod.Post, unload.Method);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_lists_every_runtime_model()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            var body = await client.GetStringAsync("/api/settings/models");
+            using var document = JsonDocument.Parse(body);
+            var models = document.RootElement
+                .GetProperty("models")
+                .EnumerateArray()
+                .ToArray();
+
+            Assert.Equal(2, models.Length);
+            Assert.Contains(
+                models,
+                model => model.GetProperty("providerId").GetString() == "local-fake");
+            Assert.Contains(
+                models,
+                model => model.GetProperty("modelId").GetString() == "qwen");
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public void Runtime_contract_has_the_field_names_the_client_reads()
     {
         using var document = JsonDocument.Parse(
@@ -521,6 +653,12 @@ public sealed class ProviderSettingsApiTests
         {
             ["local-fake"] = true,
             ["cloud-fake"] = false,
+        };
+
+        private readonly Dictionary<string, string> _modelStates = new(StringComparer.Ordinal)
+        {
+            ["local-fake/llama"] = "loaded",
+            ["local-fake/qwen"] = "not_loaded",
         };
 
         public List<(HttpMethod Method, string Path, string Body)> Requests { get; } = [];
@@ -689,8 +827,84 @@ public sealed class ProviderSettingsApiTests
                     """);
             }
 
+            if (request.Method == HttpMethod.Get
+                && request.RequestUri.AbsolutePath == "/v1/models")
+            {
+                return Json(ModelsBody(provider: null));
+            }
+
+            if (request.Method == HttpMethod.Get
+                && request.RequestUri.AbsolutePath.StartsWith(
+                    "/v1/providers/",
+                    StringComparison.Ordinal)
+                && request.RequestUri.AbsolutePath.EndsWith(
+                    "/models",
+                    StringComparison.Ordinal))
+            {
+                return Json(ModelsBody(ProviderOf(request.RequestUri.AbsolutePath)));
+            }
+
+            if (request.Method == HttpMethod.Post
+                && request.RequestUri.AbsolutePath.EndsWith(
+                    "/load",
+                    StringComparison.Ordinal))
+            {
+                var parts = request.RequestUri.AbsolutePath.Split('/');
+                var key = $"{parts[3]}/{parts[5]}";
+                if (!_modelStates.ContainsKey(key))
+                {
+                    return Error(HttpStatusCode.NotFound, "No such model.");
+                }
+
+                _modelStates[key] = "loaded";
+                return Json(ModelBody(parts[3], parts[5]));
+            }
+
+            if (request.Method == HttpMethod.Post
+                && request.RequestUri.AbsolutePath.EndsWith(
+                    "/unload",
+                    StringComparison.Ordinal))
+            {
+                var parts = request.RequestUri.AbsolutePath.Split('/');
+                var key = $"{parts[3]}/{parts[5]}";
+                if (!_modelStates.ContainsKey(key))
+                {
+                    return Error(HttpStatusCode.NotFound, "No such model.");
+                }
+
+                _modelStates[key] = "not_loaded";
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
             return Error(HttpStatusCode.NotFound, "No such route.");
         }
+
+        private static string ProviderOf(string path) => path.Split('/')[3];
+
+        private string ModelsBody(string? provider)
+        {
+            var models = _modelStates
+                .Where(entry => provider is null
+                    || entry.Key.StartsWith($"{provider}/", StringComparison.Ordinal))
+                .Select(entry =>
+                {
+                    var parts = entry.Key.Split('/');
+                    return Model(parts[0], parts[1], entry.Value);
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new { count = models.Length, models });
+        }
+
+        private static string ModelBody(string provider, string model) =>
+            JsonSerializer.Serialize(Model(provider, model, "loaded"));
+
+        private static object Model(string provider, string model, string state) => new
+        {
+            provider_id = provider,
+            model_id = model,
+            state,
+            capabilities = new { values = new[] { "chat" } },
+        };
 
         private static HttpResponseMessage Json(string body) =>
             new(HttpStatusCode.OK)

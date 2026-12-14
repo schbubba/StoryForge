@@ -78,7 +78,7 @@ The installer:
 4. Opens `http://127.0.0.1:5180`.
 
 Use `--no-start` or `-NoStart` to install without starting the host. The host
-log is `<root>/logs/host.log`.
+log is `<root>/data/logs/host.log`, so a diagnostics bundle includes it.
 
 ## Upgrade
 

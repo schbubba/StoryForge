@@ -146,6 +146,106 @@ internal static class ProviderSettingsEndpoints
                     }
                 })
             .WithMetadata(new RequiredScope("admin"));
+
+        app.MapGet(
+                "/api/settings/providers/{providerId}/models",
+                async (string providerId, CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(providerId))
+                    {
+                        return BadProviderId();
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await service.ListModelsAsync(
+                            providerId,
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("read"));
+
+        app.MapGet(
+                "/api/settings/models",
+                async (CancellationToken cancellationToken) =>
+                {
+                    try
+                    {
+                        return Results.Ok(await service.ListRuntimeModelsAsync(
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("read"));
+
+        app.MapPost(
+                "/api/settings/providers/{providerId}/models/{modelId}/load",
+                async (
+                    string providerId,
+                    string modelId,
+                    CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(providerId))
+                    {
+                        return BadProviderId();
+                    }
+
+                    if (string.IsNullOrWhiteSpace(modelId))
+                    {
+                        return BadModelId();
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await service.LoadModelAsync(
+                            providerId,
+                            modelId,
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("admin"));
+
+        app.MapPost(
+                "/api/settings/providers/{providerId}/models/{modelId}/unload",
+                async (
+                    string providerId,
+                    string modelId,
+                    CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(providerId))
+                    {
+                        return BadProviderId();
+                    }
+
+                    if (string.IsNullOrWhiteSpace(modelId))
+                    {
+                        return BadModelId();
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await service.UnloadModelAsync(
+                            providerId,
+                            modelId,
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("admin"));
     }
 
     private static bool HasBody(HttpRequest request) =>
@@ -169,6 +269,10 @@ internal static class ProviderSettingsEndpoints
         Results.BadRequest(new WorkflowErrorResponseDto(
             "The provider id must not be blank.", []));
 
+    private static IResult BadModelId() =>
+        Results.BadRequest(new WorkflowErrorResponseDto(
+            "The model id must not be blank.", []));
+
     private static IResult? UnknownField(Dictionary<string, System.Text.Json.JsonElement>? additional) =>
         additional is { Count: > 0 } extra
             ? Results.BadRequest(new WorkflowErrorResponseDto(
@@ -181,6 +285,7 @@ internal static class ProviderSettingsEndpoints
         return exception.StatusCode switch
         {
             404 => Results.NotFound(error),
+            409 => Results.Conflict(error),
             400 or 422 => Results.BadRequest(error),
             403 => Results.Json(error, statusCode: StatusCodes.Status403Forbidden),
             504 => Results.Json(

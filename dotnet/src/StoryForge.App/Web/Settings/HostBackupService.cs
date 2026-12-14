@@ -1,0 +1,193 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using StoryForge.App.Security;
+
+namespace StoryForge.App.Web.Settings;
+
+/// <summary>
+/// Writes and lists host backups under <c>data/backups</c>. One backup holds a
+/// consistent copy of the app and run databases, the host settings and the
+/// project files. No absolute path leaves the service.
+/// </summary>
+internal sealed class HostBackupService
+{
+    private const string FormatName = "storyforge-host-backup";
+    private const int FormatVersion = 1;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+    };
+
+    private readonly string _dataDirectory;
+    private readonly string _backupsDirectory;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public HostBackupService(string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        _dataDirectory = Path.GetFullPath(dataDirectory);
+        _backupsDirectory = Path.Combine(_dataDirectory, "backups");
+    }
+
+    /// <summary>Every backup file, newest first. A missing directory is empty.</summary>
+    public IReadOnlyList<HostBackupDto> List()
+    {
+        if (!Directory.Exists(_backupsDirectory))
+        {
+            return [];
+        }
+
+        return new DirectoryInfo(_backupsDirectory)
+            .GetFiles("*.zip")
+            .OrderByDescending(file => file.LastWriteTimeUtc)
+            .ThenByDescending(file => file.Name, StringComparer.Ordinal)
+            .Select(file => new HostBackupDto(
+                Path.GetFileNameWithoutExtension(file.Name),
+                new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero),
+                file.Length))
+            .ToArray();
+    }
+
+    /// <summary>Writes one backup and returns its metadata.</summary>
+    public async Task<HostBackupDto> CreateAsync(
+        CancellationToken cancellationToken = default)
+    {
+        // Two requests must not share a staging directory or an archive name.
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Directory.CreateDirectory(_backupsDirectory);
+            HostPermissions.RestrictDirectory(_backupsDirectory);
+
+            var createdAt = DateTimeOffset.UtcNow;
+            var backupId = $"backup-{createdAt.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture)}"
+                + $"-{NewSuffix()}";
+            var staging = Path.Combine(
+                Path.GetTempPath(),
+                $"storyforge-host-backup-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(staging);
+            try
+            {
+                // A database copy is consistent even while the host is writing.
+                CopyDatabase(
+                    Path.Combine(_dataDirectory, "runs.db"),
+                    Path.Combine(staging, "runs.db"));
+                CopyDatabase(
+                    Path.Combine(_dataDirectory, "app.db"),
+                    Path.Combine(staging, "app.db"));
+
+                var settings = Path.Combine(_dataDirectory, "host-settings.json");
+                if (File.Exists(settings))
+                {
+                    File.Copy(settings, Path.Combine(staging, "host-settings.json"));
+                }
+
+                var projects = Path.Combine(_dataDirectory, "projects");
+                if (Directory.Exists(projects))
+                {
+                    CopyDirectory(projects, Path.Combine(staging, "projects"));
+                }
+
+                await File.WriteAllTextAsync(
+                        Path.Combine(staging, "manifest.json"),
+                        JsonSerializer.Serialize(
+                            new BackupManifest(
+                                FormatName,
+                                FormatVersion,
+                                createdAt,
+                                HostVersion.Current,
+                                Environment.Version.ToString()),
+                            Json),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                var archive = Path.Combine(_backupsDirectory, $"{backupId}.zip");
+                ZipFile.CreateFromDirectory(
+                    staging,
+                    archive,
+                    CompressionLevel.Optimal,
+                    includeBaseDirectory: false);
+                HostPermissions.RestrictFile(archive);
+                return new HostBackupDto(backupId, createdAt, new FileInfo(archive).Length);
+            }
+            finally
+            {
+                TryDeleteDirectory(staging);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static void CopyDatabase(string source, string destination)
+    {
+        if (!File.Exists(source))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        using var from = Connect(source, SqliteOpenMode.ReadOnly);
+        using var to = Connect(destination, SqliteOpenMode.ReadWriteCreate);
+        from.BackupDatabase(to);
+    }
+
+    private static SqliteConnection Connect(string path, SqliteOpenMode mode)
+    {
+        // No pooling: the destination file must be closed before it is zipped.
+        var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = mode,
+                Pooling = false,
+            }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(
+                     source,
+                     "*",
+                     SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+    }
+
+    private static string NewSuffix() =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private sealed record BackupManifest(
+        string Format,
+        int Version,
+        DateTimeOffset CreatedAt,
+        string AppVersion,
+        string DotnetVersion);
+}

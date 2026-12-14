@@ -115,6 +115,62 @@ internal sealed class ProviderSettingsTransport : IDisposable
             cancellationToken);
     }
 
+    /// <summary>The models one provider exposes, as the runtime reports them.</summary>
+    public Task<ModelListResponse> ReadProviderModelsAsync(
+        string providerId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        return SendAsync(
+            HttpMethod.Get,
+            $"/v1/providers/{Uri.EscapeDataString(providerId)}/models",
+            null,
+            ModelListResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
+    /// <summary>Every model the runtime knows.</summary>
+    public Task<ModelListResponse> ReadModelsAsync(
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            "/v1/models",
+            null,
+            ModelListResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+
+    /// <summary>Asks a provider to load one model and returns its new record.</summary>
+    public Task<ModelInfo> LoadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        return SendAsync(
+            HttpMethod.Post,
+            $"/v1/providers/{Uri.EscapeDataString(providerId)}/models/"
+            + $"{Uri.EscapeDataString(modelId)}/load",
+            null,
+            ModelInfo.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
+    /// <summary>Asks a provider to unload one model. The runtime answers 204.</summary>
+    public Task UnloadModelAsync(
+        string providerId,
+        string modelId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        return SendNoContentAsync(
+            HttpMethod.Post,
+            $"/v1/providers/{Uri.EscapeDataString(providerId)}/models/"
+            + $"{Uri.EscapeDataString(modelId)}/unload",
+            cancellationToken);
+    }
+
     public void Dispose()
     {
         if (_ownsClient)
@@ -201,13 +257,15 @@ internal sealed class ProviderSettingsTransport : IDisposable
         _ => null,
     };
 
-    private async Task<T> SendAsync<T>(
+    /// <summary>
+    /// Sends one request and maps the transport and status failures. A caller
+    /// that parses no body, such as an unload, uses this directly.
+    /// </summary>
+    private async Task<byte[]> SendCoreAsync(
         HttpMethod method,
         string path,
         IParsable? body,
-        ParsableFactory<T> factory,
         CancellationToken cancellationToken)
-        where T : IParsable
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null)
@@ -266,6 +324,20 @@ internal sealed class ProviderSettingsTransport : IDisposable
                     ?? $"The inference service returned HTTP {(int)status}.");
         }
 
+        return payload;
+    }
+
+    private async Task<T> SendAsync<T>(
+        HttpMethod method,
+        string path,
+        IParsable? body,
+        ParsableFactory<T> factory,
+        CancellationToken cancellationToken)
+        where T : IParsable
+    {
+        var payload = await SendCoreAsync(method, path, body, cancellationToken)
+            .ConfigureAwait(false);
+
         try
         {
             return await DeserializeAsync(payload, factory, cancellationToken).ConfigureAwait(false)
@@ -277,6 +349,13 @@ internal sealed class ProviderSettingsTransport : IDisposable
             throw ProviderSettingsException.BadPayload();
         }
     }
+
+    /// <summary>Sends one request whose success carries no body, such as an unload.</summary>
+    private Task SendNoContentAsync(
+        HttpMethod method,
+        string path,
+        CancellationToken cancellationToken) =>
+        SendCoreAsync(method, path, null, cancellationToken);
 
     /// <summary>
     /// Serialises a model with Kiota's JSON writer. The transport does not use

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -375,6 +377,72 @@ public sealed class NetworkSecurityTests
         Assert.Equal(HttpStatusCode.NotFound, allowed.StatusCode);
         using var admin = await DecideAsync(server, adminToken);
         Assert.Equal(HttpStatusCode.NotFound, admin.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_read_token_cannot_change_the_host_certificate()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        var readToken = await CreateTokenAsync(owner, csrf, ["read"]);
+
+        using var client = Client(server);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", readToken);
+        using var response = await client.PostAsync("/api/settings/tls/generate", null);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        using var ca = await client.GetAsync("/api/settings/tls/ca");
+        Assert.Equal(HttpStatusCode.Forbidden, ca.StatusCode);
+
+        using var import = await client.PostAsync("/api/settings/tls/import", null);
+        Assert.Equal(HttpStatusCode.Forbidden, import.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_owner_import_needs_a_restart()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=imported-host",
+            key,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddYears(1));
+
+        using var import = new HttpRequestMessage(HttpMethod.Post, "/api/settings/tls/import")
+        {
+            Content = JsonContent.Create(new
+            {
+                certificatePem = certificate.ExportCertificatePem(),
+                privateKeyPem = key.ExportPkcs8PrivateKeyPem(),
+            }),
+        };
+        import.Headers.Add("X-CSRF-Token", csrf);
+        using var imported = await owner.SendAsync(import);
+        Assert.Equal(HttpStatusCode.OK, imported.StatusCode);
+        using var body = JsonDocument.Parse(await imported.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.GetProperty("restartRequired").GetBoolean());
+
+        using var status = await owner.GetAsync("/api/settings/tls");
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        using var statusBody = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
+        Assert.True(statusBody.RootElement.GetProperty("restartRequired").GetBoolean());
+        Assert.Contains(
+            "imported-host",
+            statusBody.RootElement.GetProperty("subject").GetString()!,
+            StringComparison.Ordinal);
     }
 
     [Fact]
