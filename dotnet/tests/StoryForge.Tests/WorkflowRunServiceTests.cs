@@ -113,7 +113,7 @@ public sealed class WorkflowRunServiceTests
     }
 
     [Fact]
-    public async Task A_run_cannot_start_in_an_archived_project()
+    public void A_run_cannot_start_in_an_archived_project()
     {
         var root = TemporaryDirectory();
         try
