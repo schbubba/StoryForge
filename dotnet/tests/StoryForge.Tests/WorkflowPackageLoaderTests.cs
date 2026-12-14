@@ -88,6 +88,62 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Production_shot_plan_model_accepts_a_complete_shot()
+    {
+        var result = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "short-drama-production"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var package = result.Package!;
+        var models = package.Models.ToDictionary(
+            model => model.SourcePath,
+            StringComparer.Ordinal);
+        var shotPlan = package.Models.Single(model => model.Id == "shot-plan");
+        Assert.Equal(
+            "6",
+            shotPlan.Fields.Single(field => field.Name == "shots")
+                .Constraints["max-items"]);
+        var value = JsonNode.Parse(
+            """
+            {
+              "shots": [
+                {
+                  "id": "shot-01",
+                  "sceneId": "scene-01",
+                  "index": 0,
+                  "seconds": 6,
+                  "location": "street",
+                  "timeOfDay": "night",
+                  "action": "A car stops.",
+                  "camera": "wide",
+                  "prompt": "A car stops on a wet street at night.",
+                  "aspect": "16:9"
+                }
+              ]
+            }
+            """)!;
+
+        var errors = WorkflowValueValidator.Validate(shotPlan, value, models);
+
+        Assert.Empty(errors);
+
+        var sevenShots = JsonNode.Parse(value.ToJsonString())!.AsObject();
+        var shotItems = sevenShots["shots"]!.AsArray();
+        var firstShot = shotItems[0]
+            ?? throw new InvalidOperationException("The shot list is empty.");
+        while (shotItems.Count < 7)
+        {
+            shotItems.Add(firstShot.DeepClone());
+        }
+
+        var capErrors = WorkflowValueValidator.Validate(shotPlan, sevenShots, models);
+
+        Assert.Contains(
+            capErrors,
+            error => error.Contains("at most 6 items", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Copied_short_drama_package_resolves_relative_paths()
     {
         using var package = new PackageDirectory(

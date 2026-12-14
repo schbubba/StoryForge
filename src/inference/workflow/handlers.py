@@ -13,7 +13,6 @@ from .contracts import WorkflowStepRequest, WorkflowStepResult
 from .data_handlers import data_collect, data_merge, data_select
 from .media_handlers import media_generate
 from .packaging_handlers import bundle_package, export_package, svg_sanitize
-from .plan_handlers import shots_plan
 from .step_support import StepContext
 from .text_handlers import (
     foreach_generate,
@@ -45,7 +44,6 @@ HANDLERS = {
     "data.select@1.0.0": data_select,
     "data.collect@1.0.0": data_collect,
     "data.merge@1.0.0": data_merge,
-    "shots.plan@1.0.0": shots_plan,
     "media.generate@1.0.0": media_generate,
     "timeline.build@1.0.0": timeline_build,
     "timeline.render@1.0.0": timeline_render,

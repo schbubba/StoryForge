@@ -31,8 +31,8 @@ public sealed class WorkflowCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Contains("text.generate@1.0.0", output.ToString());
+        Assert.DoesNotContain("shots.plan", output.ToString());
         Assert.Contains("plan.generate@1.0.0", output.ToString());
-        Assert.Contains("shots.plan@1.0.0", output.ToString());
         Assert.Contains("media.generate@1.0.0", output.ToString());
         Assert.Contains("timeline.build@1.0.0", output.ToString());
         Assert.Contains("timeline.render@1.0.0", output.ToString());

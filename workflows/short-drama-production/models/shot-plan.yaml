@@ -3,7 +3,7 @@ id: shot-plan
 name: Shot plan
 version: 1.0.0
 kind: object
-description: An ordered shot list derived from the episode outline.
+description: An ordered shot list of up to six shots derived from the episode outline.
 fields:
   - name: shots
     type: array
@@ -11,6 +11,6 @@ fields:
     description: Shots in play order.
     constraints:
       min-items: 1
-      max-items: 60
+      max-items: 6
     items:
       model: models/shot.yaml

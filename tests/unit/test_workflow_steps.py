@@ -136,7 +136,6 @@ def test_every_declared_step_type_has_a_handler():
         "data.select@1.0.0",
         "data.collect@1.0.0",
         "data.merge@1.0.0",
-        "shots.plan@1.0.0",
         "media.generate@1.0.0",
         "timeline.build@1.0.0",
         "timeline.render@1.0.0",
@@ -694,44 +693,38 @@ def test_text_fails_when_the_model_hits_the_limit(tmp_path):
     assert "token limit" in result.diagnostics[0]
 
 
-def test_shots_split_scenes_and_respect_the_cap(tmp_path):
-    service = _service(tmp_path)
-    outline = {
-        "acts": [
+
+def test_plan_generate_returns_a_structured_shot_plan(tmp_path):
+    plan = {
+        "shots": [
             {
-                "scenes": [
-                    {"id": "s1", "objective": "open", "seconds": 12},
-                    {"id": "s2", "objective": "close", "seconds": 6},
-                ]
+                "id": "shot-01",
+                "sceneId": "scene-01",
+                "index": 0,
+                "seconds": 6,
+                "location": "street",
+                "timeOfDay": "night",
+                "action": "A car stops.",
+                "camera": "wide",
+                "prompt": "A car stops on a wet street at night.",
+                "aspect": "16:9",
             }
         ]
     }
+    inference = FakeInference(_response(structured=plan))
     result = _run(
-        service,
+        _service(tmp_path, inference=inference),
         _request(
-            "shots.plan",
-            configuration={"shotSeconds": "6", "maxShots": "2"},
-            inputs={"outline": outline},
-            output_name="shots",
+            "plan.generate",
+            configuration={"template": "Outline: {{context}}", "format": "json"},
+            inputs={"request": {"brief": "a"}, "context": {"title": "Night"}},
+            output_name="plan",
         ),
     )
 
     assert result.status == "succeeded"
-    shots = result.outputs["shots"]["shots"]
-    assert len(shots) == 2
-    assert shots[0]["id"] == "shot-01"
-    assert shots[0]["sceneId"] == "s1"
-    assert shots[0]["seconds"] == 6
-    assert "open" in shots[0]["prompt"]
-
-
-def test_shots_fail_without_scenes(tmp_path):
-    result = _run(
-        _service(tmp_path),
-        _request("shots.plan", inputs={"outline": {}}, output_name="shots"),
-    )
-
-    assert result.status == "failed"
+    assert result.outputs["plan"] == plan
+    assert "Night" in inference.requests[0].messages[-1].content
 
 
 def test_media_generates_and_stores_an_artifact(tmp_path):
@@ -1022,12 +1015,12 @@ def test_the_execute_route_returns_step_outputs_and_failures():
         "run_id": "run_1",
         "workflow_id": "test",
         "workflow_version": "1.0.0",
-        "step_id": "shots",
-        "type_id": "shots.plan",
+        "step_id": "template",
+        "type_id": "template.render",
         "type_version": "1.0.0",
-        "configuration": {},
-        "inputs": {"outline": {"scenes": [{"id": "s1", "objective": "open"}]}},
-        "output_name": "shots",
+        "configuration": {"template": "Shot {{data.id}}"},
+        "inputs": {"data": {"id": "shot-01"}},
+        "output_name": "text",
     }
     with LoopbackTestClient(make_app([])) as client:
         response = client.post("/v1/workflow/steps/execute", json=body)
@@ -1039,7 +1032,7 @@ def test_the_execute_route_returns_step_outputs_and_failures():
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["status"] == "succeeded"
-    assert payload["outputs"]["shots"]["shots"][0]["sceneId"] == "s1"
+    assert payload["outputs"]["text"] == "Shot shot-01"
     assert unknown.status_code == 200
     assert unknown.json()["status"] == "failed"
 

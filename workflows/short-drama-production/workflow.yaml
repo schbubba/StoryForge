@@ -205,7 +205,7 @@ steps:
         model: models/approval-decision.yaml
 
   - id: shots
-    uses: shots.plan@1.0.0
+    uses: plan.generate@1.0.0
     description: Turn the approved outline into a six-shot plan.
     metadata:
       role: planning
@@ -213,15 +213,35 @@ steps:
       - outline
       - draft-approval
     config:
-      shotSeconds: "6"
-      maxShots: "6"
-      aspect: 16:9
+      instruction: Plan six shots from the approved outline.
+      format: json
+      system: You plan shots for a short-drama episode. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Outline:
+        {{context}}
+
+        Return one JSON object with a shots array. Each shot has id, sceneId,
+        index, seconds, location, timeOfDay, action, camera, prompt and aspect.
+        Use six shots or fewer. Use ids "shot-01", "shot-02", and so on. Give
+        each shot an index from zero and a length of 1 to 30 seconds. Use one
+        of the scene locationIds as the location, or choose a fitting location
+        when the scene has none, and choose a fitting time of day. Use "16:9"
+        for aspect. Every sceneId must name a scene in the outline. Return
+        compact JSON only, with no markdown.
     inputs:
-      - name: outline
+      - name: request
+        model: models/episode-brief.yaml
+        from: inputs.brief
+      - name: context
         model: models/episode-outline.yaml
         from: outline.plan
     outputs:
-      - name: shots
+      - name: plan
         model: models/shot-plan.yaml
 
   - id: voice-lines
@@ -253,7 +273,7 @@ steps:
         from: inputs.brief
       - name: context
         model: models/shot-plan.yaml
-        from: shots.shots
+        from: shots.plan
     outputs:
       - name: plan
         model: models/voice-lines.yaml
@@ -273,7 +293,7 @@ steps:
     inputs:
       - name: items
         model: models/shot-plan.yaml
-        from: shots.shots
+        from: shots.plan
     outputs:
       - name: assets
         model: models/media-assets.yaml
@@ -325,7 +345,7 @@ steps:
         from: inputs.brief
       - name: context
         model: models/shot-plan.yaml
-        from: shots.shots
+        from: shots.plan
     outputs:
       - name: plan
         model: models/cue-sheet.yaml
@@ -383,7 +403,7 @@ steps:
     inputs:
       - name: shots
         model: models/shot-plan.yaml
-        from: shots.shots
+        from: shots.plan
       - name: stills
         model: models/media-assets.yaml
         from: stills.assets
