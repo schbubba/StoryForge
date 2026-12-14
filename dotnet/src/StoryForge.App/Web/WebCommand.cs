@@ -553,7 +553,7 @@ public sealed class WebCommand
                 store,
                 projects,
                 new RuntimeQaJudge(runtime),
-                options.InferenceTimeout));
+                QaJudgeTimeout(options.InferenceTimeout)));
         WorkflowRunEndpoints.Map(
             app,
             new WorkflowRunApi(runs, loader, projects),
@@ -590,6 +590,28 @@ public sealed class WebCommand
             setupTokenFile,
             security.Fingerprint,
             security.Mode);
+    }
+
+    /// <summary>
+    /// Gives one QA judgment a deadline just inside the transport timeout, so a
+    /// timeout is reported as 504 and never as a transport failure.
+    /// </summary>
+    internal static TimeSpan QaJudgeTimeout(TimeSpan runtimeTimeout)
+    {
+        if (runtimeTimeout == Timeout.InfiniteTimeSpan)
+        {
+            return Timeout.InfiniteTimeSpan;
+        }
+
+        if (runtimeTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(runtimeTimeout));
+        }
+
+        var deadline = runtimeTimeout > TimeSpan.FromMilliseconds(500)
+            ? runtimeTimeout - TimeSpan.FromMilliseconds(250)
+            : runtimeTimeout / 2;
+        return deadline > TimeSpan.Zero ? deadline : TimeSpan.FromTicks(1);
     }
 
     /// <summary>

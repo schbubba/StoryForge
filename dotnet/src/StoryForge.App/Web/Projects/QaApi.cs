@@ -34,7 +34,8 @@ public sealed class QaApi
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentNullException.ThrowIfNull(judge);
-        if (judgmentTimeout <= TimeSpan.Zero)
+        if (judgmentTimeout <= TimeSpan.Zero
+            && judgmentTimeout != Timeout.InfiniteTimeSpan)
         {
             throw new ArgumentOutOfRangeException(nameof(judgmentTimeout));
         }
@@ -112,7 +113,10 @@ public sealed class QaApi
 
         var summary = Summarize(projectId);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_judgmentTimeout);
+        if (_judgmentTimeout != Timeout.InfiniteTimeSpan)
+        {
+            timeout.CancelAfter(_judgmentTimeout);
+        }
         try
         {
             var result = await _judge.JudgeAsync(projectId, summary, request.Model, timeout.Token)
