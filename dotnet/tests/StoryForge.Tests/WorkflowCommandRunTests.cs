@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using StoryForge.App;
@@ -734,6 +735,282 @@ public sealed class WorkflowCommandRunTests
     }
 
     [Fact]
+    public async Task Batch_rolls_back_when_a_later_start_fails()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                {
+                  "id": "example-story",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "request": {
+                      "title": "A Small Story",
+                      "premise": "A quiet room."
+                    }
+                  }
+                },
+                {
+                  "id": "short-drama-episode",
+                  "version": "1.0.0",
+                  "inputs": {
+                    "brief": {
+                      "title": "Good Episode",
+                      "premise": "A quiet night.",
+                      "cast": [{ "name": "Mara Vance", "role": "Dispatcher" }],
+                      "constraints": ["No supernatural explanation."],
+                      "maxScenes": 1
+                    },
+                    "context": {
+                      "characters": [{ "name": "Mara Vance", "reason": "Cast." }],
+                      "locations": [{ "name": "Night desk", "reason": "Workplace." }],
+                      "canon": [],
+                      "priorEvents": [],
+                      "summary": "Mara is alone."
+                    }
+                  }
+                }
+              ]
+            }
+            """);
+
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+            var second = loader.Load(
+                Path.Combine(RepositoryRoot(), "workflows", "short-drama-episode"));
+            Assert.True(second.IsValid);
+            Assert.NotNull(second.Package);
+            var hash = PackageContentHash.Compute(second.Package.RootDirectory);
+            var packages = ProjectStorage.PackagesDirectory(
+                Path.Combine(directory, "data", "runs.db"),
+                projectId);
+            Directory.CreateDirectory(packages);
+            await File.WriteAllTextAsync(Path.Combine(packages, hash), "blocked");
+
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error);
+
+            Assert.Equal(4, exit);
+            Assert.Contains("Batch start failed:", error.ToString(), StringComparison.Ordinal);
+            var store = new WorkflowRunStore(Path.Combine(directory, "data", "runs.db"));
+            Assert.Empty(store.ListRuns());
+            var reportPath = Path.Combine(directory, "data", "batch.json");
+            Assert.True(File.Exists(reportPath));
+            var report = await File.ReadAllTextAsync(reportPath);
+            Assert.Contains("\"total\": 2", report, StringComparison.Ordinal);
+            Assert.Contains("\"error\":", report, StringComparison.Ordinal);
+            Assert.Contains("\"runs\": []", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_cancel_reports_every_queued_run()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                { "id": "example-story", "version": "1.0.0", "inputs": { "request": { "title": "One", "premise": "A room." } } },
+                { "id": "example-story", "version": "1.0.0", "inputs": { "request": { "title": "Two", "premise": "A room." } } },
+                { "id": "example-story", "version": "1.0.0", "inputs": { "request": { "title": "Three", "premise": "A room." } } }
+              ]
+            }
+            """);
+
+        var cancellation = new CancellationTokenSource();
+        var runtime = new FakeStepRuntime
+        {
+            BeforeExecute = () => cancellation.Cancel(),
+        };
+        try
+        {
+            var (command, projectId) = Command(directory, runtime);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    OutPath: Path.Combine(directory, "out"),
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error,
+                cancellation.Token);
+
+            Assert.Equal(130, exit);
+            var report = await File.ReadAllTextAsync(
+                Path.Combine(directory, "out", "batch.json"));
+            using var document = JsonDocument.Parse(report);
+            Assert.Equal(3, document.RootElement.GetProperty("total").GetInt32());
+            Assert.Equal(3, document.RootElement.GetProperty("runs").GetArrayLength());
+            Assert.Contains("queued", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Batch_cancel_during_report_still_writes_every_run()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(directory, "runs.json");
+        await File.WriteAllTextAsync(
+            inputs,
+            """
+            {
+              "runs": [
+                { "id": "example-story", "version": "1.0.0", "inputs": { "request": { "title": "One", "premise": "A room." } } },
+                { "id": "example-story", "version": "1.0.0", "inputs": { "request": { "title": "Two", "premise": "A room." } } }
+              ]
+            }
+            """);
+
+        var cancellation = new CancellationTokenSource();
+        try
+        {
+            var (command, projectId) = Command(directory, new FakeStepRuntime());
+            using var output = new CancelOnTextWriter("step=", cancellation.Cancel);
+            using var error = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Batch,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    InputsPath: inputs,
+                    OutPath: Path.Combine(directory, "out"),
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                output,
+                error,
+                cancellation.Token);
+
+            Assert.Equal(130, exit);
+            var report = await File.ReadAllTextAsync(
+                Path.Combine(directory, "out", "batch.json"));
+            using var document = JsonDocument.Parse(report);
+            Assert.Equal(2, document.RootElement.GetProperty("total").GetInt32());
+            var ids = document.RootElement.GetProperty("runs")
+                .EnumerateArray()
+                .Select(element => element.GetProperty("runId").GetString())
+                .ToList();
+            Assert.Equal(2, ids.Count);
+            Assert.Equal(2, ids.Distinct(StringComparer.Ordinal).Count());
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void StartBatch_stores_an_absolute_out_path_for_a_relative_root()
+    {
+        var directory = TemporaryDirectory();
+        try
+        {
+            var dbPath = Path.Combine(directory, "data", "runs.db");
+            var projects = new ProjectStore(dbPath);
+            var project = projects.Create("Test project", null);
+            var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+            var package = loader.Load(
+                Path.Combine(RepositoryRoot(), "workflows", "example-story")).Package;
+            Assert.NotNull(package);
+            var service = new WorkflowRunService(
+                new WorkflowRunStore(dbPath),
+                loader,
+                new FakeStepRuntime());
+            var outPath = Path.Combine("relative-out", Guid.NewGuid().ToString("N"));
+            var runId = Assert.Single(service.StartBatch(
+                [
+                    new WorkflowBatchStart(
+                        package,
+                        new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
+                        {
+                            ["request"] = JsonNode.Parse(
+                                """{ "title": "One", "premise": "A room." }"""),
+                        }),
+                ],
+                projectId: project.ProjectId,
+                outRoot: outPath));
+
+            var run = Assert.Single(service.Store.ListRuns());
+            Assert.NotNull(run.OutPath);
+            Assert.True(Path.IsPathFullyQualified(run.OutPath));
+            Assert.EndsWith(
+                Path.Combine(outPath, runId),
+                run.OutPath,
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void CreateRuns_rolls_back_when_a_later_insert_fails()
+    {
+        var directory = TemporaryDirectory();
+        try
+        {
+            var dbPath = Path.Combine(directory, "data", "runs.db");
+            var store = new WorkflowRunStore(dbPath);
+            var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+            var package = loader.Load(
+                Path.Combine(RepositoryRoot(), "workflows", "example-story")).Package;
+            Assert.NotNull(package);
+            var seed = new WorkflowRunSeed(
+                "run_duplicate",
+                package,
+                "{}",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+
+            Assert.Throws<SqliteException>(() => store.CreateRuns([seed, seed]));
+            Assert.Empty(store.ListRuns());
+            using var connection = new SqliteConnection($"Data Source={dbPath}");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM run_events;";
+            Assert.Equal(0L, (long)command.ExecuteScalar()!);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
     public async Task Batch_rejects_an_episode_manifest()
     {
         var directory = TemporaryDirectory();
@@ -948,14 +1225,39 @@ public sealed class WorkflowCommandRunTests
             new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform),
             runtime);
 
+    private sealed class CancelOnTextWriter : StringWriter
+    {
+        private readonly string _marker;
+        private readonly Action _cancel;
+
+        public CancelOnTextWriter(string marker, Action cancel)
+        {
+            _marker = marker;
+            _cancel = cancel;
+        }
+
+        public override Task WriteLineAsync(string? value)
+        {
+            if (value?.Contains(_marker, StringComparison.Ordinal) == true)
+            {
+                _cancel();
+            }
+
+            return base.WriteLineAsync(value);
+        }
+    }
+
     private sealed class FakeStepRuntime : IWorkflowStepRuntime
     {
         public List<WorkflowStepRequest> Requests { get; } = [];
+
+        public Action? BeforeExecute { get; init; }
 
         public Task<WorkflowStepResponse> ExecuteAsync(
             WorkflowStepRequest request,
             CancellationToken cancellationToken = default)
         {
+            BeforeExecute?.Invoke();
             Requests.Add(request);
             if (request.TypeId == "plan.generate")
             {

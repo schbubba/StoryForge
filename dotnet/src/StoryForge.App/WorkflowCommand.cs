@@ -317,17 +317,33 @@ public sealed class WorkflowCommand
             ? null
             : Path.Combine(arguments.OutPath, runId);
 
-        var runIds = new List<string>();
-        foreach (var batchRun in batchRuns)
+        IReadOnlyList<string> runIds;
+        try
         {
-            var runId = _runs.Start(
-                batchRun.Package,
-                batchRun.Inputs,
+            runIds = _runs.StartBatch(
+                batchRuns
+                    .Select(batchRun => new WorkflowBatchStart(
+                        batchRun.Package,
+                        batchRun.Inputs))
+                    .ToList(),
                 arguments.Provider,
                 arguments.Model,
-                arguments.ProjectId);
-            _runs.Store.SetOutPath(runId, OutPathOf(OutPathFor(runId)));
-            runIds.Add(runId);
+                arguments.ProjectId,
+                arguments.OutPath);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            await error.WriteLineAsync($"Batch start failed: {exception.Message}")
+                .ConfigureAwait(false);
+            await WriteBatchReportAsync(
+                    arguments,
+                    [],
+                    0,
+                    output,
+                    batchRuns.Count,
+                    exception.Message)
+                .ConfigureAwait(false);
+            return 4;
         }
 
         foreach (var runId in runIds)
@@ -341,25 +357,40 @@ public sealed class WorkflowCommand
         {
             var runId = runIds[index];
             int code;
+            BatchRunResult result;
             try
             {
                 await _runs.ExecuteAsync(runId, cancellationToken).ConfigureAwait(false);
+                result = Result(index, runId);
+                results.Add(result);
+                var reportArguments = OutPathFor(runId) is { } runOutPath
+                    ? arguments with { OutPath = runOutPath }
+                    : arguments;
+                code = await ReportAsync(
+                        runId,
+                        reportArguments,
+                        output,
+                        error,
+                        cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                results.Add(Result(index, runId));
-                await WriteBatchReportAsync(arguments, results, failed, output)
+                for (var remaining = results.Count; remaining < runIds.Count; remaining++)
+                {
+                    results.Add(Result(remaining, runIds[remaining]));
+                }
+
+                await WriteBatchReportAsync(
+                        arguments,
+                        results,
+                        failed,
+                        output,
+                        batchRuns.Count)
                     .ConfigureAwait(false);
                 return 130;
             }
 
-            var reportArguments = OutPathFor(runId) is { } runOutPath
-                ? arguments with { OutPath = runOutPath }
-                : arguments;
-            code = await ReportAsync(runId, reportArguments, output, error, cancellationToken)
-                .ConfigureAwait(false);
-            var result = Result(index, runId);
-            results.Add(result);
             if (code != 0)
             {
                 failed++;
@@ -372,7 +403,7 @@ public sealed class WorkflowCommand
                 .ConfigureAwait(false);
         }
 
-        await WriteBatchReportAsync(arguments, results, failed, output)
+        await WriteBatchReportAsync(arguments, results, failed, output, batchRuns.Count)
             .ConfigureAwait(false);
         return failed == 0 ? 0 : 4;
     }
@@ -393,7 +424,9 @@ public sealed class WorkflowCommand
         WorkflowCommandArguments arguments,
         IReadOnlyList<BatchRunResult> runs,
         int failed,
-        TextWriter output)
+        TextWriter output,
+        int total,
+        string? error = null)
     {
         var directory = string.IsNullOrWhiteSpace(arguments.OutPath)
             ? arguments.DataDirectory
@@ -404,8 +437,9 @@ public sealed class WorkflowCommand
                 path,
                 JsonSerializer.Serialize(new
                 {
-                    total = runs.Count,
+                    total,
                     failed,
+                    error,
                     runs,
                 }, new JsonSerializerOptions
                 {
