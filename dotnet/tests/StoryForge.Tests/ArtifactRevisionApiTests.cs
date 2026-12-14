@@ -2,6 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.Conductor.Projects;
@@ -497,6 +501,123 @@ public sealed class ArtifactRevisionApiTests
     }
 
     [Fact]
+    public async Task Host_covers_the_revision_request_variants()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(root, "runs.db");
+            var store = new WorkflowRunStore(database);
+            var projects = new ProjectStore(database);
+            var project = projects.Create("Revisions", null);
+            var other = projects.Create("Other", null);
+            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
+            Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            Seed(store, other.ProjectId, "run_b", "outline", "{\"title\":\"A\"}");
+
+            await using var runtime = await RevisionRuntime.StartAsync();
+            Directory.CreateDirectory(Path.Combine(root, "workflows"));
+            await using var server = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = Path.Combine(root, "workflows"),
+                    DataDirectory = root,
+                    InferenceBaseAddress = runtime.BaseAddress,
+                    InferenceTimeout = TimeSpan.FromSeconds(2),
+                });
+            using var client = server.CreateClient();
+
+            using var unknown = await client.PostAsJsonAsync(
+                $"/api/artifacts/{outline}/versions/99/revisions",
+                new
+                {
+                    instruction = "Use B.",
+                    actor = "tester",
+                    projectId = project.ProjectId,
+                });
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+
+            // The same family in two projects with no projectId is ambiguous.
+            using var ambiguous = await client.PostAsJsonAsync(
+                $"/api/artifacts/{outline}/versions/1/revisions",
+                new { instruction = "Use B.", actor = "tester" });
+            Assert.Equal(HttpStatusCode.Conflict, ambiguous.StatusCode);
+
+            runtime.Mode = RevisionRuntimeMode.JsonReply;
+            using var requested = await client.PostAsJsonAsync(
+                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
+                new { instruction = "Use B.", actor = "tester", model = "stub-model" });
+            Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
+            using var requestedBody = JsonDocument.Parse(
+                await requested.Content.ReadAsStringAsync());
+            Assert.Equal(
+                "requested",
+                requestedBody.RootElement.GetProperty("status").GetString());
+            Assert.Equal(
+                2,
+                requestedBody.RootElement.GetProperty("resultVersion").GetInt32());
+            var result = store.GetProjectArtifact(project.ProjectId, outline, 2);
+            Assert.NotNull(result);
+            Assert.Equal("application/json", result.MediaType);
+
+            runtime.Mode = RevisionRuntimeMode.ProseReply;
+            using var refused = await client.PostAsJsonAsync(
+                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
+                new { instruction = "Use C.", actor = "tester" });
+            Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
+
+            // A family that exists in one project resolves without projectId.
+            Seed(store, project.ProjectId, "run_script", "script", "{\"title\":\"S\"}");
+            var script = WorkflowRunStore.FamilyId("artifact-test", "script");
+            store.RecordArtifactDecision(
+                project.ProjectId,
+                script,
+                1,
+                "approved",
+                null,
+                "tester");
+            runtime.Mode = RevisionRuntimeMode.JsonReply;
+            using var unique = await client.PostAsJsonAsync(
+                $"/api/artifacts/{script}/versions/1/revisions",
+                new { instruction = "Use T.", actor = "tester" });
+            Assert.Equal(HttpStatusCode.OK, unique.StatusCode);
+            using var uniqueBody = JsonDocument.Parse(
+                await unique.Content.ReadAsStringAsync());
+            var uniqueId = uniqueBody.RootElement.GetProperty("revisionId").GetString();
+
+            using var rejected = await client.PostAsJsonAsync(
+                $"/api/revisions/{uniqueId}/reject",
+                new { actor = "reviewer" });
+            Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
+            using var rejectedBody = JsonDocument.Parse(
+                await rejected.Content.ReadAsStringAsync());
+            Assert.Equal(
+                "rejected",
+                rejectedBody.RootElement.GetProperty("status").GetString());
+            Assert.Equal(
+                1,
+                rejectedBody.RootElement.GetProperty("activeVersion").GetInt32());
+
+            runtime.Mode = RevisionRuntimeMode.Hang;
+            using var late = await client.PostAsJsonAsync(
+                $"/api/artifacts/{outline}/versions/1/revisions?projectId={project.ProjectId}",
+                new { instruction = "Use D.", actor = "tester" });
+            Assert.Equal(HttpStatusCode.GatewayTimeout, late.StatusCode);
+
+            using var list = await client.GetAsync(
+                $"/api/projects/{project.ProjectId}/revisions");
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            Assert.Equal(2, listBody.RootElement.GetProperty("count").GetInt32());
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task Host_serves_the_revision_routes()
     {
         var root = TemporaryDirectory();
@@ -719,6 +840,93 @@ public sealed class ArtifactRevisionApiTests
         {
             await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
             return "{}";
+        }
+    }
+
+    private enum RevisionRuntimeMode
+    {
+        JsonReply,
+        ProseReply,
+        Hang,
+    }
+
+    private sealed class RevisionRuntimeModeHolder
+    {
+        public RevisionRuntimeMode Mode { get; set; }
+    }
+
+    /// <summary>A local stand-in for the Python step runtime.</summary>
+    private sealed class RevisionRuntime : IAsyncDisposable
+    {
+        private readonly WebApplication _app;
+        private readonly RevisionRuntimeModeHolder _mode;
+
+        private RevisionRuntime(
+            WebApplication app,
+            Uri baseAddress,
+            RevisionRuntimeModeHolder mode)
+        {
+            _app = app;
+            BaseAddress = baseAddress;
+            _mode = mode;
+        }
+
+        public Uri BaseAddress { get; }
+
+        public RevisionRuntimeMode Mode
+        {
+            get => _mode.Mode;
+            set => _mode.Mode = value;
+        }
+
+        public static async Task<RevisionRuntime> StartAsync()
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            var app = builder.Build();
+            var mode = new RevisionRuntimeModeHolder();
+            app.MapPost(
+                "/v1/workflow/steps/execute",
+                async (HttpContext context) =>
+                {
+                    switch (mode.Mode)
+                    {
+                        case RevisionRuntimeMode.Hang:
+                            try
+                            {
+                                await Task.Delay(
+                                    TimeSpan.FromSeconds(30),
+                                    context.RequestAborted);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                return Results.Empty;
+                            }
+
+                            return Results.Json(new { status = "failed" });
+                        case RevisionRuntimeMode.ProseReply:
+                            return Results.Json(new
+                            {
+                                status = "succeeded",
+                                outputs = new { text = "Here is a new title." },
+                            });
+                        default:
+                            return Results.Json(new
+                            {
+                                status = "succeeded",
+                                outputs = new { text = "{\"title\":\"B\"}" },
+                            });
+                    }
+                });
+            await app.StartAsync();
+            return new RevisionRuntime(app, new Uri(app.Urls.First()), mode);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
         }
     }
 
