@@ -380,7 +380,9 @@ Artifact family ids are `packageId:stepId`, so two packages with an `outline`
 step keep separate families. The same id can exist in two projects. The
 version, content and diff routes therefore take a required `projectId` query
 value; a version in another project returns 404. The diff returns 409 when the
-version has no recorded parent.
+version has no recorded parent, and 404 when either stored content file is
+missing. A stored file that exists but cannot be read is a deliberate 500 on
+both the content and diff routes.
 
 ## 8. Persistence and migration
 

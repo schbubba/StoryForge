@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
@@ -8,6 +7,15 @@ namespace StoryForge.App.Web.Artifacts;
 
 /// <summary>The bytes of one artifact, with its stored media type.</summary>
 public sealed record ArtifactContent(byte[] Bytes, string MediaType, string FileName);
+
+/// <summary>Raised when a stored artifact file exists but its bytes cannot be read.</summary>
+public sealed class ArtifactContentUnreadableException : Exception
+{
+    public ArtifactContentUnreadableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
 
 /// <summary>
 /// Lists project artifacts and serves their metadata, content and diff. Every
@@ -79,7 +87,11 @@ public sealed class ArtifactApi
         return artifact is null ? null : Detail(artifact);
     }
 
-    /// <summary>The stored bytes of one version, or null when absent.</summary>
+    /// <summary>
+    /// The stored bytes of one version, or null when the file is absent. Throws
+    /// <see cref="ArtifactContentUnreadableException"/> when the file exists but
+    /// cannot be read.
+    /// </summary>
     public ArtifactContent? Content(string projectId, string artifactId, int version)
     {
         var artifact = _store.GetProjectArtifact(projectId, artifactId, version);
@@ -95,20 +107,36 @@ public sealed class ArtifactApi
                 artifact.RelativePath
                     .Replace('\\', '/')
                     .Replace('/', Path.DirectorySeparatorChar)));
-        if (!ProjectStorage.IsUnderData(data, path) || !File.Exists(path))
+        if (!ProjectStorage.IsUnderData(data, path))
         {
             return null;
         }
 
-        return new ArtifactContent(
-            File.ReadAllBytes(path),
-            artifact.MediaType,
-            Path.GetFileName(path));
+        try
+        {
+            return new ArtifactContent(
+                File.ReadAllBytes(path),
+                artifact.MediaType,
+                Path.GetFileName(path));
+        }
+        catch (Exception exception) when (
+            exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ArtifactContentUnreadableException(
+                $"The stored content of artifact '{artifactId}@{version}' could not be read.",
+                exception);
+        }
     }
 
     /// <summary>
     /// A structured comparison with the parent version. Returns null when the
-    /// version or its content is absent, and throws when it has no parent.
+    /// version or either stored content file is absent, throws when it has no
+    /// parent, and propagates <see cref="ArtifactContentUnreadableException"/>.
     /// </summary>
     public ArtifactDiffDto? Diff(string projectId, string artifactId, int version)
     {
@@ -133,13 +161,20 @@ public sealed class ArtifactApi
                 $"Parent artifact '{parentEdge.ParentArtifactId}@{parentEdge.ParentVersion}'"
                 + " was not found.");
 
-        var before = ReadJson(parent);
-        var after = ReadJson(artifact);
+        var beforeContent = Content(parent.ProjectId, parent.ArtifactId, parent.Version);
+        var afterContent = Content(artifact.ProjectId, artifact.ArtifactId, artifact.Version);
+        if (beforeContent is null || afterContent is null)
+        {
+            return null;
+        }
+
         return new ArtifactDiffDto(
             artifactId,
             version,
             new ArtifactLinkDto(parent.ArtifactId, parent.Version, parentEdge.Role),
-            Compare(before, after));
+            Compare(
+                JsonNode.Parse(beforeContent.Bytes) ?? new JsonObject(),
+                JsonNode.Parse(afterContent.Bytes) ?? new JsonObject()));
     }
 
     private static ArtifactVersionSummaryDto Summary(ProjectArtifactRecord artifact) => new(
@@ -211,12 +246,7 @@ public sealed class ArtifactApi
                 : null);
     }
 
-    private JsonNode? ReadJson(ProjectArtifactRecord artifact) =>
-        Content(artifact.ProjectId, artifact.ArtifactId, artifact.Version) is { } content
-            ? JsonNode.Parse(content.Bytes)
-            : null;
-
-    private static IReadOnlyList<ArtifactChangeDto> Compare(JsonNode? before, JsonNode? after)
+    private static IReadOnlyList<ArtifactChangeDto> Compare(JsonNode before, JsonNode after)
     {
         var left = new Dictionary<string, string?>(StringComparer.Ordinal);
         var right = new Dictionary<string, string?>(StringComparer.Ordinal);
