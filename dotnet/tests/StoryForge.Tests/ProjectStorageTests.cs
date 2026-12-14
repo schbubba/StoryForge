@@ -77,6 +77,45 @@ public sealed class ProjectStorageTests
     }
 
     [Fact]
+    public async Task Manifest_is_written_once_when_the_run_stops()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var data = Path.Combine(root, "data");
+            var manifest = Path.Combine(
+                data,
+                "projects",
+                "project_manifest",
+                "artifacts",
+                "manifest.json");
+            var sawManifest = false;
+            var store = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            var service = new WorkflowRunService(
+                store,
+                new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform),
+                new FakeRuntime(() => sawManifest |= File.Exists(manifest)));
+
+            var runId = service.Start(
+                RepoPackage(),
+                Inputs(),
+                projectId: "project_manifest");
+            await service.ExecuteAsync(runId);
+
+            Assert.False(sawManifest);
+            Assert.True(File.Exists(manifest));
+            var entries = JsonNode.Parse(await File.ReadAllTextAsync(manifest))!;
+            Assert.Equal(
+                store.ListArtifacts(runId).Count,
+                entries["artifacts"]!.AsArray().Count);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Migration_moves_global_artifact_files_and_resumes_cleanly()
     {
         var root = TemporaryDirectory();
@@ -425,10 +464,23 @@ public sealed class ProjectStorageTests
 
     private sealed class FakeRuntime : IWorkflowStepRuntime
     {
+        private readonly Action? _onExecute;
+
+        public FakeRuntime(Action? onExecute = null)
+        {
+            _onExecute = onExecute;
+        }
+
         public Task<WorkflowStepResponse> ExecuteAsync(
             WorkflowStepRequest request,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new WorkflowStepResponse(
+            CancellationToken cancellationToken = default)
+        {
+            _onExecute?.Invoke();
+            return Task.FromResult(Response(request));
+        }
+
+        private static WorkflowStepResponse Response(WorkflowStepRequest request) =>
+            new WorkflowStepResponse(
                 "succeeded",
                 new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
                 {
@@ -458,6 +510,6 @@ public sealed class ProjectStorageTests
                         _ => JsonValue.Create("The switchboard hummed."),
                     },
                 },
-                []));
+                []);
     }
 }

@@ -90,8 +90,8 @@ when one failed.
 
 `workflow artifacts` lists the results of a finished or paused run. Every
 successful step result is stored as a JSON artifact under
-`<data>/projects/<projectId>/artifacts/`, named by its SHA-256. The host also
-writes `manifest.json` there. Each row records the step, the attempt, the media
+`<data>/projects/<projectId>/artifacts/`, named by its SHA-256. The host writes
+`manifest.json` there once when the run stops, not after each step. Each row records the step, the attempt, the media
 type, the byte length and a `source` link such as `step:outline#1`.
 
 ## Project storage, backup and restore
