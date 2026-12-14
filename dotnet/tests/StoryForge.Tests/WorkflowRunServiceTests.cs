@@ -484,6 +484,113 @@ public sealed class WorkflowRunServiceTests
     }
 
     [Fact]
+    public async Task Renewal_keeps_the_lease_during_a_step_that_outlives_it()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var database = Path.Combine(root, "data", "runs.db");
+            var store = new WorkflowRunStore(database);
+            var blocking = new BlockingRuntime();
+            var service = new WorkflowRunService(
+                store,
+                Loader(),
+                blocking,
+                leaseDuration: TimeSpan.FromSeconds(2),
+                leaseHeartbeat: TimeSpan.FromMilliseconds(200));
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+
+            var running = service.ResumeAsync();
+            await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // The step runs for more than two leases, so only the heartbeat can
+            // keep the run owned.
+            await Task.Delay(TimeSpan.FromSeconds(4));
+
+            var secondStore = new WorkflowRunStore(database);
+            Assert.False(secondStore.TryAcquireLease(
+                runId,
+                "second-host",
+                DateTimeOffset.UtcNow.AddSeconds(2)));
+            Assert.Equal(WorkflowRunStatuses.Running, store.GetRun(runId)!.Status);
+
+            blocking.Release.TrySetResult();
+            await running;
+
+            Assert.Equal(1, blocking.Calls);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.Equal("approve", store.GetPendingStepId(runId));
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Renewal_survives_a_transient_store_error()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var database = Path.Combine(root, "data", "runs.db");
+            var blocking = new BlockingRuntime();
+            var store = new FlakyRenewalStore(
+                database,
+                () => blocking.Started.Task.IsCompleted);
+            var service = new WorkflowRunService(
+                store,
+                Loader(),
+                blocking,
+                leaseDuration: TimeSpan.FromSeconds(2),
+                leaseHeartbeat: TimeSpan.FromMilliseconds(200));
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+
+            var running = service.ResumeAsync();
+            await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(
+                () => store.FailedRenewals == 1,
+                TimeSpan.FromSeconds(5));
+
+            // The step is held past the lease. If the failed tick stopped the
+            // timer, the lease would expire and a second host could take it.
+            await Task.Delay(TimeSpan.FromSeconds(4));
+
+            Assert.Equal(1, store.FailedRenewals);
+            var secondStore = new WorkflowRunStore(database);
+            Assert.False(secondStore.TryAcquireLease(
+                runId,
+                "second-host",
+                DateTimeOffset.UtcNow.AddSeconds(2)));
+            Assert.Equal(WorkflowRunStatuses.Running, store.GetRun(runId)!.Status);
+
+            blocking.Release.TrySetResult();
+            await running;
+
+            Assert.Equal(1, blocking.Calls);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(runId)!.Status);
+            Assert.True(store.TryAcquireLease(
+                runId,
+                "probe",
+                DateTimeOffset.UtcNow.AddMinutes(1)));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task Only_one_host_resumes_a_running_run_and_lease_loss_stops_the_old_owner()
     {
         var root = TemporaryDirectory();
@@ -1615,6 +1722,34 @@ public sealed class WorkflowRunServiceTests
                     [request.OutputName] = JsonValue.Create("The switchboard hummed."),
                 },
                 []);
+        }
+    }
+
+    private sealed class FlakyRenewalStore : WorkflowRunStore
+    {
+        private readonly Func<bool> _shouldThrow;
+
+        public FlakyRenewalStore(string databasePath, Func<bool> shouldThrow)
+            : base(databasePath)
+        {
+            _shouldThrow = shouldThrow;
+        }
+
+        public int FailedRenewals { get; private set; }
+
+        public override bool RenewLease(
+            string runId,
+            string ownerId,
+            DateTimeOffset expiresAt,
+            DateTimeOffset? utcNow = null)
+        {
+            if (FailedRenewals == 0 && _shouldThrow())
+            {
+                FailedRenewals++;
+                throw new IOException("The run database is locked.");
+            }
+
+            return base.RenewLease(runId, ownerId, expiresAt, utcNow);
         }
     }
 

@@ -23,23 +23,39 @@ public sealed class WorkflowRunService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan LeaseHeartbeat = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan DefaultLeaseDuration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DefaultLeaseHeartbeat = TimeSpan.FromMinutes(1);
 
     private readonly WorkflowRunStore _store;
     private readonly WorkflowPackageLoader _loader;
     private readonly IWorkflowStepRuntime _runtime;
+    private readonly TimeSpan _leaseDuration;
+    private readonly TimeSpan _leaseHeartbeat;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _ownerId = Guid.NewGuid().ToString("N");
 
     public WorkflowRunService(
         WorkflowRunStore store,
         WorkflowPackageLoader loader,
-        IWorkflowStepRuntime runtime)
+        IWorkflowStepRuntime runtime,
+        TimeSpan? leaseDuration = null,
+        TimeSpan? leaseHeartbeat = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(loader);
         ArgumentNullException.ThrowIfNull(runtime);
+
+        _leaseDuration = leaseDuration ?? DefaultLeaseDuration;
+        _leaseHeartbeat = leaseHeartbeat ?? DefaultLeaseHeartbeat;
+        if (_leaseDuration <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(leaseDuration));
+        }
+
+        if (_leaseHeartbeat <= TimeSpan.Zero || _leaseHeartbeat >= _leaseDuration)
+        {
+            throw new ArgumentOutOfRangeException(nameof(leaseHeartbeat));
+        }
 
         _store = store;
         _loader = loader;
@@ -139,19 +155,28 @@ public sealed class WorkflowRunService
     private static string NewRunId() =>
         $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
 
-    private static DateTimeOffset LeaseExpiry() =>
-        DateTimeOffset.UtcNow.Add(LeaseDuration);
+    private DateTimeOffset LeaseExpiry() =>
+        DateTimeOffset.UtcNow.Add(_leaseDuration);
 
     private async Task RenewLeaseAsync(string runId, CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(LeaseHeartbeat);
+        using var timer = new PeriodicTimer(_leaseHeartbeat);
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
+                try
                 {
-                    return;
+                    if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
+                    {
+                        // Another host took the run, so renewal is pointless.
+                        return;
+                    }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // A transient store error must not stop later renewals; the
+                    // lease can still be live when the next tick runs.
                 }
             }
         }

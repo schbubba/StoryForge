@@ -22,7 +22,7 @@ public sealed record WorkflowRunSeed(
 /// The durable run store. It is the only writer of runs, steps, events and
 /// approvals, so a paused run survives a restart.
 /// </summary>
-public sealed class WorkflowRunStore
+public class WorkflowRunStore
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -661,7 +661,7 @@ public sealed class WorkflowRunStore
     }
 
     /// <summary>Extends a live lease only while the same owner still holds it.</summary>
-    public bool RenewLease(
+    public virtual bool RenewLease(
         string runId,
         string ownerId,
         DateTimeOffset expiresAt,
