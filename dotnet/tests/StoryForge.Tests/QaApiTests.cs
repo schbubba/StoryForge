@@ -326,29 +326,53 @@ public sealed class QaApiTests
     }
 
     [Fact]
-    public void Judge_deadline_stays_inside_the_runtime_timeout()
+    public void Constructor_derives_the_judgment_deadline_from_the_runtime_timeout()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(data, "runs.db");
+            var store = new WorkflowRunStore(database);
+            var projects = new ProjectStore(database);
+
+            var api = new QaApi(
+                store,
+                projects,
+                new FakeJudge(_ => Task.FromResult(new QaJudgeResult("none", "{}"))),
+                TimeSpan.FromMilliseconds(100));
+
+            Assert.Equal(TimeSpan.FromMilliseconds(50), api.JudgmentTimeout);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public void Judge_timeout_keeps_a_margin_inside_the_runtime_timeout()
     {
         Assert.Equal(
             TimeSpan.FromMinutes(20) - TimeSpan.FromMilliseconds(250),
-            WebCommand.QaJudgeTimeout(TimeSpan.FromMinutes(20)));
+            QaApi.JudgeTimeout(TimeSpan.FromMinutes(20)));
         Assert.Equal(
             TimeSpan.FromMilliseconds(250),
-            WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(500)));
+            QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(500)));
         Assert.Equal(
             TimeSpan.FromMilliseconds(251),
-            WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(501)));
+            QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(501)));
         Assert.True(
-            WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(10)) > TimeSpan.Zero);
+            QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(10)) > TimeSpan.Zero);
         Assert.Equal(
             TimeSpan.FromTicks(1),
-            WebCommand.QaJudgeTimeout(TimeSpan.FromTicks(1)));
+            QaApi.JudgeTimeout(TimeSpan.FromTicks(1)));
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => WebCommand.QaJudgeTimeout(TimeSpan.Zero));
+            () => QaApi.JudgeTimeout(TimeSpan.Zero));
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => WebCommand.QaJudgeTimeout(TimeSpan.FromMilliseconds(-5)));
+            () => QaApi.JudgeTimeout(TimeSpan.FromMilliseconds(-5)));
         Assert.Equal(
             Timeout.InfiniteTimeSpan,
-            WebCommand.QaJudgeTimeout(Timeout.InfiniteTimeSpan));
+            QaApi.JudgeTimeout(Timeout.InfiniteTimeSpan));
     }
 
     [Fact]

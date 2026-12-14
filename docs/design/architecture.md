@@ -658,7 +658,7 @@ The routes below exist today. Keep their shapes and add the run routes.
 | `GET` | `/api/projects/{projectId}/qa` | QA reports. |
 | `GET` | `/api/projects/{projectId}/qa/status` | QA summary and gate state. |
 | `POST` | `/api/projects/{projectId}/qa/reports` | Run deterministic QA. |
-| `POST` | `/api/projects/{projectId}/qa/judgments` | Run a model judgment. Synchronous, bounded by the runtime timeout. |
+| `POST` | `/api/projects/{projectId}/qa/judgments` | Run a model judgment. Synchronous; the judgment deadline is 250 ms inside the runtime timeout (half of it at or below 500 ms), so a slow runtime answers 504. |
 | `POST` | `/api/projects/{projectId}/qa/gate` | Evaluate the QA gate. |
 | `POST` | `/api/projects/{projectId}/qa/continuity` | Run a continuity check. |
 | `POST` | `/api/projects/{projectId}/qa/calibration` | Record a calibration. |
