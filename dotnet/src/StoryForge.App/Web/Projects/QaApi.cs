@@ -25,26 +25,28 @@ public sealed class QaApi
     private readonly IQaJudge _judge;
     private readonly TimeSpan _judgmentTimeout;
 
+    /// <param name="runtimeTimeout">
+    /// The runtime timeout. Each judgment runs to a deadline 250 ms inside it
+    /// (half of it at or below 500 ms), so a slow runtime answers 504 rather
+    /// than 502.
+    /// </param>
     public QaApi(
         WorkflowRunStore store,
         IProjectStore projects,
         IQaJudge judge,
-        TimeSpan judgmentTimeout)
+        TimeSpan runtimeTimeout)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentNullException.ThrowIfNull(judge);
-        if (judgmentTimeout <= TimeSpan.Zero
-            && judgmentTimeout != Timeout.InfiniteTimeSpan)
-        {
-            throw new ArgumentOutOfRangeException(nameof(judgmentTimeout));
-        }
-
         _store = store;
         _projects = projects;
         _judge = judge;
-        _judgmentTimeout = judgmentTimeout;
+        _judgmentTimeout = JudgeTimeout(runtimeTimeout);
     }
+
+    /// <summary>The deadline derived from the runtime timeout, for tests.</summary>
+    internal TimeSpan JudgmentTimeout => _judgmentTimeout;
 
     /// <summary>Stored reports for a project, or null for an unknown project.</summary>
     public QaReportListDto? ListReports(string projectId)
@@ -96,8 +98,38 @@ public sealed class QaApi
         _projects.Get(projectId) is null ? null : Gate(Summarize(projectId));
 
     /// <summary>
-    /// Runs one bounded model judgment. A timeout stores nothing, so no
-    /// partial success is recorded.
+    /// Derives the deadline for one judgment from the runtime timeout. The
+    /// deadline sits 250 ms inside that timeout (half of it at or below
+    /// 500 ms), so a slow runtime answers 504 instead of 502. An infinite
+    /// runtime timeout stays infinite.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The timeout is zero or negative and not infinite.
+    /// </exception>
+    internal static TimeSpan JudgeTimeout(TimeSpan runtimeTimeout)
+    {
+        if (runtimeTimeout == Timeout.InfiniteTimeSpan)
+        {
+            return Timeout.InfiniteTimeSpan;
+        }
+
+        if (runtimeTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(runtimeTimeout));
+        }
+
+        // Never return zero for a tiny but valid timeout; the constructor
+        // requires a positive deadline.
+        var deadline = runtimeTimeout > TimeSpan.FromMilliseconds(500)
+            ? runtimeTimeout - TimeSpan.FromMilliseconds(250)
+            : runtimeTimeout / 2;
+        return deadline > TimeSpan.Zero ? deadline : TimeSpan.FromTicks(1);
+    }
+
+    /// <summary>
+    /// Runs one bounded model judgment to the deadline from
+    /// <see cref="JudgeTimeout"/>. A timeout answers 504 rather than 502 and
+    /// stores nothing, so no partial success is recorded.
     /// </summary>
     public async Task<QaJudgmentDto?> JudgeAsync(
         string projectId,
