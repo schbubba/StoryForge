@@ -23,6 +23,7 @@ public sealed class QaApi
     private readonly WorkflowRunStore _store;
     private readonly IProjectStore _projects;
     private readonly IQaJudge _judge;
+    private readonly QaSummary _summary;
     private readonly TimeSpan _judgmentTimeout;
 
     /// <param name="runtimeTimeout">
@@ -42,11 +43,9 @@ public sealed class QaApi
         _store = store;
         _projects = projects;
         _judge = judge;
+        _summary = new QaSummary(store);
         _judgmentTimeout = JudgeTimeout(runtimeTimeout);
     }
-
-    /// <summary>The deadline derived from the runtime timeout, for tests.</summary>
-    internal TimeSpan JudgmentTimeout => _judgmentTimeout;
 
     /// <summary>Stored reports for a project, or null for an unknown project.</summary>
     public QaReportListDto? ListReports(string projectId)
@@ -70,7 +69,7 @@ public sealed class QaApi
         var summary = Summarize(projectId);
         return new QaStatusDto(
             projectId,
-            Gate(summary),
+            QaSummary.Gate(summary),
             summary,
             ReportDtos(projectId, 10),
             LatestJudgment(projectId),
@@ -95,7 +94,9 @@ public sealed class QaApi
 
     /// <summary>Evaluates the gate without storing a report.</summary>
     public QaGateDto? EvaluateGate(string projectId) =>
-        _projects.Get(projectId) is null ? null : Gate(Summarize(projectId));
+        _projects.Get(projectId) is null
+            ? null
+            : QaSummary.Gate(Summarize(projectId));
 
     /// <summary>
     /// Derives the deadline for one judgment from the runtime timeout. The
@@ -211,53 +212,7 @@ public sealed class QaApi
     }
 
     /// <summary>Summarizes the latest version of every artifact family in one pass.</summary>
-    public QaSummaryDto Summarize(string projectId)
-    {
-        var latest = _store.ListLatestProjectArtifacts(projectId);
-        var approved = 0;
-        var rejected = 0;
-        var pending = 0;
-        var blockers = new List<QaBlockerDto>();
-        foreach (var artifact in latest)
-        {
-            var decision = _store.GetArtifactDecision(
-                projectId,
-                artifact.ArtifactId,
-                artifact.Version);
-            if (decision is null)
-            {
-                pending++;
-                blockers.Add(new QaBlockerDto(
-                    "artifact-not-approved",
-                    artifact.ArtifactId,
-                    artifact.Version,
-                    $"Artifact '{artifact.ArtifactId}@{artifact.Version}' has no decision."));
-            }
-            else if (decision.Decision == "approved")
-            {
-                approved++;
-            }
-            else
-            {
-                rejected++;
-                blockers.Add(new QaBlockerDto(
-                    "artifact-rejected",
-                    artifact.ArtifactId,
-                    artifact.Version,
-                    $"Artifact '{artifact.ArtifactId}@{artifact.Version}' was rejected."));
-            }
-        }
-
-        return new QaSummaryDto(
-            latest.Count,
-            approved,
-            rejected,
-            pending,
-            blockers);
-    }
-
-    private static QaGateDto Gate(QaSummaryDto summary) =>
-        new(summary.Blockers.Count == 0, summary.Blockers);
+    public QaSummaryDto Summarize(string projectId) => _summary.Summarize(projectId);
 
     private IReadOnlyList<QaReportDto> ReportDtos(string projectId, int limit = 50) =>
         _store.ListQaReports(projectId, limit)

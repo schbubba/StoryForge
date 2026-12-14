@@ -326,7 +326,7 @@ public sealed class QaApiTests
     }
 
     [Fact]
-    public void Constructor_derives_the_judgment_deadline_from_the_runtime_timeout()
+    public async Task Constructor_derives_an_earlier_deadline_from_the_runtime_timeout()
     {
         var data = TemporaryDirectory();
         try
@@ -334,14 +334,40 @@ public sealed class QaApiTests
             var database = Path.Combine(data, "runs.db");
             var store = new WorkflowRunStore(database);
             var projects = new ProjectStore(database);
+            var project = projects.Create("Judge deadline", null);
 
-            var api = new QaApi(
+            // A 1 s runtime timeout gives a 750 ms judgment deadline, so a
+            // 900 ms judge must time out and a 100 ms judge must succeed.
+            var slow = new QaApi(
                 store,
                 projects,
-                new FakeJudge(_ => Task.FromResult(new QaJudgeResult("none", "{}"))),
-                TimeSpan.FromMilliseconds(100));
+                new FakeJudge(async token =>
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(900), token);
+                    return new QaJudgeResult("late", "{}");
+                }),
+                TimeSpan.FromSeconds(1));
+            await Assert.ThrowsAsync<QaJudgeTimeoutException>(() => slow.JudgeAsync(
+                project.ProjectId,
+                new QaJudgmentRequestDto(null),
+                CancellationToken.None));
+            Assert.Null(store.LatestQaJudgment(project.ProjectId));
 
-            Assert.Equal(TimeSpan.FromMilliseconds(50), api.JudgmentTimeout);
+            var fast = new QaApi(
+                store,
+                projects,
+                new FakeJudge(async token =>
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(100), token);
+                    return new QaJudgeResult("fast", "{}");
+                }),
+                TimeSpan.FromSeconds(1));
+            var judgment = await fast.JudgeAsync(
+                project.ProjectId,
+                new QaJudgmentRequestDto(null),
+                CancellationToken.None);
+            Assert.NotNull(judgment);
+            Assert.Equal("fast", judgment.Model);
         }
         finally
         {
