@@ -1332,13 +1332,26 @@ public class WorkflowRunStore
         return artifacts;
     }
 
-    /// <summary>The latest version of every artifact family, ordered by family id.</summary>
-    public IReadOnlyList<ProjectArtifactRecord> ListLatestProjectArtifacts(string projectId)
+    /// <summary>
+    /// The latest version of every artifact family with its decision, ordered by
+    /// family id. A family without a decision has a null decision.
+    /// </summary>
+    public IReadOnlyList<(ProjectArtifactRecord Artifact, ArtifactDecisionRecord? Decision)>
+        ListLatestProjectArtifactsWithDecisions(string projectId)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            {ProjectArtifactSelect}
+        command.CommandText = """
+            SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
+                   a.episode_id, a.content_hash, a.run_id, a.step_id, a.attempt,
+                   a.created_at, r.media_type, r.byte_length, r.relative_path,
+                   d.decision, d.comment, d.actor, d.decided_at
+            FROM project_artifacts a
+            LEFT JOIN run_artifacts r
+              ON r.run_id = a.run_id AND r.step_id = a.step_id AND r.attempt = a.attempt
+            LEFT JOIN artifact_decisions d
+              ON d.project_id = a.project_id AND d.artifact_id = a.artifact_id
+                 AND d.version = a.version
             JOIN (
                 SELECT artifact_id, MAX(version) AS version
                 FROM project_artifacts WHERE project_id = $project
@@ -1350,13 +1363,24 @@ public class WorkflowRunStore
             """;
         command.Parameters.AddWithValue("$project", projectId);
         using var reader = command.ExecuteReader();
-        var artifacts = new List<ProjectArtifactRecord>();
+        var rows = new List<(ProjectArtifactRecord, ArtifactDecisionRecord?)>();
         while (reader.Read())
         {
-            artifacts.Add(ReadProjectArtifact(reader));
+            var artifact = ReadProjectArtifact(reader);
+            var decision = reader.IsDBNull(14)
+                ? null
+                : new ArtifactDecisionRecord(
+                    artifact.ProjectId,
+                    artifact.ArtifactId,
+                    artifact.Version,
+                    reader.GetString(14),
+                    reader.IsDBNull(15) ? null : reader.GetString(15),
+                    reader.GetString(16),
+                    ParseTimestamp(reader.GetString(17)));
+            rows.Add((artifact, decision));
         }
 
-        return artifacts;
+        return rows;
     }
 
     /// <summary>How many artifact version rows one project holds.</summary>

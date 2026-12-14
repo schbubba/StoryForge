@@ -197,11 +197,81 @@ public sealed class ArtifactApiTests
         }
     }
 
+    [Fact]
+    public async Task Qa_status_counts_the_latest_decision_in_one_query()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(data, "runs.db");
+            var store = new WorkflowRunStore(database);
+            var projects = new ProjectStore(database);
+            var project = projects.Create("QA gate", null);
+            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
+            var script = WorkflowRunStore.FamilyId("artifact-test", "script");
+
+            Seed(store, project.ProjectId, "run_a", "{\"title\":\"A\"}");
+            Seed(store, project.ProjectId, "run_b", "{\"title\":\"B\"}");
+            Seed(store, project.ProjectId, "run_c", "{\"title\":\"C\"}", "script");
+
+            // The approval is on outline version 1; the latest is version 2.
+            var (_, staleConflict) = store.RecordArtifactDecision(
+                project.ProjectId,
+                outline,
+                1,
+                "approved",
+                null,
+                "tester");
+            Assert.False(staleConflict);
+            store.RecordArtifactDecision(
+                project.ProjectId,
+                script,
+                1,
+                "rejected",
+                null,
+                "tester");
+
+            await using var server = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
+                });
+            using var client = server.CreateClient();
+
+            using var status = await GetJsonAsync(
+                client,
+                $"/api/projects/{project.ProjectId}/qa/status");
+            var summary = status.RootElement.GetProperty("summary");
+            Assert.Equal(2, summary.GetProperty("artifactFamilies").GetInt32());
+            Assert.Equal(0, summary.GetProperty("approved").GetInt32());
+            Assert.Equal(1, summary.GetProperty("rejected").GetInt32());
+            Assert.Equal(1, summary.GetProperty("pending").GetInt32());
+            var blockers = summary.GetProperty("blockers").EnumerateArray().ToArray();
+            Assert.Equal(2, blockers.Length);
+            var pendingBlocker = Assert.Single(
+                blockers,
+                blocker => blocker.GetProperty("code").GetString() == "artifact-not-approved");
+            Assert.Equal(outline, pendingBlocker.GetProperty("artifactId").GetString());
+            Assert.Equal(2, pendingBlocker.GetProperty("version").GetInt32());
+            var rejectedBlocker = Assert.Single(
+                blockers,
+                blocker => blocker.GetProperty("code").GetString() == "artifact-rejected");
+            Assert.Equal(script, rejectedBlocker.GetProperty("artifactId").GetString());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
     private static string Seed(
         WorkflowRunStore store,
         string projectId,
         string runId,
-        string json)
+        string json,
+        string stepId = "outline")
     {
         var bytes = Encoding.UTF8.GetBytes(json);
         var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -220,13 +290,13 @@ public sealed class ArtifactApiTests
         store.Transition(runId, WorkflowRunStatuses.Succeeded, null, "run.succeeded");
         store.AddArtifact(new WorkflowArtifactRecord(
             runId,
-            "outline",
+            stepId,
             1,
             hash,
             "application/json",
             $"artifacts/{hash}.json",
             bytes.LongLength,
-            "step:outline#1",
+            $"step:{stepId}#1",
             DateTimeOffset.UtcNow));
         return hash;
     }
