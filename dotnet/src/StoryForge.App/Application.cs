@@ -39,6 +39,8 @@ public static class Application
         + "      [--episodes <n>] [--id <id>] [--version <v>] [--provider <id>]\n"
         + "      [--model <id>] [--out <dir>] [--data <dir>]\n"
         + "      ('workflow season' is an alias of 'workflow batch')\n"
+        + "  StoryForge.App project backup <projectId> --to <archive> [--data <dir>]\n"
+        + "  StoryForge.App project restore <archive> [--data <dir>] [--force]\n"
         + "  StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
@@ -81,6 +83,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "web")
         {
             return await RunWebAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "project")
+        {
+            return await RunProjectAsync(args, output, error).ConfigureAwait(false);
         }
 
         if (args.Length > 0 && args[0] == "diagnostics")
@@ -208,6 +215,27 @@ public static class Application
                 .ConfigureAwait(false);
             return 3;
         }
+    }
+
+    private static async Task<int> RunProjectAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        ProjectCommandOptions options;
+        try
+        {
+            options = ProjectCommand.Parse(args.Skip(1).ToArray());
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        return await new ProjectCommand()
+            .ExecuteAsync(options, output, error)
+            .ConfigureAwait(false);
     }
 
     private static async Task<int> RunDiagnosticsAsync(

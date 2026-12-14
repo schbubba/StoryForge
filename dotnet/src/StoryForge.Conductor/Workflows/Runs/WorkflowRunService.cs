@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StoryForge.Conductor.Projects;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.Conductor.Workflows.Runs;
@@ -65,6 +66,11 @@ public sealed class WorkflowRunService
                 exception);
         }
 
+        var snapshot = ProjectStorage.EnsurePackageSnapshot(
+            _store.DatabasePath,
+            projectId,
+            package.RootDirectory,
+            packageHash);
         var runId = $"run_{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}_{Guid.NewGuid():N}"[..35];
         _store.CreateRun(
             runId,
@@ -74,7 +80,7 @@ public sealed class WorkflowRunService
             model,
             projectId,
             packageHash,
-            package.RootDirectory);
+            snapshot);
         return runId;
     }
 
@@ -242,7 +248,7 @@ public sealed class WorkflowRunService
 
         _store.Transition(runId, WorkflowRunStatuses.Running, null, "run.started");
 
-        var loaded = _loader.Load(run.PackagePath);
+        var loaded = _loader.Load(run.ResolvedPackagePath);
         if (!loaded.IsValid || loaded.Package is null)
         {
             Fail(runId, loaded.Diagnostics.Select(diagnostic => diagnostic.Message).ToArray());
@@ -543,10 +549,16 @@ public sealed class WorkflowRunService
         var json = JsonSerializer.Serialize(outputs, Json);
         var bytes = Encoding.UTF8.GetBytes(json);
         var artifactId = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var directory = _store.ArtifactsDirectory;
-        Directory.CreateDirectory(directory);
+        var projectId = _store.GetRun(runId)?.ProjectId;
         var fileName = artifactId + ".json";
-        var path = Path.Combine(directory, fileName);
+        var relativePath = projectId is null
+            ? Path.Combine("artifacts", fileName).Replace('\\', '/')
+            : ProjectStorage.ArtifactRelativePath(projectId, fileName);
+        var dataDirectory = ProjectStorage.DataDirectory(_store.DatabasePath);
+        var path = Path.Combine(
+            dataDirectory,
+            relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (!File.Exists(path))
         {
             File.WriteAllBytes(path, bytes);
@@ -558,10 +570,14 @@ public sealed class WorkflowRunService
             attempt,
             artifactId,
             "application/json",
-            Path.Combine("artifacts", fileName),
+            relativePath,
             bytes.LongLength,
             $"step:{stepId}#{attempt}",
             DateTimeOffset.UtcNow));
+        if (projectId is not null)
+        {
+            ProjectStorage.WriteManifest(_store.DatabasePath, projectId);
+        }
     }
 
     private WorkflowStepDefinition? PendingApprovalStep(WorkflowRunRecord run)
@@ -597,7 +613,7 @@ public sealed class WorkflowRunService
     {
         var session = SessionOf(run)
             ?? throw new InvalidOperationException(
-                $"Package '{run.PackagePath}' no longer loads, so the change request cannot resume a step.");
+                $"Package '{run.ResolvedPackagePath}' no longer loads, so the change request cannot resume a step.");
         if (!session.Steps.Any(step => string.Equals(step.Id, reviseStepId, StringComparison.Ordinal)))
         {
             throw new InvalidOperationException(
@@ -706,7 +722,7 @@ public sealed class WorkflowRunService
 
     private WorkflowRunSession? SessionOf(WorkflowRunRecord run)
     {
-        var loaded = _loader.Load(run.PackagePath);
+        var loaded = _loader.Load(run.ResolvedPackagePath);
         if (!loaded.IsValid || loaded.Package is null)
         {
             return null;

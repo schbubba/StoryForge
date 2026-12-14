@@ -31,7 +31,13 @@ public sealed class PackagePinTests
 
             Assert.False(string.IsNullOrWhiteSpace(firstHash));
             Assert.Equal(64, firstHash!.Length);
-            Assert.Equal(packageRoot, store.GetRun(first)!.PackageSnapshotPath);
+            var firstSnapshot = store.GetRun(first)!.PackageSnapshotPath!;
+            Assert.StartsWith(
+                Path.Combine(root, "data", "projects", "project_test", "packages", firstHash),
+                firstSnapshot,
+                StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(Path.Combine(firstSnapshot, "workflow.yaml")));
+            Assert.Equal(firstSnapshot, store.GetRun(first)!.ResolvedPackagePath);
 
             await File.WriteAllTextAsync(
                 Path.Combine(packageRoot, "workflow.yaml"),
@@ -40,6 +46,15 @@ public sealed class PackagePinTests
             var second = service.Start(package, Inputs(), projectId: "project_test");
             Assert.NotEqual(firstHash, store.GetRun(second)!.PackageHash);
             Assert.Equal(firstHash, store.GetRun(first)!.PackageHash);
+            Assert.Equal(
+                "id: pin-test\n",
+                await File.ReadAllTextAsync(
+                    Path.Combine(firstSnapshot, "workflow.yaml")));
+
+            var third = service.Start(package, Inputs(), projectId: "project_test");
+            Assert.Equal(
+                store.GetRun(second)!.PackageSnapshotPath,
+                store.GetRun(third)!.PackageSnapshotPath);
         }
         finally
         {

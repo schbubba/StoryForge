@@ -419,14 +419,21 @@ then, the legacy project is a visible, honest container for pre-project data.
 
 ### 8.3 Artifact storage
 
-Keep the current content-addressed files for the first slice. Add project
-ownership in metadata, not in the file path. Moving files to
-`projects/<projectId>/artifacts/` is a later migration because it changes
-backup, retention and path handling at the same time.
+Phases 1-3 kept the content-addressed files in the global directory and added
+project ownership in metadata only. Phase 4 moves them to
+`projects/<projectId>/artifacts/<hash>.<ext>` and writes a `manifest.json` in
+the same directory. Content is never rewritten: the file name stays the
+SHA-256 of the bytes.
 
-The target architecture's per-project directory is still the long-term shape.
-The first slice should not pretend the current global artifact directory is
-project-isolated.
+The migration runs on host start. It copies one file, then updates its
+`run_artifacts` row. A crash leaves the old file or the new file, so a later
+start resumes without a second copy. Rows from before the move keep their data
+and now point at the project path. Content lookup resolves a relative path
+below the data directory only, so old and new runs both work and no absolute
+path leaves the host.
+
+The project directory is the backup unit. `project backup` writes the rows,
+the artifact files and the package snapshots into one archive.
 
 ### 8.4 Package pinning
 
@@ -435,10 +442,18 @@ record before project-scoped runs depend on package history. A package edit
 must not silently change what an old run used. The target architecture already
 requires a content hash.
 
-Phase 2 implements the hash. It also stores `package_snapshot_path`, but the
-files are not copied yet, so that column holds the live package directory until
-P4.2 copies the snapshot. The hash, not the path, is the identity for
-reproduction.
+Phase 2 implements the hash. Phase 4 copies the package into
+`projects/<projectId>/packages/<packageHash>/` at run start and stores that
+path in `package_snapshot_path`. A second run with the same hash reuses one
+snapshot. A run resolves its package from the snapshot; a run from before the
+copy falls back to its live package path when no snapshot exists. The hash, not
+the path, is the identity for reproduction.
+
+Restore rewrites the snapshot path to the restored project directory when the
+snapshot hash is present. Backup and restore refuse an unknown format version
+and an existing project without an explicit flag. They do not encrypt the
+archive, and they do not cover inference service state, host credentials or
+logs outside the project directory.
 
 ## 9. Alternatives and trade-offs
 
@@ -540,13 +555,17 @@ artifacts; active runs block archive.
 
 ### Phase 4: Storage isolation
 
-- Move project artifacts under `projects/<projectId>/artifacts/`.
-- Add per-project backup and restore.
-- Add package snapshot storage per project.
-- Document the on-disk layout in `dotnet/README.md`.
+- Move project artifacts under `projects/<projectId>/artifacts/` with a
+  manifest; migrate old files and rows in a resumable pass.
+- Add per-project backup and restore (`project backup`, `project restore`).
+- Add package snapshot storage per project under
+  `projects/<projectId>/packages/<packageHash>/`.
+- Document the on-disk layout, backup, restore and limits in `dotnet/README.md`.
 
 Acceptance: a project directory is a complete backup unit; old runs still
-resolve their artifacts after migration.
+resolve their artifacts after migration; a second run with the same package
+hash reuses one snapshot; an unknown format or an existing project is refused
+with a clear message.
 
 ## 12. Evidence index
 
