@@ -316,6 +316,64 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task Pairing_page_shows_scopes_and_refuses_a_mismatched_fingerprint()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/auth/pairing-codes")
+        {
+            Content = JsonContent.Create(
+                new { scopes = new[] { "read", "run" }, deviceName = "tablet" }),
+        };
+        create.Headers.Add("X-CSRF-Token", csrf);
+        var created = await owner.SendAsync(create);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var grant = await created.Content.ReadFromJsonAsync<PairingResponse>();
+        Assert.NotNull(grant);
+        Assert.False(string.IsNullOrWhiteSpace(grant!.Fingerprint));
+
+        using var device = Client(server, allowRedirect: false);
+        var mismatch = await device.GetAsync(
+            $"/pair?code={grant.Code}&fingerprint=not-the-host");
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        var mismatchText = await mismatch.Content.ReadAsStringAsync();
+        Assert.Contains("does not match", mismatchText, StringComparison.Ordinal);
+        Assert.DoesNotContain("<form", mismatchText, StringComparison.Ordinal);
+
+        var page = await device.GetAsync(
+            $"/pair?code={grant.Code}&fingerprint={Uri.EscapeDataString(grant.Fingerprint)}");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var pageText = await page.Content.ReadAsStringAsync();
+        Assert.Contains(grant.Fingerprint, pageText, StringComparison.Ordinal);
+        Assert.Contains("read, run", pageText, StringComparison.Ordinal);
+        Assert.Contains("Start and cancel runs.", pageText, StringComparison.Ordinal);
+
+        var wrongPost = await device.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = grant.Code,
+                ["deviceName"] = "tablet",
+                ["fingerprint"] = "not-the-host",
+            }));
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPost.StatusCode);
+
+        var paired = await device.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = grant.Code,
+                ["deviceName"] = "tablet",
+                ["fingerprint"] = grant.Fingerprint,
+            }));
+        Assert.Equal(HttpStatusCode.Found, paired.StatusCode);
+    }
+
+    [Fact]
     public async Task A_paired_device_with_approve_can_decide_a_run()
     {
         using var data = new TempDirectory();

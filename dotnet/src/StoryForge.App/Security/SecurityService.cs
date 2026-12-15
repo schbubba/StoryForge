@@ -392,11 +392,11 @@ internal sealed class SecurityService
             expires);
     }
 
-    public bool IsPairingCodeValid(string code) =>
+    public PairingCodeRecord? InspectPairingCode(string code) =>
         _store.FindPairingCode(
             PasswordHash.Hash(code.Trim()),
             DateTimeOffset.UtcNow,
-            use: false) is not null;
+            use: false);
 
     public (SessionGrant? Grant, string? Error) ConfirmPairing(
         string code,

@@ -1,4 +1,5 @@
 import type { components } from './generated/schema';
+import { notifySessionExpired, setSessionScopes } from './session';
 
 export type WorkflowSummary = components['schemas']['WorkflowPackageSummary'];
 export type WorkflowDetail = components['schemas']['WorkflowPackageDetail'];
@@ -29,6 +30,21 @@ export type OpenApiDocument = {
     description?: string;
   };
 };
+
+function shouldNotifySessionExpired(path: string, message: string) {
+  const route = path.split('?')[0].toLowerCase();
+  if (
+    route === '/api/auth/me' ||
+    route === '/api/auth/login' ||
+    route === '/api/auth/setup'
+  ) {
+    return false;
+  }
+  if (route === '/api/auth/password' && message === 'The current password is wrong.') {
+    return false;
+  }
+  return true;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -86,8 +102,12 @@ async function requestText(path: string): Promise<string> {
         // Keep the status fallback when the body is not JSON.
       }
     }
+    const message = problem?.error ?? `Request failed with status ${response.status}.`;
+    if (response.status === 401 && shouldNotifySessionExpired(path, message)) {
+      notifySessionExpired();
+    }
     throw new ApiError(
-      problem?.error ?? `Request failed with status ${response.status}.`,
+      message,
       response.status,
       problem?.diagnostics ?? [],
       problem?.blockingRunIds ?? [],
@@ -126,8 +146,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       diagnostics?: Diagnostic[];
       blockingRunIds?: string[];
     } | null;
+    const message = problem?.error ?? `Request failed with status ${response.status}.`;
+    if (response.status === 401 && shouldNotifySessionExpired(path, message)) {
+      notifySessionExpired();
+    }
     throw new ApiError(
-      problem?.error ?? `Request failed with status ${response.status}.`,
+      message,
       response.status,
       problem?.diagnostics ?? [],
       problem?.blockingRunIds ?? [],
@@ -163,7 +187,11 @@ export type PairingGrant = {
 };
 
 export const api = {
-  me: () => request<Me>('/api/auth/me'),
+  me: async () => {
+    const identity = await request<Me>('/api/auth/me');
+    setSessionScopes(identity.scopes);
+    return identity;
+  },
 
   setup: (token: string, name: string, password: string) =>
     request<unknown>('/api/auth/setup', {
@@ -188,7 +216,16 @@ export const api = {
       body: JSON.stringify({ name, password }),
     }),
 
-  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  logout: async () => {
+    await request<void>('/api/auth/logout', { method: 'POST' });
+    setSessionScopes(null);
+  },
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
 
   devices: () => request<Device[]>('/api/auth/devices'),
 

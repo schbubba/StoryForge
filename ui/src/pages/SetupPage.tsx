@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import { BusyButton, ErrorNotice, errorState, type ErrorState } from '../components/Feedback';
+import {
+  BusyButton,
+  ErrorNotice,
+  errorState,
+  messageError,
+  type ErrorState,
+} from '../components/Feedback';
 
 export function SetupPage() {
   const [token, setToken] = useState('');
@@ -12,10 +18,27 @@ export function SetupPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const trimmedToken = token.trim();
+    const trimmedName = name.trim();
+    if (!trimmedToken) {
+      setError(messageError('Enter the setup token from the host output.'));
+      return;
+    }
+    if (trimmedName.length < 2) {
+      setError(messageError('The owner name must be at least two characters.'));
+      return;
+    }
+    if (password.length < 12) {
+      setError(messageError('The password must be at least 12 characters.'));
+      return;
+    }
+
     setError(null);
     setBusy(true);
     try {
-      await api.setup(token, name, password);
+      await api.setup(trimmedToken, trimmedName, password);
+      setToken('');
+      setPassword('');
       setDone(true);
     } catch (cause) {
       setError(errorState(cause));
@@ -29,36 +52,41 @@ export function SetupPage() {
       <h1>First setup</h1>
       <p className="muted">
         Start the host in local mode and read the setup token from its output.
-        This page works over loopback only.
+        This page works over loopback only. The token expires after 15 minutes.
       </p>
       {done ? (
-        <p>
+        <p role="status">
           The owner account exists. Stop the host and start it again with{' '}
-          <code>--mode network</code>.
+          <code>--mode network</code>, then open the host URL and sign in.
         </p>
       ) : (
-        <form aria-busy={busy} onSubmit={(event) => void submit(event)}>
+        <form noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
           <label className="field">
-            <span>Setup token</span>
+            <span className="required-field">Setup token</span>
             <input
               autoComplete="off"
+              required
               value={token}
               onChange={(event) => setToken(event.target.value)}
             />
           </label>
           <label className="field">
-            <span>Owner name</span>
+            <span className="required-field">Owner name</span>
             <input
               autoComplete="username"
+              required
+              minLength={2}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           </label>
           <label className="field">
-            <span>Password (12 or more characters)</span>
+            <span className="required-field">Password (12 or more characters)</span>
             <input
               type="password"
               autoComplete="new-password"
+              required
+              minLength={12}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />

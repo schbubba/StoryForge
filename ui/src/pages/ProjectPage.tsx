@@ -79,7 +79,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ProjectApproval[]>([]);
-  const [canAdmin, setCanAdmin] = useState(false);
+  const [scopes, setScopes] = useState<string[] | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
   const [artifactOffset, setArtifactOffset] = useState(0);
   const [artifactTotal, setArtifactTotal] = useState(0);
@@ -135,7 +135,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       .me()
       .then((identity) => {
         if (active) {
-          setCanAdmin(identity.scopes.includes('admin'));
+          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
         }
       })
       .catch(() => {
@@ -199,7 +199,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
         <ProjectActions
           projectId={projectId}
           project={project}
-          canAdmin={canAdmin}
+          scopes={scopes}
           onProjectChange={setProject}
         />
       )}

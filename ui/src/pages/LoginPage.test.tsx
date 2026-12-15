@@ -45,4 +45,105 @@ describe('LoginPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the host.');
   });
+
+  it('shows host information and readiness on the sign-in screen', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/info') {
+          return Promise.resolve(
+            reply({
+              product: 'StoryForge',
+              version: '1.0.0',
+              securityMode: 'network',
+              capabilities: ['runs'],
+            }),
+          );
+        }
+        if (url === '/api/health/ready') {
+          return Promise.resolve(
+            reply({ status: 'ready', checks: [{ name: 'host', status: 'ok', detail: null }] }),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }),
+    );
+
+    render(<LoginPage />);
+
+    expect(await screen.findByText('StoryForge 1.0.0 · network access')).toBeInTheDocument();
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+  });
+
+  it('explains that readiness needs sign-in when the host refuses it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/info') {
+          return Promise.resolve(
+            reply({
+              product: 'StoryForge',
+              version: '1.0.0',
+              securityMode: 'network',
+              capabilities: ['runs'],
+            }),
+          );
+        }
+        if (url === '/api/health/ready') {
+          return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }),
+    );
+
+    render(<LoginPage />);
+
+    expect(await screen.findByText('Sign in to check readiness.')).toBeInTheDocument();
+  });
+
+  it('requires the owner name and password before signing in', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<LoginPage />);
+    await userEvent.clear(screen.getByLabelText('Owner name'));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter the owner name and password.',
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/login', expect.anything());
+  });
+
+  it('shows the expired-session notice above the form', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/info') {
+          return Promise.resolve(
+            reply({
+              product: 'StoryForge',
+              version: '1.0.0',
+              securityMode: 'network',
+              capabilities: ['runs'],
+            }),
+          );
+        }
+        if (url === '/api/health/ready') {
+          return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }),
+    );
+
+    render(<LoginPage notice="Your session expired. Sign in again to continue." />);
+
+    expect(
+      screen.getByText('Your session expired. Sign in again to continue.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Sign in to check readiness.')).toBeInTheDocument();
+  });
 });

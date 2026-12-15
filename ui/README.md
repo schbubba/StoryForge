@@ -55,11 +55,15 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   text preview, diff, export, archive and restore.
 - `/runs`: recent runs.
 - `/runs/{runId}`: steps, approvals, decisions, cancel and the event stream.
-- `/settings`: host mode, readiness, devices and pairing, application API
-  details and sign out.
+- `/settings`: host mode, readiness, password change, devices and pairing,
+  application API details and sign out.
 - `/setup` and the login page: first-run owner setup and the Network mode
   sign-in. The mobile shell shows the connect screen before it navigates to a
-  host.
+  host. The connect screen accepts a host URL, a pasted QR pairing link, or a
+  host URL plus a one-time code, then shows host identity and readiness before
+  it continues. Readiness needs a session in Network mode, so the connect and
+  login screens show a sign-in prompt instead (#659). Native camera scanning is
+  not implemented yet (#660).
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
 {version}/content`), and the project page previews text artifacts and diffs.
@@ -69,9 +73,14 @@ Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions
 `capacitor.config.ts` defines the shell. `npm run build:shell` builds only the
 connect screen into `dist-connect`, and the shell uses that as its `webDir`.
 After the user enters a reachable host URL, the WebView navigates to the host
-origin, so the browser and the mobile app use one origin and no CORS. On
-launch the shell probes the last saved host; if it does not answer, the shell
-clears it and shows the connect screen again.
+origin, so the browser and the mobile app use one origin and no CORS. A QR
+pairing link or a one-time code opens the host pairing page, which shows the
+certificate fingerprint and the scopes before the device is confirmed. The
+native shell does not pin the certificate yet (#660); compare the fingerprint
+with the host's Settings page. On launch the shell probes the last saved host through the
+public `/api/info` route and checks that the answer is a StoryForge host; if it
+does not answer, the shell clears it and shows the connect screen with a
+recovery message.
 
 The native Android and iOS projects are not checked in. Generate them with:
 

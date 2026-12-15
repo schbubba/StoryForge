@@ -11,12 +11,14 @@ import {
   BusyButton,
   ErrorNotice,
   LoadingState,
+  PermissionDenied,
   errorState,
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { oneLine, when } from '../lib/format';
+import { hasScope } from '../api/session';
 
 export function RunPage() {
   const { runId = '' } = useParams();
@@ -32,12 +34,23 @@ function RunPageContent({ runId }: { runId: string }) {
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [scopes, setScopes] = useState<string[] | null>(null);
   const refreshRequest = useRef(0);
   const actionRequest = useRef(0);
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
+    api
+      .me()
+      .then((identity) => {
+        if (alive.current) {
+          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+        }
+      })
+      .catch(() => {
+        // Keep the approval controls when the session cannot be read.
+      });
     return () => {
       alive.current = false;
       refreshRequest.current += 1;
@@ -131,6 +144,8 @@ function RunPageContent({ runId }: { runId: string }) {
     // Last-Event-ID with the last sequence it saw so the host can resume.
     return () => source.close();
   }, [runId]);
+
+  const canApprove = scopes === null || hasScope(scopes, 'approve');
 
   const decide = async (decision: 'approved' | 'rejected') => {
     if (!runId || !run?.pendingStepId || !alive.current) {
@@ -260,42 +275,48 @@ function RunPageContent({ runId }: { runId: string }) {
         The run will stop. Its current step may not finish.
       </ConfirmDialog>
 
-      {run.pendingStepId && (
-        <section className="card approval" aria-label="Approval" aria-busy={busy}>
-          <h2>Approval needed</h2>
-          <p>
-            Step <strong>{run.pendingStepId}</strong> is waiting for a decision.
-          </p>
-          {run.pendingPrompt && <p>{run.pendingPrompt}</p>}
-          {run.pendingInputs && run.pendingInputs.length > 0 && (
-            <p className="muted">Covers: {run.pendingInputs.join(', ')}.</p>
-          )}
-          <label className="field">
-            <span>Note (optional)</span>
-            <textarea
-              rows={2}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </label>
-          <div className="actions">
-            <BusyButton
-              className="primary"
-              busy={busy}
-              onClick={() => void decide('approved')}
-            >
-              Approve
-            </BusyButton>
-            <BusyButton
-              className="danger"
-              busy={busy}
-              onClick={() => void decide('rejected')}
-            >
-              Reject
-            </BusyButton>
-          </div>
-        </section>
-      )}
+      {run.pendingStepId &&
+        (canApprove ? (
+          <section className="card approval" aria-label="Approval" aria-busy={busy}>
+            <h2>Approval needed</h2>
+            <p>
+              Step <strong>{run.pendingStepId}</strong> is waiting for a decision.
+            </p>
+            {run.pendingPrompt && <p>{run.pendingPrompt}</p>}
+            {run.pendingInputs && run.pendingInputs.length > 0 && (
+              <p className="muted">Covers: {run.pendingInputs.join(', ')}.</p>
+            )}
+            <label className="field">
+              <span>Note (optional)</span>
+              <textarea
+                rows={2}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </label>
+            <div className="actions">
+              <BusyButton
+                className="primary"
+                busy={busy}
+                onClick={() => void decide('approved')}
+              >
+                Approve
+              </BusyButton>
+              <BusyButton
+                className="danger"
+                busy={busy}
+                onClick={() => void decide('rejected')}
+              >
+                Reject
+              </BusyButton>
+            </div>
+          </section>
+        ) : (
+          <PermissionDenied>
+            Approving or rejecting needs the approve scope. This session has:{' '}
+            {scopes?.join(', ') ?? 'unknown scopes'}.
+          </PermissionDenied>
+        ))}
 
       <section className="card">
         <h2>Steps</h2>

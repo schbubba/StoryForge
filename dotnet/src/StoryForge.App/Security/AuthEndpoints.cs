@@ -366,7 +366,7 @@ internal static class AuthEndpoints
 
         app.MapGet(
             "/pair",
-            (string? code, HttpContext context) =>
+            (string? code, string? fingerprint, HttpContext context) =>
             {
                 var remote = Remote(context) ?? "unknown";
                 if (pairingLimiter.IsLocked(remote))
@@ -374,7 +374,10 @@ internal static class AuthEndpoints
                     return LockedPairing(context, security);
                 }
 
-                if (string.IsNullOrWhiteSpace(code) || !security.IsPairingCodeValid(code))
+                var record = string.IsNullOrWhiteSpace(code)
+                    ? null
+                    : security.InspectPairingCode(code);
+                if (record is null)
                 {
                     pairingLimiter.Fail(remote);
                     security.Events.Write(
@@ -387,7 +390,31 @@ internal static class AuthEndpoints
                     return Results.Content(PairPage("The pairing code is invalid or expired."), "text/html");
                 }
 
-                return Results.Content(PairPage(null, code), "text/html");
+                if (!FingerprintMatches(security, fingerprint))
+                {
+                    pairingLimiter.Fail(remote);
+                    security.Events.Write(
+                        "pairing",
+                        "failure",
+                        "device",
+                        "device",
+                        remote,
+                        "The host certificate does not match the pairing link.");
+                    return Results.Content(
+                        PairPage("The host certificate does not match the pairing link. Ask the owner for a new code."),
+                        "text/html",
+                        statusCode: StatusCodes.Status400BadRequest);
+                }
+
+                return Results.Content(
+                    PairPage(
+                        null,
+                        code,
+                        record.Scopes,
+                        record.DeviceName,
+                        security.Fingerprint,
+                        security.Mode),
+                    "text/html");
             });
 
         app.MapPost(
@@ -403,6 +430,22 @@ internal static class AuthEndpoints
                 var form = await context.Request.ReadFormAsync().ConfigureAwait(false);
                 var code = form["code"].ToString();
                 var device = form["deviceName"].ToString();
+                if (!FingerprintMatches(security, form["fingerprint"].ToString()))
+                {
+                    pairingLimiter.Fail(remote);
+                    security.Events.Write(
+                        "pairing",
+                        "failure",
+                        device,
+                        device,
+                        context.Connection.RemoteIpAddress?.ToString(),
+                        "The host certificate does not match the pairing link.");
+                    return Results.Content(
+                        PairPage("The host certificate does not match the pairing link. Ask the owner for a new code."),
+                        "text/html",
+                        statusCode: StatusCodes.Status400BadRequest);
+                }
+
                 var (grant, error) = security.ConfirmPairing(code, device);
                 if (grant is null)
                 {
@@ -495,30 +538,84 @@ internal static class AuthEndpoints
         }
     }
 
-    private static string PairPage(string? error, string? code = null)
+    private static bool FingerprintMatches(SecurityService security, string? fingerprint) =>
+        string.IsNullOrWhiteSpace(fingerprint)
+        || security.Fingerprint is null
+        || string.Equals(
+            fingerprint.Trim(),
+            security.Fingerprint,
+            StringComparison.OrdinalIgnoreCase);
+
+    private static string ScopeAccess(IReadOnlyList<string> scopes) =>
+        string.Join(
+            " ",
+            scopes.Select(scope => scope switch
+            {
+                "read" => "Read projects, runs and artifacts.",
+                "run" => "Start and cancel runs.",
+                "approve" => "Approve, reject or request changes at a review gate.",
+                "admin" => "Manage this host, its devices and its settings.",
+                _ => string.Empty,
+            }).Where(text => text.Length > 0));
+
+    private static string PairPage(
+        string? error,
+        string? code = null,
+        IReadOnlyList<string>? scopes = null,
+        string? deviceName = null,
+        string? fingerprint = null,
+        SecurityMode? mode = null)
     {
         var message = error is null
             ? "<p>Confirm this device to finish pairing. The one-time code was created on the host.</p>"
             : $"<p class=\"error\">{WebUtility.HtmlEncode(error)}</p>";
+        var details = new StringBuilder();
+        if (scopes is { Count: > 0 })
+        {
+            details.Append("<h2>Access for this device</h2><dl class=\"facts\">");
+            details.Append("<dt>Scopes</dt><dd>")
+                .Append(WebUtility.HtmlEncode(string.Join(", ", scopes)))
+                .Append("</dd>");
+            details.Append("<dt>What they allow</dt><dd>")
+                .Append(WebUtility.HtmlEncode(ScopeAccess(scopes)))
+                .Append("</dd></dl>");
+        }
+        if (mode == SecurityMode.Network && !string.IsNullOrWhiteSpace(fingerprint))
+        {
+            details.Append("<h2>Host identity</h2><dl class=\"facts\">");
+            details.Append("<dt>Certificate fingerprint</dt><dd class=\"mono\">")
+                .Append(WebUtility.HtmlEncode(fingerprint))
+                .Append("</dd></dl>");
+            details.Append(
+                "<p class=\"muted\">Compare this fingerprint with the value shown in Settings on the host.</p>");
+        }
         var form = code is null
             ? string.Empty
             : $"""
                 <form method="post" action="/pair">
                   <input type="hidden" name="code" value="{WebUtility.HtmlEncode(code)}" />
-                  <label>Device name <input name="deviceName" value="tablet" /></label>
+                  <input type="hidden" name="fingerprint" value="{WebUtility.HtmlEncode(fingerprint ?? string.Empty)}" />
+                  <label>Device name <input name="deviceName" required maxlength="80" value="{WebUtility.HtmlEncode(deviceName ?? "tablet")}" /></label>
                   <button type="submit">Pair this device</button>
                 </form>
                 """;
+        var recovery = error is null
+            ? string.Empty
+            : "<p>Ask the host owner to open Settings and create a new pairing code, then open the new link. <a href=\"/\">Return to the host sign-in page</a>.</p>";
         return new StringBuilder()
             .Append("<!doctype html><html><head><meta charset=\"utf-8\">")
             .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
             .Append("<title>StoryForge pairing</title>")
             .Append("<style>body{font-family:system-ui;margin:2rem auto;max-width:32rem;padding:0 1rem}")
             .Append("input{display:block;width:100%;padding:.5rem;margin:.4rem 0 1rem}")
-            .Append("button{padding:.6rem 1rem}.error{color:#a33a32}</style></head><body>")
+            .Append("button{padding:.6rem 1rem}.error{color:#a33a32}")
+            .Append(".muted{color:#666}.facts{display:grid;grid-template-columns:max-content 1fr;gap:.3rem .8rem}")
+            .Append(".facts dt{font-weight:600}.facts dd{margin:0;overflow-wrap:anywhere}.mono{font-family:ui-monospace,monospace;font-size:.85rem}</style></head><body>")
             .Append("<h1>Pair a device</h1>")
             .Append(message)
+            .Append(details)
             .Append(form)
+            .Append(recovery)
             .Append("</body></html>")
             .ToString();
     }

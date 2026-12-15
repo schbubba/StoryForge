@@ -377,24 +377,29 @@ one-time token.
    `{ "scopes": ["read", "run"] }`. The host returns the HTTPS URL, the leaf
    SHA-256 fingerprint, a one-time code and its expiry, and shows it as a QR
    code. `admin` is allowed only when the owner selects it.
-3. The device scans the code. The connect screen stores the host URL and leaf
-   fingerprint. It opens `GET https://<host>/pair?code=<code>` through its
-   pinned TLS delegate. No CA install is needed. The code row records the
+3. The device scans the code. The connect screen stores the host URL, shows the
+   leaf fingerprint from the link for confirmation, and opens
+   `GET https://<host>/pair?code=<code>`. Native certificate pinning is not
+   enforced yet; see `docs/security-network-mode.md`. The code row records the
    scopes; `POST /pair` uses them.
-4. The host shows a confirm page and does not set a session yet. This is a
+4. The host shows a confirm page and does not set a session yet. The page shows
+   the scopes from the code and the host certificate fingerprint. A supplied
+   fingerprint that does not match the host certificate is refused. This is a
    top-level navigation, not a cross-origin API call.
-5. The holder of the code confirms the device. The form posts `code` and
-   `deviceName` to `POST /pair`. The host checks the code, creates a 30-day device
-   session, sets the session cookie and redirects to `/`. There is no separate
-   host-side confirmation step: the admin-authenticated owner authorized the
-   scopes when creating the code, and the code is shown only on the host. Both
-   `/pair` routes are rate-limited per address. The host serves the UI and the
-   API on one origin.
+5. The holder of the code confirms the device. The form posts `code`,
+   `deviceName` and the fingerprint to `POST /pair`. The host checks the code and
+   fingerprint, creates a 30-day device session, sets the session cookie and
+   redirects to `/`. There is no separate host-side confirmation step: the
+   admin-authenticated owner authorized the scopes when creating the code, and
+   the code is shown only on the host. Both `/pair` routes are rate-limited per
+   address. The host serves the UI and the API on one origin.
 6. The code expires after two minutes and works once.
 
-A leaf certificate that does not match the QR fingerprint stops the connection.
-A certificate rotation needs a new pairing. The QR code never contains a
-provider key.
+Target: a leaf certificate that does not match the QR fingerprint stops the
+connection. Current: the pairing page refuses a mismatched fingerprint, and the
+native shell shows the fingerprint for user confirmation but does not pin the
+certificate yet (#660). A certificate rotation needs a new pairing. The QR code
+never contains a provider key.
 
 ### 5.6 TLS
 
@@ -409,9 +414,11 @@ import one; in Network mode a change needs a host restart.
 - A desktop browser trusts the local CA from `GET /api/settings/tls/ca` while
   in `LocalOwner`, by copying `data/certs/ca.crt`, or from the
   `storyforge host tls create` (target) instructions.
-- The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
-  native TLS delegate. No user CA install is needed. A different leaf refuses
-  the connection, and certificate rotation needs a new pairing.
+- Target: the Capacitor app pins the leaf SHA-256 fingerprint from the QR with
+  a small native TLS delegate, so no user CA install is needed. Current: the
+  shell shows the fingerprint for user confirmation and does not pin the
+  certificate yet (#660). The device must trust the host certificate through the
+  OS or a browser, and certificate rotation needs a new pairing.
 - The host API imports a certificate and key through
   `POST /api/settings/tls/import`; the Settings page has no certificate controls
   yet.
@@ -1338,9 +1345,10 @@ committed version.
   yet; the `UI` job runs the generated-type drift check, Vitest and the build).
 
 The UI is a static build. The host serves `ui/dist`. The Capacitor shell bundles
-only a connect screen that stores the host URL and leaf fingerprint. After pairing, the WebView
-navigates to the host URL. The host then serves the UI and the API on one origin,
-so the browser and the mobile app follow the same rule (decision D13).
+only a connect screen that stores the host URL and shows the leaf fingerprint
+from a pairing link. After pairing, the WebView navigates to the host URL. The
+host then serves the UI and the API on one origin, so the browser and the mobile
+app follow the same rule (decision D13).
 
 ### 10.2 Screens
 

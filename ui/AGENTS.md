@@ -28,17 +28,19 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     delegates actions and artifact detail/preview/diff.
   - `RunsPage` (`/runs`): recent runs. `RunPage` (`/runs/:runId`): polling,
     SSE events, steps, approvals/decisions, and cancel.
-  - `SettingsPage` (`/settings`): host info/readiness, document, session,
-    devices/pairing, API details, sign-out. `NotFoundPage`: `*` route in shell.
+  - `SettingsPage` (`/settings`): host info/readiness, password change,
+    document, session, devices/pairing, API details, sign-out. `NotFoundPage`:
+    `*` route in shell.
 - Auth/connect shells also live in `src/pages/`: `LoginPage`, `SetupPage`, and
   `ConnectPage` render `<main className="connect auth-shell">` with their own
   heading, not `Layout` or `PageHeader`. `ErrorBoundary` and session loading
   use `connect error-shell`.
 - `src/components/` holds shared primitives (`Layout`, `PageHeader`,
-  `Feedback`, `ConfirmDialog`, `ErrorBoundary`, `StatusBadge`) and focused
-  project children (`ProjectActions`, `ArtifactDetail`, `ArtifactPreview`,
-  `ArtifactDiff`). The focused children own their fetch, error, retry, and busy
-  state; do not move that state back into `ProjectPage`.
+  `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
+  `ErrorBoundary`, `StatusBadge`) and focused project children
+  (`ProjectActions`, `ArtifactDetail`, `ArtifactPreview`, `ArtifactDiff`). The
+  focused children own their fetch, error, retry, and busy state; do not move
+  that state back into `ProjectPage`.
 - `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting
   and the saved-host key. `src/connect.tsx` is the separate Capacitor shell
   entry; it imports only the connect screen.
@@ -79,12 +81,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   reconnect/Last-Event-ID). It separates `loadError` from `actionError`;
   decision and cancel share the action counter so only the latest action
   updates state.
-- `SettingsPage` owns independent state for document, host info, readiness,
-  devices/access, and pairing. Host info and readiness load sequentially with
-  separate errors; non-admin network users see `PermissionDenied` and do not
-  load devices.
+- `SettingsPage` owns independent state for document, devices/access, pairing,
+  and password change. `useHostStatus` owns host info/readiness for both
+  `SettingsPage` and `HostSummary`; it loads sequentially with separate errors.
+  Non-admin network users see `PermissionDenied` and do not load devices.
+  `PasswordChange` refreshes the device list after a successful change.
 - No global state library/context. Session state is server cookies; the only
   persistent UI value is `storivara.host` in `localStorage` (`src/lib/host.ts`).
+  `api.me()` records the current scopes in `src/api/session.ts` for scope-error
+  text; `src/api/session.ts` also owns the session-expiry listener set.
 
 ## API client and generated types
 
@@ -103,8 +108,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `errorState(cause, retry?)` to preserve it.
 - `/openapi.app.json` is fetched and proxied by Vite. `api.info()` reads
   `/api/info`, `api.readiness()` reads `/api/health/ready`; setup, login,
-  devices, pairing, projects, runs, approvals, artifacts, content, diff, and
-  export use `api`.
+  password change, devices, pairing, projects, runs, approvals, artifacts,
+  content, diff, and export use `api`.
+- `request()`/`requestText()` notify `onSessionExpired` on a protected 401.
+  `App.tsx` subscribes and switches to `LoginPage` with an expiry notice. A
+  login, setup, `/api/auth/me`, or the exact wrong-current-password 401 does not
+  notify. `api.me()` stores the current scopes for `errorMessage()`; a 403
+  scope error names those scopes and suggests the owner or a new pairing.
 - `api.artifactContent(detail.contentLink)` uses the detail's `contentLink`.
   Preview renders only for `text/*` or `application/json`; other media types
   render nothing. Diff is requested only when the version reports parents.
@@ -116,21 +126,32 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 - `App.tsx` calls `api.me()` once on mount: loading shows
   `Checking the host session…`; a 401 shows `LoginPage`; any other error is
-  treated as ready so page-level errors can render.
-- There is no global mid-session 401 redirect. Page requests handle their own
-  errors; changing this is a cross-page behavior change.
+  treated as ready so page-level errors can render. It also subscribes to
+  `onSessionExpired`; a protected 401 after the app is ready shows `LoginPage`
+  with "Your session expired. Sign in again to continue." The current URL is
+  kept, so a successful sign-in reloads the same page.
 - Login success and Settings sign-out call `window.location.reload()`. Do not
   write SPA-only tests that expect these flows to stay mounted.
 - Login maps status 401 with an empty/generic fallback message to "The name or
   password is wrong.", preserves host lockout messages, and maps non-`ApiError`
-  failures to "Cannot reach the host."
-- Setup is loopback-only on `/setup`; success shows an instruction and does not
-  navigate automatically.
+  failures to "Cannot reach the host." It validates a non-empty owner name and
+  password before sending. `HostSummary` shows product, version, security mode,
+  and readiness; a readiness 401/403 in Network mode reads "Sign in to check
+  readiness."
+- Setup is loopback-only on `/setup`; it validates the token, a two-character
+  owner name, and a 12-character password before sending. Success shows the
+  restart instruction and does not navigate automatically.
+- Password change is available in Settings for a Network admin session. It
+  requires the current password, a 12-character new password, and a matching
+  confirmation. A wrong current password is a 401 but is not treated as session
+  expiry. Success keeps the current session, clears the fields, and refreshes
+  the device list.
 - Admin capabilities are hidden without an `admin` scope: `ProjectPage`
   silently hides archive/restore if `api.me()` fails or lacks `admin`;
-  `SettingsPage` hides device management and shows `PermissionDenied` for
-  network non-admins. `ProjectActions` renders archive/restore only for admins
-  and disables export on archived projects.
+  `SettingsPage` hides device management and password change and shows
+  `PermissionDenied` with the current scopes for network non-admins.
+  `ProjectActions` renders archive/restore only for admins and disables export
+  on archived projects.
 
 ## Errors, loading, busy, and confirmation
 
@@ -153,8 +174,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   run start/create/open, export, device revoke, pairing, artifact
   detail/diff/preview, and project archive/restore only when no
   `blockingRunIds` are present (blocking run links are shown instead). Retry
-  is omitted for validation errors, setup/login/connect form failures, run
-  decisions/cancel, and blocked project status changes.
+  is omitted for validation errors, setup/login/connect/password form failures,
+  run decisions/cancel, and blocked project status changes. `HostSummary`
+  offers a compact retry for a failed host-info load; its failure text is a
+  status, not an alert, so the sign-in form error remains the only alert.
+- `errorMessage()` maps a 403 scope refusal to the current session scopes, a
+  missing/expired CSRF token to a reload-and-sign-in instruction, and a
+  `TypeError` network failure to "Cannot reach the host. Check that it is
+  running and try again."
 - Keep action errors separate from load errors and existing content. In
   `RunPage`, failed decision/cancel does not clear the run; in `SettingsPage`,
   host/document/access errors are independent. After a successful project
@@ -182,7 +209,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   content's non-visible focus outline is intentional for skip-link focus.
 - Pair labels with controls using `<label className="field"><span>…`; tests
   find inputs by label (`Password`, `Project`) and controls by role/name.
-  Required inputs show the `.required` marker.
+  Required auth inputs use a `.required-field` span whose CSS `::after` shows
+  the marker; the DOM label text stays stable for tests, while Chromium may
+  include the generated star in the accessible name. Other forms use the
+  `.required` marker.
 - Responsive rules: `.content` is fluid with `max-width: 1100px`,
   `min-width: 0`, and padding that drops at 600 px; `.page` is a column with
   `min-width: 0`; `.catalog` is two columns until 800 px; `.facts` collapses
@@ -208,13 +238,26 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   not bundled into the native shell.
 - `src/connect.tsx`: a saved non-native host loads directly via
   `window.location.replace`; a saved native host is probed with `CapacitorHttp`
-  (`GET {host}/api/workflows`). Non-2xx or network failure clears
-  `storivara.host` and shows the connect screen.
-- `ConnectPage` validates a full `http://` or `https://` URL, probes
-  `/api/workflows` before saving (native: `CapacitorHttp`; web: `fetch` with a
-  5 s abort timer), saves `url.origin` only after 2xx, then navigates to that
-  host. The WebView then runs on the host origin, so the main app can use
-  same-origin relative `/api` calls.
+  (`GET {host}/api/info`, a public route). The probe checks the body is a
+  StoryForge host, not only the status. Non-2xx, an invalid body or a network
+  failure clears `storivara.host` and shows the connect screen with the saved
+  host and a recovery message.
+- `ConnectPage` accepts a full `http://` or `https://` host URL, a pasted QR
+  pairing link, or a host URL plus a one-time code. `src/lib/connect.ts` owns
+  URL parsing, host probing and failure text; `ConnectHost` renders the found
+  host and confirmation step. It probes public `/api/info` and
+  `/api/health/ready` (native: `CapacitorHttp` with 5 s connect/read timeouts;
+  web: `fetch` with a 5 s abort timer), then shows host product/version/security
+  mode and readiness before saving. A readiness 401/403 reads "Sign in to check
+  readiness." A `/pair` link without a code is rejected. A QR link's fingerprint
+  is shown and must be confirmed before continuing. It saves `url.origin` only
+  after the host check and navigates to the host or the
+  `/pair?code=...&fingerprint=...` link. The WebView then runs on the host
+  origin, so the main app can use same-origin relative `/api` calls.
+- The host `/pair` page shows the scopes from the one-time code and the host
+  certificate fingerprint. A supplied fingerprint that does not match the
+  current host certificate is refused before the code is consumed. The form
+  posts the fingerprint again so a certificate rotation mid-flow is refused.
 - Do not add CORS headers or use a plain cross-origin fetch for the native
   probe: the host intentionally has no CORS headers. Do not import the full
   router/app into the connect-only shell.
@@ -279,7 +322,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   order or layout overflow.
 - **Unverified:** native Android/iOS Capacitor builds and the native
   `CapacitorHttp` probe path; native projects are not checked in or built in
-  CI, and jsdom covers only the non-native connect path.
+  CI, and jsdom covers only the non-native connect path. The native shell still
+  has no TLS certificate pinning or camera QR scanner (#660); the connect screen
+  accepts a pasted QR link or a one-time code. `docs/security-network-mode.md`
+  records the pinning gap. The fingerprint checkbox is user confirmation, not
+  cryptographic pinning.
+- **Platform gap (#659):** `/api/health/ready` needs `read`, so the connect and
+  login screens cannot show readiness before sign-in. They show "Sign in to
+  check readiness" and Settings shows the full result. A public readiness
+  summary needs a separate host security decision.
 - **Open question:** StrictMode double-invokes effects in `main.tsx`, while
   tests render without StrictMode. Keep effects cleanup-safe and verify in a
   dev build when adding effect-heavy behavior.
@@ -289,4 +340,4 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   detail); `ProjectPageContent` still holds artifact-list helpers/markup;
   duplicated problem-body parsing in `request`/`requestText`; confirmation
   coverage (see Errors, loading, busy, and confirmation); `PermissionDenied`
-  is used only in `SettingsPage`.
+  is used in `SettingsPage`, `RunPage` and `ProjectActions`.

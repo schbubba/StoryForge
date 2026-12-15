@@ -1422,9 +1422,31 @@
         ],
         "operationId": "pairingPage",
         "summary": "Show the pairing form",
+        "description": "Shows the host certificate fingerprint and the scopes granted by the one-time code. A supplied fingerprint must match the host certificate.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fingerprint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "A small HTML page for the device."
+          },
+          "400": {
+            "description": "The certificate fingerprint does not match the host."
           }
         }
       },
@@ -1434,13 +1456,16 @@
         ],
         "operationId": "confirmPairing",
         "summary": "Confirm a paired device",
-        "description": "Sets the session and CSRF cookies, then redirects to the UI.",
+        "description": "Sets the session and CSRF cookies, then redirects to the UI. A supplied fingerprint must match the host certificate.",
         "responses": {
           "302": {
             "description": "The device session is ready."
           },
           "200": {
             "description": "The code is invalid or expired."
+          },
+          "400": {
+            "description": "The certificate fingerprint does not match the host."
           }
         }
       }
