@@ -293,7 +293,9 @@ internal sealed class SecurityService
 
     public bool ValidateCsrf(AuthIdentity identity, HttpContext context)
     {
-        if (identity.Kind != "session" && identity.Kind != "owner")
+        // Every cookie session needs CSRF, including paired device sessions.
+        // Only credentials without a session (bearer tokens) skip the check.
+        if (identity.SessionId is null)
         {
             return true;
         }
