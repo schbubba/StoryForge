@@ -1,8 +1,9 @@
 # StoryForge .NET application
 
 `StoryForge.App` is the console host for declarative workflow packages. It
-discovers, validates and runs packages, and it serves a loopback workflow API.
-The Python inference service does the model calls.
+discovers, validates and runs packages, and it serves the application API. The
+`web` host is loopback-only in local mode; Network mode adds TLS, owner login
+and paired devices. The Python inference service does the model calls.
 
 ## Layout
 
@@ -46,7 +47,7 @@ StoryForge.App workflow run --id <id> --version <v> --inputs <json>
     --project <projectId> [--workflows <dir>] [--provider <id>] [--model <id>]
     [--out <dir>] [--data <dir>]
 StoryForge.App workflow runs [--data <dir>] [--limit <n>]
-StoryForge.App workflow approve <runId> <stepId> --decision <approved|rejected>
+StoryForge.App workflow approve <runId> <stepId> --decision <approved|rejected|changes_requested>
     [--note <text>] [--actor <name>] [--data <dir>]
 StoryForge.App workflow cancel <runId> [--data <dir>]
 StoryForge.App workflow artifacts <runId> [--data <dir>]
@@ -138,7 +139,7 @@ dotnet run --project dotnet/src/StoryForge.App -- project restore \
   backups/project_abc.zip --data restored
 ```
 
-`project backup` writes one zip: the project rows in `project.db`, the project
+`project backup` writes one zip: the project rows in `runs.db`, the project
 directory with artifact files and package snapshots, and `format.json` (format
 `storyforge-project`, version 1). `project restore` creates the current schema
 on a clean data directory, then writes the rows and files. It refuses an
@@ -183,8 +184,8 @@ the host starts. For a packaged install, see
 address: the workflow API has no authentication, so it refuses a non-loopback
 bind.
 `--mode network` allows a LAN address and adds a TLS certificate, an owner
-login, sessions, CSRF checks, rate limits and device pairing. It refuses to
-start until an owner account exists and a certificate is available; see
+login, sessions, CSRF checks, a login rate limit and device pairing. It refuses
+to start until an owner account exists and a certificate is available; see
 [Network security mode](../docs/security-network-mode.md).
 
 With `--ui <dir>`, the host also serves a built UI at the root on the same
@@ -235,9 +236,11 @@ the certificate fingerprint. The trust boundary and the setup steps are in
 
 ## Workflow API
 
-`StoryForge.App web --workflows <dir> [--ui <dir>]` serves these routes. In
-Network mode every route needs a session or token, and the host adds the
-`/api/auth/*` and `/pair` routes; see
+`StoryForge.App web --workflows <dir> [--ui <dir>]` serves the core routes
+below. The full route list is in [`openapi.app.json`](../openapi.app.json). In
+Network mode every route needs a session or token except the public routes
+(`/api/health`, `/api/info`, `/openapi.app.json`, `/api/auth/setup`,
+`/api/auth/login` and `/pair`); see
 [Network security mode](../docs/security-network-mode.md).
 
 | Method | Path | Purpose |

@@ -243,6 +243,7 @@ Infrastructure values stay in the environment and are never stored:
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging. `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG` and `NOTSET` are accepted; `NOTSET` logs everything in Python and starts uvicorn at `debug` |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
+| `INFERENCE_ARTIFACT_ROOT` | `data/artifacts` | Directory for workflow step artifacts written by the step runtime; a non-empty path is required |
 | `INFERENCE_INTEGRATIONS_PATH` | `%APPDATA%\StoryForge\integrations` on Windows, `~/.config/storyforge/integrations` elsewhere | Directory read after the shipped catalog, holding definitions an operator added or replaced; empty reads no overrides |
 
 The settings below live in SQLite. Read and write them through
@@ -782,6 +783,7 @@ off.
 | POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
 | POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
 | POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
+| POST | `/v1/workflow/steps/execute` | Run one resolved workflow step and return its outputs or a typed failure; requires the `inference` scope |
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route and verification |
@@ -1041,8 +1043,9 @@ request:
 2. Open a pull request. Three required checks must pass: `Python tests`,
    `OpenAPI drift` and `C# client` (the last also builds the solution and runs the
    stub-server and contract tests). The same run also executes `Ruff`,
-   `Python tests (Windows)` and `Package build`; they are not required checks, but a
-   red one is a regression to fix before merging.
+   `Dependency audit`, `Python tests (Windows)`, `UI`, `Package build` and the
+   `Package smoke` jobs; they are not required checks, but a red one is a
+   regression to fix before merging.
 3. Keep the branch current with `main`; the ruleset requires a pull request to be
    tested against the latest `main` before it can merge.
 4. Merge once the run is green. No approving review is required (solo repository), and

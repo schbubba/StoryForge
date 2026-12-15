@@ -2,7 +2,7 @@
 
 Status: schema version 2 is implemented. The catalog has three network adapters
 (`openai-compatible`, `anthropic`, `rest`) plus `built-in-media` for in-process
-engines, with five inference definitions and nine media definitions.
+engines, with 12 inference definitions and 10 media definitions.
 `openai-images` is the first `rest` definition. Startup loading and
 definition-driven provider registration are unchanged. §12 records two cases
 from shipped code and three decisions; §14 records the version 2 change.

@@ -109,7 +109,9 @@ rollback again.
 
 ## Data and ports
 
-- `--data <root>/data` holds `runs.db`, `app.db` and `certs/`.
+- `--data <root>/data` holds `runs.db`, `app.db`, `host-settings.json`,
+  `projects/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, and, when present,
+  `auth.log` and `setup-token`.
 - The host listens on `127.0.0.1:5180` by default.
 - The inference service is a separate process. Point the host at it with
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address
@@ -117,16 +119,31 @@ rollback again.
 
 ## Python runtime
 
-The package contains the Python runtime the operator supplied. The inference
-service also needs its dependencies. Install the pinned set and this project's
-wheel into the bundled runtime:
+The package contains the Python runtime the operator supplied, but not this
+project's Python package, `requirements-runtime.txt` or this documentation.
+Take them from the repository at the same version. Build the wheel
+from a checkout with `python -m build --wheel --outdir dist` (the package name
+is `python-inference`, so the file is `python_inference-*.whl`). Install the
+pinned set and the wheel into the bundled runtime:
+
+Linux:
 
 ```bash
-<root>/current/python/bin/python -m pip install -r requirements-runtime.txt
-<root>/current/python/bin/python -m pip install inference-*.whl
+<root>/current/python/bin/python -m pip install --require-hashes \
+  -r requirements-runtime.txt
+<root>/current/python/bin/python -m pip install python_inference-*.whl
 ```
 
-Start it with uvicorn:
+Windows:
+
+```powershell
+<root>\current\python\python.exe -m pip install --require-hashes `
+  -r requirements-runtime.txt
+<root>\current\python\python.exe -m pip install python_inference-*.whl
+```
+
+Start it with uvicorn (Linux paths shown; on Windows use
+`<root>\current\python\python.exe`):
 
 ```bash
 <root>/current/python/bin/python -m uvicorn inference.main:create_app --factory \

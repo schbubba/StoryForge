@@ -120,10 +120,11 @@ package-import, package-trust or privileged-step audit event.
 
 ### 2.6 UI
 
-The UI lists packages and runs, starts runs and records approve or reject
-decisions. It has no package import, publisher display, trust badge, role
-management or per-step access display. Hiding a step in the UI would not stop a
-direct API call.
+The UI lists packages, projects and runs, starts runs, shows artifacts and
+exports, records approve or reject decisions, shows host settings, and manages
+devices and pairing. It has no package import, publisher display, trust badge,
+role management or per-step access display. Hiding a step in the UI would not
+stop a direct API call.
 
 ## 3. Concepts and trust boundaries
 

@@ -9,7 +9,7 @@ Commands shown as `storyforge host …` are target commands. The host today has
 `web`, `project`, `diagnostics` and the `workflow` group; it has no `host` group.
 
 Every endpoint in §6.3 is the target. Section 2.1 lists what the host serves
-today. The difference is tracked as backlog issues #500 to #506.
+today. The remaining route gaps are named in §2.1.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers package
@@ -71,8 +71,8 @@ The facts below come from the repository at this design.
 | Area | Today | Gap for the target |
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows runs, the approval queue, artifact versions, text preview, diff and an export action. Settings shows host readiness. | No provider or host settings screen. No artifact decision, rating or revision screen. No media viewer. |
-| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content and diff; auth, devices and pairing; health, info and request ids. | Target families are missing: the story bible, artifact decisions and revisions, and QA. See §2.1. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows runs, the approval queue, artifact versions, text preview, diff and an export action. Settings shows host mode and readiness, devices and pairing, the API version and sign out. | No provider settings screen. No certificate controls. No artifact decision, rating or revision screen. No media viewer. |
+| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; settings, providers, models, TLS, backups and diagnostics; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
@@ -82,9 +82,8 @@ The facts below come from the repository at this design.
 
 ### 2.1 Current host API and UI
 
-The current API snapshot is at commit `41eaa84` (2026-12-14), plus the system,
-upload, export, batch and resume routes added the same day. The host serves
-these route families today:
+The current API snapshot is the checked-in `openapi.app.json` at the reviewed
+commit `6da68a9` (2026-12-14). The host serves these route families today:
 
 | Area | Routes |
 |---|---|
@@ -95,16 +94,13 @@ these route families today:
 | Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; location list, create, change and delete; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
 | Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; `POST /api/runs/{runId}/resume`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
 | Batches | `GET` and `POST /api/batches`; `GET /api/batches/{batchId}`; `POST /api/batches/{batchId}/cancel` |
-| Artifacts | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff` |
-| Settings | `GET` and `PATCH /api/settings` |
+| Artifacts and review | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff`; `/decision`; `/ratings`; `/revisions`; `GET /api/projects/{projectId}/revisions`; `POST /api/revisions/{revisionId}/accept`, `/reject` and `/rollback` |
+| QA | `GET /api/projects/{projectId}/qa` and `/qa/status`; `POST /api/projects/{projectId}/qa/reports`, `/qa/judgments`, `/qa/gate`, `/qa/calibration` and `/qa/reviews` |
+| Settings | `GET` and `PATCH /api/settings`; provider list, verify and change; models and model load and unload; `GET /api/settings/tls`, `/tls/ca`; `POST /api/settings/tls/generate` and `/tls/import`; backup list and create; diagnostics create and download |
 
-These API gaps block parts of the UI design. Each has a backlog issue:
-
-| Gap | Issue |
-|---|---|
-| Host settings, providers, TLS, backups and diagnostics | #505 |
-| Project uploads, hierarchy, context and story bible | #504 |
-| Artifact decision, ratings, revisions, QA and media ranges | #503 |
+The target routes still missing are the project hierarchy, context, story bible,
+characters and canon routes, `GET /api/projects/{projectId}/reviews` and
+`POST /api/projects/{projectId}/qa/continuity`.
 
 There is no hard-delete route. That is the archive-only policy, not a gap.
 
@@ -409,8 +405,9 @@ import one; in Network mode a change needs a host restart.
 - The Capacitor app pins the leaf SHA-256 fingerprint from the QR with a small
   native TLS delegate. No user CA install is needed. A different leaf refuses
   the connection, and certificate rotation needs a new pairing.
-- The Settings page can import a certificate and key through
-  `POST /api/settings/tls/import`.
+- The host API imports a certificate and key through
+  `POST /api/settings/tls/import`; the Settings page has no certificate controls
+  yet.
 - HSTS is on in `Network` mode. It is off in `LocalOwner` mode.
 - HTML responses also send `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'` and
@@ -734,9 +731,11 @@ becomes a run.
 
 #### Canonical review routes
 
-The host serves the canonical artifact detail, content and diff routes. It does
-not serve the old project-scoped aliases. The remaining review gap is the
-artifact decision route (#503). No route returns an absolute path.
+The host serves the canonical artifact detail, content, diff, decision, ratings
+and revision routes. It does not serve the old project-scoped aliases. The
+review inbox (`GET /api/projects/{projectId}/reviews`) and
+`POST /api/projects/{projectId}/qa/continuity` are not built yet. No route
+returns an absolute path.
 
 ### 6.4 Representative contracts
 
@@ -1324,8 +1323,10 @@ committed version.
 - TanStack Query for server state.
 - React Router for routes.
 - CSS modules and a small set of shared components. No large UI kit.
-- Capacitor 7 for the Android and iOS shell.
-- Vitest for unit tests. Playwright for one end-to-end smoke path.
+- Capacitor for the Android and iOS shell (`@capacitor/*` 6.2 in `ui/package.json`
+  today).
+- Vitest for unit tests. Playwright for one end-to-end smoke path (not built
+  yet; the `UI` job runs the generated-type drift check, Vitest and the build).
 
 The UI is a static build. The host serves `ui/dist`. The Capacitor shell bundles
 only a connect screen that stores the host URL and leaf fingerprint. After pairing, the WebView
@@ -1549,7 +1550,7 @@ embedded distribution causes problems. The API and step contract do not change.
 | Host API | Real Kestrel on loopback with a fake runtime and temp data. |
 | Runtime contract | Python request/response schema, handler registry, error mapping. |
 | End to end | Start a package run, approve, produce an artifact, export. |
-| UI | Build, typecheck, one Playwright smoke path. |
+| UI | Build, typecheck and Vitest component tests today; one Playwright smoke path is planned. |
 | Security | Host/Origin, non-loopback refusal, CSRF, scopes, pairing expiry, path escape. |
 
 ### 13.2 CI checks
@@ -1582,10 +1583,10 @@ the Python runtime were needed to test the app API.
 | Phase | Issue | Depends on | Status | Done when |
 |---|---|---|---|---|
 | 0 | Workflow foundation and workflow API | None | Done (PR #401, PR #402) | Packages validate, and the workflow API lists, inspects and validates them. |
-| 1 | #403 | 0 | Partial | Project and review routes exist. The canonical artifact detail, content and diff routes are live. The artifact decision route is not built (#503). |
+| 1 | #403 | 0 | Partial | Project and review routes exist, including artifact decision, ratings and revisions and the QA routes. Hierarchy, context, story bible, characters, canon and the review inbox are not built. |
 | 2 | Run store, run API and workflow inputs v2 | 1 | Done (PR #404) | The example package starts a run with a typed brief, reaches `succeeded` with fake steps and survives a restart. |
 | 3 | Python workflow step runtime | 2 | Done (PR #404) | A real package run produces an artifact and waits for approval. |
-| 4 | #408 | 3 | Partial | A browser runs a project and views its artifacts and approvals. It cannot record an artifact decision, rating or revision (#503, #506). |
+| 4 | #408 | 3 | Partial | A browser runs a project and views its artifacts and approvals. It cannot record an artifact decision or revision from the UI yet. |
 | 5 | #407 | 4 | Partial | Network mode, login and pairing exist. End-to-end tablet review is not verified. |
 | 6 | #409 | 3, 4 | Partial | The CLI and the UI share run state. The media stages have fake engines only. |
 | 7 | #410 | 6 | Planned | A full episode can be produced from a package. |

@@ -21,9 +21,9 @@ records it, and reports the cycle's state.
 | Goal | The reviews are ready for review on Friday morning. |
 | Manual run | `workflow_dispatch`, mode `open` or `check`, optional cycle id, from `main`. |
 
-A manual run from a branch reviews that branch's commit. Run it from `main` for
-a normal cycle. A scheduled run uses the tip of the default branch, which is the
-snapshot commit.
+A manual run from a branch is refused: the workflow exits 1 with an error when
+`github.ref` is not `refs/heads/main`. Run it from `main` for a normal cycle. A
+scheduled run uses the tip of the default branch, which is the snapshot commit.
 
 The Friday check is the earliest automatic signal that this week has no cycle.
 It reads the issues and their comments and does not create them. If the open
@@ -59,7 +59,8 @@ issue from that pass.
 
 The package reviews assess dependency posture, lockfiles, provenance, health and
 whether a dependency is still needed. They do not repeat the `Dependency audit`
-CI job, which already runs the automated advisory checks.
+CI job, which runs the automated advisory checks for .NET packages and
+production npm packages.
 
 ## 4. Ordering and gates
 

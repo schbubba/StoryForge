@@ -60,7 +60,7 @@ A catalog entry passes through five states. Each one is decided by a different p
 - Credentials are user-supplied. A definition names the field and marks it secret; it never holds the value.
 - An inference definition reads its key from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the key of the legacy settings group the definition names, managed in `/v1/admin/config`.
 - The endpoint is an operator value, in order of precedence: `integration_endpoints.<id>` in `/v1/admin/config`, then a legacy group's `base_url`, then the definition's `endpoint.default`.
-- A remote endpoint must use HTTPS. The operator endpoint in `integration_endpoints` and the `openai` settings group enforce this: plain HTTP is accepted only for a loopback host. The `colibri` settings group is the exception, recorded in section 8.
+- A remote endpoint must use HTTPS. The operator endpoint in `integration_endpoints` and the settings groups enforce this: plain HTTP is accepted only for a loopback host.
 - A connection test uses the adapter, the configured credentials and the declared route. The stored key is sent only to the origin (scheme, host and port) the definition is configured for, so a test of a different origin cannot carry the credential away.
 - A move that keeps the stored key needs a pass that used that key. Disable an enabled provider first, then remove or replace the key in the same update as the move; an environment-only key must be unset and the service restarted instead.
 
