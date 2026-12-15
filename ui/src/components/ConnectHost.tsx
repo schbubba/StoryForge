@@ -1,5 +1,5 @@
 import { BusyButton, ErrorNotice } from './Feedback';
-import { readinessText } from '../lib/format';
+import { readinessSummaryText } from '../lib/format';
 import type { ConnectHost as ConnectHostInfo } from '../lib/connect';
 
 interface ConnectHostProps {
@@ -36,7 +36,7 @@ export function ConnectHost({
           <dt>Readiness</dt>
           <dd>
             {host.readiness
-              ? readinessText(host.readiness)
+              ? readinessSummaryText(host.readiness)
               : host.readinessNote ?? 'Unknown'}
           </dd>
           {host.fingerprint && (

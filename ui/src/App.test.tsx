@@ -58,6 +58,9 @@ describe('App', () => {
         if (url === '/openapi.app.json') {
           return Promise.resolve(reply({ info: { title: 'StoryForge', version: '1.0.0' } }));
         }
+        if (url === '/api/health/ready/summary') {
+          return Promise.resolve(reply({ status: 'degraded' }));
+        }
         if (url === '/api/health/ready' || url === '/api/auth/devices') {
           return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
         }

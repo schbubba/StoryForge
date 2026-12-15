@@ -17,22 +17,29 @@ const networkInfo = {
   capabilities: ['runs'],
 };
 
-const ready = {
-  status: 'ready',
-  checks: [{ name: 'host', status: 'ok', detail: null }],
-};
-
-function connectFetch(origin: string, options: { readinessStatus?: number } = {}) {
+function connectFetch(
+  origin: string,
+  options: {
+    readiness?: 'ready' | 'degraded';
+    readinessStatus?: number;
+    readinessBody?: unknown;
+  } = {},
+) {
   return vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
     if (url === `${origin}/api/info`) {
       return Promise.resolve(reply(networkInfo));
     }
-    if (url === `${origin}/api/health/ready`) {
-      if (options.readinessStatus === 401) {
-        return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
+    if (url === `${origin}/api/health/ready/summary`) {
+      if (options.readinessStatus !== undefined) {
+        return Promise.resolve(
+          reply({ error: 'Readiness is unavailable.' }, options.readinessStatus),
+        );
       }
-      return Promise.resolve(reply(ready));
+      if (options.readinessBody !== undefined) {
+        return Promise.resolve(reply(options.readinessBody));
+      }
+      return Promise.resolve(reply({ status: options.readiness ?? 'ready' }));
     }
     return Promise.reject(new Error(`Unexpected request: ${url}`));
   });
@@ -78,7 +85,7 @@ describe('ConnectPage', () => {
 
   it('handles a QR pairing link and confirms the certificate fingerprint', async () => {
     const origin = 'https://host.test:5180';
-    vi.stubGlobal('fetch', connectFetch(origin, { readinessStatus: 401 }));
+    vi.stubGlobal('fetch', connectFetch(origin));
     const onConnect = vi.fn();
     const link = `${origin}/pair?code=ABCD2345&fingerprint=abc123`;
 
@@ -89,7 +96,7 @@ describe('ConnectPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
     expect(await screen.findByText('abc123')).toBeInTheDocument();
-    expect(screen.getByText('Sign in to check readiness.')).toBeInTheDocument();
+    expect(screen.getByText('Ready')).toBeInTheDocument();
     const next = screen.getByRole('button', { name: 'Continue to pairing' });
     expect(next).toBeDisabled();
 
@@ -101,6 +108,47 @@ describe('ConnectPage', () => {
     expect(onConnect).toHaveBeenCalledWith(link);
     expect(window.localStorage.getItem('storivara.host')).toBe(origin);
     expect(window.localStorage.getItem('storivara.hostFingerprint')).toBe('abc123');
+  });
+
+  it('shows degraded readiness before saving the host', async () => {
+    const origin = 'http://127.0.0.1:5199';
+    vi.stubGlobal('fetch', connectFetch(origin, { readiness: 'degraded' }));
+
+    render(<ConnectPage onConnect={vi.fn()} />);
+    const input = screen.getByLabelText('Host URL');
+    await userEvent.clear(input);
+    await userEvent.type(input, origin);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(await screen.findByText('Degraded')).toBeInTheDocument();
+  });
+
+  it('shows when the public readiness summary is unavailable', async () => {
+    const origin = 'http://127.0.0.1:5199';
+    vi.stubGlobal('fetch', connectFetch(origin, { readinessStatus: 503 }));
+
+    render(<ConnectPage onConnect={vi.fn()} />);
+    const input = screen.getByLabelText('Host URL');
+    await userEvent.clear(input);
+    await userEvent.type(input, origin);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(
+      await screen.findByText('Readiness is unavailable (status 503).'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows when the public readiness summary has an invalid body', async () => {
+    const origin = 'http://127.0.0.1:5199';
+    vi.stubGlobal('fetch', connectFetch(origin, { readinessBody: { status: 'unknown' } }));
+
+    render(<ConnectPage onConnect={vi.fn()} />);
+    const input = screen.getByLabelText('Host URL');
+    await userEvent.clear(input);
+    await userEvent.type(input, origin);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(await screen.findByText('Readiness is unavailable.')).toBeInTheDocument();
   });
 
   it('pairs with a one-time code after the host check', async () => {

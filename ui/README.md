@@ -62,8 +62,10 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   host. On Android and iOS the connect screen can scan the pairing QR code with
   the camera, or accept a pasted QR pairing link, a host URL, or a host URL plus
   a one-time code. It shows host identity, readiness and the certificate
-  fingerprint before it continues. Readiness needs a session in Network mode,
-  so the connect and login screens show a sign-in prompt instead (#659).
+  fingerprint before it continues. The connect and login screens show the host
+  readiness status from the public `/api/health/ready/summary` route before
+  sign-in. Settings keeps the full readiness check details from
+  `/api/health/ready`.
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
 {version}/content`), and the project page previews text artifacts and diffs.

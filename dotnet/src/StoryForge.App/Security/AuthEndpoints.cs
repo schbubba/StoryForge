@@ -24,6 +24,7 @@ internal static class AuthEndpoints
         "/api/auth/login",
         "/api/auth/setup",
         "/api/health",
+        "/api/health/ready/summary",
         "/api/info",
         "/pair",
         "/openapi.app.json",

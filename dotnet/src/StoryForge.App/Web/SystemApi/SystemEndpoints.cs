@@ -28,6 +28,11 @@ internal static class SystemEndpoints
                     Results.Ok(await system.ReadyAsync(cancellationToken)))
             .WithMetadata(new RequiredScope("read"));
 
+        app.MapGet(
+            "/api/health/ready/summary",
+            async (CancellationToken cancellationToken) =>
+                Results.Ok(await system.ReadySummaryAsync(cancellationToken)));
+
         app.MapGet("/api/info", () => Results.Ok(system.Info()));
     }
 

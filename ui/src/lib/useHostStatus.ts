@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, type HostInfo, type Readiness } from '../api/client';
+import { api, type HostInfo } from '../api/client';
 import { errorState, type ErrorState } from '../components/Feedback';
-import { readinessText } from './format';
+import { readinessSummaryText, readinessText } from './format';
 
-export function useHostStatus() {
+export function useHostStatus({ full = false }: { full?: boolean } = {}) {
   const [info, setInfo] = useState<HostInfo | null>(null);
-  const [readiness, setReadiness] = useState<Readiness | null>(null);
+  const [readinessLabel, setReadinessLabel] = useState<string | null>(null);
   const [infoError, setInfoError] = useState<ErrorState | null>(null);
   const [readinessError, setReadinessError] = useState<ErrorState | null>(null);
-  const [readinessRequiresSignIn, setReadinessRequiresSignIn] = useState(false);
   const [busy, setBusy] = useState(true);
   const [attempt, setAttempt] = useState(0);
 
@@ -19,7 +18,7 @@ export function useHostStatus() {
     setBusy(true);
     setInfoError(null);
     setReadinessError(null);
-    setReadinessRequiresSignIn(false);
+    setReadinessLabel(null);
 
     const load = async () => {
       try {
@@ -39,21 +38,20 @@ export function useHostStatus() {
       }
 
       try {
-        const nextReadiness = await api.readiness();
+        const nextLabel = full
+          ? readinessText(await api.readiness())
+          : readinessSummaryText(await api.readinessSummary());
         if (!active) {
           return;
         }
-        setReadiness(nextReadiness);
+        setReadinessLabel(nextLabel);
         setReadinessError(null);
       } catch (cause) {
         if (!active) {
           return;
         }
-        setReadiness(null);
+        setReadinessLabel(null);
         setReadinessError(errorState(cause, retry));
-        setReadinessRequiresSignIn(
-          cause instanceof ApiError && (cause.status === 401 || cause.status === 403),
-        );
       } finally {
         if (active) {
           setBusy(false);
@@ -65,22 +63,19 @@ export function useHostStatus() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, full]);
 
-  const readinessLabel = readiness
-    ? readinessText(readiness)
-    : readinessRequiresSignIn
-      ? 'Sign in to check readiness.'
-      : readinessError
-        ? 'Readiness is unavailable.'
-        : busy
-          ? 'Checking…'
-          : 'Unknown';
+  const displayLabel =
+    readinessLabel ??
+    (readinessError
+      ? 'Readiness is unavailable.'
+      : busy
+        ? 'Checking…'
+        : 'Unknown');
 
   return {
     info,
-    readiness,
-    readinessLabel,
+    readinessLabel: displayLabel,
     infoError,
     readinessError,
     busy,

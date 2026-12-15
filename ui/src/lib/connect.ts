@@ -1,4 +1,4 @@
-import type { HostInfo, Readiness } from '../api/client';
+import type { HostInfo, ReadinessSummary } from '../api/client';
 import {
   certificatePairingMessage,
   certificateSavedMessage,
@@ -14,7 +14,7 @@ export interface JsonReply {
 
 export interface HostProbe {
   info: HostInfo;
-  readiness: Readiness | null;
+  readiness: ReadinessSummary | null;
   readinessNote: string | null;
   fingerprint: string | null;
 }
@@ -103,12 +103,12 @@ export function isHostInfo(value: unknown): value is HostInfo {
   );
 }
 
-function isReadiness(value: unknown): value is Readiness {
+function isReadinessSummary(value: unknown): value is ReadinessSummary {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const readiness = value as Partial<Readiness>;
-  return typeof readiness.status === 'string' && Array.isArray(readiness.checks);
+  const readiness = value as Partial<ReadinessSummary>;
+  return readiness.status === 'ready' || readiness.status === 'degraded';
 }
 
 export function buildPairingTarget(
@@ -194,21 +194,21 @@ export async function probeHost(
   }
 
   const confirmedFingerprint = expectedFingerprint ?? infoReply.fingerprint ?? null;
-  let readiness: Readiness | null = null;
+  let readiness: ReadinessSummary | null = null;
   let readinessNote: string | null = null;
   try {
     const readyReply = await getJson(
-      `${origin}/api/health/ready`,
+      `${origin}/api/health/ready/summary`,
       confirmedFingerprint,
     );
-    if (readyReply.status === 401 || readyReply.status === 403) {
-      readinessNote = 'Sign in to check readiness.';
-    } else if (
+    if (
       readyReply.status >= 200 &&
       readyReply.status < 300 &&
-      isReadiness(readyReply.body)
+      isReadinessSummary(readyReply.body)
     ) {
       readiness = readyReply.body;
+    } else if (readyReply.status >= 200 && readyReply.status < 300) {
+      readinessNote = 'Readiness is unavailable.';
     } else {
       readinessNote = `Readiness is unavailable (status ${readyReply.status}).`;
     }

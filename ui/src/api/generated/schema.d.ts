@@ -1267,9 +1267,29 @@ export interface paths {
         };
         /**
          * Host readiness
-         * @description Checks the host, the database, the catalogs and the runtime. A degraded host still answers 200 with a degraded status. No check detail carries a secret or an absolute path.
+         * @description Checks the host, the database, the catalogs and the runtime. Needs the read scope in Network mode. A degraded host still answers 200 with a degraded status. No check detail carries a secret or an absolute path.
          */
         get: operations["getReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/ready/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public host readiness summary
+         * @description Returns only the host readiness status in Network mode without a session. The host caches the result for a few seconds and shares one evaluation, so unauthenticated calls do not multiply database or runtime checks. It carries no check names, details, secrets or paths.
+         */
+        get: operations["getReadinessSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2130,6 +2150,10 @@ export interface components {
         Readiness: {
             status: string;
             checks: components["schemas"]["HealthCheck"][];
+        };
+        ReadinessSummary: {
+            /** @enum {string} */
+            status: "ready" | "degraded";
         };
         Info: {
             product: string;
@@ -5199,6 +5223,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    getReadinessSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The readiness status without component checks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessSummary"];
                 };
             };
         };
