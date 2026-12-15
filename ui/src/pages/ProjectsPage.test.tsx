@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { reply } from '../test/reply';
@@ -30,10 +30,10 @@ describe('ProjectsPage', () => {
     let includeArchived = false;
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === '/api/projects?includeArchived=false&limit=200') {
+      if (url === '/api/projects?includeArchived=false&limit=51') {
         return Promise.resolve(reply([active]));
       }
-      if (url === '/api/projects?includeArchived=true&limit=200') {
+      if (url === '/api/projects?includeArchived=true&limit=51') {
         includeArchived = true;
         return Promise.resolve(reply([active, archived]));
       }
@@ -62,7 +62,7 @@ describe('ProjectsPage', () => {
   it('creates a project with a description', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === '/api/projects?includeArchived=false&limit=200') {
+      if (url === '/api/projects?includeArchived=false&limit=51') {
         return Promise.resolve(reply([]));
       }
       if (url === '/api/projects' && init?.method === 'POST') {
@@ -101,12 +101,169 @@ describe('ProjectsPage', () => {
     );
   });
 
+  it('shows a loading state and then the empty state', async () => {
+    let resolveList: ((value: Response) => void) | undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Loading projects…')).toBeInTheDocument();
+    await act(async () => {
+      resolveList?.(reply([]));
+    });
+    expect(
+      await screen.findByText('No active projects. Create one above.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Loading projects…')).not.toBeInTheDocument();
+  });
+
+  it('loads the next page and shows the project count', async () => {
+    const firstPage = Array.from({ length: 51 }, (_, index) => ({
+      ...active,
+      projectId: `project_${index + 1}`,
+      name: `Project ${index + 1}`,
+    }));
+    const extraRow = firstPage[50];
+    const secondPage = [
+      { ...active, projectId: 'project_51', name: 'Project 51' },
+    ];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/projects?includeArchived=false&limit=51') {
+        return Promise.resolve(reply(firstPage));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=51&offset=50') {
+        return Promise.resolve(reply(secondPage));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Project 50')).toBeInTheDocument();
+    expect(screen.queryByText('Project 51')).not.toBeInTheDocument();
+    expect(extraRow.name).toBe('Project 51');
+    expect(screen.getByText(/Showing 50 projects/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more projects' }));
+
+    expect(await screen.findByText('Project 51')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 51 projects/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more projects' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides load more when the server returns exactly 50 rows', async () => {
+    const firstPage = Array.from({ length: 50 }, (_, index) => ({
+      ...active,
+      projectId: `project_${index + 1}`,
+      name: `Project ${index + 1}`,
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(reply(firstPage))),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Project 50')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 50 projects/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more projects' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps load more busy and retries a failed page', async () => {
+    const firstPage = Array.from({ length: 51 }, (_, index) => ({
+      ...active,
+      projectId: `project_${index + 1}`,
+      name: `Project ${index + 1}`,
+    }));
+    let pageCalls = 0;
+    let resolveMore: ((value: Response) => void) | undefined;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/projects?includeArchived=false&limit=51') {
+        return Promise.resolve(reply(firstPage));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=51&offset=50') {
+        pageCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveMore = resolve;
+        });
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const more = await screen.findByRole('button', {
+      name: 'Load more projects',
+    });
+    fireEvent.click(more);
+    expect(await screen.findByRole('button', { name: 'Loading more…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Loading more…' }));
+    expect(pageCalls).toBe(1);
+
+    await act(async () => {
+      resolveMore?.(
+        reply({ error: 'More failed.' }, 500, { 'X-Request-Id': 'req_more' }),
+      );
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('More failed.');
+    expect(alert).toHaveTextContent('req_more');
+
+    pageCalls = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(pageCalls).toBe(1));
+    await act(async () => {
+      resolveMore?.(
+        reply([{ ...active, projectId: 'project_51', name: 'Project 51' }]),
+      );
+    });
+    expect(await screen.findByText('Project 51')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('reloads instead of re-creating when the post-create refresh fails', async () => {
     let listCalls = 0;
     let postCalls = 0;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === '/api/projects?includeArchived=false&limit=200') {
+      if (url === '/api/projects?includeArchived=false&limit=51') {
         listCalls += 1;
         if (listCalls === 2) {
           return Promise.resolve(
@@ -167,7 +324,7 @@ describe('ProjectsPage', () => {
     let fail = true;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === '/api/projects?includeArchived=false&limit=200') {
+      if (url === '/api/projects?includeArchived=false&limit=51') {
         return Promise.resolve(reply([]));
       }
       if (url === '/api/projects' && init?.method === 'POST') {

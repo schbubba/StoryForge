@@ -74,7 +74,7 @@ The facts below come from the repository at this design.
 | Area | Today | Gap for the target |
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows runs, the approval queue, artifact versions, text preview, diff and an export action. Settings shows host mode and readiness, devices and pairing, the API version and sign out. | No provider settings screen. No certificate controls. No artifact decision, rating or revision screen. No media viewer. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows an overview with edit, archive/restore and export, file uploads, runs, the approval queue, artifact versions, text preview and diff. Text uploads on active projects link to the workflow catalog handoff; images and archived projects show download only until #664. Unsaved edit drafts survive a project reload, and stale writes show a conflict with reload. The project list supports an archived filter, create and load-more paging. Settings shows host mode and readiness, devices and pairing, the API version and sign out. | No provider settings screen. No certificate controls. No artifact decision, rating or revision screen. No media viewer. |
 | App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; settings, providers, models, TLS, backups and diagnostics; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
@@ -609,7 +609,7 @@ Section 2.1 lists the current host API and the gaps.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/projects` | List projects. Excludes archived by default; `includeArchived=true` includes them. |
+| `GET` | `/api/projects` | List projects, most recent first. Excludes archived by default; `includeArchived=true` includes them. `limit` and `offset` page the list. |
 | `POST` | `/api/projects` | Create a project. |
 | `GET` | `/api/projects/{projectId}` | Project summary and counts. |
 | `POST` | `/api/projects/{projectId}/uploads` | Store a brief or cover file; returns an artifact id. The file joins the artifact list as a family of type `upload` and appears in the project export. |

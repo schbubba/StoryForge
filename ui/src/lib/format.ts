@@ -61,6 +61,23 @@ export const readinessText = (readiness: Readiness) => {
 
 export const when = (value: string) => new Date(value).toLocaleString();
 
+/** A compact file size for upload labels and errors. */
+export const formatBytes = (value: number) => {
+  if (value < 1024) {
+    return `${value} B`;
+  }
+  if (value < 1024 * 1024) {
+    return `${(value / 1024).toFixed(1)} KiB`;
+  }
+  return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+};
+
+/** A file name without any directory part, safe to show in the UI. */
+export const baseName = (value: string) => {
+  const name = value.split(/[\\/]/).pop();
+  return name && name.trim() ? name : 'file';
+};
+
 /** A runtime failure can be a multi-line body. Keep the first line and a bound. */
 export const oneLine = (value: string, max = 240) => {
   const line = value.split(/\r?\n/)[0].trim();

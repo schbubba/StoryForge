@@ -21,11 +21,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Routed screens in `src/pages/` render inside `Layout` and put `PageHeader`
   first:
   - `CatalogPage` (`/`): workflow packages, project selection, inputs/detail,
-    and run start.
-  - `ProjectsPage` (`/projects`): project list, archived filter, creation.
-  - `ProjectPage` (`/projects/:projectId`): coordinator for project detail,
-    runs, approval queue, artifact list/pagination, selected artifact;
-    delegates actions and artifact detail/preview/diff.
+    run start, and an uploaded-file handoff that fills text or JSON inputs.
+    A query project missing from the first 200 is fetched by id and added when
+    active. `fillInputFromUpload` in `src/lib/uploadInput.ts` owns the handoff.
+  - `ProjectsPage` (`/projects`): project list with archived filter, creation,
+    and offset load-more paging (50 rows shown per page).
+  - `ProjectPage` (`/projects/:projectId`): coordinator for the overview,
+    edit/archive/restore actions, uploads, runs, approval queue, artifact
+    list/pagination and selected artifact; delegates actions, edit, uploads and
+    artifact detail/preview/diff.
   - `RunsPage` (`/runs`): recent runs. `RunPage` (`/runs/:runId`): polling,
     SSE events, steps, approvals/decisions, and cancel.
   - `SettingsPage` (`/settings`): host info/readiness, password change,
@@ -38,9 +42,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `src/components/` holds shared primitives (`Layout`, `PageHeader`,
   `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
   `ErrorBoundary`, `StatusBadge`) and focused project children
-  (`ProjectActions`, `ArtifactDetail`, `ArtifactPreview`, `ArtifactDiff`). The
-  focused children own their fetch, error, retry, and busy state; do not move
-  that state back into `ProjectPage`.
+  (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ArtifactDetail`,
+  `ArtifactPreview`, `ArtifactDiff`). The focused children own their fetch,
+  error, retry, and busy state; do not move that state back into `ProjectPage`.
 - `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
   host probing, and saved-host recovery. `src/connect.tsx` is the separate
@@ -63,18 +67,26 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   is keyed by `projectId:artifactId:version`, and its `ArtifactPreview` and
   `ArtifactDiff` children use distinct keys. Changing selection remounts detail.
 - Guard async work against unmounts and overlapping requests. `ProjectPageContent`,
-  `RunPageContent`, `ProjectActions`, `ArtifactDetail`, `ArtifactPreview`, and
-  `ArtifactDiff` use `alive`/`active` refs or local flags. Request counters
-  invalidate old responses (`loadRequest`, `refreshRequest`, `actionRequest`);
-  cleanup increments them on unmount. Check the guard after every `await` and
-  before setting state in `catch`/`finally`. Polling clears its interval;
-  `EventSource` closes on cleanup. Keying does not cancel in-flight work.
+  `ProjectsPage`, `CatalogPage`, `ProjectEditForm`, `ProjectUploads`, `RunPageContent`,
+  `ProjectActions`, `ArtifactDetail`, `ArtifactPreview`, and `ArtifactDiff` use
+  `alive`/`active` refs or local flags. Request counters invalidate old responses
+  (`loadRequest`, `listRequest`, `refreshRequest`, `actionRequest`); cleanup
+  increments them on unmount. Check the guard after every `await` and before
+  setting state in `catch`/`finally`. Polling clears its interval; `EventSource`
+  closes on cleanup. Keying does not cancel in-flight work.
 - Retry closures must use latest form values: `CatalogPage` and `ProjectsPage`
-  keep a `formRef` of current values; `SettingsPage` keeps `scopesRef` for
-  pairing. Tests cover retrying with updated inputs and scopes.
-- `CatalogPage` initializes its selected project from `?project=`. `ProjectPage`
-  links back to the catalog with an encoded `project` query value; `RunPage`
-  links back to `/runs`.
+  keep a `formRef` of current values; `ProjectEditForm` keeps `valuesRef`;
+  `ProjectUploads` keeps `fileRef`; `SettingsPage` keeps `scopesRef` for pairing.
+  Tests cover retrying with updated inputs and scopes.
+- `CatalogPage` initializes its selected project from `?project=` and resolves a
+  project outside the first 200 through `api.getProject`. `ProjectPage` links
+  back to the catalog with encoded `project` and optional `upload` query values;
+  `fillInputFromUpload` fills a text model with the uploaded text or an object
+  model with a parsed JSON object. It reports a clear error for non-JSON text or
+  binary input. Binary run inputs are not supported by the host run-input API
+  yet; the gap is tracked by #664. `ProjectUploads` shows the handoff link only
+  for text uploads on active projects; images and archived projects show
+  download only. `RunPage` links back to `/runs`.
 - `RunPage` owns initial load, 2000 ms polling while `run` is absent or
   `isActive(status)` (`queued`, `running`, `waiting_for_approval`), and
   `/api/runs/{runId}/events` through `EventSource` (latest 100 unique sequence
@@ -103,10 +115,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Types come from committed `src/api/generated/schema.d.ts`, generated from
   `../openapi.app.json` by `npm run generate`. CI regenerates it and fails on
   drift. Export aliases from `client.ts`; never hand-edit generated types.
-- `request()` sends JSON `Accept`, adds `Content-Type: application/json` when a
-  body exists, and adds `X-CSRF-Token` from the `sf_csrf` cookie on non-GET/HEAD
-  requests. `requestText()` fetches artifact content from the server-provided
-  link path and returns raw text.
+- `request()` sends JSON `Accept`, adds `Content-Type: application/json` for
+  non-FormData bodies, and adds `X-CSRF-Token` from the `sf_csrf` cookie on
+  non-GET/HEAD requests. `requestDetailed()` also reads the response `ETag`;
+  `api.getProject`, `updateProject`, `archiveProject` and `restoreProject`
+  return `{ project, etag }`, and mutations send `If-Match` when an ETag is
+  known. `api.uploadProjectFile` posts one FormData file; `requestText()` fetches
+  artifact and upload content and returns raw text.
 - `ApiError` carries `status`, `diagnostics`, `blockingRunIds`, `requestId`;
   `requestId` comes from the response `X-Request-Id` header, not the body. Use
   `errorState(cause, retry?)` to preserve it.
@@ -156,7 +171,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `SettingsPage` hides device management and password change and shows
   `PermissionDenied` with the current scopes for network non-admins.
   `ProjectActions` renders archive/restore only for admins and disables export
-  on archived projects.
+  on archived projects. `ProjectEditForm` and `ProjectUploads` render only with
+  `run` scope; uploads show `PermissionDenied` without it.
 
 ## Errors, loading, busy, and confirmation
 
@@ -177,10 +193,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     warning `role="status"` notice.
 - Retry policy (verified): retry appears for load/refresh operations, failed
   run start/create/open, export, device revoke, pairing, artifact
-  detail/diff/preview, and project archive/restore only when no
-  `blockingRunIds` are present (blocking run links are shown instead). Retry
-  is omitted for validation errors, setup/login/connect/password form failures,
-  run decisions/cancel, and blocked project status changes. `HostSummary`
+  detail/diff/preview, project edit/upload, and project archive/restore. A
+  stale 412 project write offers `Reload project`; a blocked archive shows its
+  blocking run links and `Reload project`; other archive/restore failures retry
+  the action. Retry is omitted for validation errors, setup/login/connect/
+  password form failures and run decisions/cancel. `HostSummary`
   offers a compact retry for a failed host-info load; its failure text is a
   status, not an alert, so the sign-in form error remains the only alert.
 - `errorMessage()` maps a 403 scope refusal to the current session scopes, a
@@ -369,7 +386,22 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Artifact pagination has a host quirk: an upload rides on the first page and
   must not advance the numeric offset. `VersionCount` excludes `upload`
   versions; `MergeFamilies` deduplicates by artifact/version and sorts
-  versions ascending.
+  versions ascending. `ProjectPage` shows upload families in the Uploads
+  section and filters them from the Artifacts table and its shown/total count.
+- Project list paging uses the API `limit` and `offset` query values. The UI
+  requests 51 rows, shows 50, and uses the extra row only to decide whether
+  Load more exists; this avoids an empty fetch when the total is exactly 50.
+  Load-more failures keep the loaded rows and retry the next page.
+- Uploads validate extension, emptiness and the host `maxUploadBytes` setting
+  (25 MiB fallback) before sending. The settings read is skipped without `run`
+  scope. Display names use `baseName()` so a path-like browser name never shows
+  a directory. `src/lib/projectUploads.ts` owns the allowlist, URLs and the local
+  `upload` family (`runId: ''` to match the server). The upload result is
+  inserted into the Artifacts state and increments the total only when the
+  content id is new.
+- `ProjectEditForm` keeps an unsaved draft when the project ETag or `updatedAt`
+  changes during a reload or action. On success or a 412 conflict it clears the
+  dirty flag, so a later reload replaces the form with the server values.
 - `run.error` and step diagnostics are multi-line server strings; `oneLine()`
   keeps the first line and bounds display length.
 

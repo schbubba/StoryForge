@@ -5,6 +5,7 @@ import {
   type ArtifactFamily,
   type ProjectApproval,
   type ProjectDetail,
+  type UploadResult,
   type WorkflowRunSummary,
 } from '../api/client';
 import { ArtifactDetail, type ArtifactSelection } from '../components/ArtifactDetail';
@@ -18,8 +19,11 @@ import {
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
 import { ProjectActions } from '../components/ProjectActions';
+import { ProjectEditForm } from '../components/ProjectEditForm';
+import { ProjectUploads } from '../components/ProjectUploads';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
+import { uploadFamilyFromResult } from '../lib/projectUploads';
 
 function Age(seconds: number) {
   if (seconds < 60) {
@@ -77,6 +81,7 @@ export function ProjectPage() {
 
 function ProjectPageContent({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
+  const [etag, setEtag] = useState<string | null>(null);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ProjectApproval[]>([]);
   const [scopes, setScopes] = useState<string[] | null>(null);
@@ -91,6 +96,8 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [artifactError, setArtifactError] = useState<ErrorState | null>(null);
   const loadRequest = useRef(0);
   const alive = useRef(true);
+  const artifactsRef = useRef(artifacts);
+  artifactsRef.current = artifacts;
 
   const loadProject = async () => {
     if (!alive.current) {
@@ -109,7 +116,8 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       if (!alive.current || request !== loadRequest.current) {
         return;
       }
-      setProject(projectDetail);
+      setProject(projectDetail.project);
+      setEtag(projectDetail.etag);
       setRuns(projectRuns);
       setApprovals(queue);
       setArtifacts(artifactPage.families);
@@ -174,6 +182,24 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
     }
   };
 
+  const onUploaded = (result: UploadResult) => {
+    const family = uploadFamilyFromResult(result);
+    const existed = artifactsRef.current.some(
+      (item) => item.artifactId === result.artifactId,
+    );
+    setArtifacts((current) => [
+      family,
+      ...current.filter((item) => item.artifactId !== result.artifactId),
+    ]);
+    if (!existed) {
+      setArtifactTotal((total) => total + 1);
+    }
+  };
+
+  const uploads = artifacts.filter((family) => family.artifactType === 'upload');
+  const runFamilies = artifacts.filter((family) => family.artifactType !== 'upload');
+  const runArtifactTotal = Math.max(0, artifactTotal - uploads.length);
+
   return (
     <section className="page">
       <PageHeader
@@ -188,198 +214,233 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       {loading && !project && error === null && (
         <LoadingState label="Loading project…" />
       )}
-
-      {project && (
-        <p className="muted small">
-          Created {when(project.createdAt)} · Updated {when(project.updatedAt)}
-        </p>
-      )}
-
-      {project && (
-        <ProjectActions
-          projectId={projectId}
-          project={project}
-          scopes={scopes}
-          onProjectChange={setProject}
-        />
+      {loading && project && (
+        <LoadingState label="Reloading project…" />
       )}
 
       {project && (
         <>
-          <h2>Review</h2>
-          {project.settings &&
-            (project.settings.requireApproval !== undefined ||
-              project.settings.reviewer) && (
-              <p className="muted small">
-                Project review preference:{' '}
-                {project.settings.requireApproval
-                  ? 'approval required'
-                  : 'no approval required'}
-                {project.settings.reviewer
-                  ? ` · reviewer ${project.settings.reviewer}`
-                  : ''}
-                . Package approval steps still apply.
-              </p>
-            )}
-          {approvals.length === 0 ? (
-            <EmptyState>No approvals are waiting.</EmptyState>
-          ) : (
-            <>
-              <p className="muted small">
-                {approvals.length} pending approval
-                {approvals.length === 1 ? '' : 's'}, oldest first.
-              </p>
-              <ul className="review-queue">
-                {approvals.map((approval) => (
-                  <li key={`${approval.runId}:${approval.stepId}:${approval.attempt}`}>
-                    <Link to={approval.runLink}>{approval.runId}</Link>
-                    {' · step '}
-                    <code>{approval.stepId}</code>
-                    {' · attempt '}
-                    {approval.attempt}
-                    {' · waiting '}
-                    {Age(approval.ageSeconds)}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          <h2>Runs</h2>
-          {runs.length === 0 ? (
-            <EmptyState>
-              No runs in this project yet.{' '}
-              <Link to={`/?project=${encodeURIComponent(projectId)}`}>
-                Start one from the workflow catalog
-              </Link>
-              .
-            </EmptyState>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Status</th>
-                    <th>Workflow</th>
-                    <th>Run</th>
-                    <th>Updated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((run) => (
-                    <tr key={run.runId}>
-                      <td>
-                        <StatusBadge status={run.status} />
-                      </td>
-                      <td>
-                        {run.workflowId}@{run.workflowVersion}
-                      </td>
-                      <td>
-                        <Link to={`/runs/${run.runId}`}>{run.runId}</Link>
-                      </td>
-                      <td className="muted">{when(run.updatedAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <h2>Artifacts</h2>
-          {artifactError !== null && <ErrorNotice error={artifactError} />}
-          {artifacts.length === 0 && (
-            <EmptyState>
-              No artifacts yet.{' '}
-              <Link to={`/?project=${encodeURIComponent(projectId)}`}>
-                Run a workflow
-              </Link>{' '}
-              to produce one.
-            </EmptyState>
-          )}
-          {artifacts.length > 0 && (
+          <section className="card project-section" aria-labelledby="project-overview">
+            <h2 id="project-overview">Overview</h2>
             <p className="muted small">
-              Showing {ShownCount(artifacts)} of {artifactTotal} artifact versions.
-              {artifactHasMore && (
-                <>
-                  {' '}
-                  <BusyButton
-                    busy={artifactPageBusy}
-                    busyLabel="Loading older versions…"
-                    onClick={() => void loadOlderArtifacts()}
-                  >
-                    Load older versions
-                  </BusyButton>
-                </>
-              )}
+              Created {when(project.createdAt)} · Updated {when(project.updatedAt)}
             </p>
-          )}
-          {artifacts.map((family) => (
-            <section key={family.artifactId} className="artifact-family">
-              <h3>
-                {family.versions[0]?.fileName ?? family.artifactId}{' '}
-                <span className="muted small">{family.artifactType}</span>
-              </h3>
+            <ProjectEditForm
+              projectId={projectId}
+              project={project}
+              etag={etag}
+              scopes={scopes}
+              onProjectChange={(nextProject, nextEtag) => {
+                setProject(nextProject);
+                setEtag(nextEtag);
+              }}
+              onReload={() => void loadProject()}
+            />
+            <ProjectActions
+              projectId={projectId}
+              project={project}
+              etag={etag}
+              scopes={scopes}
+              onProjectChange={(nextProject, nextEtag) => {
+                setProject(nextProject);
+                setEtag(nextEtag);
+              }}
+              onReload={() => void loadProject()}
+            />
+          </section>
+
+          <section className="card project-section" aria-labelledby="project-uploads">
+            <h2 id="project-uploads">Uploads</h2>
+            <ProjectUploads
+              projectId={projectId}
+              uploads={uploads}
+              scopes={scopes}
+              canUseInRuns={project.status === 'active'}
+              onUploaded={onUploaded}
+            />
+          </section>
+
+          <section className="card project-section" aria-labelledby="project-runs">
+            <h2 id="project-runs">Runs</h2>
+            {runs.length === 0 ? (
+              <EmptyState>
+                No runs in this project yet.{' '}
+                <Link to={`/?project=${encodeURIComponent(projectId)}`}>
+                  Start one from the workflow catalog
+                </Link>
+                .
+              </EmptyState>
+            ) : (
               <div className="table-wrap">
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Version</th>
                       <th>Status</th>
-                      <th>Content hash</th>
-                      <th>Bytes</th>
-                      <th>Producing run</th>
-                      <th>Created</th>
+                      <th>Workflow</th>
+                      <th>Run</th>
+                      <th>Updated</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {family.versions.map((version) => (
-                      <tr key={version.version}>
+                    {runs.map((run) => (
+                      <tr key={run.runId}>
                         <td>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setArtifactError(null);
-                              setSelected({
-                                projectId,
-                                artifactId: version.artifactId,
-                                version: version.version,
-                              });
-                            }}
-                          >
-                            Version {version.version}
-                          </button>
+                          <StatusBadge status={run.status} />
                         </td>
                         <td>
-                          <StatusBadge status={version.status} />
+                          {run.workflowId}@{run.workflowVersion}
                         </td>
-                        <td className="muted">
-                          {version.contentHash ? version.contentHash.slice(0, 12) : '—'}
-                        </td>
-                        <td className="muted">{version.byteLength}</td>
                         <td>
-                          {version.runId ? (
-                            <Link to={`/runs/${version.runId}`}>{version.runId}</Link>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
+                          <Link to={`/runs/${run.runId}`}>{run.runId}</Link>
                         </td>
-                        <td className="muted">{when(version.createdAt)}</td>
+                        <td className="muted">{when(run.updatedAt)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </section>
-          ))}
+            )}
+          </section>
 
-          {selected && (
-            <ArtifactDetail
-              key={`${projectId}:${selected.artifactId}:${selected.version}`}
-              projectId={projectId}
-              selected={selected}
-              onSelect={setSelected}
-            />
-          )}
+          <section className="card project-section" aria-labelledby="project-approvals">
+            <h2 id="project-approvals">Approvals</h2>
+            {project.settings &&
+              (project.settings.requireApproval !== undefined ||
+                project.settings.reviewer) && (
+                <p className="muted small">
+                  Project review preference:{' '}
+                  {project.settings.requireApproval
+                    ? 'approval required'
+                    : 'no approval required'}
+                  {project.settings.reviewer
+                    ? ` · reviewer ${project.settings.reviewer}`
+                    : ''}
+                  . Package approval steps still apply.
+                </p>
+              )}
+            {approvals.length === 0 ? (
+              <EmptyState>No approvals are waiting.</EmptyState>
+            ) : (
+              <>
+                <p className="muted small">
+                  {approvals.length} pending approval
+                  {approvals.length === 1 ? '' : 's'}, oldest first.
+                </p>
+                <ul className="review-queue">
+                  {approvals.map((approval) => (
+                    <li key={`${approval.runId}:${approval.stepId}:${approval.attempt}`}>
+                      <Link to={approval.runLink}>{approval.runId}</Link>
+                      {' · step '}
+                      <code>{approval.stepId}</code>
+                      {' · attempt '}
+                      {approval.attempt}
+                      {' · waiting '}
+                      {Age(approval.ageSeconds)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+
+          <section className="card project-section" aria-labelledby="project-artifacts">
+            <h2 id="project-artifacts">Artifacts</h2>
+            {artifactError !== null && <ErrorNotice error={artifactError} />}
+            {runFamilies.length === 0 && (
+              <EmptyState>
+                No artifacts yet.{' '}
+                <Link to={`/?project=${encodeURIComponent(projectId)}`}>
+                  Run a workflow
+                </Link>{' '}
+                to produce one.
+              </EmptyState>
+            )}
+            {runFamilies.length > 0 && (
+              <p className="muted small">
+                Showing {ShownCount(runFamilies)} of {runArtifactTotal} artifact
+                versions.
+                {artifactHasMore && (
+                  <>
+                    {' '}
+                    <BusyButton
+                      busy={artifactPageBusy}
+                      busyLabel="Loading older versions…"
+                      onClick={() => void loadOlderArtifacts()}
+                    >
+                      Load older versions
+                    </BusyButton>
+                  </>
+                )}
+              </p>
+            )}
+            {runFamilies.map((family) => (
+              <section key={family.artifactId} className="artifact-family">
+                <h3>
+                  {family.versions[0]?.fileName ?? family.artifactId}{' '}
+                  <span className="muted small">{family.artifactType}</span>
+                </h3>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Version</th>
+                        <th>Status</th>
+                        <th>Content hash</th>
+                        <th>Bytes</th>
+                        <th>Producing run</th>
+                        <th>Created</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {family.versions.map((version) => (
+                        <tr key={version.version}>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setArtifactError(null);
+                                setSelected({
+                                  projectId,
+                                  artifactId: version.artifactId,
+                                  version: version.version,
+                                });
+                              }}
+                            >
+                              Version {version.version}
+                            </button>
+                          </td>
+                          <td>
+                            <StatusBadge status={version.status} />
+                          </td>
+                          <td className="muted">
+                            {version.contentHash ? version.contentHash.slice(0, 12) : '—'}
+                          </td>
+                          <td className="muted">{version.byteLength}</td>
+                          <td>
+                            {version.runId ? (
+                              <Link to={`/runs/${version.runId}`}>{version.runId}</Link>
+                            ) : (
+                              <span className="muted">—</span>
+                            )}
+                          </td>
+                          <td className="muted">{when(version.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
+
+            {selected && (
+              <ArtifactDetail
+                key={`${projectId}:${selected.artifactId}:${selected.version}`}
+                projectId={projectId}
+                selected={selected}
+                onSelect={setSelected}
+              />
+            )}
+          </section>
         </>
       )}
     </section>
