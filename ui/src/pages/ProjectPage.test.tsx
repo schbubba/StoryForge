@@ -84,6 +84,16 @@ function stubFetch(extra: Record<string, unknown> = {}) {
         value instanceof Response ? value : reply(value),
       );
     }
+    if (url === '/api/auth/me') {
+      return Promise.resolve(
+        reply({
+          mode: 'Network',
+          actor: 'owner',
+          scopes: ['read', 'run', 'approve', 'admin'],
+          kind: 'owner',
+        }),
+      );
+    }
     if (url === '/api/projects/project_1') {
       return Promise.resolve(reply(detail));
     }
@@ -236,6 +246,90 @@ describe('ProjectPage', () => {
       'href',
       '/runs/run_b',
     );
+  });
+
+  it('hides archive from a session without admin scope', async () => {
+    const fetchMock = stubFetch({
+      '/api/auth/me': {
+        mode: 'Network',
+        actor: 'tablet',
+        scopes: ['read', 'run'],
+        kind: 'device',
+      },
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('First project')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything()),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Archive project' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides restore from a session without admin scope', async () => {
+    const fetchMock = stubFetch({
+      '/api/auth/me': {
+        mode: 'Network',
+        actor: 'tablet',
+        scopes: ['read', 'run'],
+        kind: 'device',
+      },
+      '/api/projects/project_1': { ...detail, status: 'archived' },
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('First project')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything()),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Restore project' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets an admin archive an active project', async () => {
+    const fetchMock = stubFetch({
+      '/api/projects/project_1/archive': { ...detail, status: 'archived' },
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive project' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/projects/project_1/archive',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Restore project' }),
+    ).toBeInTheDocument();
+  });
+
+  it('lets an admin restore an archived project', async () => {
+    const fetchMock = stubFetch({
+      '/api/projects/project_1': { ...detail, status: 'archived' },
+      '/api/projects/project_1/restore': { ...detail, status: 'active' },
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore project' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/projects/project_1/restore',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Archive project' }),
+    ).toBeInTheDocument();
   });
 
   it('shows an empty artifact state', async () => {

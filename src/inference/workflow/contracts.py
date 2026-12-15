@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ..contracts.models import InferenceBaseModel
 
@@ -30,6 +30,20 @@ class WorkflowStepRequest(InferenceBaseModel):
     request_id: str | None = Field(
         default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"
     )
+
+    @model_validator(mode="after")
+    def _within_loggable_bounds(self) -> WorkflowStepRequest:
+        if any(
+            len(value) > MAX_CONFIGURATION_VALUE
+            for value in self.configuration.values()
+        ):
+            raise ValueError(
+                "configuration values must be at most "
+                f"{MAX_CONFIGURATION_VALUE} characters"
+            )
+        if len(self.inputs) > MAX_INPUT_ITEMS:
+            raise ValueError(f"inputs must contain at most {MAX_INPUT_ITEMS} items")
+        return self
 
 
 class WorkflowStepResult(InferenceBaseModel):

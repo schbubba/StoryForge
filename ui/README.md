@@ -1,6 +1,6 @@
 # StoryForge UI
 
-React 18, Vite and TypeScript. The UI uses only the application API served by
+React 19, Vite and TypeScript. The UI uses only the application API served by
 the .NET host. It never calls Python and never reads project files.
 
 Use Node 24 or newer: Vite 8 requires Node 20.19+ or 22.12+, and Capacitor CLI 9
@@ -20,6 +20,16 @@ npm run generate  # regenerate types from ../openapi.app.json
 `npm run generate` writes `src/api/generated/schema.d.ts`. That file is
 committed. CI regenerates it and fails when the result differs from the
 committed file.
+
+## Toolchain compatibility
+
+- `@testing-library/jest-dom` stays on 7.x because 8.x requires Vitest 5.
+- `jsdom` stays on 29.x because 30.x and later require Node 22.22.2, 24.15.0,
+  26 or later and do not support Node 25, while this package supports Node 24
+  or newer.
+- `typescript` stays on 5.9.x because `openapi-typescript` 7.13.0 declares a
+  `typescript` peer range of `^5.x`. Upgrade both together when a release
+  supports TypeScript 7.
 
 `npm run dev` reads `STORIVARA_HOST` to change the proxy target. The variable
 name is historical; the default is `http://127.0.0.1:5180`.

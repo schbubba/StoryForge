@@ -70,6 +70,21 @@ def test_ci_runs_the_python_advisory_gate() -> None:
     assert "requirements-audit.txt" in job
 
 
+def test_ci_gates_all_npm_dependencies_and_documents_the_command() -> None:
+    job = _job("security")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    cycle = (ROOT / "docs" / "design" / "weekly-review-cycle.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert "production and dev" in job
+    assert "npm audit --audit-level=high" in job
+    assert "--omit=dev" not in job
+    assert "npm audit --audit-level=high" in readme
+    assert "all npm packages (production and development)" in cycle
+    assert "production npm packages" not in cycle
+
+
 def test_ci_builds_and_smoke_installs_the_package() -> None:
     job = _job("package")
 
