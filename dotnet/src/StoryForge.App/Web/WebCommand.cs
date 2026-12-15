@@ -582,9 +582,12 @@ public sealed class WebCommand
             app,
             new ProjectApi(projects, store.ListPendingApprovals));
         var uploads = new ProjectUploadStore(store.DatabasePath);
-        UploadEndpoints.Map(
-            app,
-            new UploadService(projects, store.DatabasePath, uploads, maxUploadBytes));
+        var uploadService = new UploadService(
+            projects,
+            store.DatabasePath,
+            uploads,
+            maxUploadBytes);
+        UploadEndpoints.Map(app, uploadService);
         ExportEndpoints.Map(
             app,
             new ExportService(
@@ -642,7 +645,11 @@ public sealed class WebCommand
                 projects,
                 new RuntimeQaJudge(runtime),
                 options.InferenceTimeout));
-        var runApi = new WorkflowRunApi(runs, loader, projects);
+        var runApi = new WorkflowRunApi(
+            runs,
+            loader,
+            projects,
+            uploadResolver: new WorkflowUploadInputResolver(uploadService, runtime));
         WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory);
         BatchEndpoints.Map(
             app,

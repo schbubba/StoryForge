@@ -21,9 +21,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Routed screens in `src/pages/` render inside `Layout` and put `PageHeader`
   first:
   - `CatalogPage` (`/`): workflow packages, project selection, inputs/detail,
-    run start, and an uploaded-file handoff that fills text or JSON inputs.
+    run start, and an uploaded-file handoff that fills text, JSON or binary inputs.
     A query project missing from the first 200 is fetched by id and added when
-    active. `fillInputFromUpload` in `src/lib/uploadInput.ts` owns the handoff.
+    active. `fillInputFromUpload`, `uploadReferenceValue` and `uploadInputKind`
+    in `src/lib/uploadInput.ts` own the handoff.
   - `ProjectsPage` (`/projects`): project list with archived filter, creation,
     and offset load-more paging (50 rows shown per page).
   - `ProjectPage` (`/projects/:projectId`): coordinator for the overview,
@@ -82,11 +83,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   project outside the first 200 through `api.getProject`. `ProjectPage` links
   back to the catalog with encoded `project` and optional `upload` query values;
   `fillInputFromUpload` fills a text model with the uploaded text or an object
-  model with a parsed JSON object. It reports a clear error for non-JSON text or
-  binary input. Binary run inputs are not supported by the host run-input API
-  yet; the gap is tracked by #664. `ProjectUploads` shows the handoff link only
-  for text uploads on active projects; images and archived projects show
-  download only. `RunPage` links back to `/runs`.
+  model with a parsed JSON object; `uploadReferenceValue` builds the upload
+  artifact reference `{"uploadArtifactId":"<id>"}` for a binary model without
+  downloading the file. It reports a clear error for non-JSON text. `ProjectUploads` shows the handoff
+  link for uploads on active projects; archived projects show download only.
+  `RunPage` links back to `/runs`.
 - `RunPage` owns initial load, 2000 ms polling while `run` is absent or
   `isActive(status)` (`queued`, `running`, `waiting_for_approval`), and
   `/api/runs/{runId}/events` through `EventSource` (latest 100 unique sequence

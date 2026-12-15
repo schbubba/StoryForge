@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
+using StoryForge.App.Workflows;
 
 namespace StoryForge.App.Web.Batches;
 
@@ -15,11 +16,13 @@ internal static class BatchEndpoints
 
         app.MapPost(
                 "/api/batches",
-                (BatchCreateRequestDto request) =>
+                async (BatchCreateRequestDto request, CancellationToken cancellationToken) =>
                 {
                     try
                     {
-                        var created = batches.Create(request);
+                        var created = await batches
+                            .CreateAsync(request, cancellationToken)
+                            .ConfigureAwait(false);
                         return Results.Created($"/api/batches/{created.BatchId}", created);
                     }
                     catch (KeyNotFoundException exception)
@@ -27,6 +30,12 @@ internal static class BatchEndpoints
                         return Results.NotFound(new WorkflowErrorResponseDto(
                             exception.Message,
                             []));
+                    }
+                    catch (WorkflowArtifactStagingException exception)
+                    {
+                        return Results.Json(
+                            new WorkflowErrorResponseDto(exception.Message, []),
+                            statusCode: exception.StatusCode);
                     }
                     catch (ArgumentException exception)
                     {

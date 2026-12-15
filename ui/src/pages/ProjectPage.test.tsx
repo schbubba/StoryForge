@@ -1131,7 +1131,7 @@ describe('ProjectPage', () => {
     expect(document.body.textContent).not.toMatch(/[A-Za-z]:\\|\/home\//);
   });
 
-  it('offers download only for image uploads and archived projects', async () => {
+  it('offers run inputs for image uploads on active projects', async () => {
     stubFetch({
       [artifactsUrl]: page([
         {
@@ -1163,11 +1163,10 @@ describe('ProjectPage', () => {
       screen.getByRole('link', { name: 'Download' }).getAttribute('href'),
     ).toBe(`/api/projects/project_1/uploads/${'c'.repeat(64)}`);
     expect(
-      screen.queryByRole('link', { name: 'Use in run inputs' }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/run inputs do not accept images yet/),
-    ).toBeInTheDocument();
+      screen
+        .getByRole('link', { name: 'Use in run inputs' })
+        .getAttribute('href'),
+    ).toBe(`/?project=project_1&upload=${'c'.repeat(64)}`);
   });
 
   it('does not offer run input links for an archived project upload', async () => {

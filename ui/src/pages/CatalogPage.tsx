@@ -18,7 +18,12 @@ import {
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
 import { uploadDownloadUrl } from '../lib/projectUploads';
-import { fillInputFromUpload } from '../lib/uploadInput';
+import {
+  fillInputFromUpload,
+  uploadInputKind,
+  uploadReferenceValue,
+  type UploadInputResult,
+} from '../lib/uploadInput';
 
 export function CatalogPage() {
   const navigate = useNavigate();
@@ -114,11 +119,19 @@ export function CatalogPage() {
     setUploadError(null);
     setUploadBusy(input.name);
     try {
-      const text = await api.artifactContent(uploadDownloadUrl(projectId, uploadId));
-      if (!alive.current) {
-        return;
+      const kind = uploadInputKind(selected, input.name);
+      let filled: UploadInputResult;
+      if (kind === 'binary') {
+        filled = uploadReferenceValue(uploadId);
+      } else {
+        const text = await api.artifactContent(
+          uploadDownloadUrl(projectId, uploadId),
+        );
+        if (!alive.current) {
+          return;
+        }
+        filled = fillInputFromUpload(selected, input.name, text);
       }
-      const filled = fillInputFromUpload(selected, input.name, text);
       if ('error' in filled) {
         setUploadError(messageError(filled.error));
         return;
@@ -298,7 +311,12 @@ export function CatalogPage() {
                       <textarea
                         rows={6}
                         spellCheck={false}
-                        placeholder='{"example": "JSON value"}'
+                        placeholder={
+                          selected.models.find((item) => item.path === input.model)
+                            ?.kind === 'binary'
+                            ? '{"uploadArtifactId": "<artifact id>"}'
+                            : '{"example": "JSON value"}'
+                        }
                         value={inputs[input.name] ?? ''}
                         onChange={(event) =>
                           setInputs((current) => ({

@@ -8,7 +8,6 @@ import {
   DEFAULT_MAX_UPLOAD_BYTES,
   UPLOAD_ACCEPT,
   isAllowedUploadType,
-  supportsRunInputs,
   uploadDownloadUrl,
   uploadRunInputsUrl,
 } from '../lib/projectUploads';
@@ -34,33 +33,25 @@ function UploadActions({
   projectId,
   artifactId,
   fileName,
-  mediaType,
   canUseInRuns,
 }: {
   projectId: string;
   artifactId: string;
   fileName: string;
-  mediaType: string;
   canUseInRuns: boolean;
 }) {
-  const supported = supportsRunInputs(mediaType, fileName);
   return (
     <div className="upload-actions">
       <div className="actions">
         <a href={uploadDownloadUrl(projectId, artifactId)} download={fileName}>
           Download
         </a>
-        {canUseInRuns && supported && (
+        {canUseInRuns && (
           <Link to={uploadRunInputsUrl(projectId, artifactId)}>Use in run inputs</Link>
         )}
       </div>
       {!canUseInRuns && (
         <p className="muted small">Restore the project to use files in runs.</p>
-      )}
-      {canUseInRuns && !supported && (
-        <p className="muted small">
-          Image files can be downloaded, but run inputs do not accept images yet.
-        </p>
       )}
     </div>
   );
@@ -247,7 +238,6 @@ export function ProjectUploads({
                   projectId={projectId}
                   artifactId={success.artifactId}
                   fileName={baseName(success.fileName)}
-                  mediaType={success.contentType}
                   canUseInRuns={canUseInRuns}
                 />
               </div>
@@ -280,7 +270,6 @@ export function ProjectUploads({
                   projectId={projectId}
                   artifactId={family.artifactId}
                   fileName={fileName}
-                  mediaType={version.mediaType}
                   canUseInRuns={canUseInRuns}
                 />
               </li>

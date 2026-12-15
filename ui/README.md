@@ -51,16 +51,16 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 - `/`: workflow catalog. List packages, inspect inputs and steps, and start a run.
   A link from a project upload selects the project (including a project outside
-  the first 200) and lets the owner use an uploaded text or JSON file to fill a
-  text or JSON input. A non-JSON upload for an object input shows a clear error.
-  Binary run inputs are not supported by the host run input API yet; see #664.
+  the first 200) and lets the owner use an uploaded file to fill a text or JSON
+  input, or to attach it to a binary input as an upload artifact reference. A
+  non-JSON upload for an object input shows a clear error.
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
 - `/projects/{projectId}`: overview with edit and rename, archive/restore,
   export, file uploads, runs, approval queue, artifact versions, text preview
-  and diff. Uploads show type, size, artifact id and download; text uploads on
-  active projects also offer a run-input handoff. Images and archived projects
-  show download only. Filesystem paths are never shown. An unsaved edit draft
+  and diff. Uploads show type, size, artifact id and download; uploads on active
+  projects also offer a run-input handoff. Archived projects show download only.
+  Filesystem paths are never shown. An unsaved edit draft
   stays in the form when the project reloads; a stale save shows a reload
   action.
 - `/runs`: recent runs.

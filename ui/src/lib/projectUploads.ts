@@ -13,8 +13,6 @@ export const UPLOAD_ACCEPT = [
   'image/webp',
 ].join(',');
 
-const TEXT_TYPES = new Set(['.md', '.txt']);
-
 export function uploadExtension(fileName: string): string {
   const name = baseName(fileName);
   const dot = name.lastIndexOf('.');
@@ -25,13 +23,6 @@ export function isAllowedUploadType(fileName: string): boolean {
   return ALLOWED_UPLOAD_TYPES.includes(
     uploadExtension(fileName) as (typeof ALLOWED_UPLOAD_TYPES)[number],
   );
-}
-
-export function supportsRunInputs(mediaType: string, fileName?: string | null): boolean {
-  if (fileName && TEXT_TYPES.has(uploadExtension(fileName))) {
-    return true;
-  }
-  return mediaType.toLowerCase().startsWith('text/');
 }
 
 export function uploadDownloadUrl(projectId: string, artifactId: string): string {

@@ -39,24 +39,35 @@ class BodySizeLimitMiddleware:
     """Reject request bodies larger than ``max_bytes`` with 413."""
 
     def __init__(
-        self, app: ASGIApp, *, max_bytes: int | Callable[[], int]
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int | Callable[[], int],
+        overrides: dict[str, int | Callable[[], int]] | None = None,
     ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.overrides = overrides or {}
 
     @property
     def limit(self) -> int:
         return self.max_bytes() if callable(self.max_bytes) else self.max_bytes
+
+    def limit_for(self, scope: Scope) -> int:
+        override = self.overrides.get(scope.get("path", ""))
+        if override is None:
+            return self.limit
+        return override() if callable(override) else override
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        max_bytes = self.limit
+        max_bytes = self.limit_for(scope)
         declared = _declared_length(scope)
         if declared is not None and declared > max_bytes:
-            await self._reject(scope, receive, send)
+            await self._reject(scope, receive, send, max_bytes)
             return
 
         received = 0
@@ -88,14 +99,16 @@ class BodySizeLimitMiddleware:
             if not exceeded:
                 raise
         if exceeded and not sent:
-            await self._reject(scope, receive, send)
+            await self._reject(scope, receive, send, max_bytes)
 
-    async def _reject(self, scope: Scope, receive: Receive, send: Send) -> None:
+    async def _reject(
+        self, scope: Scope, receive: Receive, send: Send, max_bytes: int
+    ) -> None:
         payload = ErrorResponse(
             error=ErrorDetail(
                 code=REQUEST_TOO_LARGE,
                 message="The request body exceeds the configured maximum size",
-                details={"max_bytes": self.limit},
+                details={"max_bytes": max_bytes},
             )
         )
         response = JSONResponse(

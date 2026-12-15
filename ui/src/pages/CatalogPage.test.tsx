@@ -542,4 +542,88 @@ describe('CatalogPage', () => {
     await waitFor(() => expect(brief.value).toContain('# Brief'));
     expect(JSON.parse(brief.value)).toBe('# Brief\n');
   });
+
+  it('fills a binary input from an uploaded file without downloading its bytes', async () => {
+    const id = 'e'.repeat(64);
+    const detailWithBinaryModel = {
+      ...detail,
+      models: [
+        {
+          id: 'reference',
+          name: 'Reference image',
+          version: '1.0.0',
+          kind: 'binary',
+          description: 'An image reference.',
+          path: 'models/episode-brief.yaml',
+          fields: [],
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detailWithBinaryModel));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(
+          reply([
+            {
+              projectId: 'project_1',
+              name: 'First project',
+              description: null,
+              status: 'active',
+              runCount: 0,
+              createdAt: '2026-12-13T00:00:00Z',
+              updatedAt: '2026-12-13T00:00:00Z',
+            },
+          ]),
+        );
+      }
+      if (url === '/api/runs' && init?.method === 'POST') {
+        return Promise.resolve(reply({ runId: 'run_9', status: 'queued' }, 202));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/?project=project_1&upload=${id}`]}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+          <Route path="/runs/:runId" element={<p>run started</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use uploaded file for brief' }),
+    );
+    const brief = (await screen.findByRole('textbox', {
+      name: /brief/i,
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(brief.value).toContain(id));
+    expect(JSON.parse(brief.value)).toEqual({ uploadArtifactId: id });
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => String(url) === `/api/projects/project_1/uploads/${id}`,
+      ),
+    ).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: /start run/i }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/runs',
+        expect.objectContaining({
+          body: expect.stringContaining(`"uploadArtifactId":"${id}"`),
+        }),
+      ),
+    );
+    expect(await screen.findByText('run started')).toBeInTheDocument();
+  });
 });

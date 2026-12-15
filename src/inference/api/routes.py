@@ -67,7 +67,12 @@ from ..storage.config import (
 )
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
-from ..workflow import WorkflowStepRequest, WorkflowStepResult
+from ..workflow import (
+    ArtifactError,
+    ArtifactReference,
+    WorkflowStepRequest,
+    WorkflowStepResult,
+)
 from .dependencies import get_catalog, get_container, require_scope
 from .openapi import STREAM_EVENT_REF
 from .schemas import (
@@ -376,6 +381,37 @@ async def execute_workflow_step(
 ) -> WorkflowStepResult:
     """Run one declarative step and return its outputs or a typed failure."""
     return await container.workflow.execute(request)
+
+
+@router.post(
+    "/workflow/artifacts",
+    response_model=ArtifactReference,
+    status_code=201,
+    summary="Store raw bytes as a workflow artifact",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        }
+    },
+    responses=_error_responses(400, 401, 403, 413, 422, 500),
+)
+async def store_workflow_artifact(
+    http_request: Request,
+    media_type: str = Query(min_length=1, max_length=128),
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
+) -> ArtifactReference:
+    """Stage input bytes for a workflow run and return their relative reference."""
+    data = await http_request.body()
+    try:
+        return container.workflow.store_artifact(data, media_type)
+    except ArtifactError as exc:
+        raise InvalidRequestError(str(exc), details={"media_type": media_type}) from exc
 
 
 def _encode_event(event: StreamEvent) -> str:

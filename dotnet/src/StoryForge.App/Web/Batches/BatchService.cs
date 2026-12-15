@@ -50,7 +50,9 @@ internal sealed class BatchService
     /// <exception cref="ArgumentException">The request is invalid.</exception>
     /// <exception cref="KeyNotFoundException">The project or workflow is unknown.</exception>
     /// <exception cref="InvalidOperationException">The project is archived.</exception>
-    public BatchDetailDto Create(BatchCreateRequestDto request)
+    public async Task<BatchDetailDto> CreateAsync(
+        BatchCreateRequestDto request,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ProjectId))
@@ -97,7 +99,11 @@ internal sealed class BatchService
         var starts = new List<WorkflowBatchStart>(items.Count);
         for (var index = 0; index < items.Count; index++)
         {
-            starts.Add(new WorkflowBatchStart(package, ParseInputs(items[index], index)));
+            var itemInputs = ParseInputs(items[index], index);
+            var inputs = await _runs
+                .ResolveInputsAsync(package, projectId, itemInputs, cancellationToken)
+                .ConfigureAwait(false);
+            starts.Add(new WorkflowBatchStart(package, inputs));
         }
 
         // One transaction creates every queued run, so a failure starts none.

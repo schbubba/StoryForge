@@ -17,13 +17,13 @@ namespace StoryForge.Tests;
 public sealed class BatchApiTests
 {
     [Fact]
-    public void Create_starts_one_child_per_item()
+    public async Task Create_starts_one_child_per_item()
     {
         var root = TemporaryDirectory();
         try
         {
             var fixture = Setup(root);
-            var created = fixture.Batches.Create(Request(fixture.ProjectId, 2));
+            var created = await fixture.Batches.CreateAsync(Request(fixture.ProjectId, 2));
 
             Assert.StartsWith("batch-", created.BatchId, StringComparison.Ordinal);
             Assert.Equal("queued", created.Status);
@@ -45,13 +45,13 @@ public sealed class BatchApiTests
     }
 
     [Fact]
-    public void Cancel_changes_only_waiting_children()
+    public async Task Cancel_changes_only_waiting_children()
     {
         var root = TemporaryDirectory();
         try
         {
             var fixture = Setup(root);
-            var created = fixture.Batches.Create(Request(fixture.ProjectId, 2));
+            var created = await fixture.Batches.CreateAsync(Request(fixture.ProjectId, 2));
             var running = created.Runs[0].RunId;
             fixture.SetStatus(running, WorkflowRunStatuses.Running);
 
@@ -72,13 +72,13 @@ public sealed class BatchApiTests
     }
 
     [Fact]
-    public void Cancel_refuses_a_finished_batch()
+    public async Task Cancel_refuses_a_finished_batch()
     {
         var root = TemporaryDirectory();
         try
         {
             var fixture = Setup(root);
-            var created = fixture.Batches.Create(Request(fixture.ProjectId, 1));
+            var created = await fixture.Batches.CreateAsync(Request(fixture.ProjectId, 1));
 
             var cancelled = fixture.Batches.Cancel(created.BatchId);
             Assert.Equal("cancelled", cancelled.Status);
@@ -95,29 +95,29 @@ public sealed class BatchApiTests
     }
 
     [Fact]
-    public void Create_refuses_a_bad_request()
+    public async Task Create_refuses_a_bad_request()
     {
         var root = TemporaryDirectory();
         try
         {
             var fixture = Setup(root);
 
-            Assert.Throws<KeyNotFoundException>(
-                () => fixture.Batches.Create(Request("project_missing", 1)));
-            Assert.Throws<KeyNotFoundException>(
-                () => fixture.Batches.Create(new BatchCreateRequestDto(
+            await Assert.ThrowsAsync<KeyNotFoundException>(
+                () => fixture.Batches.CreateAsync(Request("project_missing", 1)));
+            await Assert.ThrowsAsync<KeyNotFoundException>(
+                () => fixture.Batches.CreateAsync(new BatchCreateRequestDto(
                     fixture.ProjectId,
                     "missing-workflow",
                     "9.9.9",
                     [new BatchItemDto(null)])));
-            Assert.Throws<ArgumentException>(
-                () => fixture.Batches.Create(new BatchCreateRequestDto(
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => fixture.Batches.CreateAsync(new BatchCreateRequestDto(
                     fixture.ProjectId,
                     "example-story",
                     "1.0.0",
                     [])));
-            Assert.Throws<ArgumentException>(
-                () => fixture.Batches.Create(new BatchCreateRequestDto(
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => fixture.Batches.CreateAsync(new BatchCreateRequestDto(
                     fixture.ProjectId,
                     "example-story",
                     "1.0.0",
