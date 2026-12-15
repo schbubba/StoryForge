@@ -285,7 +285,24 @@ export const api = {
       `/api/workflows/${encodeURIComponent(id)}/${encodeURIComponent(version)}`,
     ),
 
-  listRuns: (limit = 50) => request<WorkflowRunSummary[]>(`/api/runs?limit=${limit}`),
+  listRuns: (
+    limit = 50,
+    offset = 0,
+    workflowId?: string,
+    workflowVersion?: string,
+  ) => {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (workflowId) {
+      params.set('workflowId', workflowId);
+    }
+    if (workflowVersion) {
+      params.set('workflowVersion', workflowVersion);
+    }
+    return request<WorkflowRunSummary[]>(`/api/runs?${params.toString()}`);
+  },
 
   listProjectRuns: (projectId: string, limit = 200) =>
     request<WorkflowRunSummary[]>(
@@ -364,10 +381,13 @@ export const api = {
     );
   },
 
-  startRun: (start: StartRunRequest) =>
+  startRun: (start: StartRunRequest, idempotencyKey?: string) =>
     request<components['schemas']['WorkflowRunStartResponse']>('/api/runs', {
       method: 'POST',
       body: JSON.stringify(start),
+      headers: idempotencyKey
+        ? { 'Idempotency-Key': idempotencyKey }
+        : undefined,
     }),
 
   getRun: (runId: string) =>

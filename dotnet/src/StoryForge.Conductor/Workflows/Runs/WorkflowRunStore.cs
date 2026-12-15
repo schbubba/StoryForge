@@ -461,13 +461,15 @@ public partial class WorkflowRunStore
     }
 
     /// <summary>
-    /// Runs newest first, optionally limited to one project and one status.
+    /// Runs newest first, optionally limited to one project, status or workflow.
     /// </summary>
     public IReadOnlyList<WorkflowRunRecord> ListRuns(
         int limit = 50,
         int offset = 0,
         string? projectId = null,
-        string? status = null)
+        string? status = null,
+        string? workflowId = null,
+        string? workflowVersion = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
@@ -475,11 +477,17 @@ public partial class WorkflowRunStore
             SELECT * FROM runs
             WHERE ($project IS NULL OR project_id = $project)
               AND ($status IS NULL OR status = $status)
+              AND ($workflow IS NULL OR workflow_id = $workflow)
+              AND ($workflowVersion IS NULL OR workflow_version = $workflowVersion)
             ORDER BY created_at DESC, rowid DESC
             LIMIT $limit OFFSET $offset;
             """;
         command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
         command.Parameters.AddWithValue("$status", (object?)status ?? DBNull.Value);
+        command.Parameters.AddWithValue("$workflow", (object?)workflowId ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$workflowVersion",
+            (object?)workflowVersion ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
         command.Parameters.AddWithValue("$offset", Math.Max(offset, 0));
         using var reader = command.ExecuteReader();

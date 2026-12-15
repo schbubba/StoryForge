@@ -142,13 +142,15 @@ public sealed class WorkflowRunApi
         return (new(runId, WorkflowRunStatuses.Queued), null);
     }
 
-    /// <summary>Runs newest first, optionally filtered by project and status.</summary>
+    /// <summary>Runs newest first, optionally filtered by project, status or workflow.</summary>
     public IReadOnlyList<WorkflowRunSummaryDto> List(
         int limit = 50,
         int offset = 0,
         string? projectId = null,
-        string? status = null) =>
-        _runs.Store.ListRuns(limit, offset, projectId, status)
+        string? status = null,
+        string? workflowId = null,
+        string? workflowVersion = null) =>
+        _runs.Store.ListRuns(limit, offset, projectId, status, workflowId, workflowVersion)
             .Select(Summary)
             .ToArray();
 

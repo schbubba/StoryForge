@@ -3889,6 +3889,8 @@ export interface operations {
                 offset?: number;
                 projectId?: string;
                 status?: string;
+                workflowId?: string;
+                workflowVersion?: string;
             };
             header?: never;
             path?: never;

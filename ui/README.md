@@ -49,11 +49,15 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 ## Pages
 
-- `/`: workflow catalog. List packages, inspect inputs and steps, and start a run.
-  A link from a project upload selects the project (including a project outside
-  the first 200) and lets the owner use an uploaded file to fill a text or JSON
-  input, or to attach it to a binary input as an upload artifact reference. A
-  non-JSON upload for an object input shows a clear error.
+- `/`: workflow catalog. List packages, inspect inputs, outputs, models, steps
+  and diagnostics, and start a run. Object inputs use form controls from the
+  package model, with a JSON editor for complex values. The form validates
+  required fields and constraints before start and shows errors beside the
+  field. A link from a project upload selects the project (including a project
+  outside the first 200) and lets the owner fill a text input, map a markdown
+  brief into object fields, or attach a file to a binary input as an upload
+  artifact reference. A start request sends an idempotency key so an unchanged
+  retry can reuse the host's stored response. The page links to recent runs.
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
 - `/projects/{projectId}`: overview with edit and rename, archive/restore,
@@ -63,7 +67,7 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   Filesystem paths are never shown. An unsaved edit draft
   stays in the form when the project reloads; a stale save shows a reload
   action.
-- `/runs`: recent runs.
+- `/runs`: recent runs, optionally filtered by workflow from the catalog.
 - `/runs/{runId}`: steps, approvals, decisions, cancel and the event stream.
 - `/settings`: host mode, readiness, password change, devices and pairing,
   application API details and sign out.

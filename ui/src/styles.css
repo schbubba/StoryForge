@@ -311,8 +311,75 @@ code {
   width: 100%;
 }
 
-.input-field > label > span:first-child {
+.input-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.input-name {
+  display: block;
   font-weight: 600;
+}
+
+.input-description {
+  display: block;
+}
+
+.model-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.subfield {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.subfield > label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.field-name {
+  font-weight: 600;
+}
+
+.checkbox-field {
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 0.5rem !important;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.field-error-list {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.model-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.6;
+}
+
+.model-list p {
+  margin: 0.15rem 0 0.6rem;
 }
 
 .project-section {

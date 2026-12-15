@@ -20,11 +20,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `React.StrictMode`.
 - Routed screens in `src/pages/` render inside `Layout` and put `PageHeader`
   first:
-  - `CatalogPage` (`/`): workflow packages, project selection, inputs/detail,
-    run start, and an uploaded-file handoff that fills text, JSON or binary inputs.
-    A query project missing from the first 200 is fetched by id and added when
-    active. `fillInputFromUpload`, `uploadReferenceValue` and `uploadInputKind`
-    in `src/lib/uploadInput.ts` own the handoff.
+  - `CatalogPage` (`/`): workflow packages, project selection, model-driven
+    inputs, outputs, models, steps, diagnostics and run start. Object inputs use
+    `WorkflowInputEditor` and the helpers in `src/lib/workflowInputs.ts`; a JSON
+    editor remains for complex values. The page validates fields before start,
+    sends a stable `Idempotency-Key` for an unchanged retry, and links to recent
+    runs. A query project missing from the first 200 is fetched by id and added
+    when active. `uploadReferenceValue` and `uploadInputKind` in
+    `src/lib/uploadInput.ts` own the binary and text handoff; markdown briefs map
+    to object fields through `objectFromUpload`.
   - `ProjectsPage` (`/projects`): project list with archived filter, creation,
     and offset load-more paging (50 rows shown per page).
   - `ProjectPage` (`/projects/:projectId`): coordinator for the overview,
@@ -81,13 +85,16 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   Tests cover retrying with updated inputs and scopes.
 - `CatalogPage` initializes its selected project from `?project=` and resolves a
   project outside the first 200 through `api.getProject`. `ProjectPage` links
-  back to the catalog with encoded `project` and optional `upload` query values;
-  `fillInputFromUpload` fills a text model with the uploaded text or an object
-  model with a parsed JSON object; `uploadReferenceValue` builds the upload
-  artifact reference `{"uploadArtifactId":"<id>"}` for a binary model without
-  downloading the file. It reports a clear error for non-JSON text. `ProjectUploads` shows the handoff
-  link for uploads on active projects; archived projects show download only.
-  `RunPage` links back to `/runs`.
+  back to the catalog with encoded `project` and optional `upload` query values.
+  A text model receives the uploaded text; a binary model receives the upload
+  artifact reference `{"uploadArtifactId":"<id>"}` without downloading the
+  file. An object model accepts a JSON object or maps a markdown brief by
+  matching headings or `Field: value` lines to model field names, using bullets
+  for text arrays and a leading level-one heading for `title` or the only
+  remaining required text field. The owner reviews the filled form before start.
+  `ProjectUploads` shows the handoff link for uploads on active projects;
+  archived projects show download only. `RunPage` links back to `/runs`, and the
+  catalog's Recent runs link filters `/runs` by the selected workflow.
 - `RunPage` owns initial load, 2000 ms polling while `run` is absent or
   `isActive(status)` (`queued`, `running`, `waiting_for_approval`), and
   `/api/runs/{runId}/events` through `EventSource` (latest 100 unique sequence

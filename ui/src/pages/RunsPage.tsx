@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, type WorkflowRunSummary } from '../api/client';
 import {
   EmptyState,
@@ -13,6 +13,9 @@ import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
 
 export function RunsPage() {
+  const [search] = useSearchParams();
+  const workflow = search.get('workflow');
+  const [workflowId, workflowVersion] = workflow?.split('@') ?? [];
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [error, setError] = useState<ErrorState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -21,7 +24,7 @@ export function RunsPage() {
     setLoading(true);
     setError(null);
     try {
-      setRuns(await api.listRuns());
+      setRuns(await api.listRuns(50, 0, workflowId, workflowVersion));
     } catch (cause) {
       setError(errorState(cause, () => void load()));
     } finally {
@@ -31,11 +34,18 @@ export function RunsPage() {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [workflow]);
 
   return (
     <section className="page">
-      <PageHeader title="Runs" description="Recent workflow runs on this host." />
+      <PageHeader
+        title="Runs"
+        description={
+          workflow
+            ? `Recent runs for ${workflow}.`
+            : 'Recent workflow runs on this host.'
+        }
+      />
 
       {error !== null && <ErrorNotice error={error} />}
 

@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
 using StoryForge.App.Web;
@@ -281,6 +284,16 @@ public sealed class SystemApiTests
             var runs = await client.GetStringAsync("/api/runs");
             using var runsJson = JsonDocument.Parse(runs);
             Assert.Single(runsJson.RootElement.EnumerateArray());
+
+            var filtered = await client.GetStringAsync(
+                "/api/runs?workflowId=short-drama-episode&workflowVersion=1.0.0");
+            using var filteredJson = JsonDocument.Parse(filtered);
+            Assert.Single(filteredJson.RootElement.EnumerateArray());
+
+            var otherRuns = await client.GetStringAsync(
+                "/api/runs?workflowId=other-workflow&workflowVersion=1.0.0");
+            using var otherJson = JsonDocument.Parse(otherRuns);
+            Assert.Empty(otherJson.RootElement.EnumerateArray());
         }
         finally
         {
@@ -336,6 +349,65 @@ public sealed class SystemApiTests
         {
             Delete(data);
         }
+    }
+
+    [Fact]
+    public async Task A_failed_start_before_a_run_can_retry()
+    {
+        var store = new IdempotencyStore();
+        var calls = 0;
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        SystemEndpoints.UseIdempotency(app, store);
+        app.MapPost(
+            "/api/runs",
+            () =>
+            {
+                calls += 1;
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            });
+        await app.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var first = await StartAsync(client, "{}", "failed-key");
+        Assert.Equal(HttpStatusCode.InternalServerError, first.StatusCode);
+
+        using var second = await StartAsync(client, "{}", "failed-key");
+        Assert.Equal(HttpStatusCode.InternalServerError, second.StatusCode);
+        Assert.False(second.Headers.Contains("Idempotency-Replayed"));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task A_failed_start_after_a_run_is_replayed()
+    {
+        var store = new IdempotencyStore();
+        var calls = 0;
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        SystemEndpoints.UseIdempotency(app, store);
+        app.MapPost(
+            "/api/runs",
+            (HttpContext context) =>
+            {
+                calls += 1;
+                context.Items[SystemEndpoints.RunCreatedItem] = true;
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            });
+        await app.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var first = await StartAsync(client, "{}", "failed-key");
+        Assert.Equal(HttpStatusCode.InternalServerError, first.StatusCode);
+
+        using var second = await StartAsync(client, "{}", "failed-key");
+        Assert.Equal(HttpStatusCode.InternalServerError, second.StatusCode);
+        Assert.Equal(
+            "true",
+            Assert.Single(second.Headers.GetValues("Idempotency-Replayed")));
+        Assert.Equal(1, calls);
     }
 
     [Fact]
