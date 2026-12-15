@@ -12,6 +12,7 @@ function settingsFetch(
     failPairing?: () => boolean;
     failPassword?: boolean;
     me?: unknown;
+    readiness?: unknown;
   } = {},
 ) {
   return vi.fn((input: RequestInfo | URL) => {
@@ -36,10 +37,12 @@ function settingsFetch(
     }
     if (url === '/api/health/ready') {
       return Promise.resolve(
-        reply({
-          status: 'ready',
-          checks: [{ name: 'host', status: 'ok', detail: null }],
-        }),
+        reply(
+          options.readiness ?? {
+            status: 'ready',
+            checks: [{ name: 'host', status: 'ok', detail: null }],
+          },
+        ),
       );
     }
     if (url === '/api/auth/me') {
@@ -102,6 +105,25 @@ describe('SettingsPage', () => {
 
     expect(await screen.findByText('StoryForge 1.0.0 · network access')).toBeInTheDocument();
     expect(await screen.findByText('Ready')).toBeInTheDocument();
+  });
+
+  it('keeps the full readiness check names from the authenticated route', async () => {
+    vi.stubGlobal(
+      'fetch',
+      settingsFetch([], {
+        readiness: {
+          status: 'degraded',
+          checks: [
+            { name: 'host', status: 'ok', detail: null },
+            { name: 'runtime', status: 'degraded', detail: 'the runtime is unreachable' },
+          ],
+        },
+      }),
+    );
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('Degraded: runtime')).toBeInTheDocument();
   });
 
   it('pairs a device with read and run access by default', async () => {

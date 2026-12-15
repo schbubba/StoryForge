@@ -85,13 +85,13 @@ The facts below come from the repository at this design.
 
 ### 2.1 Current host API and UI
 
-The current API snapshot is the checked-in `openapi.app.json` at the reviewed
-commit `6da68a9` (2026-12-14). The host serves these route families today:
+The current API snapshot is the checked-in `openapi.app.json`. The host serves
+these route families today:
 
 | Area | Routes |
 |---|---|
 | Contract | `GET /openapi.app.json` |
-| System | `GET /api/health`, `/api/health/ready`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start, kept 24 hours |
+| System | `GET /api/health`, `/api/health/ready`, `/api/health/ready/summary`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start, kept 24 hours |
 | Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
 | Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; location list, create, change and delete; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
@@ -364,11 +364,12 @@ default, so it can start and cancel a run but cannot approve one. Granting
 `approve` or `admin` to a device needs the owner to create the pairing code with
 those scopes; the holder of the one-time code then confirms the device.
 Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
-public, rate-limited and needs a valid one-time code. Login, setup, `/pair` and
-`/openapi.app.json`, `/api/health` and `/api/info` are public today.
-`/api/health/ready` needs `read` in Network mode. Every other API route needs a
-valid session or token in Network mode. Setup is loopback-only and needs its
-one-time token.
+public, rate-limited and needs a valid one-time code. Login, setup, `/pair`,
+`/openapi.app.json`, `/api/health`, `/api/health/ready/summary` and `/api/info`
+are public today. The summary returns only the readiness status, no check
+details. `/api/health/ready` needs `read` in Network mode. Every other API route
+needs a valid session or token in Network mode. Setup is loopback-only and
+needs its one-time token.
 
 ### 5.5 Pairing a mobile device
 
@@ -571,6 +572,7 @@ Section 2.1 lists the current host API and the gaps.
 |---|---|---|
 | `GET` | `/api/health` | Host liveness and version. Public. |
 | `GET` | `/api/health/ready` | Component checks. Needs `read` scope in Network mode; returns no secrets. |
+| `GET` | `/api/health/ready/summary` | Readiness status only. Public; cached for five seconds. No checks, secrets or paths. |
 | `GET` | `/api/info` | Product name, versions, security mode and capabilities. Public. |
 | `GET` | `/openapi.app.json` | Application OpenAPI document. |
 
@@ -1563,8 +1565,9 @@ embedded distribution causes problems. The API and step contract do not change.
 - Each request, run, step and provider call has the same correlation id.
 - The log never contains a token, cookie, provider key or full prompt by
   default.
-- `/api/health` checks the host and database. `/api/health/ready` also checks the
-  runtime and catalogs.
+- `/api/health` checks the host. `/api/health/ready` also checks the database,
+  catalogs and runtime. `/api/health/ready/summary` returns only the ready or
+  degraded status for the connect and login screens.
 - Run events are the user-facing history. The UI shows them as a timeline.
 - A diagnostics bundle contains versions, settings without secrets, logs and
   database schema versions. It does not contain artifacts or prompts.

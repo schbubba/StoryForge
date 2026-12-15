@@ -21,6 +21,7 @@ export type ArtifactVersionDetail = components['schemas']['ArtifactVersionDetail
 export type ArtifactDiff = components['schemas']['ArtifactDiff'];
 export type ArtifactLink = components['schemas']['ArtifactLink'];
 export type Readiness = components['schemas']['Readiness'];
+export type ReadinessSummary = components['schemas']['ReadinessSummary'];
 export type ExportFile = components['schemas']['Export'];
 export type HostInfo = components['schemas']['Info'];
 export type OpenApiDocument = {
@@ -204,6 +205,8 @@ export const api = {
   openApiDocument: () => request<OpenApiDocument>('/openapi.app.json'),
 
   readiness: () => request<Readiness>('/api/health/ready'),
+
+  readinessSummary: () => request<ReadinessSummary>('/api/health/ready/summary'),
 
   createExport: (projectId: string) =>
     request<ExportFile>(`/api/projects/${encodeURIComponent(projectId)}/exports`, {

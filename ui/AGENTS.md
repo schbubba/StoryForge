@@ -85,6 +85,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `SettingsPage` owns independent state for document, devices/access, pairing,
   and password change. `useHostStatus` owns host info/readiness for both
   `SettingsPage` and `HostSummary`; it loads sequentially with separate errors.
+  `HostSummary` uses the public readiness summary; `SettingsPage` passes
+  `{ full: true }` to keep the full component check details.
   Non-admin network users see `PermissionDenied` and do not load devices.
   `PasswordChange` refreshes the device list after a successful change.
 - No global state library/context. Session state is server cookies; the only
@@ -109,7 +111,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `requestId` comes from the response `X-Request-Id` header, not the body. Use
   `errorState(cause, retry?)` to preserve it.
 - `/openapi.app.json` is fetched and proxied by Vite. `api.info()` reads
-  `/api/info`, `api.readiness()` reads `/api/health/ready`; setup, login,
+  `/api/info`, `api.readiness()` reads the full `/api/health/ready`, and
+  `api.readinessSummary()` reads the public `/api/health/ready/summary`; setup, login,
   password change, devices, pairing, projects, runs, approvals, artifacts,
   content, diff, and export use `api`.
 - `request()`/`requestText()` notify `onSessionExpired` on a protected 401.
@@ -138,8 +141,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   password is wrong.", preserves host lockout messages, and maps non-`ApiError`
   failures to "Cannot reach the host." It validates a non-empty owner name and
   password before sending. `HostSummary` shows product, version, security mode,
-  and readiness; a readiness 401/403 in Network mode reads "Sign in to check
-  readiness."
+  and readiness from the public summary before sign-in; it shows `Ready` or
+  `Degraded` and does not show component checks.
 - Setup is loopback-only on `/setup`; it validates the token, a two-character
   owner name, and a 12-character password before sending. Success shows the
   restart instruction and does not navigate automatically.
@@ -296,10 +299,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   pairing link, or a host URL plus a one-time code. `src/lib/connect.ts` owns
   URL parsing, host probing and failure text; `ConnectHost` renders the found
   host and confirmation step. `probeHost` probes public `/api/info` and
-  `/api/health/ready` (native: plugin probe with 5 s timeouts and the expected
-  pin; web: `fetch` with a 5 s abort timer). A readiness 401/403 reads "Sign in
-  to check readiness." A `/pair` link without a code or fingerprint is
-  rejected. On native, an HTTPS QR link verifies the link fingerprint during
+  `/api/health/ready/summary` (native: plugin probe with 5 s timeouts and the
+  expected pin; web: `fetch` with a 5 s abort timer). The summary shows `Ready`
+  or `Degraded` before sign-in and never includes check details. A `/pair` link
+  without a code or fingerprint is rejected. On native, an HTTPS QR link verifies the link fingerprint during
   the probe; a mismatch shows certificate recovery and stores nothing. For a
   manual HTTPS host URL or one-time code, the probe returns the observed leaf
   fingerprint, the user must compare it with the host's Settings page and
@@ -390,10 +393,6 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   return to the connect shell. On iOS, WebView navigation and `CapacitorHttp`
   requests are pinned; other WKWebView subresources such as the EventSource
   stream depend on WebView challenge handling and are not separately verified.
-- **Platform gap (#659):** `/api/health/ready` needs `read`, so the connect and
-  login screens cannot show readiness before sign-in. They show "Sign in to
-  check readiness" and Settings shows the full result. A public readiness
-  summary needs a separate host security decision.
 - **Open question:** StrictMode double-invokes effects in `main.tsx`, while
   tests render without StrictMode. Keep effects cleanup-safe and verify in a
   dev build when adding effect-heavy behavior.

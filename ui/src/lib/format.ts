@@ -1,4 +1,4 @@
-import { ApiError, type Readiness } from '../api/client';
+import { ApiError, type Readiness, type ReadinessSummary } from '../api/client';
 import { currentSessionScopes } from '../api/session';
 import { certificateApiMessage, isCertificateFailure } from './certificate';
 
@@ -45,13 +45,19 @@ export const authFailureMessage = (cause: unknown, wrongCredentials: string) => 
   return errorMessage(cause);
 };
 
-export const readinessText = (readiness: Readiness) =>
-  readiness.status === 'ready'
-    ? 'Ready'
-    : `Degraded: ${readiness.checks
-        .filter((check) => check.status !== 'ok')
-        .map((check) => check.name)
-        .join(', ')}`;
+export const readinessSummaryText = (summary: ReadinessSummary) =>
+  summary.status === 'ready' ? 'Ready' : 'Degraded';
+
+export const readinessText = (readiness: Readiness) => {
+  if (readiness.status === 'ready') {
+    return 'Ready';
+  }
+  const degraded = readiness.checks
+    .filter((check) => check.status !== 'ok')
+    .map((check) => check.name)
+    .join(', ');
+  return degraded ? `Degraded: ${degraded}` : 'Degraded';
+};
 
 export const when = (value: string) => new Date(value).toLocaleString();
 

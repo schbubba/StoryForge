@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using StoryForge.App.Security;
 using StoryForge.App.Web;
 using StoryForge.App.Web.SystemApi;
 
@@ -71,6 +73,127 @@ public sealed class SystemApiTests
         }
         finally
         {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_public_readiness_summary_without_details()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+
+            using var response = await client.GetAsync("/api/health/ready/summary");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var raw = await response.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(raw);
+            var property = Assert.Single(document.RootElement.EnumerateObject());
+            Assert.Equal("status", property.Name);
+            Assert.Equal("degraded", property.Value.GetString());
+            Assert.DoesNotContain("checks", raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(data, raw, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Public_readiness_summary_caches_the_check_result()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var time = new MutableTimeProvider();
+            using var service = new SystemService(
+                data,
+                WorkflowsDirectory(),
+                new Uri("http://127.0.0.1:1"),
+                null,
+                SecurityMode.LocalOwner,
+                time);
+
+            var first = await service.ReadySummaryAsync();
+            var second = await service.ReadySummaryAsync();
+            Assert.Same(first, second);
+
+            time.Advance(TimeSpan.FromSeconds(6));
+            var third = await service.ReadySummaryAsync();
+            Assert.NotSame(first, third);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task A_cancelled_first_summary_caller_still_populates_the_cache()
+    {
+        var data = TemporaryDirectory();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var accepted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        var responder = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    using var client = await listener.AcceptTcpClientAsync();
+                    Interlocked.Increment(ref requests);
+                    accepted.TrySetResult(true);
+                    var stream = client.GetStream();
+                    var buffer = new byte[1024];
+                    await stream.ReadAsync(buffer);
+                    await release.Task;
+                    var response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"u8.ToArray();
+                    await stream.WriteAsync(response);
+                    await stream.FlushAsync();
+                }
+            }
+            catch (Exception exception) when (
+                exception is ObjectDisposedException
+                    or SocketException
+                    or OperationCanceledException)
+            {
+                // The listener stops when the test finishes.
+            }
+        });
+
+        try
+        {
+            var time = new MutableTimeProvider();
+            using var service = new SystemService(
+                data,
+                WorkflowsDirectory(),
+                new Uri($"http://127.0.0.1:{port}"),
+                null,
+                SecurityMode.LocalOwner,
+                time);
+            using var cancellation = new CancellationTokenSource();
+
+            var first = service.ReadySummaryAsync(cancellation.Token);
+            await accepted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancellation.Cancel();
+            release.TrySetResult(true);
+
+            var firstResult = await first;
+            var secondResult = await service.ReadySummaryAsync();
+            Assert.Same(firstResult, secondResult);
+            Assert.Equal(1, Volatile.Read(ref requests));
+        }
+        finally
+        {
+            listener.Stop();
+            await responder.WaitAsync(TimeSpan.FromSeconds(5));
             Delete(data);
         }
     }

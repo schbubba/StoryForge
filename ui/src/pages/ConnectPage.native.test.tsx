@@ -26,7 +26,7 @@ const networkInfo = {
 
 function mockProbe(
   origin: string,
-  options: { fingerprint?: string; readinessStatus?: number } = {},
+  options: { fingerprint?: string; readiness?: 'ready' | 'degraded' } = {},
 ) {
   vi.mocked(native.nativeProbe).mockImplementation(async (url, pin) => {
     if (url === `${origin}/api/info`) {
@@ -36,20 +36,10 @@ function mockProbe(
         fingerprint: pin ?? options.fingerprint ?? fingerprint,
       };
     }
-    if (url === `${origin}/api/health/ready`) {
-      if (options.readinessStatus === 401) {
-        return {
-          status: 401,
-          body: JSON.stringify({ error: 'Authentication required.' }),
-          fingerprint: pin ?? fingerprint,
-        };
-      }
+    if (url === `${origin}/api/health/ready/summary`) {
       return {
         status: 200,
-        body: JSON.stringify({
-          status: 'ready',
-          checks: [{ name: 'host', status: 'ok', detail: null }],
-        }),
+        body: JSON.stringify({ status: options.readiness ?? 'ready' }),
         fingerprint: pin ?? fingerprint,
       };
     }
@@ -83,7 +73,12 @@ describe('ConnectPage in the native shell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
     expect(await screen.findByText(fingerprint)).toBeInTheDocument();
+    expect(screen.getByText('Ready')).toBeInTheDocument();
     expect(native.nativeProbe).toHaveBeenCalledWith(`${origin}/api/info`, null);
+    expect(native.nativeProbe).toHaveBeenCalledWith(
+      `${origin}/api/health/ready/summary`,
+      fingerprint,
+    );
     const next = screen.getByRole('button', { name: 'Continue to host' });
     expect(next).toBeDisabled();
 
@@ -186,7 +181,7 @@ describe('ConnectPage in the native shell', () => {
 
   it('includes the confirmed fingerprint in the manual-code pairing link', async () => {
     const origin = 'https://host.test:5180';
-    mockProbe(origin, { readinessStatus: 401 });
+    mockProbe(origin, { readiness: 'degraded' });
     const onConnect = vi.fn();
 
     render(<ConnectPage onConnect={onConnect} />);
@@ -198,6 +193,7 @@ describe('ConnectPage in the native shell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
     expect(await screen.findByText(fingerprint)).toBeInTheDocument();
+    expect(screen.getByText('Degraded')).toBeInTheDocument();
     await userEvent.click(
       screen.getByLabelText("I compared this fingerprint with the host's Settings page."),
     );

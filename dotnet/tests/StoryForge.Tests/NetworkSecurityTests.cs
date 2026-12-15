@@ -64,6 +64,45 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task Public_readiness_summary_needs_no_session_but_full_checks_need_read()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var anonymous = Client(server);
+
+        using var summary = await anonymous.GetAsync("/api/health/ready/summary");
+        Assert.Equal(HttpStatusCode.OK, summary.StatusCode);
+        var raw = await summary.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(raw);
+        var property = Assert.Single(document.RootElement.EnumerateObject());
+        Assert.Equal("status", property.Name);
+        var status = property.Value.GetString();
+        Assert.True(status is "ready" or "degraded");
+        Assert.DoesNotContain("checks", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(data.Path, raw, StringComparison.OrdinalIgnoreCase);
+
+        using var fullAnonymous = await anonymous.GetAsync("/api/health/ready");
+        Assert.Equal(HttpStatusCode.Unauthorized, fullAnonymous.StatusCode);
+
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        using var fullOwner = await owner.GetAsync("/api/health/ready");
+        Assert.Equal(HttpStatusCode.OK, fullOwner.StatusCode);
+        using var fullDocument = JsonDocument.Parse(
+            await fullOwner.Content.ReadAsStringAsync());
+        Assert.True(
+            fullDocument.RootElement.GetProperty("checks").GetArrayLength() > 0);
+
+        var runToken = await CreateTokenAsync(owner, csrf, ["run"]);
+        using var runner = Client(server);
+        runner.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", runToken);
+        using var fullWithoutRead = await runner.GetAsync("/api/health/ready");
+        Assert.Equal(HttpStatusCode.Forbidden, fullWithoutRead.StatusCode);
+    }
+
+    [Fact]
     public async Task Mixed_case_api_paths_are_gated()
     {
         using var data = new TempDirectory();

@@ -19,8 +19,15 @@ Network mode is stricter:
 - It refuses to start until an owner account exists and a certificate is
   available.
 - Requests need a session cookie or a bearer token, except the public routes:
-  setup, login, pairing, `/api/health`, `/api/info` and `/openapi.app.json`.
-  `/api/health/ready` needs the `read` scope.
+  setup, login, pairing, `/api/health`, `/api/health/ready/summary`, `/api/info`
+  and `/openapi.app.json`. `/api/health/ready` needs the `read` scope.
+- `GET /api/health/ready/summary` is the public readiness summary for the
+  connect and login screens. It returns only `{"status":"ready"}` or
+  `{"status":"degraded"}`. It does not return check names, check details,
+  paths or secrets. The host caches the result for five seconds and shares one
+  evaluation across concurrent callers, so unauthenticated calls cannot
+  multiply database and runtime checks. The full component checks remain at
+  `GET /api/health/ready` behind `read`.
 - Host and Origin are checked on every request. A DNS name that does not belong
   to the host is refused, and a change from another origin is refused.
 - A change from a browser needs the `X-CSRF-Token` header that matches the

@@ -13,6 +13,7 @@ namespace StoryForge.App.Web.SystemApi;
 internal sealed class SystemService : IDisposable
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SummaryCacheLifetime = TimeSpan.FromSeconds(5);
 
     private static readonly string[] Capabilities =
     [
@@ -37,13 +38,17 @@ internal sealed class SystemService : IDisposable
     private readonly string _mode;
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
     private readonly HttpClient _probe = new() { Timeout = ProbeTimeout };
+    private readonly TimeProvider _time;
+    private readonly SemaphoreSlim _summaryGate = new(1, 1);
+    private volatile CachedSummary? _summary;
 
     public SystemService(
         string dataDirectory,
         string workflowsDirectory,
         Uri inferenceBaseAddress,
         string? bearerToken,
-        SecurityMode mode)
+        SecurityMode mode,
+        TimeProvider? time = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
@@ -54,6 +59,7 @@ internal sealed class SystemService : IDisposable
         _inferenceBaseAddress = inferenceBaseAddress;
         _bearerToken = bearerToken ?? string.Empty;
         _mode = mode == SecurityMode.Network ? "network" : "local";
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>The host is alive. It does not touch the database or the runtime.</summary>
@@ -72,6 +78,67 @@ internal sealed class SystemService : IDisposable
     /// <summary>Checks the host, the database, the catalogs and the runtime.</summary>
     public async Task<ReadinessDto> ReadyAsync(CancellationToken cancellationToken = default)
     {
+        var readiness = await EvaluateAsync(cancellationToken).ConfigureAwait(false);
+        return new ReadinessDto(readiness.Status, readiness.Checks);
+    }
+
+    /// <summary>
+    /// Returns only the readiness status. The short cache and shared evaluation
+    /// bound the database and runtime work an unauthenticated caller can cause.
+    /// </summary>
+    public async Task<ReadinessSummaryDto> ReadySummaryAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (TryCachedSummary(out var cached))
+        {
+            return cached;
+        }
+
+        await _summaryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (TryCachedSummary(out cached))
+            {
+                return cached;
+            }
+
+            // A caller can abort after taking the gate. Let the bounded check
+            // finish so it still populates the cache for the next caller.
+            var readiness = await EvaluateAsync(CancellationToken.None).ConfigureAwait(false);
+            var summary = new ReadinessSummaryDto(readiness.Status);
+            _summary = new CachedSummary(summary, _time.GetUtcNow());
+            return summary;
+        }
+        finally
+        {
+            _summaryGate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        _probe.Dispose();
+        _summaryGate.Dispose();
+    }
+
+    private bool TryCachedSummary(out ReadinessSummaryDto summary)
+    {
+        var cached = _summary;
+        if (cached is not null
+            && _time.GetUtcNow() - cached.At < SummaryCacheLifetime)
+        {
+            summary = cached.Summary;
+            return true;
+        }
+
+        summary = null!;
+        return false;
+    }
+
+    private sealed record CachedSummary(ReadinessSummaryDto Summary, DateTimeOffset At);
+
+    private async Task<ReadinessDto> EvaluateAsync(CancellationToken cancellationToken)
+    {
         var checks = new List<HealthCheckDto>
         {
             new("host", "ok", null),
@@ -82,8 +149,6 @@ internal sealed class SystemService : IDisposable
         var status = checks.All(check => check.Status == "ok") ? "ready" : "degraded";
         return new ReadinessDto(status, checks);
     }
-
-    public void Dispose() => _probe.Dispose();
 
     private HealthCheckDto Database()
     {

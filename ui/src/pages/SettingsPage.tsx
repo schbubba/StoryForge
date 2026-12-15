@@ -24,7 +24,7 @@ export function SettingsPage() {
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
   const [documentError, setDocumentError] = useState<ErrorState | null>(null);
   const [me, setMe] = useState<Me | null>(null);
-  const host = useHostStatus();
+  const host = useHostStatus({ full: true });
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairing, setPairing] = useState<PairingGrant | null>(null);
   const [pairBusy, setPairBusy] = useState(false);

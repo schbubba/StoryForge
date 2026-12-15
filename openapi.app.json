@@ -3822,7 +3822,7 @@
         ],
         "operationId": "getReadiness",
         "summary": "Host readiness",
-        "description": "Checks the host, the database, the catalogs and the runtime. A degraded host still answers 200 with a degraded status. No check detail carries a secret or an absolute path.",
+        "description": "Checks the host, the database, the catalogs and the runtime. Needs the read scope in Network mode. A degraded host still answers 200 with a degraded status. No check detail carries a secret or an absolute path.",
         "responses": {
           "200": {
             "description": "The readiness checks.",
@@ -3830,6 +3830,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/ready/summary": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "operationId": "getReadinessSummary",
+        "summary": "Public host readiness summary",
+        "description": "Returns only the host readiness status in Network mode without a session. The host caches the result for a few seconds and shares one evaluation, so unauthenticated calls do not multiply database or runtime checks. It carries no check names, details, secrets or paths.",
+        "responses": {
+          "200": {
+            "description": "The readiness status without component checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessSummary"
                 }
               }
             }
@@ -6449,6 +6471,21 @@
           "items": {
             "$ref": "#/components/schemas/HealthCheck"
           }
+        }
+      }
+    },
+    "ReadinessSummary": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "degraded"
+          ]
         }
       }
     },

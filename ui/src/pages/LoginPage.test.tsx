@@ -61,10 +61,8 @@ describe('LoginPage', () => {
             }),
           );
         }
-        if (url === '/api/health/ready') {
-          return Promise.resolve(
-            reply({ status: 'ready', checks: [{ name: 'host', status: 'ok', detail: null }] }),
-          );
+        if (url === '/api/health/ready/summary') {
+          return Promise.resolve(reply({ status: 'ready' }));
         }
         return Promise.reject(new Error(`Unexpected request: ${url}`));
       }),
@@ -76,7 +74,7 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Ready')).toBeInTheDocument();
   });
 
-  it('explains that readiness needs sign-in when the host refuses it', async () => {
+  it('shows degraded readiness from the public summary before sign-in', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL) => {
@@ -91,8 +89,8 @@ describe('LoginPage', () => {
             }),
           );
         }
-        if (url === '/api/health/ready') {
-          return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
+        if (url === '/api/health/ready/summary') {
+          return Promise.resolve(reply({ status: 'degraded' }));
         }
         return Promise.reject(new Error(`Unexpected request: ${url}`));
       }),
@@ -100,7 +98,8 @@ describe('LoginPage', () => {
 
     render(<LoginPage />);
 
-    expect(await screen.findByText('Sign in to check readiness.')).toBeInTheDocument();
+    expect(await screen.findByText('Degraded')).toBeInTheDocument();
+    expect(screen.queryByText(/Sign in to check readiness/i)).not.toBeInTheDocument();
   });
 
   it('requires the owner name and password before signing in', async () => {
@@ -132,8 +131,8 @@ describe('LoginPage', () => {
             }),
           );
         }
-        if (url === '/api/health/ready') {
-          return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
+        if (url === '/api/health/ready/summary') {
+          return Promise.resolve(reply({ status: 'ready' }));
         }
         return Promise.reject(new Error(`Unexpected request: ${url}`));
       }),
@@ -144,6 +143,6 @@ describe('LoginPage', () => {
     expect(
       screen.getByText('Your session expired. Sign in again to continue.'),
     ).toBeInTheDocument();
-    expect(await screen.findByText('Sign in to check readiness.')).toBeInTheDocument();
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
   });
 });
