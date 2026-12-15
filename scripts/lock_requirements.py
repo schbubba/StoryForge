@@ -50,7 +50,7 @@ CI_DESCRIPTION = """\
 
 RUNTIME_DESCRIPTION = """\
 # Exact versions of every third-party package the service itself needs to run,
-# including transitive dependencies. Optional extras (speech) are installed
+# including transitive dependencies. Optional extras are installed
 # separately."""
 
 AUDIT_DESCRIPTION = """\

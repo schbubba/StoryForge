@@ -46,7 +46,7 @@ internal static class ProjectEndpoints
                     return NotFound(projectId);
                 }
 
-                context.Response.Headers.ETag = ProjectEtags.For(project);
+                context.Response.Headers.ETag = ProjectEtags.For(project.ProjectId, project.UpdatedAt);
                 return Results.Ok(project);
             });
 
@@ -193,7 +193,7 @@ internal static class ProjectEndpoints
 
     private static IResult Written(ProjectDetailDto project, HttpContext context)
     {
-        context.Response.Headers.ETag = ProjectEtags.For(project);
+        context.Response.Headers.ETag = ProjectEtags.For(project.ProjectId, project.UpdatedAt);
         return Results.Ok(project);
     }
 

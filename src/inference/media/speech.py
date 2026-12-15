@@ -1,11 +1,11 @@
 """Real speech engines.
 
 The default voice engine is Kokoro-82M: Apache 2.0, small enough for CPU and
-offline once its optional dependency and weights are installed. It is an
-optional extra, so the package imports and the test suite run without it; the
-engine is added to the catalog only when ``kokoro`` can be imported. Selection
-stays explicit in the orchestrator, so installing the extra does not change the
-meaning of an existing ``fake-speech`` request.
+offline once its optional packages and weights are installed manually. It is
+not a project extra, so the package imports and the test suite run without it;
+the engine is added to the catalog only when ``kokoro`` can be imported.
+Selection stays explicit in the orchestrator, so installing the packages does
+not change the meaning of an existing ``fake-speech`` request.
 """
 
 from __future__ import annotations
@@ -202,7 +202,7 @@ class KokoroSpeechEngine(BlockingMediaEngine):
     supported_capabilities = ("speech", "offline", "cpu")
     description = (
         "Local, CPU-capable voice synthesis. Requires the optional kokoro "
-        "package and the model weights; numpy is declared by the speech extra."
+        "package and the model weights; numpy is a runtime dependency."
     )
     sample_rate = 24_000
 

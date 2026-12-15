@@ -790,3 +790,49 @@ def test_the_workflow_opens_and_checks() -> None:
     assert '"0 12 * * 5"' in text
     assert "--mode" in text
     assert "mode=check" in text
+
+
+def test_the_workflow_passes_dynamic_values_through_env() -> None:
+    document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = document["jobs"]["review-cycle"]["steps"]
+
+    for step in steps:
+        script = step.get("run")
+        if isinstance(script, str):
+            assert "${{" not in script
+
+    choose = next(step for step in steps if step.get("id") == "mode")
+    assert choose["env"]["SCHEDULE"] == "${{ github.event.schedule }}"
+    assert choose["env"]["INPUT_MODE"] == "${{ inputs.mode || 'open' }}"
+    assert '"$SCHEDULE"' in choose["run"]
+    assert '"$INPUT_MODE"' in choose["run"]
+
+    open_step = next(
+        step for step in steps if step.get("name") == "Open the cycle or check its status"
+    )
+    assert open_step["env"]["CYCLE"] == "${{ inputs.cycle }}"
+    assert "--cycle \"$CYCLE\"" in open_step["run"]
+    assert "--mode \"$MODE\"" in open_step["run"]
+
+
+@pytest.mark.parametrize("cycle", ["2026 W51", "2026-W51'; echo touched"])
+def test_main_rejects_a_cycle_with_shell_characters_before_github(
+    cycle: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+
+    def fail_backend(*args: Any, **kwargs: Any) -> weekly_review.GitHubBackend:
+        raise AssertionError("GitHub must not be called for a malformed week")
+
+    monkeypatch.setattr(weekly_review, "GitHubBackend", fail_backend)
+
+    code = weekly_review.main(
+        ["--repository", "o/r", "--sha", SHA, "--cycle", cycle, "--mode", "check"]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("::error::cycle ")

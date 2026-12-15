@@ -21,6 +21,26 @@ public interface IProjectStore
     /// <summary>Moves a project to a new status, or returns null when it is absent.</summary>
     ProjectRecord? SetStatus(string projectId, string status);
 
+    /// <summary>
+    /// Updates the name, description or settings when the If-Match precondition
+    /// names the current project. The check and write share one transaction.
+    /// </summary>
+    ProjectConditionalResult UpdateIfMatch(
+        string projectId,
+        string? name,
+        string? description,
+        string? settingsJson,
+        string? ifMatchHeader);
+
+    /// <summary>
+    /// Changes status when the If-Match precondition names the current project.
+    /// The check, active-run guard and write share one transaction.
+    /// </summary>
+    ProjectConditionalResult SetStatusIfMatch(
+        string projectId,
+        string status,
+        string? ifMatchHeader);
+
     /// <summary>Replaces the safe settings JSON, or returns null when absent.</summary>
     ProjectRecord? UpdateSettings(string projectId, string settingsJson);
 

@@ -1,5 +1,19 @@
 import { useState } from 'react';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
+
+const WRONG_PASSWORD = 'The name or password is wrong.';
+const STATUS_FALLBACK = 'Request failed with status 401.';
+const UNREACHABLE = 'Cannot reach the host.';
+
+function loginError(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return UNREACHABLE;
+  }
+  if (error.status === 401) {
+    return !error.message || error.message === STATUS_FALLBACK ? WRONG_PASSWORD : error.message;
+  }
+  return error.message || WRONG_PASSWORD;
+}
 
 export function LoginPage() {
   const [name, setName] = useState('owner');
@@ -14,8 +28,8 @@ export function LoginPage() {
     try {
       await api.login(name, password);
       window.location.reload();
-    } catch {
-      setError('The name or password is wrong.');
+    } catch (error) {
+      setError(loginError(error));
     } finally {
       setBusy(false);
     }

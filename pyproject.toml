@@ -19,10 +19,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Optional local speech engine. The service stays importable and testable
-# without it; install with `pip install .[speech]` and let Kokoro download its
-# weights on first use.
-speech = ["kokoro>=0.9,<2.0", "numpy>=2.0,<3.0"]
 audit = ["pip-audit>=2.10,<3.0"]
 dev = [
     "build>=1.2,<2.0",

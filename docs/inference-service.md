@@ -803,7 +803,9 @@ anonymous access.
 Speech is served through the same media contract. `fake-speech` is always available
 for tests and stores a deterministic WAV tone. The real local engine, `kokoro`
 (Kokoro-82M, Apache 2.0), joins the catalog when its optional packages are
-installed and its `KPipeline` class imports:
+installed manually and its `KPipeline` class imports. Kokoro is not a project
+extra: its dependency tree is large and unpinned, and Kokoro 0.9.x requires
+Python <3.13. Use Python 3.11 or 3.12; `numpy` is already a runtime dependency:
 
 ```bash
 .venv/Scripts/python -m pip install kokoro soundfile

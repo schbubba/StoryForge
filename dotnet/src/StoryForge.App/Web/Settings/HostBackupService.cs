@@ -54,23 +54,32 @@ internal sealed class HostBackupService
     }
 
     /// <summary>Writes one backup and returns its metadata.</summary>
-    public async Task<HostBackupDto> CreateAsync(
-        CancellationToken cancellationToken = default)
+    public Task<HostBackupDto> CreateAsync(CancellationToken cancellationToken = default) =>
+        CreateAsync(null, cancellationToken);
+
+    /// <summary>Internal overload with a hook for staging-permission tests.</summary>
+    internal Task<HostBackupDto> CreateAsync(
+        Action<string>? stagingReady,
+        CancellationToken cancellationToken = default) =>
+        CreateCoreAsync(stagingReady, cancellationToken);
+
+    private async Task<HostBackupDto> CreateCoreAsync(
+        Action<string>? stagingReady,
+        CancellationToken cancellationToken)
     {
         // Two requests must not share a staging directory or an archive name.
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(_backupsDirectory);
             HostPermissions.RestrictDirectory(_backupsDirectory);
 
             var createdAt = DateTimeOffset.UtcNow;
             var backupId = $"backup-{createdAt.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture)}"
                 + $"-{NewSuffix()}";
             var staging = Path.Combine(
-                Path.GetTempPath(),
-                $"storyforge-host-backup-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(staging);
+                _dataDirectory,
+                $".backup-staging-{Guid.NewGuid():N}");
+            HostPermissions.RestrictDirectory(staging);
             try
             {
                 // A database copy is consistent even while the host is writing.
@@ -105,6 +114,9 @@ internal sealed class HostBackupService
                             Json),
                         cancellationToken)
                     .ConfigureAwait(false);
+
+                RestrictStagingTree(staging);
+                stagingReady?.Invoke(staging);
 
                 var archive = Path.Combine(_backupsDirectory, $"{backupId}.zip");
                 ZipFile.CreateFromDirectory(
@@ -164,6 +176,26 @@ internal sealed class HostBackupService
             var target = Path.Combine(destination, Path.GetRelativePath(source, file));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
+        }
+    }
+
+    private static void RestrictStagingTree(string root)
+    {
+        HostPermissions.RestrictDirectory(root);
+        foreach (var directory in Directory.EnumerateDirectories(
+                     root,
+                     "*",
+                     SearchOption.AllDirectories))
+        {
+            HostPermissions.RestrictDirectory(directory);
+        }
+
+        foreach (var file in Directory.EnumerateFiles(
+                     root,
+                     "*",
+                     SearchOption.AllDirectories))
+        {
+            HostPermissions.RestrictFile(file);
         }
     }
 

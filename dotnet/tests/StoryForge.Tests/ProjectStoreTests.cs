@@ -51,6 +51,60 @@ public sealed class ProjectStoreTests
     }
 
     [Fact]
+    public void Store_conditional_writes_refuse_a_stale_etag()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var store = new ProjectStore(Path.Combine(root, "runs.db"));
+            var created = store.Create("One", null);
+            var etag = ProjectEtags.For(created);
+
+            var changed = store.UpdateIfMatch(
+                created.ProjectId,
+                "Renamed",
+                null,
+                null,
+                etag);
+            Assert.Equal(ProjectConditionalOutcome.Success, changed.Outcome);
+            var changedEtag = ProjectEtags.For(changed.Project!);
+            Assert.NotEqual(etag, changedEtag);
+
+            var stale = store.UpdateIfMatch(
+                created.ProjectId,
+                "Stale",
+                null,
+                null,
+                etag);
+            Assert.Equal(ProjectConditionalOutcome.PreconditionFailed, stale.Outcome);
+
+            var archived = store.SetStatusIfMatch(
+                created.ProjectId,
+                ProjectStatuses.Archived,
+                changedEtag);
+            Assert.Equal(ProjectConditionalOutcome.Success, archived.Outcome);
+            var archivedEtag = ProjectEtags.For(archived.Project!);
+            Assert.NotEqual(changedEtag, archivedEtag);
+
+            var staleRestore = store.SetStatusIfMatch(
+                created.ProjectId,
+                ProjectStatuses.Active,
+                changedEtag);
+            Assert.Equal(ProjectConditionalOutcome.PreconditionFailed, staleRestore.Outcome);
+            Assert.Equal(
+                ProjectConditionalOutcome.NotFound,
+                store.UpdateIfMatch("project_missing", "Missing", null, null, etag).Outcome);
+            Assert.Equal(
+                ProjectConditionalOutcome.NotFound,
+                store.SetStatusIfMatch("project_missing", ProjectStatuses.Archived, null).Outcome);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Store_refuses_an_empty_name_and_an_unknown_status()
     {
         var root = TemporaryDirectory();
