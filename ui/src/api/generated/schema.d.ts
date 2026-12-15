@@ -1749,6 +1749,19 @@ export interface components {
             provider?: string | null;
             model?: string | null;
         };
+        WorkflowRunArtifact: {
+            stepId: string;
+            attempt: number;
+            artifactId: string;
+            mediaType: string;
+            path: string;
+            /** Format: int64 */
+            byteLength: number;
+            source: string;
+            /** Format: date-time */
+            createdAt: string;
+            outputs: string[];
+        };
         WorkflowRunEvent: {
             sequence: number;
             type: string;
@@ -4001,7 +4014,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunArtifact"][];
+                };
             };
             /** @description The run was not found. */
             404: {

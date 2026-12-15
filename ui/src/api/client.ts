@@ -6,6 +6,12 @@ export type WorkflowDetail = components['schemas']['WorkflowPackageDetail'];
 export type WorkflowRunSummary = components['schemas']['WorkflowRunSummary'];
 export type WorkflowRunDetail = components['schemas']['WorkflowRunDetail'];
 export type WorkflowRunEvent = components['schemas']['WorkflowRunEvent'];
+export type WorkflowRunStep = components['schemas']['WorkflowRunStep'];
+export type WorkflowRunAttempt = components['schemas']['WorkflowRunAttempt'];
+export type WorkflowRunSteps = components['schemas']['WorkflowRunSteps'];
+export type WorkflowRunArtifact = components['schemas']['WorkflowRunArtifact'];
+export type BatchSummary = components['schemas']['BatchSummary'];
+export type BatchDetail = components['schemas']['BatchDetail'];
 export type Diagnostic = components['schemas']['WorkflowDiagnostic'];
 export type StartRunRequest = components['schemas']['WorkflowRunStartRequest'];
 export type DecisionRequest = components['schemas']['WorkflowDecisionRequest'];
@@ -286,20 +292,30 @@ export const api = {
     ),
 
   listRuns: (
-    limit = 50,
-    offset = 0,
-    workflowId?: string,
-    workflowVersion?: string,
+    query: {
+      limit?: number;
+      offset?: number;
+      workflowId?: string;
+      workflowVersion?: string;
+      projectId?: string;
+      status?: string;
+    } = {},
   ) => {
     const params = new URLSearchParams({
-      limit: String(limit),
-      offset: String(offset),
+      limit: String(query.limit ?? 50),
+      offset: String(query.offset ?? 0),
     });
-    if (workflowId) {
-      params.set('workflowId', workflowId);
+    if (query.workflowId) {
+      params.set('workflowId', query.workflowId);
     }
-    if (workflowVersion) {
-      params.set('workflowVersion', workflowVersion);
+    if (query.workflowVersion) {
+      params.set('workflowVersion', query.workflowVersion);
+    }
+    if (query.projectId) {
+      params.set('projectId', query.projectId);
+    }
+    if (query.status) {
+      params.set('status', query.status);
     }
     return request<WorkflowRunSummary[]>(`/api/runs?${params.toString()}`);
   },
@@ -393,10 +409,66 @@ export const api = {
   getRun: (runId: string) =>
     request<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`),
 
+  getRunSteps: (runId: string) =>
+    request<WorkflowRunSteps>(
+      `/api/runs/${encodeURIComponent(runId)}/steps`,
+    ),
+
+  getRunArtifacts: (runId: string) =>
+    request<WorkflowRunArtifact[]>(
+      `/api/runs/${encodeURIComponent(runId)}/artifacts`,
+    ),
+
+  retryRun: (runId: string) =>
+    request<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}/retry`, {
+      method: 'POST',
+    }),
+
+  retryStep: (runId: string, stepId: string) =>
+    request<WorkflowRunDetail>(
+      `/api/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepId)}/retry`,
+      { method: 'POST' },
+    ),
+
+  resumeRun: (runId: string) =>
+    request<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}/resume`, {
+      method: 'POST',
+    }),
+
   cancelRun: (runId: string) =>
     request<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}/cancel`, {
       method: 'POST',
     }),
+
+  listBatches: (
+    query: {
+      limit?: number;
+      offset?: number;
+      projectId?: string;
+      status?: string;
+    } = {},
+  ) => {
+    const params = new URLSearchParams({
+      limit: String(query.limit ?? 50),
+      offset: String(query.offset ?? 0),
+    });
+    if (query.projectId) {
+      params.set('projectId', query.projectId);
+    }
+    if (query.status) {
+      params.set('status', query.status);
+    }
+    return request<BatchSummary[]>(`/api/batches?${params.toString()}`);
+  },
+
+  getBatch: (batchId: string) =>
+    request<BatchDetail>(`/api/batches/${encodeURIComponent(batchId)}`),
+
+  cancelBatch: (batchId: string) =>
+    request<BatchDetail>(
+      `/api/batches/${encodeURIComponent(batchId)}/cancel`,
+      { method: 'POST' },
+    ),
 
   decide: (runId: string, stepId: string, decision: DecisionRequest) =>
     request<WorkflowRunDetail>(

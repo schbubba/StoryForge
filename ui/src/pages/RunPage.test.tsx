@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import type { WorkflowRunDetail } from '../api/client';
+import type {
+  WorkflowRunArtifact,
+  WorkflowRunAttempt,
+  WorkflowRunDetail,
+} from '../api/client';
 import { reply } from '../test/reply';
 import { RunPage } from './RunPage';
 
@@ -62,6 +66,7 @@ class FakeEventSource {
   static instances: FakeEventSource[] = [];
   onmessage: ((event: MessageEvent<string>) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
+  onopen: ((event: Event) => void) | null = null;
   closed = false;
 
   constructor(readonly url: string) {
@@ -78,6 +83,10 @@ class FakeEventSource {
 
   error() {
     this.onerror?.(new Event('error'));
+  }
+
+  open() {
+    this.onopen?.(new Event('open'));
   }
 }
 
@@ -157,7 +166,7 @@ describe('RunPage', () => {
         }),
       ),
     );
-    expect(await screen.findByText('Running')).toBeInTheDocument();
+    expect((await screen.findAllByText('Running')).length).toBeGreaterThan(0);
     expect(screen.queryByText('Approval needed')).not.toBeInTheDocument();
   });
 
@@ -223,7 +232,7 @@ describe('RunPage', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
-  it('shows streamed events and keeps listening after a transient error', async () => {
+  it('shows streamed events, reconnects without duplicates, and keeps order', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(running)));
@@ -232,19 +241,8 @@ describe('RunPage', () => {
     await screen.findByText('draft');
     const source = FakeEventSource.instances[0];
     expect(source.url).toBe('/api/runs/run_1/events');
-
-    act(() =>
-      source.message({
-        sequence: 1,
-        type: 'run.queued',
-        payload: '{}',
-        createdAt: '2026-12-12T00:00:00Z',
-      }),
-    );
-    expect(await screen.findByText('run.queued')).toBeInTheDocument();
-
-    act(() => source.error());
-    expect(source.closed).toBe(false);
+    act(() => source.open());
+    expect(screen.getByText('Stream: Live')).toBeInTheDocument();
 
     act(() =>
       source.message({
@@ -254,7 +252,376 @@ describe('RunPage', () => {
         createdAt: '2026-12-12T00:00:01Z',
       }),
     );
-    expect(await screen.findByText('run.started')).toBeInTheDocument();
+    act(() =>
+      source.message({
+        sequence: 1,
+        type: 'run.queued',
+        payload: '{}',
+        createdAt: '2026-12-12T00:00:00Z',
+      }),
+    );
+    act(() =>
+      source.message({
+        sequence: 2,
+        type: 'run.started',
+        payload: '{}',
+        createdAt: '2026-12-12T00:00:01Z',
+      }),
+    );
+    const events = Array.from(document.querySelectorAll('.events li')).map(
+      (item) => item.textContent,
+    );
+    expect(events).toHaveLength(2);
+    expect(events[0]).toContain('run.queued');
+    expect(events[1]).toContain('run.started');
+
+    act(() => source.error());
+    expect(source.closed).toBe(false);
+    expect(screen.getByText('Stream: Reconnecting…')).toBeInTheDocument();
+
+    act(() =>
+      source.message({
+        sequence: 3,
+        type: 'evaluation.failed',
+        payload: JSON.stringify({
+          stepId: 'quality',
+          attempt: 1,
+          passed: false,
+          summary: 'Score below threshold.',
+          retrying: true,
+          retriesUsed: 1,
+          maxRetries: 2,
+        }),
+        createdAt: '2026-12-12T00:00:02Z',
+      }),
+    );
+    expect(await screen.findByText('evaluation.failed')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Score below threshold\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/retry 1 of 2/)).toBeInTheDocument();
+  });
+
+  it('shows ordered attempts, timing, diagnostics, and output references', async () => {
+    const failedRun: WorkflowRunDetail = {
+      ...waiting,
+      status: 'failed',
+      pendingStepId: null,
+      error: 'Step draft failed.',
+    };
+    const attempts: WorkflowRunAttempt[] = [
+      {
+        stepId: 'draft',
+        attempt: 1,
+        status: 'superseded',
+        outputs: ['draft-text'],
+        diagnostics: [],
+        provider: 'mock',
+        model: 'mock-text',
+        requestId: 'req-first',
+        startedAt: '2026-12-12T00:00:00Z',
+        finishedAt: '2026-12-12T00:00:00.500Z',
+      },
+      {
+        stepId: 'draft',
+        attempt: 2,
+        status: 'failed',
+        outputs: ['text'],
+        diagnostics: ['Provider timed out.'],
+        provider: 'mock',
+        model: 'mock-text',
+        requestId: 'req-attempt',
+        startedAt: '2026-12-12T00:00:00Z',
+        finishedAt: '2026-12-12T00:00:01Z',
+      },
+    ];
+    const artifacts: WorkflowRunArtifact[] = [
+      {
+        stepId: 'draft',
+        attempt: 1,
+        artifactId: 'sha256:abc',
+        mediaType: 'application/json',
+        path: 'artifacts/draft.json',
+        byteLength: 1234,
+        source: 'result',
+        createdAt: '2026-12-12T00:00:01Z',
+        outputs: ['text'],
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(
+            reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+          );
+        }
+        if (url.endsWith('/steps')) {
+          return Promise.resolve(reply({ runId: 'run_1', steps: attempts }));
+        }
+        if (url.endsWith('/artifacts')) {
+          return Promise.resolve(reply(artifacts));
+        }
+        return Promise.resolve(reply(failedRun));
+      }),
+    );
+
+    renderRun();
+
+    expect(await screen.findByText('Provider timed out.')).toBeInTheDocument();
+    expect(screen.getByText('req-attempt')).toBeInTheDocument();
+    expect(screen.getByText('req-first')).toBeInTheDocument();
+    expect(screen.getByText('Superseded')).toBeInTheDocument();
+    expect(screen.getByText(/Duration 1\.0 s/)).toBeInTheDocument();
+    expect(screen.getByText(/Duration 500 ms/)).toBeInTheDocument();
+    const firstAttempt = document.getElementById('step-draft-1')!;
+    const secondAttempt = document.getElementById('step-draft-2')!;
+    expect(
+      firstAttempt.compareDocumentPosition(secondAttempt) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText('sha256:abc')).toBeInTheDocument();
+    expect(screen.getByText(/Step output references/)).toBeInTheDocument();
+    expect(screen.queryByText('artifacts/draft.json')).not.toBeInTheDocument();
+    expect(screen.getByText('Run error')).toBeInTheDocument();
+    expect(screen.getAllByText('text').length).toBeGreaterThan(0);
+  });
+
+  it('retries the failed step of a failed run', async () => {
+    const failedRun: WorkflowRunDetail = {
+      ...waiting,
+      status: 'failed',
+      pendingStepId: null,
+      steps: [
+        {
+          stepId: 'draft',
+          attempt: 1,
+          status: 'failed',
+          outputs: [],
+          diagnostics: [],
+          provider: null,
+          model: null,
+          requestId: null,
+        },
+      ],
+    };
+    const attempts: WorkflowRunAttempt[] = [
+      {
+        stepId: 'draft',
+        attempt: 1,
+        status: 'failed',
+        outputs: [],
+        diagnostics: [],
+        provider: null,
+        model: null,
+        requestId: null,
+        startedAt: null,
+        finishedAt: null,
+      },
+    ];
+    let retried = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/steps/draft/retry')) {
+        retried = true;
+        return Promise.resolve(reply(running));
+      }
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+        );
+      }
+      if (url.endsWith('/steps')) {
+        return Promise.resolve(reply({ runId: 'run_1', steps: attempts }));
+      }
+      if (url.endsWith('/artifacts')) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply(retried ? running : failedRun));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Retry failed step draft' }),
+    );
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/runs/run_1/steps/draft/retry',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+  });
+
+  it('retries a failed run before its first step', async () => {
+    const failedRun: WorkflowRunDetail = {
+      ...waiting,
+      status: 'failed',
+      pendingStepId: null,
+      steps: [],
+      error: 'Package could not be loaded.',
+    };
+    let retried = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/retry')) {
+        retried = true;
+        return Promise.resolve(reply(running));
+      }
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+        );
+      }
+      if (url.endsWith('/steps')) {
+        return Promise.resolve(reply({ runId: 'run_1', steps: [] }));
+      }
+      if (url.endsWith('/artifacts')) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply(retried ? running : failedRun));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry run' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/runs/run_1/retry',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+  });
+
+  it('resumes an interrupted run', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+        );
+      }
+      if (url.endsWith('/steps')) {
+        return Promise.resolve(reply({ runId: 'run_1', steps: [] }));
+      }
+      if (url.endsWith('/artifacts')) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply(running));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Resume interrupted run' }),
+    );
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/runs/run_1/resume',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+  });
+
+  it('shows why recovery is unavailable on a finished run', async () => {
+    const succeeded: WorkflowRunDetail = {
+      ...waiting,
+      status: 'succeeded',
+      pendingStepId: null,
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(succeeded)));
+
+    renderRun();
+
+    expect(
+      await screen.findByText(
+        'This run finished successfully. No recovery action is available.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Retry run' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Resume interrupted run' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Stream: Run finished')).toBeInTheDocument();
+  });
+
+  it('falls back to detail steps when history requests fail', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+        );
+      }
+      if (url.endsWith('/steps')) {
+        return Promise.resolve(
+          reply({ error: 'Steps unavailable.' }, 500, {
+            'X-Request-Id': 'req_history',
+          }),
+        );
+      }
+      if (url.endsWith('/artifacts')) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply(waiting));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Steps unavailable.');
+    expect(alert).toHaveTextContent('req_history');
+    expect(screen.getByText('draft')).toBeInTheDocument();
+  });
+
+  it('refreshes the run after a refused state change', async () => {
+    const cancelled: WorkflowRunDetail = {
+      ...running,
+      status: 'cancelled',
+    };
+    let refused = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+        );
+      }
+      if (url.endsWith('/cancel')) {
+        refused = true;
+        return Promise.resolve(
+          reply({ error: 'Run was already cancelled.' }, 409, {
+            'X-Request-Id': 'req_cancel',
+          }),
+        );
+      }
+      if (url.endsWith('/steps')) {
+        return Promise.resolve(reply({ runId: 'run_1', steps: [] }));
+      }
+      if (url.endsWith('/artifacts')) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply(refused ? cancelled : running));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await screen.findByRole('button', { name: 'Cancel run' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, cancel run' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Run was already cancelled.');
+    expect(alert).toHaveTextContent('req_cancel');
+    expect((await screen.findAllByText('Cancelled')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
   });
 
   it('clears events when the run changes', async () => {

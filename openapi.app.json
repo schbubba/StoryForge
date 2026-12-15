@@ -2284,7 +2284,17 @@
         ],
         "responses": {
           "200": {
-            "description": "Artifacts of the run, oldest first."
+            "description": "Artifacts of the run, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowRunArtifact"
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "The run was not found."
@@ -5491,6 +5501,37 @@
           "model": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "WorkflowRunArtifact": {
+        "type": "object",
+        "required": [
+          "stepId",
+          "attempt",
+          "artifactId",
+          "mediaType",
+          "path",
+          "byteLength",
+          "source",
+          "createdAt",
+          "outputs"
+        ],
+        "properties": {
+          "stepId": { "type": "string" },
+          "attempt": { "type": "integer", "minimum": 1 },
+          "artifactId": { "type": "string" },
+          "mediaType": { "type": "string" },
+          "path": { "type": "string" },
+          "byteLength": { "type": "integer", "format": "int64" },
+          "source": { "type": "string" },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "outputs": {
+            "type": "array",
+            "items": { "type": "string" }
           }
         }
       },

@@ -35,8 +35,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     edit/archive/restore actions, uploads, runs, approval queue, artifact
     list/pagination and selected artifact; delegates actions, edit, uploads and
     artifact detail/preview/diff.
-  - `RunsPage` (`/runs`): recent runs. `RunPage` (`/runs/:runId`): polling,
-    SSE events, steps, approvals/decisions, and cancel.
+  - `RunsPage` (`/runs`): recent runs with project/workflow/status URL
+    filters, 50-row load-more paging, active markers and error summaries.
+  - `RunPage` (`/runs/:runId`): run facts, ordered attempt history and output
+    references (`RunHistory`), polling, SSE events with reconnect state,
+    approvals/decisions, cancel, and recovery actions.
+  - `BatchesPage` (`/batches`): batch list with project/status URL filters,
+    50-row load-more paging and active markers. `BatchPage` (`/batches/:batchId`):
+    batch details, child-run links, and cancel for queued children.
   - `SettingsPage` (`/settings`): host info/readiness, password change,
     document, session, devices/pairing, API details, sign-out. `NotFoundPage`:
     `*` route in shell.
@@ -48,8 +54,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
   `ErrorBoundary`, `StatusBadge`) and focused project children
   (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ArtifactDetail`,
-  `ArtifactPreview`, `ArtifactDiff`). The focused children own their fetch,
-  error, retry, and busy state; do not move that state back into `ProjectPage`.
+  `ArtifactPreview`, `ArtifactDiff`, `RunHistory`). `RunHistory` is presentational
+  and renders step attempts and artifact references; the focused project
+  children own their fetch, error, retry, and busy state; do not move that state
+  back into `ProjectPage`.
 - `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
   host probing, and saved-host recovery. `src/connect.tsx` is the separate
@@ -58,13 +66,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 ## State, routing, async ownership
 
 - Routes inside `Layout`: `/`, `/projects`, `/projects/:projectId`, `/runs`,
-  `/runs/:runId`, `/settings`, `*`; the app root wraps content in
+  `/runs/:runId`, `/batches`, `/batches/:batchId`, `/settings`, `*`; the app root wraps content in
   `ErrorBoundary`. `/setup` is special: `App.tsx` checks
   `window.location.pathname === '/setup'` before the session check and renders
   `SetupPage` outside the main routes.
 - Route-parameter pages use a thin wrapper that reads the parameter and keys
   the inner component: `ProjectPage` keys `ProjectPageContent` by `projectId`;
-  `RunPage` keys `RunPageContent` by `runId`. The keyed component starts fresh,
+  `RunPage` keys `RunPageContent` by `runId`; `BatchPage` keys `BatchPageContent`
+  by `batchId`. The keyed component starts fresh,
   so a route change unmounts the old screen instead of rendering stale data
   before an effect runs. Do not replace this with an effect that clears state
   after the prop changes.
@@ -73,8 +82,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ArtifactDiff` children use distinct keys. Changing selection remounts detail.
 - Guard async work against unmounts and overlapping requests. `ProjectPageContent`,
   `ProjectsPage`, `CatalogPage`, `ProjectEditForm`, `ProjectUploads`, `RunPageContent`,
-  `ProjectActions`, `ArtifactDetail`, `ArtifactPreview`, and `ArtifactDiff` use
-  `alive`/`active` refs or local flags. Request counters invalidate old responses
+  `BatchesPage`, `BatchPageContent`, `ProjectActions`, `ArtifactDetail`,
+  `ArtifactPreview`, and `ArtifactDiff` use `alive`/`active` refs or local flags.
+  Request counters invalidate old responses
   (`loadRequest`, `listRequest`, `refreshRequest`, `actionRequest`); cleanup
   increments them on unmount. Check the guard after every `await` and before
   setting state in `catch`/`finally`. Polling clears its interval; `EventSource`
@@ -95,13 +105,39 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ProjectUploads` shows the handoff link for uploads on active projects;
   archived projects show download only. `RunPage` links back to `/runs`, and the
   catalog's Recent runs link filters `/runs` by the selected workflow.
-- `RunPage` owns initial load, 2000 ms polling while `run` is absent or
-  `isActive(status)` (`queued`, `running`, `waiting_for_approval`), and
-  `/api/runs/{runId}/events` through `EventSource` (latest 100 unique sequence
-  numbers, ignores non-JSON keep-alive frames, relies on browser
-  reconnect/Last-Event-ID). It separates `loadError` from `actionError`;
-  decision and cancel share the action counter so only the latest action
-  updates state.
+- `RunsPage` keeps filters in the URL query (`project`, `workflow=id@version`,
+  `status`) and calls `api.listRuns` with the query object. It requests 51 rows,
+  shows 50, and appends the next page without duplicate run IDs. While any shown
+  run is active, it refreshes the newest 50 rows in the background every 2000 ms
+  and merges them by run ID without dropping loaded rows. `BatchesPage` uses the
+  same 51/50 paging with `project` and `status` filters and `api.listBatches`.
+- `RunPage` owns initial load of the run, `/api/runs/{runId}/steps` and
+  `/api/runs/{runId}/artifacts`; `run.steps` is the fallback when the steps
+  request fails, without timing. Polling runs every 2000 ms while `run` is absent
+  or `isActive(status)` (`queued`, `running`, `waiting_for_approval`). It opens
+  `/api/runs/{runId}/events` through `EventSource`, keeps all unique events
+  ordered by sequence number (no event cap), ignores non-JSON keep-alive frames,
+  relies on browser reconnect/Last-Event-ID, and shows connecting/live/
+  reconnecting/polling-only/finished stream state and renders known safe event
+  payload fields (`eventDetail` in `src/lib/runs.ts`), never unknown payload
+  fields. `RunHistory` shows attempts
+  in host order (attempt history from the steps API, ordered by rowid) with
+  timing, runtime, output names, diagnostics and request IDs; output artifacts
+  are a separate table and runtime names are history details, not workflow
+  outputs. `recoveryFor` in `src/lib/runs.ts` picks retry step (failed run with
+  a failed step), retry run (failed run with no attempts), resume
+  (queued/running), or an unavailable explanation. Recovery controls need the
+  `run` scope. It separates `loadError`, `historyError` and `actionError`;
+  decision, cancel, retry-run, retry-step and resume share the action counter so
+  only the latest action updates state. A refused action shows the server error
+  and refreshes the run. Cancel confirmation uses `ConfirmDialog`.
+- `BatchPage` polls while the batch is absent or `batchIsActive(status)`
+  (`queued`, `running`), shows child-run links, and cancels with a confirmation
+  dialog that explains only queued children are cancelled. It needs the `run`
+  scope and explains why a finished batch cannot be cancelled. `batchCanCancel`
+  matches the host: finished means `succeeded`, `failed`, `cancelled` or
+  `partial`; `empty` still offers cancel. Batch statuses `partial` and `empty`
+  have `StatusBadge` labels and styles.
 - `SettingsPage` owns independent state for document, devices/access, pairing,
   and password change. `useHostStatus` owns host info/readiness for both
   `SettingsPage` and `HostSummary`; it loads sequentially with separate errors.
@@ -123,6 +159,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Types come from committed `src/api/generated/schema.d.ts`, generated from
   `../openapi.app.json` by `npm run generate`. CI regenerates it and fails on
   drift. Export aliases from `client.ts`; never hand-edit generated types.
+- Run/batch client methods include `listRuns` (query object with
+  `workflowId`, `workflowVersion`, `projectId`, `status`, `limit`, `offset`),
+  `getRun`, `getRunSteps`, `getRunArtifacts`, `retryRun`, `retryStep`,
+  `resumeRun`, `cancelRun`, `decide`, `listBatches`, `getBatch` and
+  `cancelBatch`. `openapi.app.json` includes the `WorkflowRunArtifact` response
+  schema for `/api/runs/{runId}/artifacts`. The UI shows artifact IDs and output
+  names, not filesystem paths.
 - `request()` sends JSON `Accept`, adds `Content-Type: application/json` for
   non-FormData bodies, and adds `X-CSRF-Token` from the `sf_csrf` cookie on
   non-GET/HEAD requests. `requestDetailed()` also reads the response `ETag`;
@@ -201,7 +244,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     warning `role="status"` notice.
 - Retry policy (verified): retry appears for load/refresh operations, failed
   run start/create/open, export, device revoke, pairing, artifact
-  detail/diff/preview, project edit/upload, and project archive/restore. A
+  detail/diff/preview, project edit/upload, and project archive/restore. Run
+  recovery actions (retry step, retry run, resume) and batch cancel show the
+  action error without a retry button and refresh the run or batch state; a
+  refused state change keeps the server explanation and request ID. A
   stale 412 project write offers `Reload project`; a blocked archive shows its
   blocking run links and `Reload project`; other archive/restore failures retry
   the action. Retry is omitted for validation errors, setup/login/connect/
@@ -220,8 +266,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `ConfirmDialog` focuses Cancel for `danger` dialogs and Confirm otherwise,
   traps Tab/Shift+Tab inside, handles Escape and backdrop clicks unless busy,
   disables both buttons and focuses the dialog while busy, and restores focus
-  on close. `RunPage` cancel uses it; archive, restore, and device revoke
-  execute immediately.
+  on close. `RunPage` run cancel and `BatchPage` batch cancel use it; archive,
+  restore, and device revoke execute immediately.
 - `ErrorBoundary` is a class component at the app root. It catches render
   errors only, logs to the console, and shows Reload page / Go to workflows.
   Fetch failures stay local to pages.
@@ -377,8 +423,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   2. Stop the dev server and start the host with `dotnet run --project
      dotnet/src/StoryForge.App -- web --workflows workflows --data <temp-data> --ui ui/dist`.
      Use a temporary data directory outside the repo and delete it when done.
-  3. Visit `/`, `/projects`, `/projects/{id}`, `/runs`, `/settings`, and a
-     missing route at about 375 px and 1280 px. Check no page horizontal
+  3. Visit `/`, `/projects`, `/projects/{id}`, `/runs`, `/runs/{id}`, `/batches`,
+     `/batches/{id}`, `/settings`, and a missing route at about 375 px and 1280 px. Check no page horizontal
      overflow, wide tables scroll inside `.table-wrap`, and the skip link
      becomes visible on focus and moves focus to `main`.
   4. Check keyboard order and focus visibility in the real browser, including
@@ -413,14 +459,44 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `run.error` and step diagnostics are multi-line server strings; `oneLine()`
   keeps the first line and bounds display length.
 
+## Edge cases and lessons from #645
+
+- Run list paging requests 51 rows and shows 50, like project paging, and
+  deduplicates loaded run IDs. Filters live in the URL so a refresh keeps the
+  selected project, workflow or status. Batches use the same paging and filters.
+- `WorkflowRunDetail.steps` contains only the latest step rows without timing;
+  `/api/runs/{runId}/steps` returns every attempt with `startedAt`/`finishedAt`.
+  `RunHistory` shows the attempt history and uses the detail steps only as a
+  fallback. Evaluation failures and retries stay readable through attempt
+  status, diagnostics and request IDs; runtime provider/model names are separate
+  history details, not workflow output names.
+- `durationText` formats attempt timing and reports `In progress` when
+  `finishedAt` is absent. Output artifact references show the artifact ID,
+  media type, byte size and output names, never a filesystem path.
+- Event stream reconnect uses the browser `EventSource` with server
+  `Last-Event-ID`/`after`; the UI removes duplicate sequence numbers and keeps
+  every unique event in ascending sequence order. Do not cap the list or replace
+  it with an arbitrary slice after reconnect.
+- Refused run/state changes: the API client turns a 409 `{error, status}` body
+  into `ApiError`; `RunPage` and `BatchPage` show that message and request ID,
+  then reload the run/batch so the UI catches up with the host.
+- Batch cancel only affects queued child runs; a child already running is not
+  cancelled, and a finished batch returns 409 and shows the explanation. The
+  host's finished set excludes `empty`, so the UI keeps cancel available there.
+- Event payloads can carry evaluation summaries and retry counts. `eventDetail`
+  renders only a known allowlist of fields (step, attempt, status, evaluation
+  result/summary, retry counts, decision/actor, first diagnostic) as one line;
+  it drops unknown fields so payload tokens or paths are not shown.
+
 ## Unverified and open items
 
 - **Unverified browser check:** the pre-extraction #646 pass found no page
   overflow at 375/1280 px on core routes and verified `.table-wrap` scrolling
   and skip-link focus/activation. The extracted build and real Chromium
-  Tab/Shift+Tab/Enter traversal remain unverified; jsdom covers dialog
-  Escape/focus trap/restoration and skip-link markup/existence, not full tab
-  order or layout overflow.
+  Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages
+  were checked with jsdom tests and a build only, not viewed in a browser.
+  jsdom covers dialog Escape/focus trap/restoration and skip-link
+  markup/existence, not full tab order or layout overflow.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,
   device camera permissions, and certificate pinning, mismatch recovery and
   rotation; iOS Swift compilation; and native CI builds (native projects are
