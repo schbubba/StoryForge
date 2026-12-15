@@ -377,11 +377,14 @@ one-time token.
    `{ "scopes": ["read", "run"] }`. The host returns the HTTPS URL, the leaf
    SHA-256 fingerprint, a one-time code and its expiry, and shows it as a QR
    code. `admin` is allowed only when the owner selects it.
-3. The device scans the code. The connect screen stores the host URL, shows the
-   leaf fingerprint from the link for confirmation, and opens
-   `GET https://<host>/pair?code=<code>`. Native certificate pinning is not
-   enforced yet; see `docs/security-network-mode.md`. The code row records the
-   scopes; `POST /pair` uses them.
+3. The native device scans the code with the camera or accepts the pasted link
+   or a one-time code. The connect screen probes the host with the native TLS
+   pin plugin, verifies the leaf fingerprint from the link, stores the host URL
+   and confirmed fingerprint, and opens
+   `GET https://<host>/pair?code=<code>&fingerprint=<fingerprint>`. For a manual
+   HTTPS host URL, the probe returns the observed leaf fingerprint and the user
+   confirms it before the app pins it. The code row records the scopes;
+   `POST /pair` uses them.
 4. The host shows a confirm page and does not set a session yet. The page shows
    the scopes from the code and the host certificate fingerprint. A supplied
    fingerprint that does not match the host certificate is refused. This is a
@@ -395,11 +398,14 @@ one-time token.
    address. The host serves the UI and the API on one origin.
 6. The code expires after two minutes and works once.
 
-Target: a leaf certificate that does not match the QR fingerprint stops the
-connection. Current: the pairing page refuses a mismatched fingerprint, and the
-native shell shows the fingerprint for user confirmation but does not pin the
-certificate yet (#660). A certificate rotation needs a new pairing. The QR code
-never contains a provider key.
+The native plugin pins the confirmed leaf SHA-256 fingerprint. A leaf
+certificate that does not match the pin stops the connect probe, WebView
+navigation and native `CapacitorHttp` requests. A failed probe or WebView
+navigation returns the shell to the connect screen with certificate recovery
+guidance. A mismatch on an API request from the loaded host UI shows certificate
+recovery guidance in the app; reopen the app to return to the connect screen.
+The pairing page also refuses a mismatched fingerprint. A certificate rotation
+needs a new pairing. The QR code never contains a provider key.
 
 ### 5.6 TLS
 
@@ -414,11 +420,15 @@ import one; in Network mode a change needs a host restart.
 - A desktop browser trusts the local CA from `GET /api/settings/tls/ca` while
   in `LocalOwner`, by copying `data/certs/ca.crt`, or from the
   `storyforge host tls create` (target) instructions.
-- Target: the Capacitor app pins the leaf SHA-256 fingerprint from the QR with
-  a small native TLS delegate, so no user CA install is needed. Current: the
-  shell shows the fingerprint for user confirmation and does not pin the
-  certificate yet (#660). The device must trust the host certificate through the
-  OS or a browser, and certificate rotation needs a new pairing.
+- The Capacitor app pins the confirmed leaf SHA-256 fingerprint with a native
+  TLS helper on Android and iOS, so the paired device does not need to install
+  the local CA. The native connect probe, Android WebView request checks and SSL
+  error handling, iOS WebView server-trust handling, and `CapacitorHttp`
+  requests enforce the pin. A certificate mismatch stops the request and shows
+  recovery guidance; a failed connect or WebView navigation returns to the
+  connect screen, and the app must be reopened after an in-session API mismatch.
+  Certificate rotation needs a new pairing. Desktop browsers still trust the
+  host through the OS or the copied local CA.
 - The host API imports a certificate and key through
   `POST /api/settings/tls/import`; the Settings page has no certificate controls
   yet.
@@ -1339,23 +1349,26 @@ committed version.
 - TanStack Query for server state.
 - React Router for routes.
 - CSS modules and a small set of shared components. No large UI kit.
-- Capacitor for the Android and iOS shell (`@capacitor/*` 6.2 in `ui/package.json`
-  today).
+- Capacitor 9 for the Android and iOS shell (`@capacitor/*` 9.2 in
+  `ui/package.json` today), with `@capacitor/barcode-scanner` for native QR
+  scanning and the local `@storyforge/capacitor-native` plugin for dynamic leaf
+  certificate pinning.
 - Vitest for unit tests. Playwright for one end-to-end smoke path (not built
   yet; the `UI` job runs the generated-type drift check, Vitest and the build).
 
 The UI is a static build. The host serves `ui/dist`. The Capacitor shell bundles
-only a connect screen that stores the host URL and shows the leaf fingerprint
-from a pairing link. After pairing, the WebView navigates to the host URL. The
-host then serves the UI and the API on one origin, so the browser and the mobile
-app follow the same rule (decision D13).
+only a connect screen that scans or accepts a pairing link, probes the host with
+native TLS pinning, stores the host URL and confirmed leaf fingerprint, and
+navigates to the host URL. The host then serves the UI and the API on one
+origin, and the native `CapacitorHttp` path enforces the pin. So the browser
+and the mobile app follow the same rule (decision D13).
 
 ### 10.2 Screens
 
 | Screen | Main API |
 |---|---|
 | First run / setup | `/setup` on loopback, then the owner account. |
-| First run / connect | Host URL and leaf fingerprint in secure storage, then the `/pair` page. No API call before navigation. |
+| First run / connect | Host URL and confirmed leaf fingerprint stored on the device by the native shell, then the `/pair` page. The shell probes public host info with the pinned native client before navigation. |
 | Library | `/api/projects` |
 | Project | `/api/projects/{projectId}`, `/hierarchy` |
 | Story bible | `/api/projects/{projectId}/story-bible`, characters, locations, canon |

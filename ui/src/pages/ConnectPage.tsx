@@ -1,9 +1,18 @@
 import { useState } from 'react';
 import { BusyButton, ErrorNotice } from '../components/Feedback';
 import { ConnectHost } from '../components/ConnectHost';
-import { hostKey } from '../lib/host';
+import { normalizeFingerprint } from '../lib/certificate';
+import { saveHostPairing } from '../lib/host';
+import {
+  CameraPermissionError,
+  ScanCancelledError,
+  nativePinHost,
+  nativePlatform,
+  scanPairingQr,
+} from '../lib/native';
 import {
   ConnectError,
+  buildPairingTarget,
   connectFailureMessage,
   parseConnectTarget,
   probeHost,
@@ -26,8 +35,11 @@ export function ConnectPage({
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState<ConnectHostInfo | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const native = nativePlatform();
 
   const check = async () => {
     setBusy(true);
@@ -36,10 +48,13 @@ export function ConnectPage({
     setConfirmed(false);
     try {
       const target = parseConnectTarget(value, code, showCode);
-      const probe = await probeHost(target.origin);
+      const probe = await probeHost(target.origin, {
+        fingerprint: target.fingerprint,
+      });
       setPending({
         ...target,
         ...probe,
+        fingerprint: normalizeFingerprint(target.fingerprint ?? probe.fingerprint),
         pairing: Boolean(target.pairingCode),
       });
     } catch (cause) {
@@ -51,12 +66,73 @@ export function ConnectPage({
     }
   };
 
-  const confirm = () => {
-    if (!pending || (pending.fingerprint && !confirmed)) {
+  const scan = async () => {
+    setScanning(true);
+    setError(null);
+    try {
+      const scanned = await scanPairingQr();
+      try {
+        const target = parseConnectTarget(scanned, '', false);
+        if (!target.pairingCode || !target.fingerprint) {
+          throw new Error('Not a pairing link.');
+        }
+      } catch {
+        setError(
+          'That QR code is not a StoryForge pairing link. Scan the pairing QR code from the host Settings page.',
+        );
+        return;
+      }
+      setValue(scanned);
+    } catch (cause) {
+      if (cause instanceof ScanCancelledError) {
+        return;
+      }
+      if (cause instanceof CameraPermissionError) {
+        setError(
+          'Camera access is denied. Allow camera access in the device settings, or paste the pairing link.',
+        );
+        return;
+      }
+      setError('Cannot scan the QR code. Paste the pairing link instead.');
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (!pending || (pending.fingerprint && !confirmed) || confirming) {
       return;
     }
-    window.localStorage.setItem(hostKey, pending.origin);
-    onConnect(pending.target);
+    setConfirming(true);
+    setError(null);
+    try {
+      if (native) {
+        await nativePinHost(pending.origin, pending.fingerprint);
+      }
+      saveHostPairing(pending.origin, pending.fingerprint);
+      let target = pending.target;
+      if (pending.pairing && pending.pairingCode) {
+        const hasFingerprint = Boolean(
+          new URL(pending.target).searchParams.get('fingerprint'),
+        );
+        if (!hasFingerprint && pending.fingerprint) {
+          target = buildPairingTarget(
+            pending.origin,
+            pending.pairingCode,
+            pending.fingerprint,
+          );
+        }
+      }
+      onConnect(target);
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : 'Cannot save the host certificate pin.',
+      );
+    } finally {
+      setConfirming(false);
+    }
   };
 
   return (
@@ -72,8 +148,10 @@ export function ConnectPage({
           host={pending}
           confirmed={confirmed}
           error={error}
+          busy={confirming}
+          nativeShell={native}
           onConfirmedChange={setConfirmed}
-          onConfirm={confirm}
+          onConfirm={() => void confirm()}
           onChangeHost={() => {
             setPending(null);
             setConfirmed(false);
@@ -101,9 +179,19 @@ export function ConnectPage({
             />
           </label>
           <p className="muted small">
-            Paste the pairing link from the QR code, or enter the host URL. Use
-            the host from the owner's Settings page.
+            Scan the pairing QR code in the mobile app, paste the pairing link,
+            or enter the host URL. Use the host from the owner's Settings page.
           </p>
+          {native && (
+            <BusyButton
+              busy={scanning}
+              busyLabel="Opening camera…"
+              disabled={busy || confirming}
+              onClick={() => void scan()}
+            >
+              Scan QR code
+            </BusyButton>
+          )}
           {showCode ? (
             <label className="field">
               <span className="required-field">One-time code</span>

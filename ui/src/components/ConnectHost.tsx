@@ -6,6 +6,8 @@ interface ConnectHostProps {
   host: ConnectHostInfo;
   confirmed: boolean;
   error: string | null;
+  busy?: boolean;
+  nativeShell?: boolean;
   onConfirmedChange: (confirmed: boolean) => void;
   onConfirm: () => void;
   onChangeHost: () => void;
@@ -15,6 +17,8 @@ export function ConnectHost({
   host,
   confirmed,
   error,
+  busy = false,
+  nativeShell = false,
   onConfirmedChange,
   onConfirm,
   onChangeHost,
@@ -62,8 +66,9 @@ export function ConnectHost({
             <span>I compared this fingerprint with the host's Settings page.</span>
           </label>
           <p className="muted small">
-            The native shell does not pin the certificate yet. Compare the
-            fingerprint carefully before you continue.
+            {nativeShell
+              ? 'This app pins this certificate fingerprint for the host. If the host certificate changes, pair the device again with a new QR code.'
+              : 'The mobile app pins this certificate fingerprint after you confirm it. Compare it carefully before you continue.'}
           </p>
         </>
       )}
@@ -73,12 +78,16 @@ export function ConnectHost({
       <div className="actions">
         <BusyButton
           className="primary"
+          busy={busy}
+          busyLabel="Saving host…"
           disabled={Boolean(host.fingerprint && !confirmed)}
           onClick={onConfirm}
         >
           {host.pairing ? 'Continue to pairing' : 'Continue to host'}
         </BusyButton>
-        <BusyButton onClick={onChangeHost}>Change host</BusyButton>
+        <BusyButton disabled={busy} onClick={onChangeHost}>
+          Change host
+        </BusyButton>
       </div>
     </>
   );

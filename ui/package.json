@@ -15,7 +15,9 @@
     "generate": "openapi-typescript ../openapi.app.json -o src/api/generated/schema.d.ts"
   },
   "dependencies": {
+    "@capacitor/barcode-scanner": "4.0.1",
     "@capacitor/core": "^9.2.0",
+    "@storyforge/capacitor-native": "file:native/capacitor-native",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

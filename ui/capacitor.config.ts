@@ -13,7 +13,10 @@ const config: CapacitorConfig = {
   },
   server: {
     androidScheme: 'https',
-    allowNavigation: ['127.0.0.1', 'localhost'],
+    // A wildcard lets the host UI receive the Capacitor bridge and CapacitorHttp
+    // fetch patch. The StoryForgeNative plugin allows navigation only to the
+    // paired host origin and blocks every other http/https navigation.
+    allowNavigation: ['*'],
   },
 };
 

@@ -59,11 +59,11 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   application API details and sign out.
 - `/setup` and the login page: first-run owner setup and the Network mode
   sign-in. The mobile shell shows the connect screen before it navigates to a
-  host. The connect screen accepts a host URL, a pasted QR pairing link, or a
-  host URL plus a one-time code, then shows host identity and readiness before
-  it continues. Readiness needs a session in Network mode, so the connect and
-  login screens show a sign-in prompt instead (#659). Native camera scanning is
-  not implemented yet (#660).
+  host. On Android and iOS the connect screen can scan the pairing QR code with
+  the camera, or accept a pasted QR pairing link, a host URL, or a host URL plus
+  a one-time code. It shows host identity, readiness and the certificate
+  fingerprint before it continues. Readiness needs a session in Network mode,
+  so the connect and login screens show a sign-in prompt instead (#659).
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
 {version}/content`), and the project page previews text artifacts and diffs.
@@ -72,15 +72,29 @@ Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions
 
 `capacitor.config.ts` defines the shell. `npm run build:shell` builds only the
 connect screen into `dist-connect`, and the shell uses that as its `webDir`.
-After the user enters a reachable host URL, the WebView navigates to the host
-origin, so the browser and the mobile app use one origin and no CORS. A QR
-pairing link or a one-time code opens the host pairing page, which shows the
-certificate fingerprint and the scopes before the device is confirmed. The
-native shell does not pin the certificate yet (#660); compare the fingerprint
-with the host's Settings page. On launch the shell probes the last saved host through the
-public `/api/info` route and checks that the answer is a StoryForge host; if it
-does not answer, the shell clears it and shows the connect screen with a
-recovery message.
+After the user confirms a reachable host and its certificate fingerprint, the
+WebView navigates to the host origin, so the browser and the mobile app use one
+origin and no CORS. A QR pairing link or a one-time code opens the host pairing
+page, which shows the certificate fingerprint and the scopes before the device
+is confirmed.
+
+The local `@storyforge/capacitor-native` plugin (under `native/capacitor-native`)
+stores the confirmed host origin and leaf SHA-256 fingerprint on the device. It
+enforces the pin for the native connect probe, Android WebView request checks
+and SSL errors, iOS WebView server-trust challenges, and native `CapacitorHttp`
+requests. A certificate that does not match the pin stops the connection. A
+failed probe or WebView navigation returns the shell to the connect screen with
+recovery guidance; an API mismatch in the loaded host UI shows recovery guidance
+in the app, and reopening the app returns to the connect screen. If the host
+certificate is replaced, get a new QR code and pair the device again. On launch
+the shell probes the last saved host through the public `/api/info` route with
+the pinned native client and checks that the answer is a StoryForge host. A
+missing or invalid saved fingerprint, certificate mismatch or unreachable host
+clears the saved pairing and shows the connect screen with a recovery message.
+
+Native QR scanning uses `@capacitor/barcode-scanner`. The connect screen also
+keeps the paste-link, manual host URL and one-time code paths, so a device
+without a camera or with camera access denied can still pair.
 
 The native Android and iOS projects are not checked in. Generate them with:
 
@@ -93,8 +107,21 @@ npx cap add ios
 npx cap sync
 ```
 
+The local plugin manifest adds the Android `CAMERA` permission with
+`android.hardware.camera` marked not required. After `npx cap add ios`, add the
+camera usage description to the generated `ios/App/App/Info.plist`:
+
+```xml
+<key>NSCameraUsageDescription</key>
+<string>Scan the StoryForge pairing QR code.</string>
+```
+
 The shell probes the host with `CapacitorHttp`, so the host needs no CORS
-headers.
+headers. The wildcard `server.allowNavigation` setting lets the host UI receive
+the Capacitor bridge; the native plugin's navigation hook allows only the
+paired host origin and blocks other `http`/`https` navigation.
 
 The generated projects need the Android or iOS toolchain. They are built on a
-machine with that toolchain, not in this repository's CI.
+machine with that toolchain, not in this repository's CI. A generated Android
+debug project assembled locally; iOS compilation and on-device scanner and
+pinning behavior were not verified.

@@ -1,5 +1,6 @@
 import { ApiError, type Readiness } from '../api/client';
 import { currentSessionScopes } from '../api/session';
+import { certificateApiMessage, isCertificateFailure } from './certificate';
 
 const SCOPE_ERROR = 'The credential lacks this scope.';
 const CSRF_ERROR = 'A valid CSRF token is required.';
@@ -20,6 +21,9 @@ export const errorMessage = (error: unknown) => {
     }
     return error.message;
   }
+  if (isCertificateFailure(error)) {
+    return certificateApiMessage;
+  }
   if (error instanceof TypeError) {
     return 'Cannot reach the host. Check that it is running and try again.';
   }
@@ -31,7 +35,7 @@ const STATUS_401 = 'Request failed with status 401.';
 /** Maps auth failures to actionable copy; non-401 errors use the shared formatter. */
 export const authFailureMessage = (cause: unknown, wrongCredentials: string) => {
   if (!(cause instanceof ApiError)) {
-    return 'Cannot reach the host.';
+    return isCertificateFailure(cause) ? certificateApiMessage : 'Cannot reach the host.';
   }
   if (cause.status === 401) {
     return !cause.message || cause.message === STATUS_401

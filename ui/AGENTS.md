@@ -41,9 +41,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   (`ProjectActions`, `ArtifactDetail`, `ArtifactPreview`, `ArtifactDiff`). The
   focused children own their fetch, error, retry, and busy state; do not move
   that state back into `ProjectPage`.
-- `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting
-  and the saved-host key. `src/connect.tsx` is the separate Capacitor shell
-  entry; it imports only the connect screen.
+- `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
+  certificate error helpers, host and fingerprint storage, native bridging,
+  host probing, and saved-host recovery. `src/connect.tsx` is the separate
+  Capacitor shell entry; it imports only the connect screen.
 
 ## State, routing, async ownership
 
@@ -87,7 +88,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   Non-admin network users see `PermissionDenied` and do not load devices.
   `PasswordChange` refreshes the device list after a successful change.
 - No global state library/context. Session state is server cookies; the only
-  persistent UI value is `storivara.host` in `localStorage` (`src/lib/host.ts`).
+  persistent UI values are `storivara.host` and `storivara.hostFingerprint` in
+  `localStorage` (`src/lib/host.ts`), plus the native pinned host store.
   `api.me()` records the current scopes in `src/api/session.ts` for scope-error
   text; `src/api/session.ts` also owns the session-expiry listener set.
 
@@ -231,36 +233,87 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 - `capacitor.config.ts`: app id `dev.storivara.os`, app name `StoryForge`,
   `webDir: 'dist-connect'`, `CapacitorHttp.enabled: true`,
-  `server.androidScheme: 'https'`, navigation allowed to `127.0.0.1` and
-  `localhost`.
+  `server.androidScheme: 'https'`, `server.allowNavigation: ['*']`. The wildcard
+  lets the host UI receive the Capacitor bridge and `CapacitorHttp` injection;
+  `StoryForgeNative` `shouldOverrideLoad` is the actual navigation allowlist
+  (local app origin and the paired host origin only).
 - `npm run build:shell` builds only `connect.html`/`src/connect.tsx` into
   `dist-connect`, then renames `connect.html` to `index.html`. The full app is
   not bundled into the native shell.
+- Native pinning plugin: local package `@storyforge/capacitor-native` in
+  `native/capacitor-native` (Java Android and Swift iOS). API:
+  `probe({url, fingerprint?}) -> {status, body, fingerprint?}`,
+  `setPinnedHost({origin, fingerprint?})`, `clearPinnedHost()`. The plugin
+  stores one paired origin and its confirmed 64-hex leaf SHA-256 fingerprint
+  (Android `storyforge_native` SharedPreferences; iOS `UserDefaults`).
+  - Android: `PinnedTls` compares the leaf SHA-256 in a custom TrustManager;
+    `probe` uses `HttpsURLConnection` with redirects off. With no expected pin,
+    the discovery probe returns the observed leaf for user confirmation and
+    does not store it. `PinnedWebViewClient` extends `BridgeWebViewClient`,
+    pre-verifies requests to the pinned origin (including form POSTs) and
+    proceeds on WebView SSL errors only for a valid matching leaf. A mismatch
+    clears the pin and reloads the local shell. The recovery guard resets after
+    scheduling the reload so later rotations recover again.
+    `io.ionic.sslpinning.SSLPinning` supplies the pinned `SSLSocketFactory` to
+    `CapacitorHttp` and fails closed with a rejecting socket factory when an
+    HTTPS origin is stored but its fingerprint is missing or corrupt. The
+    plugin manifest adds the Android `CAMERA` permission (camera feature not
+    required).
+  - iOS: `StoryForgeNativePlugin` implements `shouldOverrideLoad` and
+    `handleWKWebViewURLAuthenticationChallenge`; `StoryForgeTls.evaluate`
+    compares the leaf SHA-256, then validates the SSL policy (hostname and
+    validity) with that leaf as the only anchor.
+    `SSLPinningHttpRequestHandlerClass` is the CapacitorHttp reflection hook
+    and routes patched fetch/XHR through the pinned URLSession delegate; a
+    mismatch clears the pin and reloads the local app start URL. The generated
+    `ios/App/App/Info.plist` needs `NSCameraUsageDescription` for scanning.
+  - No CORS: the host UI and API share the host origin. Do not add CORS headers
+    or use a plain cross-origin fetch for the native probe.
+  - Native projects are not checked in and CI does not build them. Keep Swift
+    and Java changes small and verify reflection hooks against the installed
+    `@capacitor/*` sources.
+- `@capacitor/barcode-scanner` provides camera QR scanning on Android and iOS
+  through `src/lib/native.ts` (`scanPairingQr`). `ConnectPage` shows the native
+  "Scan QR code" button only on native platforms. A scanned value must parse as
+  a StoryForge pairing link; a cancelled scan is quiet, camera denial explains
+  how to allow access, and other scan failures tell the user to paste the link.
+  The paste-link, manual host URL and one-time code paths remain on every
+  platform.
 - `src/connect.tsx`: a saved non-native host loads directly via
-  `window.location.replace`; a saved native host is probed with `CapacitorHttp`
-  (`GET {host}/api/info`, a public route). The probe checks the body is a
-  StoryForge host, not only the status. Non-2xx, an invalid body or a network
-  failure clears `storivara.host` and shows the connect screen with the saved
-  host and a recovery message.
+  `window.location.replace`; a saved native host is probed by `resumeSavedHost`
+  with the pin saved before the probe. The probe uses `GET {host}/api/info`, a
+  public route, and checks the body is a StoryForge host, not only the status.
+  A missing or invalid pin for a saved HTTPS host, a certificate mismatch,
+  non-2xx, an invalid body or a network failure clears `storivara.host`,
+  `storivara.hostFingerprint` and the native pin, and shows the connect screen
+  with the saved host and a recovery message. Certificate failures use
+  `src/lib/certificate.ts` messages: pair again with a new QR code, and warn
+  about possible interception if unexpected. `format.ts` maps certificate API
+  failures to the recovery message plus "Reopen the app to return to the
+  connect screen." An API mismatch in an active session does not navigate back
+  to the connect shell; reopening the app reruns `resumeSavedHost`.
 - `ConnectPage` accepts a full `http://` or `https://` host URL, a pasted QR
   pairing link, or a host URL plus a one-time code. `src/lib/connect.ts` owns
   URL parsing, host probing and failure text; `ConnectHost` renders the found
-  host and confirmation step. It probes public `/api/info` and
-  `/api/health/ready` (native: `CapacitorHttp` with 5 s connect/read timeouts;
-  web: `fetch` with a 5 s abort timer), then shows host product/version/security
-  mode and readiness before saving. A readiness 401/403 reads "Sign in to check
-  readiness." A `/pair` link without a code is rejected. A QR link's fingerprint
-  is shown and must be confirmed before continuing. It saves `url.origin` only
-  after the host check and navigates to the host or the
-  `/pair?code=...&fingerprint=...` link. The WebView then runs on the host
+  host and confirmation step. `probeHost` probes public `/api/info` and
+  `/api/health/ready` (native: plugin probe with 5 s timeouts and the expected
+  pin; web: `fetch` with a 5 s abort timer). A readiness 401/403 reads "Sign in
+  to check readiness." A `/pair` link without a code or fingerprint is
+  rejected. On native, an HTTPS QR link verifies the link fingerprint during
+  the probe; a mismatch shows certificate recovery and stores nothing. For a
+  manual HTTPS host URL or one-time code, the probe returns the observed leaf
+  fingerprint, the user must compare it with the host's Settings page and
+  confirm the checkbox before continuing, then `setPinnedHost` saves the pin.
+  A manual-code pairing target gets the confirmed fingerprint added to
+  `/pair?code=...&fingerprint=...`. `saveHostPairing` stores `url.origin` in
+  `storivara.host` and the fingerprint in `storivara.hostFingerprint` only
+  after the host check and confirmation. The WebView then runs on the host
   origin, so the main app can use same-origin relative `/api` calls.
 - The host `/pair` page shows the scopes from the one-time code and the host
   certificate fingerprint. A supplied fingerprint that does not match the
   current host certificate is refused before the code is consumed. The form
   posts the fingerprint again so a certificate rotation mid-flow is refused.
-- Do not add CORS headers or use a plain cross-origin fetch for the native
-  probe: the host intentionally has no CORS headers. Do not import the full
-  router/app into the connect-only shell.
+- Do not import the full router/app into the connect-only shell.
 
 ## Testing, build, and browser verification
 
@@ -273,7 +326,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     `STORIVARA_HOST` (default `http://127.0.0.1:5180`).
 - Test setup: Vitest globals, jsdom, `src/test/setup.ts` (jest-dom plus an
   in-memory `localStorage` shim for Node 25 runners), `css: false`. Tests live
-  beside source as `*.test.tsx`.
+  beside source as `*.test.ts` or `*.test.tsx`.
 - Page tests use `MemoryRouter`/`Routes`/`Route`; route-transition tests use a
   wrapper with `useNavigate` and assert old route data is gone. Stub
   network/EventSource with `vi.stubGlobal`, clean up with
@@ -281,7 +334,12 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   mocks (lower-cased header lookups); use native `Response` for real header
   tests such as `X-Request-Id`. Tests cover retries with latest inputs/scopes,
   stale async actions during navigation, dialogs, errors, and streaming; they
-  do not wrap pages in StrictMode.
+  do not wrap pages in StrictMode. `ConnectPage.native.test.tsx` mocks
+  `src/lib/native.ts` to cover native pinning, QR mismatch recovery, scanning,
+  camera errors and manual-code fingerprint targets; `savedHost.test.ts` covers
+  saved-host recovery and cleanup; `format.test.ts` covers certificate API
+  error mapping. Clear both `storivara.host` and `storivara.hostFingerprint` in
+  test cleanup.
 - CI's `UI` job runs `npm ci`, `npm run generate` with a generated-files drift
   check, `npm test`, `npm run build`, and `npm run build:shell`. There is no UI
   lint script or browser/layout test in the repo. The root `AGENTS.md` owns
@@ -320,13 +378,18 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   Tab/Shift+Tab/Enter traversal remain unverified; jsdom covers dialog
   Escape/focus trap/restoration and skip-link markup/existence, not full tab
   order or layout overflow.
-- **Unverified:** native Android/iOS Capacitor builds and the native
-  `CapacitorHttp` probe path; native projects are not checked in or built in
-  CI, and jsdom covers only the non-native connect path. The native shell still
-  has no TLS certificate pinning or camera QR scanner (#660); the connect screen
-  accepts a pasted QR link or a one-time code. `docs/security-network-mode.md`
-  records the pinning gap. The fingerprint checkbox is user confirmation, not
-  cryptographic pinning.
+- **Unverified:** on-device Android/iOS behavior for the native QR scanner,
+  device camera permissions, and certificate pinning, mismatch recovery and
+  rotation; iOS Swift compilation; and native CI builds (native projects are
+  not checked in or built in CI). A generated Android debug project assembled
+  locally, but its runtime behavior was not exercised, and jsdom tests mock the
+  native bridge and cover the connect flows only. Build and test on real
+  Android and iOS devices with a local-CA host, a mismatched certificate and a
+  rotated certificate before treating the native path as verified. An API
+  certificate mismatch during an active session requires reopening the app to
+  return to the connect shell. On iOS, WebView navigation and `CapacitorHttp`
+  requests are pinned; other WKWebView subresources such as the EventSource
+  stream depend on WebView challenge handling and are not separately verified.
 - **Platform gap (#659):** `/api/health/ready` needs `read`, so the connect and
   login screens cannot show readiness before sign-in. They show "Sign in to
   check readiness" and Settings shows the full result. A public readiness

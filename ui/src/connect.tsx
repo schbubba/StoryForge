@@ -1,9 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { Capacitor } from '@capacitor/core';
 import { ConnectPage } from './pages/ConnectPage';
-import { hostKey, savedHost } from './lib/host';
-import { connectFailureMessage, getJson, isHostInfo } from './lib/connect';
+import { savedHost } from './lib/host';
+import { resumeSavedHost } from './lib/savedHost';
+import { nativePlatform } from './lib/native';
 import './styles.css';
 
 const root = document.getElementById('root')!;
@@ -21,28 +21,17 @@ function showConnect(initialHost?: string, initialError?: string) {
 }
 
 async function loadSavedHost(host: string) {
-  if (!Capacitor.isNativePlatform()) {
+  if (!nativePlatform()) {
     window.location.replace(host);
     return;
   }
 
-  let reason = 'The saved host did not answer.';
-  try {
-    const reply = await getJson(`${host}/api/info`);
-    if (reply.status >= 200 && reply.status < 300 && isHostInfo(reply.body)) {
-      window.location.replace(host);
-      return;
-    }
-    reason =
-      reply.status >= 200 && reply.status < 300
-        ? 'The saved host is not a StoryForge host.'
-        : `The saved host answered with status ${reply.status}.`;
-  } catch (cause) {
-    reason = connectFailureMessage(cause);
+  const result = await resumeSavedHost(host);
+  if (result.ok) {
+    window.location.replace(host);
+    return;
   }
-
-  window.localStorage.removeItem(hostKey);
-  showConnect(host, `${reason} Check that it is running, then connect again.`);
+  showConnect(host, result.reason);
 }
 
 const host = savedHost();
