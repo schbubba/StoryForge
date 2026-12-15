@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { BusyButton, ErrorNotice } from '../components/Feedback';
 import { hostKey } from '../lib/host';
 
 interface ConnectPageProps {
@@ -7,6 +8,8 @@ interface ConnectPageProps {
 }
 
 async function probe(origin: string): Promise<number> {
+  // The probe runs before a host is chosen, so it cannot use the same-origin
+  // typed API client yet.
   const url = `${origin}/api/workflows`;
   if (Capacitor.isNativePlatform()) {
     const response = await CapacitorHttp.request({ url, method: 'GET' });
@@ -65,25 +68,33 @@ export function ConnectPage({ onConnect }: ConnectPageProps) {
   };
 
   return (
-    <main className="connect">
+    <main className="connect auth-shell">
       <h1>StoryForge</h1>
       <p className="muted">
         Connect to the StoryForge host on your computer. The shell loads the
         host UI after it connects.
       </p>
-      <label className="field">
-        <span>Host URL</span>
-        <input
-          type="url"
-          inputMode="url"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      </label>
-      {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" className="primary" disabled={busy} onClick={() => void connect()}>
-        {busy ? 'Connecting…' : 'Connect'}
-      </button>
+      <form
+        aria-busy={busy}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void connect();
+        }}
+      >
+        <label className="field">
+          <span>Host URL</span>
+          <input
+            type="url"
+            inputMode="url"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </label>
+        {error && <ErrorNotice message={error} />}
+        <BusyButton type="submit" className="primary" busy={busy} busyLabel="Connecting…">
+          Connect
+        </BusyButton>
+      </form>
     </main>
   );
 }

@@ -100,4 +100,110 @@ describe('ProjectsPage', () => {
       }),
     );
   });
+
+  it('reloads instead of re-creating when the post-create refresh fails', async () => {
+    let listCalls = 0;
+    let postCalls = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        listCalls += 1;
+        if (listCalls === 2) {
+          return Promise.resolve(
+            reply({ error: 'List failed.' }, 500, { 'X-Request-Id': 'req_list' }),
+          );
+        }
+        return Promise.resolve(reply(listCalls === 1 ? [] : [active]));
+      }
+      if (url === '/api/projects' && init?.method === 'POST') {
+        postCalls += 1;
+        return Promise.resolve(reply(active, 201));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.type(await screen.findByLabelText(/name/i), 'First project');
+    await userEvent.click(screen.getByRole('button', { name: /create project/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('List failed.');
+    expect(alert).toHaveTextContent('req_list');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('First project')).toBeInTheDocument();
+    expect(postCalls).toBe(1);
+    expect(listCalls).toBe(3);
+  });
+
+  it('shows a validation error without a retry button', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply([])));
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.type(await screen.findByLabelText(/name/i), '   ');
+    await userEvent.click(screen.getByRole('button', { name: /create project/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A project name is required.',
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('retries a failed project creation from the error notice', async () => {
+    let fail = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/projects' && init?.method === 'POST') {
+        if (fail) {
+          fail = false;
+          return Promise.resolve(
+            reply({ error: 'Save failed.' }, 500, { 'X-Request-Id': 'req_create' }),
+          );
+        }
+        return Promise.resolve(reply(active, 201));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.type(await screen.findByLabelText(/name/i), 'First project');
+    await userEvent.click(screen.getByRole('button', { name: /create project/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Save failed.');
+    expect(alert).toHaveTextContent('req_create');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url) === '/api/projects' && init?.method === 'POST',
+        ),
+      ).toHaveLength(2),
+    );
+  });
 });

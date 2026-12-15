@@ -21,24 +21,43 @@ export type ArtifactDiff = components['schemas']['ArtifactDiff'];
 export type ArtifactLink = components['schemas']['ArtifactLink'];
 export type Readiness = components['schemas']['Readiness'];
 export type ExportFile = components['schemas']['Export'];
+export type HostInfo = components['schemas']['Info'];
+export type OpenApiDocument = {
+  info?: {
+    title?: string;
+    version?: string;
+    description?: string;
+  };
+};
 
 export class ApiError extends Error {
   readonly status: number;
   readonly diagnostics: Diagnostic[];
   readonly blockingRunIds: string[];
+  readonly requestId: string | null;
 
   constructor(
     message: string,
     status: number,
     diagnostics: Diagnostic[] = [],
     blockingRunIds: string[] = [],
+    requestId: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.diagnostics = diagnostics;
     this.blockingRunIds = blockingRunIds;
+    this.requestId = requestId;
   }
+}
+
+function requestIdFrom(response: Response): string | null {
+  const headers = response.headers;
+  if (!headers || typeof headers.get !== 'function') {
+    return null;
+  }
+  return headers.get('X-Request-Id');
 }
 
 function csrfToken(): string | null {
@@ -46,6 +65,36 @@ function csrfToken(): string | null {
     .split('; ')
     .find((item) => item.startsWith('sf_csrf='));
   return match ? decodeURIComponent(match.slice('sf_csrf='.length)) : null;
+}
+
+async function requestText(path: string): Promise<string> {
+  const response = await fetch(path, {
+    headers: { Accept: 'application/json, text/plain' },
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    type ProblemBody = {
+      error?: string;
+      diagnostics?: Diagnostic[];
+      blockingRunIds?: string[];
+    };
+    let problem: ProblemBody | null = null;
+    if (text) {
+      try {
+        problem = JSON.parse(text) as ProblemBody;
+      } catch {
+        // Keep the status fallback when the body is not JSON.
+      }
+    }
+    throw new ApiError(
+      problem?.error ?? `Request failed with status ${response.status}.`,
+      response.status,
+      problem?.diagnostics ?? [],
+      problem?.blockingRunIds ?? [],
+      requestIdFrom(response),
+    );
+  }
+  return text;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -82,6 +131,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
       problem?.diagnostics ?? [],
       problem?.blockingRunIds ?? [],
+      requestIdFrom(response),
     );
   }
 
@@ -114,6 +164,16 @@ export type PairingGrant = {
 
 export const api = {
   me: () => request<Me>('/api/auth/me'),
+
+  setup: (token: string, name: string, password: string) =>
+    request<unknown>('/api/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify({ token, name, password }),
+    }),
+
+  info: () => request<HostInfo>('/api/info'),
+
+  openApiDocument: () => request<OpenApiDocument>('/openapi.app.json'),
 
   readiness: () => request<Readiness>('/api/health/ready'),
 
@@ -166,6 +226,8 @@ export const api = {
       `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}` +
         `?projectId=${encodeURIComponent(projectId)}`,
     ),
+
+  artifactContent: (link: string) => requestText(link),
 
   getArtifactDiff: (projectId: string, artifactId: string, version: number) =>
     request<ArtifactDiff>(

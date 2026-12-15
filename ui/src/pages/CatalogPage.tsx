@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   api,
@@ -7,7 +7,16 @@ import {
   type WorkflowDetail,
   type WorkflowSummary,
 } from '../api/client';
-import { errorMessage } from '../lib/format';
+import {
+  BusyButton,
+  EmptyState,
+  ErrorNotice,
+  LoadingState,
+  errorState,
+  messageError,
+  type ErrorState,
+} from '../components/Feedback';
+import { PageHeader } from '../components/PageHeader';
 
 export function CatalogPage() {
   const navigate = useNavigate();
@@ -18,55 +27,73 @@ export function CatalogPage() {
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [selected, setSelected] = useState<WorkflowDetail | null>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorState | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const formRef = useRef({ selected, projectId, inputs });
+  formRef.current = { selected, projectId, inputs };
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [response, list] = await Promise.all([
+        api.listWorkflows(),
+        api.listProjects(false, 200),
+      ]);
+      setPackages(response.packages);
+      setDiagnostics(response.diagnostics);
+      setProjects(list);
+      setProjectId((current) =>
+        list.some((project) => project.projectId === current) ? current : '',
+      );
+    } catch (cause) {
+      setError(errorState(cause, () => void load()));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api
-      .listWorkflows()
-      .then((response) => {
-        setPackages(response.packages);
-        setDiagnostics(response.diagnostics);
-      })
-      .catch((cause) => setError(errorMessage(cause)));
-    api
-      .listProjects(false, 200)
-      .then((list) => {
-        setProjects(list);
-        setProjectId((current) =>
-          list.some((project) => project.projectId === current) ? current : '',
-        );
-      })
-      .catch((cause) => setError(errorMessage(cause)));
+    void load();
   }, []);
 
   const open = async (summary: WorkflowSummary) => {
+    setOpeningId(`${summary.id}@${summary.version}`);
     setError(null);
     setSelected(null);
     setInputs({});
     try {
       setSelected(await api.getWorkflow(summary.id, summary.version));
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(errorState(cause, () => void open(summary)));
+    } finally {
+      setOpeningId(null);
     }
   };
 
   const start = async () => {
-    if (!selected) {
+    const {
+      selected: currentSelected,
+      projectId: currentProjectId,
+      inputs: currentInputs,
+    } = formRef.current;
+    if (!currentSelected) {
       return;
     }
 
-    if (!projectId) {
-      setError('Select a project before you start a run.');
+    if (!currentProjectId) {
+      setError(messageError('Select a project before you start a run.'));
       return;
     }
 
     const values: Record<string, unknown> = {};
-    for (const input of selected.inputs) {
-      const text = inputs[input.name]?.trim();
+    for (const input of currentSelected.inputs) {
+      const text = currentInputs[input.name]?.trim();
       if (!text) {
         if (input.required) {
-          setError(`Input "${input.name}" is required.`);
+          setError(messageError(`Input "${input.name}" is required.`));
           return;
         }
         continue;
@@ -75,7 +102,7 @@ export function CatalogPage() {
       try {
         values[input.name] = JSON.parse(text);
       } catch {
-        setError(`Input "${input.name}" is not valid JSON.`);
+        setError(messageError(`Input "${input.name}" is not valid JSON.`));
         return;
       }
     }
@@ -84,14 +111,14 @@ export function CatalogPage() {
     setError(null);
     try {
       const run = await api.startRun({
-        workflowId: selected.id,
-        version: selected.version,
+        workflowId: currentSelected.id,
+        version: currentSelected.version,
         inputs: values,
-        projectId,
+        projectId: currentProjectId,
       });
       navigate(`/runs/${run.runId}`);
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(errorState(cause, () => void start()));
     } finally {
       setBusy(false);
     }
@@ -99,37 +126,43 @@ export function CatalogPage() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <h1>Workflows</h1>
-          <p className="muted">Packages this host can run.</p>
-        </div>
-      </header>
+      <PageHeader title="Workflows" description="Packages this host can run." />
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error !== null && <ErrorNotice error={error} />}
 
+      {loading && packages.length === 0 ? (
+        <LoadingState label="Loading workflows…" />
+      ) : error !== null && packages.length === 0 ? null : (
       <div className="catalog">
         <ul className="package-list">
-          {packages.map((item) => (
-            <li key={`${item.id}@${item.version}`}>
-              <button
-                type="button"
-                className={selected?.id === item.id ? 'package-card selected' : 'package-card'}
-                onClick={() => void open(item)}
-              >
-                <span className="package-name">{item.name}</span>
-                <span className="muted">
-                  {item.id}@{item.version}
-                </span>
-                <span className="package-description">{item.description}</span>
-                {item.metadata.domain && (
-                  <span className="tag">{item.metadata.domain}</span>
-                )}
-              </button>
+          {packages.map((item) => {
+            const key = `${item.id}@${item.version}`;
+            const opening = openingId === key;
+            return (
+              <li key={key}>
+                <BusyButton
+                  className={selected?.id === item.id ? 'package-card selected' : 'package-card'}
+                  busy={opening}
+                  disabled={openingId !== null}
+                  onClick={() => void open(item)}
+                >
+                  <span className="package-name">{item.name}</span>
+                  <span className="muted">
+                    {item.id}@{item.version}
+                  </span>
+                  <span className="package-description">{item.description}</span>
+                  {item.metadata.domain && (
+                    <span className="tag">{item.metadata.domain}</span>
+                  )}
+                  {opening && <span className="muted small">Loading details…</span>}
+                </BusyButton>
+              </li>
+            );
+          })}
+          {packages.length === 0 && error === null && (
+            <li>
+              <EmptyState>No valid workflow packages were found.</EmptyState>
             </li>
-          ))}
-          {packages.length === 0 && !error && (
-            <li className="muted">No valid workflow packages were found.</li>
           )}
         </ul>
 
@@ -210,14 +243,15 @@ export function CatalogPage() {
               </ul>
             )}
 
-            <button
-              type="button"
+            <BusyButton
               className="primary"
-              disabled={busy || !projectId}
+              busy={busy}
+              busyLabel="Starting…"
+              disabled={!projectId}
               onClick={() => void start()}
             >
-              {busy ? 'Starting…' : 'Start run'}
-            </button>
+              Start run
+            </BusyButton>
 
             <h3>Steps</h3>
             <ol className="step-list">
@@ -238,9 +272,10 @@ export function CatalogPage() {
             </ol>
           </article>
         ) : (
-          <p className="muted">Select a package to see its inputs and steps.</p>
+          <EmptyState>Select a package to see its inputs and steps.</EmptyState>
         )}
       </div>
+      )}
 
       {diagnostics.length > 0 && (
         <section className="card">

@@ -10,11 +10,14 @@ const links = [
 export function Layout() {
   return (
     <div className="app">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <header className="topbar">
         <Link to="/" className="brand">
           StoryForge
         </Link>
-        <nav>
+        <nav aria-label="Primary navigation">
           {links.map((link) => (
             <NavLink
               key={link.to}
@@ -27,7 +30,7 @@ export function Layout() {
           ))}
         </nav>
       </header>
-      <main className="content">
+      <main className="content" id="main-content" tabIndex={-1}>
         <Outlet />
       </main>
     </div>

@@ -1,42 +1,72 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type ProjectSummary } from '../api/client';
+import {
+  BusyButton,
+  EmptyState,
+  ErrorNotice,
+  LoadingState,
+  errorState,
+  messageError,
+  type ErrorState,
+} from '../components/Feedback';
+import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
-import { errorMessage, when } from '../lib/format';
+import { when } from '../lib/format';
 
 export function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorState | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const formRef = useRef({ name, description });
+  formRef.current = { name, description };
+
+  const load = async (showArchived = includeArchived) => {
+    setLoading(true);
+    setError(null);
+    try {
+      setProjects(await api.listProjects(showArchived, 200));
+    } catch (cause) {
+      setError(errorState(cause, () => void load(showArchived)));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api
-      .listProjects(includeArchived, 200)
-      .then(setProjects)
-      .catch((cause) => setError(errorMessage(cause)));
+    void load(includeArchived);
   }, [includeArchived]);
 
   const create = async () => {
-    if (!name.trim()) {
-      setError('A project name is required.');
+    const values = {
+      name: formRef.current.name.trim(),
+      description: formRef.current.description.trim() || null,
+    };
+    if (!values.name) {
+      setError(messageError('A project name is required.'));
       return;
     }
 
     setBusy(true);
     setError(null);
     try {
-      await api.createProject({
-        name: name.trim(),
-        description: description.trim() || null,
-      });
+      await api.createProject(values);
       setName('');
       setDescription('');
+    } catch (cause) {
+      setError(errorState(cause, () => void create()));
+      setBusy(false);
+      return;
+    }
+
+    try {
       setProjects(await api.listProjects(includeArchived, 200));
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(errorState(cause, () => void load(includeArchived)));
     } finally {
       setBusy(false);
     }
@@ -44,17 +74,16 @@ export function ProjectsPage() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <h1>Projects</h1>
-          <p className="muted">Bodies of work that own their runs and artifacts.</p>
-        </div>
-      </header>
+      <PageHeader
+        title="Projects"
+        description="Bodies of work that own their runs and artifacts."
+      />
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error !== null && <ErrorNotice error={error} />}
 
       <form
         className="card"
+        aria-busy={busy}
         onSubmit={(event) => {
           event.preventDefault();
           void create();
@@ -79,9 +108,9 @@ export function ProjectsPage() {
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
-        <button type="submit" className="primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create project'}
-        </button>
+        <BusyButton type="submit" className="primary" busy={busy} busyLabel="Creating…">
+          Create project
+        </BusyButton>
       </form>
 
       <label className="field inline">
@@ -93,42 +122,47 @@ export function ProjectsPage() {
         <span>Show archived projects</span>
       </label>
 
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Status</th>
-            <th>Name</th>
-            <th>Runs</th>
-            <th>Updated</th>
-          </tr>
-        </thead>
-        <tbody>
-          {projects.map((project) => (
-            <tr key={project.projectId}>
-              <td>
-                <StatusBadge status={project.status} />
-              </td>
-              <td>
-                <Link to={`/projects/${project.projectId}`}>{project.name}</Link>
-                {project.description && (
-                  <span className="muted small"> {project.description}</span>
-                )}
-              </td>
-              <td>{project.runCount}</td>
-              <td className="muted">{when(project.updatedAt)}</td>
-            </tr>
-          ))}
-          {projects.length === 0 && (
-            <tr>
-              <td colSpan={4} className="muted">
-                {includeArchived
-                  ? 'No projects yet.'
-                  : 'No active projects. Create one above.'}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+      {loading && projects.length === 0 ? (
+        <LoadingState label="Loading projects…" />
+      ) : projects.length === 0 ? (
+        error === null && (
+          <EmptyState>
+            {includeArchived
+              ? 'No projects yet.'
+              : 'No active projects. Create one above.'}
+          </EmptyState>
+        )
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Name</th>
+                <th>Runs</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((project) => (
+                <tr key={project.projectId}>
+                  <td>
+                    <StatusBadge status={project.status} />
+                  </td>
+                  <td>
+                    <Link to={`/projects/${project.projectId}`}>{project.name}</Link>
+                    {project.description && (
+                      <span className="muted small"> {project.description}</span>
+                    )}
+                  </td>
+                  <td>{project.runCount}</td>
+                  <td className="muted">{when(project.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {projects.length === 200 && (
         <p className="muted small">Showing the most recent 200 projects.</p>
       )}

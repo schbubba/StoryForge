@@ -1,21 +1,73 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import {
   api,
   isActive,
   type WorkflowRunDetail,
   type WorkflowRunEvent,
 } from '../api/client';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import {
+  BusyButton,
+  ErrorNotice,
+  LoadingState,
+  errorState,
+  type ErrorState,
+} from '../components/Feedback';
+import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
-import { errorMessage, oneLine, when } from '../lib/format';
+import { oneLine, when } from '../lib/format';
 
 export function RunPage() {
-  const { runId } = useParams();
+  const { runId = '' } = useParams();
+  return <RunPageContent key={runId} runId={runId} />;
+}
+
+function RunPageContent({ runId }: { runId: string }) {
   const [run, setRun] = useState<WorkflowRunDetail | null>(null);
   const [events, setEvents] = useState<WorkflowRunEvent[]>([]);
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ErrorState | null>(null);
+  const [actionError, setActionError] = useState<ErrorState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const refreshRequest = useRef(0);
+  const actionRequest = useRef(0);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      refreshRequest.current += 1;
+      actionRequest.current += 1;
+    };
+  }, []);
+
+  const refresh = async () => {
+    if (!runId || !alive.current) {
+      return;
+    }
+    const request = ++refreshRequest.current;
+    setRetrying(true);
+    try {
+      const next = await api.getRun(runId);
+      if (!alive.current || request !== refreshRequest.current) {
+        return;
+      }
+      setRun(next);
+      setLoadError(null);
+    } catch (cause) {
+      if (alive.current && request === refreshRequest.current) {
+        setLoadError(errorState(cause, () => void refresh()));
+      }
+    } finally {
+      if (alive.current && request === refreshRequest.current) {
+        setRetrying(false);
+      }
+    }
+  };
 
   useEffect(() => {
     if (!runId) {
@@ -28,11 +80,11 @@ export function RunPage() {
         const next = await api.getRun(runId);
         if (live) {
           setRun(next);
-          setError(null);
+          setLoadError(null);
         }
       } catch (cause) {
         if (live) {
-          setError(errorMessage(cause));
+          setLoadError(errorState(cause, () => void refresh()));
         }
       }
     };
@@ -81,80 +133,135 @@ export function RunPage() {
   }, [runId]);
 
   const decide = async (decision: 'approved' | 'rejected') => {
-    if (!runId || !run?.pendingStepId) {
+    if (!runId || !run?.pendingStepId || !alive.current) {
       return;
     }
+    const pendingStepId = run.pendingStepId;
+    const request = ++actionRequest.current;
 
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
-      setRun(
-        await api.decide(runId, run.pendingStepId, {
-          decision,
-          note: note.trim() || undefined,
-        }),
-      );
+      const next = await api.decide(runId, pendingStepId, {
+        decision,
+        note: note.trim() || undefined,
+      });
+      if (!alive.current || request !== actionRequest.current) {
+        return;
+      }
+      setRun(next);
       setNote('');
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (alive.current && request === actionRequest.current) {
+        setActionError(errorState(cause));
+      }
     } finally {
-      setBusy(false);
+      if (alive.current && request === actionRequest.current) {
+        setBusy(false);
+      }
     }
   };
 
   const cancel = async () => {
-    if (!runId) {
+    if (!runId || !alive.current) {
       return;
     }
+    const request = ++actionRequest.current;
 
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
-      setRun(await api.cancelRun(runId));
+      const next = await api.cancelRun(runId);
+      if (!alive.current || request !== actionRequest.current) {
+        return;
+      }
+      setRun(next);
+      setConfirmCancel(false);
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (alive.current && request === actionRequest.current) {
+        setActionError(errorState(cause));
+        setConfirmCancel(false);
+      }
     } finally {
-      setBusy(false);
+      if (alive.current && request === actionRequest.current) {
+        setBusy(false);
+      }
     }
   };
 
-  if (!run && !error) {
-    return <p className="muted">Loading run…</p>;
+  if (!run && loadError === null) {
+    return (
+      <section className="page">
+        <PageHeader title="Run" back={{ to: '/runs', label: 'Runs' }} />
+        <LoadingState label="Loading run…" />
+      </section>
+    );
   }
 
   if (!run) {
     return (
       <section className="page">
-        <p className="error" role="alert">{error}</p>
-        <Link to="/runs">Back to runs</Link>
+        <PageHeader title="Run not loaded" back={{ to: '/runs', label: 'Runs' }} />
+        <ErrorNotice
+          error={loadError}
+          retryBusy={retrying}
+          retryBusyLabel="Retrying…"
+        />
       </section>
     );
   }
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <h1 className="mono">{run.runId}</h1>
-          <p className="muted">
+      <PageHeader
+        back={{ to: '/runs', label: 'Runs' }}
+        title={<span className="mono">{run.runId}</span>}
+        description={
+          <>
             {run.workflowId}@{run.workflowVersion} · started {when(run.createdAt)}
-          </p>
-        </div>
-        <div className="actions">
-          <StatusBadge status={run.status} />
-          {isActive(run.status) && (
-            <button type="button" className="danger" disabled={busy} onClick={() => void cancel()}>
-              Cancel run
-            </button>
-          )}
-        </div>
-      </header>
+          </>
+        }
+        actions={
+          <>
+            <StatusBadge status={run.status} />
+            {isActive(run.status) && (
+              <BusyButton
+                className="danger"
+                busy={busy}
+                onClick={() => setConfirmCancel(true)}
+              >
+                Cancel run
+              </BusyButton>
+            )}
+          </>
+        }
+      />
 
-      {error && <p className="error" role="alert">{error}</p>}
-      {run.error && <p className="error">{oneLine(run.error)}</p>}
+      {actionError !== null && <ErrorNotice error={actionError} />}
+      {loadError !== null && (
+        <ErrorNotice
+          error={loadError}
+          retryBusy={retrying}
+          retryBusyLabel="Retrying…"
+        />
+      )}
+      {run.error && <ErrorNotice message={oneLine(run.error)} />}
+
+      <ConfirmDialog
+        open={confirmCancel}
+        title="Cancel this run?"
+        confirmLabel="Yes, cancel run"
+        busyLabel="Cancelling…"
+        danger
+        busy={busy}
+        onConfirm={() => void cancel()}
+        onCancel={() => setConfirmCancel(false)}
+      >
+        The run will stop. Its current step may not finish.
+      </ConfirmDialog>
 
       {run.pendingStepId && (
-        <section className="card approval" aria-label="Approval">
+        <section className="card approval" aria-label="Approval" aria-busy={busy}>
           <h2>Approval needed</h2>
           <p>
             Step <strong>{run.pendingStepId}</strong> is waiting for a decision.
@@ -172,22 +279,20 @@ export function RunPage() {
             />
           </label>
           <div className="actions">
-            <button
-              type="button"
+            <BusyButton
               className="primary"
-              disabled={busy}
+              busy={busy}
               onClick={() => void decide('approved')}
             >
               Approve
-            </button>
-            <button
-              type="button"
+            </BusyButton>
+            <BusyButton
               className="danger"
-              disabled={busy}
+              busy={busy}
               onClick={() => void decide('rejected')}
             >
               Reject
-            </button>
+            </BusyButton>
           </div>
         </section>
       )}
@@ -198,59 +303,61 @@ export function RunPage() {
           Outputs are the names recorded by the run store. Artifact content is
           not served by the app API yet.
         </p>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Step</th>
-              <th>Status</th>
-              <th>Attempt</th>
-              <th>Provider / model</th>
-              <th>Outputs</th>
-            </tr>
-          </thead>
-          <tbody>
-            {run.steps.map((step) => (
-              <tr key={`${step.stepId}-${step.attempt}`} id={`step-${step.stepId}`}>
-                <td className="mono">{step.stepId}</td>
-                <td>
-                  <StatusBadge status={step.status} />
-                </td>
-                <td>{step.attempt}</td>
-                <td className="muted">
-                  {step.provider ?? '—'}
-                  {step.model ? ` / ${step.model}` : ''}
-                </td>
-                <td>
-                  {step.outputs.length === 0 ? (
-                    <span className="muted">—</span>
-                  ) : (
-                    <span className="outputs">
-                      {step.outputs.map((output) => (
-                        <span className="tag" key={output}>
-                          {output}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                  {step.diagnostics.length > 0 && (
-                    <ul className="diagnostics">
-                      {step.diagnostics.map((diagnostic) => (
-                        <li key={diagnostic}>{oneLine(diagnostic)}</li>
-                      ))}
-                    </ul>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {run.steps.length === 0 && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
               <tr>
-                <td colSpan={5} className="muted">
-                  No steps have run yet.
-                </td>
+                <th>Step</th>
+                <th>Status</th>
+                <th>Attempt</th>
+                <th>Provider / model</th>
+                <th>Outputs</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {run.steps.map((step) => (
+                <tr key={`${step.stepId}-${step.attempt}`} id={`step-${step.stepId}`}>
+                  <td className="mono">{step.stepId}</td>
+                  <td>
+                    <StatusBadge status={step.status} />
+                  </td>
+                  <td>{step.attempt}</td>
+                  <td className="muted">
+                    {step.provider ?? '—'}
+                    {step.model ? ` / ${step.model}` : ''}
+                  </td>
+                  <td>
+                    {step.outputs.length === 0 ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <span className="outputs">
+                        {step.outputs.map((output) => (
+                          <span className="tag" key={output}>
+                            {output}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {step.diagnostics.length > 0 && (
+                      <ul className="diagnostics">
+                        {step.diagnostics.map((diagnostic) => (
+                          <li key={diagnostic}>{oneLine(diagnostic)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {run.steps.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    No steps have run yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {run.approvals.length > 0 && (

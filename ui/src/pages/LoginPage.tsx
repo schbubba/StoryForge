@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, ApiError } from '../api/client';
+import { BusyButton, ErrorNotice, messageError, type ErrorState } from '../components/Feedback';
 
 const WRONG_PASSWORD = 'The name or password is wrong.';
 const STATUS_FALLBACK = 'Request failed with status 401.';
@@ -18,7 +19,7 @@ function loginError(error: unknown): string {
 export function LoginPage() {
   const [name, setName] = useState('owner');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorState | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
@@ -28,18 +29,23 @@ export function LoginPage() {
     try {
       await api.login(name, password);
       window.location.reload();
-    } catch (error) {
-      setError(loginError(error));
+    } catch (cause) {
+      setError(
+        messageError(
+          loginError(cause),
+          cause instanceof ApiError ? cause.requestId : null,
+        ),
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <main className="connect">
+    <main className="connect auth-shell">
       <h1>StoryForge</h1>
       <p className="muted">Sign in to this host.</p>
-      <form onSubmit={(event) => void submit(event)}>
+      <form aria-busy={busy} onSubmit={(event) => void submit(event)}>
         <label className="field">
           <span>Owner name</span>
           <input
@@ -57,10 +63,10 @@ export function LoginPage() {
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="primary" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+        {error && <ErrorNotice error={error} />}
+        <BusyButton type="submit" className="primary" busy={busy} busyLabel="Signing in…">
+          Sign in
+        </BusyButton>
       </form>
     </main>
   );
