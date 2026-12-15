@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { api, ApiError } from './api/client';
+import { onSessionExpired } from './api/session';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingState } from './components/Feedback';
 import { Layout } from './components/Layout';
@@ -14,23 +15,53 @@ import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
+interface AuthState {
+  status: 'loading' | 'login' | 'ready';
+  expired: boolean;
+}
+
 function AppContent() {
-  const [auth, setAuth] = useState<'loading' | 'login' | 'ready'>('loading');
+  const [auth, setAuth] = useState<AuthState>({ status: 'loading', expired: false });
+  const setup = window.location.pathname === '/setup';
 
   useEffect(() => {
+    if (setup) {
+      return;
+    }
+
+    const unsubscribe = onSessionExpired(() =>
+      setAuth((current) =>
+        current.status === 'login'
+          ? current
+          : { status: 'login', expired: true },
+      ),
+    );
     api
       .me()
-      .then(() => setAuth('ready'))
+      .then(() =>
+        setAuth((current) =>
+          current.status === 'login'
+            ? current
+            : { status: 'ready', expired: false },
+        ),
+      )
       .catch((error: unknown) =>
-        setAuth(error instanceof ApiError && error.status === 401 ? 'login' : 'ready'),
+        setAuth((current) =>
+          current.status === 'login'
+            ? current
+            : error instanceof ApiError && error.status === 401
+              ? { status: 'login', expired: false }
+              : { status: 'ready', expired: false },
+        ),
       );
-  }, []);
+    return unsubscribe;
+  }, [setup]);
 
-  if (window.location.pathname === '/setup') {
+  if (setup) {
     return <SetupPage />;
   }
 
-  if (auth === 'loading') {
+  if (auth.status === 'loading') {
     return (
       <main className="connect error-shell">
         <LoadingState label="Checking the host session…" />
@@ -38,8 +69,14 @@ function AppContent() {
     );
   }
 
-  if (auth === 'login') {
-    return <LoginPage />;
+  if (auth.status === 'login') {
+    return (
+      <LoginPage
+        notice={
+          auth.expired ? 'Your session expired. Sign in again to continue.' : null
+        }
+      />
+    );
   }
 
   return (

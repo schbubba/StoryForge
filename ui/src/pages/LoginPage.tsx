@@ -1,22 +1,12 @@
 import { useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { BusyButton, ErrorNotice, messageError, type ErrorState } from '../components/Feedback';
+import { HostSummary } from '../components/HostSummary';
+import { authFailureMessage } from '../lib/format';
 
 const WRONG_PASSWORD = 'The name or password is wrong.';
-const STATUS_FALLBACK = 'Request failed with status 401.';
-const UNREACHABLE = 'Cannot reach the host.';
 
-function loginError(error: unknown): string {
-  if (!(error instanceof ApiError)) {
-    return UNREACHABLE;
-  }
-  if (error.status === 401) {
-    return !error.message || error.message === STATUS_FALLBACK ? WRONG_PASSWORD : error.message;
-  }
-  return error.message || WRONG_PASSWORD;
-}
-
-export function LoginPage() {
+export function LoginPage({ notice }: { notice?: string | null }) {
   const [name, setName] = useState('owner');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ErrorState | null>(null);
@@ -24,15 +14,29 @@ export function LoginPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName || !password) {
+      setError(
+        messageError(
+          !trimmedName && !password
+            ? 'Enter the owner name and password.'
+            : !trimmedName
+              ? 'Enter the owner name.'
+              : 'Enter the password.',
+        ),
+      );
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
-      await api.login(name, password);
+      await api.login(trimmedName, password);
       window.location.reload();
     } catch (cause) {
       setError(
         messageError(
-          loginError(cause),
+          authFailureMessage(cause, WRONG_PASSWORD),
           cause instanceof ApiError ? cause.requestId : null,
         ),
       );
@@ -45,20 +49,28 @@ export function LoginPage() {
     <main className="connect auth-shell">
       <h1>StoryForge</h1>
       <p className="muted">Sign in to this host.</p>
-      <form aria-busy={busy} onSubmit={(event) => void submit(event)}>
+      <HostSummary />
+      {notice && (
+        <div className="notice notice-warning" role="status">
+          {notice}
+        </div>
+      )}
+      <form noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
         <label className="field">
-          <span>Owner name</span>
+          <span className="required-field">Owner name</span>
           <input
             autoComplete="username"
+            required
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
         <label className="field">
-          <span>Password</span>
+          <span className="required-field">Password</span>
           <input
             type="password"
             autoComplete="current-password"
+            required
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />

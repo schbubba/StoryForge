@@ -3,11 +3,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   api,
   type Device,
-  type HostInfo,
   type Me,
   type OpenApiDocument,
   type PairingGrant,
-  type Readiness,
 } from '../api/client';
 import {
   BusyButton,
@@ -18,16 +16,15 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { PasswordChange } from '../components/PasswordChange';
+import { when } from '../lib/format';
+import { useHostStatus } from '../lib/useHostStatus';
 
 export function SettingsPage() {
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
-  const [info, setInfo] = useState<HostInfo | null>(null);
-  const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [documentError, setDocumentError] = useState<ErrorState | null>(null);
-  const [infoError, setInfoError] = useState<ErrorState | null>(null);
-  const [readinessError, setReadinessError] = useState<ErrorState | null>(null);
-  const [hostBusy, setHostBusy] = useState(true);
   const [me, setMe] = useState<Me | null>(null);
+  const host = useHostStatus();
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairing, setPairing] = useState<PairingGrant | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
@@ -36,6 +33,7 @@ export function SettingsPage() {
   const [accessError, setAccessError] = useState<ErrorState | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [grant, setGrant] = useState({ run: true, approve: false, admin: false });
+  const alive = useRef(true);
 
   const admin = me?.scopes.includes('admin') ?? false;
   const network = me?.mode === 'Network';
@@ -49,50 +47,54 @@ export function SettingsPage() {
   scopesRef.current = scopes;
 
   const loadDocument = async () => {
+    if (!alive.current) {
+      return;
+    }
     setDocumentError(null);
     try {
-      setDocument(await api.openApiDocument());
+      const next = await api.openApiDocument();
+      if (alive.current) {
+        setDocument(next);
+      }
     } catch (cause) {
-      setDocumentError(errorState(cause, () => void loadDocument()));
+      if (alive.current) {
+        setDocumentError(errorState(cause, () => void loadDocument()));
+      }
     }
-  };
-
-  const loadHost = async () => {
-    setHostBusy(true);
-    setInfoError(null);
-    setReadinessError(null);
-    try {
-      setInfo(await api.info());
-    } catch (cause) {
-      setInfoError(errorState(cause, () => void loadHost()));
-    }
-    try {
-      setReadiness(await api.readiness());
-    } catch (cause) {
-      setReadinessError(errorState(cause, () => void loadHost()));
-    }
-    setHostBusy(false);
   };
 
   const loadDevices = async () => {
+    if (!alive.current) {
+      return;
+    }
     setDevicesBusy(true);
     setAccessError(null);
     try {
-      setDevices(await api.devices());
+      const next = await api.devices();
+      if (alive.current) {
+        setDevices(next);
+      }
     } catch (cause) {
-      setAccessError(errorState(cause, () => void loadDevices()));
+      if (alive.current) {
+        setAccessError(errorState(cause, () => void loadDevices()));
+      }
     } finally {
-      setDevicesBusy(false);
+      if (alive.current) {
+        setDevicesBusy(false);
+      }
     }
   };
 
   useEffect(() => {
+    alive.current = true;
     void loadDocument();
-    void loadHost();
 
     api
       .me()
       .then(async (identity) => {
+        if (!alive.current) {
+          return;
+        }
         setMe(identity);
         if (identity.scopes.includes('admin')) {
           await loadDevices();
@@ -101,30 +103,53 @@ export function SettingsPage() {
       .catch(() => {
         // The login page owns an absent session; this page stays usable.
       });
+
+    return () => {
+      alive.current = false;
+    };
   }, []);
 
   const pair = async () => {
+    if (!alive.current) {
+      return;
+    }
     setPairBusy(true);
     setAccessError(null);
     try {
-      setPairing(await api.pairingCode(scopesRef.current));
+      const next = await api.pairingCode(scopesRef.current);
+      if (alive.current) {
+        setPairing(next);
+      }
     } catch (cause) {
-      setAccessError(errorState(cause, () => void pair()));
+      if (alive.current) {
+        setAccessError(errorState(cause, () => void pair()));
+      }
     } finally {
-      setPairBusy(false);
+      if (alive.current) {
+        setPairBusy(false);
+      }
     }
   };
 
   const revoke = async (id: string) => {
+    if (!alive.current) {
+      return;
+    }
     setRevokingId(id);
     setAccessError(null);
     try {
       await api.revokeDevice(id);
-      await loadDevices();
+      if (alive.current) {
+        await loadDevices();
+      }
     } catch (cause) {
-      setAccessError(errorState(cause, () => void revoke(id)));
+      if (alive.current) {
+        setAccessError(errorState(cause, () => void revoke(id)));
+      }
     } finally {
-      setRevokingId(null);
+      if (alive.current) {
+        setRevokingId(null);
+      }
     }
   };
 
@@ -148,8 +173,8 @@ export function SettingsPage() {
         <dl className="facts">
           <dt>Host</dt>
           <dd>
-            {info
-              ? `${info.product} ${info.version} · ${info.securityMode} access`
+            {host.info
+              ? `${host.info.product} ${host.info.version} · ${host.info.securityMode} access`
               : 'Unknown'}
           </dd>
           <dt>Origin</dt>
@@ -168,23 +193,16 @@ export function SettingsPage() {
           )}
           <dt>Readiness</dt>
           <dd>
-            {readiness
-              ? readiness.status === 'ready'
-                ? 'Ready'
-                : `Degraded: ${readiness.checks
-                    .filter((check) => check.status !== 'ok')
-                    .map((check) => check.name)
-                    .join(', ')}`
-              : 'Unknown'}
+            {host.readinessLabel}
           </dd>
           <dt>API</dt>
           <dd>
             <a href="/openapi.app.json">OpenAPI document</a>
           </dd>
         </dl>
-        {hostBusy && <LoadingState label="Loading host status…" />}
-        {infoError !== null && <ErrorNotice error={infoError} />}
-        {readinessError !== null && <ErrorNotice error={readinessError} />}
+        {host.busy && <LoadingState label="Loading host status…" />}
+        {host.infoError !== null && <ErrorNotice error={host.infoError} />}
+        {host.readinessError !== null && <ErrorNotice error={host.readinessError} />}
         {network && (
           <BusyButton
             busy={loggingOut}
@@ -200,9 +218,12 @@ export function SettingsPage() {
         </p>
       </section>
 
+      {network && admin && <PasswordChange onChanged={() => void loadDevices()} />}
+
       {network && !admin && (
         <PermissionDenied>
-          Device pairing and device management need admin access.
+          Device pairing and device management need admin access. This session has:{' '}
+          {me?.scopes.join(', ') ?? 'unknown scopes'}.
         </PermissionDenied>
       )}
 
@@ -211,10 +232,11 @@ export function SettingsPage() {
           <h2>Devices</h2>
           {devicesBusy && <LoadingState label="Loading devices…" />}
           <p className="muted">
-            Scan the code with a tablet camera. Choose what the device may do. Read
-            is always included. The code gives the device these scopes for 30 days
-            and expires in two minutes. The code carries the certificate
-            fingerprint.
+            Open the pairing link on the tablet, or paste it or the one-time code
+            into the connect screen. Native camera scanning is not available yet.
+            Choose what the device may do. Read is always included. The code gives
+            the device these scopes for 30 days and expires in two minutes. The
+            code carries the certificate fingerprint.
           </p>
           <fieldset className="scopes">
             <legend>Device access</legend>
@@ -285,6 +307,8 @@ export function SettingsPage() {
                 <dd className="mono small">{pairing.fingerprint}</dd>
                 <dt>Scopes</dt>
                 <dd>{pairing.scopes.join(', ')}</dd>
+                <dt>Expires</dt>
+                <dd>{when(pairing.expiresAt)}</dd>
               </dl>
             </div>
           )}

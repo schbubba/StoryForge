@@ -579,6 +579,24 @@ describe('ProjectPage', () => {
     expect(screen.queryByRole('button', { name: 'Restore project' })).not.toBeInTheDocument();
   });
 
+  it('lets a read/run paired device export but not archive or restore', async () => {
+    stubFetch({
+      '/api/auth/me': {
+        mode: 'Network',
+        actor: 'tablet',
+        scopes: ['read', 'run'],
+        kind: 'device',
+      },
+    });
+
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: 'Export project' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Archive project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore project' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Archiving and restoring need admin access/)).toBeInTheDocument();
+  });
+
   it('hides empty project sections when the project load fails', async () => {
     stubFetch({
       '/api/projects/project_1': new Response(

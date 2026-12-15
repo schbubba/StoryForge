@@ -88,10 +88,13 @@ separate ACL or DPAPI protection.
 2. In **Device access**, choose what the device may do. `read` is always
    included and `run` is on by default. Grant `approve` or `admin` only on
    purpose. The device session lasts 30 days. The code expires after two minutes.
-3. Scan the QR code with the tablet camera.
+3. Open the QR link on the tablet, or paste the link or the one-time code into
+   the connect screen. Native camera scanning is not implemented yet (#660).
 4. The QR link contains the certificate fingerprint: `/pair?code=...&fingerprint=...`.
-5. Confirm the device name on the pairing page. The tablet now holds a session
-   cookie for that host.
+5. The pairing page shows the certificate fingerprint and the scopes the code
+   grants. Compare the fingerprint with the value in Settings on the host, then
+   confirm the device name. A link whose fingerprint does not match the host
+   certificate is refused. The tablet now holds a session cookie for that host.
 
 The owner session lasts 12 hours. A paired device session lasts 30 days. The
 **Devices** list shows each session and can revoke it immediately.
@@ -145,7 +148,7 @@ is not a public service:
 
 - The certificate comes from a local CA. Tablets must install `ca.crt` to trust
   it without a warning. The fingerprint in the QR identifies the leaf
-  certificate, but the native shell does not enforce pinning yet.
+  certificate, but the native shell does not enforce pinning yet (#660).
 - There is one owner account. There are no roles, sharing or per-user data.
 - The login limiter is in memory. A host restart clears every lockout; the
 authentication log keeps the earlier failures.

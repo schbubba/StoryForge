@@ -10,6 +10,7 @@ function settingsFetch(
     failInfo?: () => boolean;
     failDevices?: boolean;
     failPairing?: () => boolean;
+    failPassword?: boolean;
     me?: unknown;
   } = {},
 ) {
@@ -60,6 +61,16 @@ function settingsFetch(
         );
       }
       return Promise.resolve(reply(devices));
+    }
+    if (url === '/api/auth/password') {
+      if (options.failPassword) {
+        return Promise.resolve(
+          reply({ error: 'The current password is wrong.' }, 401, {
+            'X-Request-Id': 'req_password',
+          }),
+        );
+      }
+      return Promise.resolve(reply(null, 204));
     }
     if (url === '/api/auth/pairing-codes') {
       if (options.failPairing?.()) {
@@ -236,5 +247,90 @@ describe('SettingsPage', () => {
         }),
       ),
     );
+  });
+
+  it('changes the owner password and clears the fields', async () => {
+    const fetchMock = settingsFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<SettingsPage />);
+    await userEvent.type(
+      await screen.findByLabelText('Current password'),
+      'current-secret',
+    );
+    await userEvent.type(
+      screen.getByLabelText('New password (12 or more characters)'),
+      'new-secret-1234',
+    );
+    await userEvent.type(
+      screen.getByLabelText('Confirm new password'),
+      'new-secret-1234',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
+
+    expect(await screen.findByText(/Password changed\./)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/auth/password',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            currentPassword: 'current-secret',
+            newPassword: 'new-secret-1234',
+          }),
+        }),
+      ),
+    );
+    expect(screen.getByLabelText('Current password')).toHaveValue('');
+    expect(screen.getByLabelText('New password (12 or more characters)')).toHaveValue('');
+    expect(screen.getByLabelText('Confirm new password')).toHaveValue('');
+  });
+
+  it('shows a wrong current password and keeps the entered values', async () => {
+    vi.stubGlobal('fetch', settingsFetch([], { failPassword: true }));
+
+    render(<SettingsPage />);
+    await userEvent.type(
+      await screen.findByLabelText('Current password'),
+      'wrong-secret',
+    );
+    await userEvent.type(
+      screen.getByLabelText('New password (12 or more characters)'),
+      'new-secret-1234',
+    );
+    await userEvent.type(
+      screen.getByLabelText('Confirm new password'),
+      'new-secret-1234',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'The current password is wrong. Enter the password you use now.',
+    );
+    expect(alert).toHaveTextContent('req_password');
+    expect(screen.getByLabelText('Current password')).toHaveValue('wrong-secret');
+  });
+
+  it('checks password confirmation before sending', async () => {
+    const fetchMock = settingsFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<SettingsPage />);
+    await userEvent.type(
+      await screen.findByLabelText('Current password'),
+      'current-secret',
+    );
+    await userEvent.type(
+      screen.getByLabelText('New password (12 or more characters)'),
+      'new-secret-1234',
+    );
+    await userEvent.type(screen.getByLabelText('Confirm new password'), 'different-secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The new password and confirmation do not match.',
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/password', expect.anything());
   });
 });

@@ -1,16 +1,21 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { ConnectPage } from './pages/ConnectPage';
 import { hostKey, savedHost } from './lib/host';
+import { connectFailureMessage, getJson, isHostInfo } from './lib/connect';
 import './styles.css';
 
 const root = document.getElementById('root')!;
 
-function showConnect() {
+function showConnect(initialHost?: string, initialError?: string) {
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
-      <ConnectPage onConnect={(value) => window.location.assign(value)} />
+      <ConnectPage
+        initialHost={initialHost}
+        initialError={initialError}
+        onConnect={(value) => window.location.assign(value)}
+      />
     </React.StrictMode>,
   );
 }
@@ -21,21 +26,23 @@ async function loadSavedHost(host: string) {
     return;
   }
 
+  let reason = 'The saved host did not answer.';
   try {
-    const response = await CapacitorHttp.request({
-      url: `${host}/api/workflows`,
-      method: 'GET',
-    });
-    if (response.status >= 200 && response.status < 300) {
+    const reply = await getJson(`${host}/api/info`);
+    if (reply.status >= 200 && reply.status < 300 && isHostInfo(reply.body)) {
       window.location.replace(host);
       return;
     }
-  } catch {
-    // The saved host moved or is down; ask for it again.
+    reason =
+      reply.status >= 200 && reply.status < 300
+        ? 'The saved host is not a StoryForge host.'
+        : `The saved host answered with status ${reply.status}.`;
+  } catch (cause) {
+    reason = connectFailureMessage(cause);
   }
 
   window.localStorage.removeItem(hostKey);
-  showConnect();
+  showConnect(host, `${reason} Check that it is running, then connect again.`);
 }
 
 const host = savedHost();

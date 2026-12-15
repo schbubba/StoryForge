@@ -30,4 +30,51 @@ describe('App', () => {
       '#main-content',
     );
   });
+
+  it('returns to sign-in with an expiry notice after a mid-session 401', async () => {
+    const identity = {
+      mode: 'Network',
+      actor: 'owner',
+      scopes: ['read', 'run', 'admin'],
+      kind: 'owner',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(reply(identity));
+        }
+        if (url === '/api/info') {
+          return Promise.resolve(
+            reply({
+              product: 'StoryForge',
+              version: '1.0.0',
+              securityMode: 'network',
+              capabilities: ['runs'],
+            }),
+          );
+        }
+        if (url === '/openapi.app.json') {
+          return Promise.resolve(reply({ info: { title: 'StoryForge', version: '1.0.0' } }));
+        }
+        if (url === '/api/health/ready' || url === '/api/auth/devices') {
+          return Promise.resolve(reply({ error: 'Authentication required.' }, 401));
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText('Your session expired. Sign in again to continue.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
+  });
 });

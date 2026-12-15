@@ -110,6 +110,27 @@ describe('RunPage', () => {
     expect(screen.getByText('text')).toBeInTheDocument();
   });
 
+  it('explains the missing approval scope to a read/run device', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input) === '/api/auth/me') {
+          return Promise.resolve(
+            reply({ mode: 'Network', actor: 'tablet', scopes: ['read', 'run'], kind: 'device' }),
+          );
+        }
+        return Promise.resolve(reply(waiting));
+      }),
+    );
+
+    renderRun();
+
+    expect(await screen.findByText('Permission required')).toBeInTheDocument();
+    expect(screen.getByText(/read, run/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+  });
+
   it('sends an approval decision and shows the resumed run', async () => {
     let decided = false;
     const fetchMock = vi.fn((input: RequestInfo | URL) => {

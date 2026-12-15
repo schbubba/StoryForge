@@ -360,6 +360,11 @@ textarea {
   color: var(--danger);
 }
 
+.required-field::after {
+  content: ' *';
+  color: var(--danger);
+}
+
 button {
   font: inherit;
   min-height: 2.5rem;
@@ -510,6 +515,22 @@ button.danger {
 .notice-warning {
   color: var(--warning);
   border-color: var(--warning);
+}
+
+.notice-success {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.host-summary {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.host-summary .facts {
+  gap: 0.15rem 0.8rem;
 }
 
 .loading-state {

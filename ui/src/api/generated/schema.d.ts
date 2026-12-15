@@ -594,12 +594,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Show the pairing form */
+        /**
+         * Show the pairing form
+         * @description Shows the host certificate fingerprint and the scopes granted by the one-time code. A supplied fingerprint must match the host certificate.
+         */
         get: operations["pairingPage"];
         put?: never;
         /**
          * Confirm a paired device
-         * @description Sets the session and CSRF cookies, then redirects to the UI.
+         * @description Sets the session and CSRF cookies, then redirects to the UI. A supplied fingerprint must match the host certificate.
          */
         post: operations["confirmPairing"];
         delete?: never;
@@ -3375,7 +3378,10 @@ export interface operations {
     };
     pairingPage: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                fingerprint?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3384,6 +3390,13 @@ export interface operations {
         responses: {
             /** @description A small HTML page for the device. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The certificate fingerprint does not match the host. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3409,6 +3422,13 @@ export interface operations {
             };
             /** @description The device session is ready. */
             302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The certificate fingerprint does not match the host. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

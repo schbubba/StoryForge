@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type ProjectDetail } from '../api/client';
-import { BusyButton, ErrorNotice, errorState, type ErrorState } from './Feedback';
+import { hasScope } from '../api/session';
+import {
+  BusyButton,
+  ErrorNotice,
+  PermissionDenied,
+  errorState,
+  type ErrorState,
+} from './Feedback';
 
 interface ProjectActionsProps {
   projectId: string;
   project: ProjectDetail;
-  canAdmin: boolean;
+  scopes: string[] | null;
   onProjectChange: (project: ProjectDetail) => void;
 }
 
@@ -15,9 +22,12 @@ type ArchiveErrorState = ErrorState & { runIds: string[] };
 export function ProjectActions({
   projectId,
   project,
-  canAdmin,
+  scopes,
   onProjectChange,
 }: ProjectActionsProps) {
+  const scopesLoaded = scopes !== null;
+  const canAdmin = scopes?.includes('admin') ?? false;
+  const canRun = hasScope(scopes, 'run');
   const [archiveError, setArchiveError] = useState<ArchiveErrorState | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -96,32 +106,55 @@ export function ProjectActions({
 
   return (
     <section className="project-policy" aria-busy={projectBusy || exportBusy}>
-      {canAdmin &&
-        (project.status === 'active' ? (
-          <BusyButton
-            busy={projectBusy}
-            busyLabel="Archiving…"
-            onClick={() => void changeStatus(true)}
-          >
-            Archive project
-          </BusyButton>
+      {scopesLoaded &&
+        (canAdmin ? (
+          <>
+            {project.status === 'active' ? (
+              <BusyButton
+                busy={projectBusy}
+                busyLabel="Archiving…"
+                onClick={() => void changeStatus(true)}
+              >
+                Archive project
+              </BusyButton>
+            ) : (
+              <BusyButton
+                busy={projectBusy}
+                busyLabel="Restoring…"
+                onClick={() => void changeStatus(false)}
+              >
+                Restore project
+              </BusyButton>
+            )}
+            <BusyButton
+              busy={exportBusy}
+              busyLabel="Exporting…"
+              disabled={project.status !== 'active'}
+              onClick={() => void exportProject()}
+            >
+              Export project
+            </BusyButton>
+          </>
+        ) : canRun ? (
+          <>
+            <BusyButton
+              busy={exportBusy}
+              busyLabel="Exporting…"
+              disabled={project.status !== 'active'}
+              onClick={() => void exportProject()}
+            >
+              Export project
+            </BusyButton>
+            <PermissionDenied>
+              Archiving and restoring need admin access.
+            </PermissionDenied>
+          </>
         ) : (
-          <BusyButton
-            busy={projectBusy}
-            busyLabel="Restoring…"
-            onClick={() => void changeStatus(false)}
-          >
-            Restore project
-          </BusyButton>
+          <PermissionDenied>
+            Exporting, archiving and restoring need additional scopes. This
+            session has: {scopes?.join(', ') || 'none'}.
+          </PermissionDenied>
         ))}
-      <BusyButton
-        busy={exportBusy}
-        busyLabel="Exporting…"
-        disabled={project.status !== 'active'}
-        onClick={() => void exportProject()}
-      >
-        Export project
-      </BusyButton>
       <p className="muted small">
         Archive keeps every run and artifact. StoryForge does not hard delete
         projects, and an active run blocks an archive.
