@@ -93,6 +93,7 @@ internal static class AuthEndpoints
 
     public static void Map(WebApplication app, SecurityService security)
     {
+        var pairingLimiter = new LoginLimiter();
         app.MapPost(
             "/api/auth/setup",
             (SetupRequest request, HttpContext context) =>
@@ -365,10 +366,24 @@ internal static class AuthEndpoints
 
         app.MapGet(
             "/pair",
-            (string? code) =>
+            (string? code, HttpContext context) =>
             {
+                var remote = Remote(context) ?? "unknown";
+                if (pairingLimiter.IsLocked(remote))
+                {
+                    return LockedPairing(context, security);
+                }
+
                 if (string.IsNullOrWhiteSpace(code) || !security.IsPairingCodeValid(code))
                 {
+                    pairingLimiter.Fail(remote);
+                    security.Events.Write(
+                        "pairing",
+                        "failure",
+                        "device",
+                        "device",
+                        remote,
+                        "The pairing code is invalid or expired.");
                     return Results.Content(PairPage("The pairing code is invalid or expired."), "text/html");
                 }
 
@@ -379,12 +394,19 @@ internal static class AuthEndpoints
             "/pair",
             async (HttpContext context) =>
             {
+                var remote = Remote(context) ?? "unknown";
+                if (pairingLimiter.IsLocked(remote))
+                {
+                    return LockedPairing(context, security);
+                }
+
                 var form = await context.Request.ReadFormAsync().ConfigureAwait(false);
                 var code = form["code"].ToString();
                 var device = form["deviceName"].ToString();
                 var (grant, error) = security.ConfirmPairing(code, device);
                 if (grant is null)
                 {
+                    pairingLimiter.Fail(remote);
                     security.Events.Write(
                         "pairing",
                         "failure",
@@ -395,6 +417,7 @@ internal static class AuthEndpoints
                     return Results.Content(PairPage(error), "text/html");
                 }
 
+                pairingLimiter.Succeed(remote);
                 security.Events.Write(
                     "pairing",
                     "success",
@@ -404,6 +427,22 @@ internal static class AuthEndpoints
                 SetSession(context, security, grant);
                 return Results.Redirect("/");
             });
+    }
+
+    private static IResult LockedPairing(HttpContext context, SecurityService security)
+    {
+        var remote = Remote(context) ?? "unknown";
+        security.Events.Write(
+            "pairing",
+            "failure",
+            "device",
+            "device",
+            remote,
+            "Too many failed pairing attempts.");
+        return Results.Content(
+            PairPage("Too many failed attempts. Try again shortly."),
+            "text/html",
+            statusCode: StatusCodes.Status429TooManyRequests);
     }
 
     private static string? Actor(HttpContext context) =>
@@ -459,7 +498,7 @@ internal static class AuthEndpoints
     private static string PairPage(string? error, string? code = null)
     {
         var message = error is null
-            ? "<p>Confirm this device. The owner must approve the pairing on the host.</p>"
+            ? "<p>Confirm this device to finish pairing. The one-time code was created on the host.</p>"
             : $"<p class=\"error\">{WebUtility.HtmlEncode(error)}</p>";
         var form = code is null
             ? string.Empty

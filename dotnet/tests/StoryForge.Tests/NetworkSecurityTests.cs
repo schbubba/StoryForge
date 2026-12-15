@@ -281,7 +281,10 @@ public sealed class NetworkSecurityTests
         using var device = Client(server, allowRedirect: false);
         var page = await device.GetAsync($"/pair?code={grant.Code}");
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Contains("Pair a device", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var pageText = await page.Content.ReadAsStringAsync();
+        Assert.Contains("Pair a device", pageText, StringComparison.Ordinal);
+        Assert.Contains("Confirm this device", pageText, StringComparison.Ordinal);
+        Assert.DoesNotContain("must approve", pageText, StringComparison.Ordinal);
 
         var paired = await device.PostAsync(
             "/pair",
@@ -407,6 +410,84 @@ public sealed class NetworkSecurityTests
             "Too many",
             await locked.Content.ReadAsStringAsync(),
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Five_bad_pairing_posts_lock_the_address()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var response = await client.PostAsync(
+                "/pair",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["code"] = "wrong-code",
+                    ["deviceName"] = "tablet",
+                }));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains(
+                "invalid",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+
+        var locked = await client.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = "wrong-code",
+                ["deviceName"] = "tablet",
+            }));
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
+        Assert.Contains(
+            "Too many",
+            await locked.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+
+        var failures = File.ReadAllLines(Path.Combine(data.Path, "auth.log"))
+            .Select(line => JsonDocument.Parse(line).RootElement)
+            .Count(element =>
+                element.GetProperty("event").GetString() == "pairing"
+                && element.GetProperty("result").GetString() == "failure");
+        Assert.True(failures >= 5);
+    }
+
+    [Fact]
+    public async Task Five_bad_pairing_pages_lock_the_address()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var response = await client.GetAsync("/pair?code=wrong-code");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains(
+                "invalid",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+
+        var locked = await client.GetAsync("/pair?code=wrong-code");
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
+        Assert.Contains(
+            "Too many",
+            await locked.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+
+        var failures = File.ReadAllLines(Path.Combine(data.Path, "auth.log"))
+            .Select(line => JsonDocument.Parse(line).RootElement)
+            .Count(element =>
+                element.GetProperty("event").GetString() == "pairing"
+                && element.GetProperty("result").GetString() == "failure");
+        Assert.True(failures >= 5);
     }
 
     [Fact]

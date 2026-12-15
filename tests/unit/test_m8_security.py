@@ -21,7 +21,7 @@ from inference.configuration.runtime import (
     runtime_settings_from_document,
     with_config_version,
 )
-from inference.configuration.settings import ColibriSettings, ServiceSettings
+from inference.configuration.settings import ColibriSettings, OpenAISettings, ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
 from inference.main import (
     _host_header_is_loopback,
@@ -1229,6 +1229,81 @@ def test_admin_key_creation_logs_the_acting_key(tmp_path, caplog):
     )
     assert record.actor_name == "test"
     assert record.target_key_id == response.json()["key_id"]
+
+
+def test_an_environment_only_secret_is_masked_but_never_persisted_by_a_round_trip(
+    tmp_path,
+):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
+    base_settings = _secure_settings(tmp_path)
+    stored = runtime_document(base_settings)
+    del stored["openai"]
+    config.save(with_config_version(stored))
+    settings = _secure_settings(
+        tmp_path,
+        openai=OpenAISettings(_env_file=None, enabled=True, api_key="env-only-secret"),
+    )
+    app = create_app(settings, [MockProvider()], config_store=config, api_keys=keys)
+
+    with TestClient(app) as client:
+        before = client.get("/v1/admin/config", headers=_auth(token)).json()
+        echoed = before["config"]
+        updated = client.put(
+            "/v1/admin/config", headers=_auth(token), json=echoed
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert before["config"]["openai"]["api_key"] == REDACTED_SECRET
+    assert "openai.api_key" not in before["redacted_fields"]
+    assert not after["redacted_fields"]
+    assert updated.status_code == 200
+    assert after["config"]["openai"]["api_key"] == REDACTED_SECRET
+    stored = config.load()
+    assert "api_key" not in stored.get("openai", {})
+    assert "env-only-secret" not in str(stored)
+    effective, _ = load_runtime_settings(settings, config)
+    assert effective.openai.api_key == "env-only-secret"
+
+
+def test_the_first_runtime_document_does_not_seed_environment_secrets(tmp_path):
+    database = _database(tmp_path)
+    config = RuntimeConfigStore(database)
+    settings = _secure_settings(
+        tmp_path,
+        openai=OpenAISettings(_env_file=None, enabled=True, api_key="env-only-secret"),
+    )
+
+    effective, _ = load_runtime_settings(settings, config)
+
+    assert effective.openai.api_key == "env-only-secret"
+    assert "api_key" not in config.load().get("openai", {})
+    assert "env-only-secret" not in str(config.load())
+
+
+def test_null_clears_a_stored_secret(tmp_path):
+    client, token, _, config = _admin_client(tmp_path)
+    document = config.load()
+    document["colibri"]["api_key"] = "stored-secret"
+    config.save(document)
+
+    with client:
+        before = client.get("/v1/admin/config", headers=_auth(token)).json()
+        updated = client.put(
+            "/v1/admin/config",
+            headers=_auth(token),
+            json={"colibri": {"api_key": None}},
+        )
+        after = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    assert before["config"]["colibri"]["api_key"] == REDACTED_SECRET
+    assert "colibri.api_key" in before["redacted_fields"]
+    assert updated.status_code == 200
+    assert config.load()["colibri"]["api_key"] is None
+    assert after["config"]["colibri"]["api_key"] is None
+    assert "colibri.api_key" not in after["redacted_fields"]
 
 
 def test_a_partial_config_update_keeps_a_redacted_secret(tmp_path):

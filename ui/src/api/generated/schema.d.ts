@@ -4155,9 +4155,13 @@ export interface operations {
     streamRunEvents: {
         parameters: {
             query?: {
+                /** @description Return events after this sequence. */
                 after?: number;
             };
-            header?: never;
+            header?: {
+                /** @description Resume after this event sequence when the stream reconnects. */
+                "Last-Event-ID"?: number;
+            };
             path: {
                 runId: string;
             };
@@ -4165,7 +4169,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE frames; each data line is one event. */
+            /** @description SSE stream. Each frame has an `id:` line with the event sequence and a `data:` line with one `WorkflowRunEvent` JSON object. A reconnect may send `Last-Event-ID` or `after` to resume after that sequence. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4173,6 +4177,13 @@ export interface operations {
                 content: {
                     "text/event-stream": string;
                 };
+            };
+            /** @description The run is terminal and no events remain after the requested cursor, so the client should not reconnect. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The run was not found. */
             404: {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -10,6 +11,8 @@ namespace StoryForge.App.Web.Workflows;
 /// <summary>JSON and SSE endpoints for durable runs and approvals.</summary>
 internal static class WorkflowRunEndpoints
 {
+    private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
+
     public static void Map(WebApplication app, WorkflowRunApi runs, string workflowsDirectory)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -226,15 +229,43 @@ internal static class WorkflowRunEndpoints
                     return;
                 }
 
+                long? lastEventId = null;
+                var header = context.Request.Headers["Last-Event-ID"].ToString();
+                if (!string.IsNullOrWhiteSpace(header)
+                    && long.TryParse(
+                        header,
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out var parsedId)
+                    && parsedId >= 0)
+                {
+                    lastEventId = parsedId;
+                }
+
+                var cursor = Math.Max(0, after ?? lastEventId ?? 0);
+                if (runs.Events(runId, cursor).Count == 0
+                    && runs.Get(runId) is { } initial
+                    && WorkflowRunStatuses.IsTerminal(initial.Status))
+                {
+                    // A 204 tells EventSource there is no more stream to reopen.
+                    context.Response.StatusCode = StatusCodes.Status204NoContent;
+                    return;
+                }
+
                 context.Response.ContentType = "text/event-stream";
                 context.Response.Headers.CacheControl = "no-cache";
-                var cursor = after ?? 0;
                 var idle = 0;
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     var events = runs.Events(runId, cursor);
                     if (events.Count == 0)
                     {
+                        if (runs.Get(runId) is { } currentRun
+                            && WorkflowRunStatuses.IsTerminal(currentRun.Status))
+                        {
+                            break;
+                        }
+
                         idle++;
                         if (idle > 600)
                         {
@@ -250,11 +281,18 @@ internal static class WorkflowRunEndpoints
                     foreach (var item in events)
                     {
                         cursor = item.Sequence;
-                        var payload = new StringBuilder()
-                            .Append("event: ").Append(item.Type).Append('\n')
-                            .Append("data: ").Append(item.Payload).Append("\n\n")
+                        var dto = new WorkflowRunEventDto(
+                            item.Sequence,
+                            item.Type,
+                            item.Payload,
+                            item.CreatedAt);
+                        var frame = new StringBuilder()
+                            .Append("id: ").Append(item.Sequence).Append('\n')
+                            .Append("data: ")
+                            .Append(JsonSerializer.Serialize(dto, EventJsonOptions))
+                            .Append("\n\n")
                             .ToString();
-                        await context.Response.WriteAsync(payload, cancellationToken)
+                        await context.Response.WriteAsync(frame, cancellationToken)
                             .ConfigureAwait(false);
                     }
 

@@ -146,18 +146,67 @@ def redact_runtime_document(document: dict) -> tuple[dict, list[str]]:
 
 
 def restore_redacted_secrets(incoming: dict, current: dict) -> dict:
-    """Carry forward a stored secret when the update sends the placeholder."""
+    """Carry forward a stored secret when the update sends the placeholder.
+
+    A placeholder that has no stored secret to restore (for example an
+    environment-only key) is removed from the update instead of being written
+    back as the literal placeholder or copied from the environment.
+    """
     import copy
 
     restored = copy.deepcopy(incoming)
     for section, key in SECRET_PATHS:
         incoming_section = restored.get(section)
-        current_section = current.get(section)
-        if not isinstance(incoming_section, dict) or not isinstance(current_section, dict):
+        if not isinstance(incoming_section, dict):
             continue
-        if incoming_section.get(key) == REDACTED_SECRET:
-            incoming_section[key] = current_section.get(key)
+        if incoming_section.get(key) != REDACTED_SECRET:
+            continue
+        current_section = current.get(section)
+        stored = (
+            current_section.get(key) if isinstance(current_section, dict) else None
+        )
+        if stored:
+            incoming_section[key] = stored
+        else:
+            incoming_section.pop(key, None)
     return restored
+
+
+def prepare_runtime_secret_update(
+    incoming: dict, stored: dict
+) -> tuple[dict, set[tuple[str, str]]]:
+    """Prepare an update's secrets and list the paths it may persist."""
+    supplied = restore_redacted_secrets(incoming, stored)
+    preserved: set[tuple[str, str]] = set()
+    for section, key in SECRET_PATHS:
+        stored_section = stored.get(section)
+        if isinstance(stored_section, dict) and key in stored_section:
+            preserved.add((section, key))
+        incoming_section = incoming.get(section)
+        if (
+            isinstance(incoming_section, dict)
+            and key in incoming_section
+            and incoming_section[key] != REDACTED_SECRET
+        ):
+            preserved.add((section, key))
+    return supplied, preserved
+
+
+def remove_runtime_secrets(
+    document: dict, *, except_paths: set[tuple[str, str]] | None = None
+) -> dict:
+    """Return a copy without secret fields, except the paths named."""
+    import copy
+
+    kept = except_paths or set()
+    stripped = copy.deepcopy(document)
+    for section, key in SECRET_PATHS:
+        if (section, key) in kept:
+            continue
+        values = stripped.get(section)
+        if isinstance(values, dict):
+            values.pop(key, None)
+    return stripped
 
 
 __all__ = [
@@ -165,6 +214,8 @@ __all__ = [
     "SECRET_PATHS",
     "derive_secret_paths",
     "RuntimeConfigStore",
+    "prepare_runtime_secret_update",
     "redact_runtime_document",
+    "remove_runtime_secrets",
     "restore_redacted_secrets",
 ]

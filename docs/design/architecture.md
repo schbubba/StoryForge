@@ -358,7 +358,8 @@ Scope rules:
 
 The owner session has all scopes. A paired device gets `read` and `run` by
 default, so it can start and cancel a run but cannot approve one. Granting
-`approve` or `admin` to a device needs an owner confirmation at pairing.
+`approve` or `admin` to a device needs the owner to create the pairing code with
+those scopes; the holder of the one-time code then confirms the device.
 Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
 public, rate-limited and needs a valid one-time code. Login, setup, `/pair` and
 `/openapi.app.json`, `/api/health` and `/api/info` are public today.
@@ -379,10 +380,13 @@ one-time token.
    scopes; `POST /pair` uses them.
 4. The host shows a confirm page and does not set a session yet. This is a
    top-level navigation, not a cross-origin API call.
-5. The owner confirms. The form posts `code` and `deviceName` to `POST /pair`.
-   The host checks the code, creates a 30-day device session, sets the session
-   cookie and redirects to `/`. The host serves the UI and the API on one
-   origin.
+5. The holder of the code confirms the device. The form posts `code` and
+   `deviceName` to `POST /pair`. The host checks the code, creates a 30-day device
+   session, sets the session cookie and redirects to `/`. There is no separate
+   host-side confirmation step: the admin-authenticated owner authorized the
+   scopes when creating the code, and the code is shown only on the host. Both
+   `/pair` routes are rate-limited per address. The host serves the UI and the
+   API on one origin.
 6. The code expires after two minutes and works once.
 
 A leaf certificate that does not match the QR fingerprint stops the connection.

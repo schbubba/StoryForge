@@ -16,7 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 from ..contracts.exceptions import ConfigurationError
 from ..monitoring.logging import get_logger
-from ..storage.config import RuntimeConfigStore
+from ..storage.config import RuntimeConfigStore, remove_runtime_secrets
 from .settings import INFRASTRUCTURE_FIELDS, ServiceSettings
 
 logger = get_logger(__name__)
@@ -324,8 +324,18 @@ def runtime_settings_from_document(
 
     payload = base.model_dump()
     for name in RUNTIME_FIELDS:
-        if name in document:
-            payload[name] = document[name]
+        if name not in document:
+            continue
+        value = document[name]
+        field = ServiceSettings.model_fields.get(name)
+        nested = _nested_model(field.annotation) if field is not None else None
+        if nested is not None and isinstance(payload.get(name), dict) and isinstance(value, dict):
+            # A stored key that was deliberately cleared stays null and wins;
+            # a secret key that was never stored stays absent and falls back to
+            # the environment credential in ``base``.
+            payload[name] = merge_runtime_documents(payload[name], value, nested)
+        else:
+            payload[name] = value
     for name in INFRASTRUCTURE_FIELDS:
         payload[name] = getattr(base, name)
     try:
@@ -345,7 +355,9 @@ def load_runtime_settings(
     """Load the stored document, seeding it from the environment on first use."""
     document = store.load()
     if document is None:
-        document = with_config_version(runtime_document(base))
+        # The environment supplies credentials, not stored runtime values;
+        # keep environment-only secrets out of the seeded document.
+        document = with_config_version(remove_runtime_secrets(runtime_document(base)))
         store.save(document)
         return base, document
     version = document.get(CONFIG_VERSION_FIELD)
