@@ -88,13 +88,29 @@ separate ACL or DPAPI protection.
 2. In **Device access**, choose what the device may do. `read` is always
    included and `run` is on by default. Grant `approve` or `admin` only on
    purpose. The device session lasts 30 days. The code expires after two minutes.
-3. Open the QR link on the tablet, or paste the link or the one-time code into
-   the connect screen. Native camera scanning is not implemented yet (#660).
+3. On the tablet or phone, open the StoryForge app and select **Scan QR code**
+   on the connect screen. You can also paste the pairing link or enter the host
+   URL and one-time code. The app probes the host through its native pinned TLS
+   client before it opens the pairing page.
 4. The QR link contains the certificate fingerprint: `/pair?code=...&fingerprint=...`.
+   The native app checks that the host's leaf certificate SHA-256 fingerprint
+   matches the link before it shows the host. For a manual HTTPS host URL or a
+   one-time code, the app shows the leaf fingerprint it observed and requires
+   confirmation against Settings before it pins the certificate.
 5. The pairing page shows the certificate fingerprint and the scopes the code
    grants. Compare the fingerprint with the value in Settings on the host, then
    confirm the device name. A link whose fingerprint does not match the host
    certificate is refused. The tablet now holds a session cookie for that host.
+
+After confirmation, the native app stores the host origin and the confirmed
+leaf fingerprint and pins them for the WebView navigation and the native
+`CapacitorHttp` requests used by the host UI. A certificate that does not match
+the pin stops the connect probe, navigation and API requests. A failed probe or
+WebView navigation returns the shell to the connect screen with certificate
+recovery guidance. A mismatch on an API request from the loaded host UI stops
+the request and shows certificate recovery guidance in the app; reopen the app
+to return to the connect screen. If the host certificate is rotated, the owner
+must create a new pairing code and QR link and the device must pair again.
 
 The owner session lasts 12 hours. A paired device session lasts 30 days. The
 **Devices** list shows each session and can revoke it immediately.
@@ -146,9 +162,11 @@ so a noisy client cannot fill the disk.
 The host is meant for a trusted local network such as a home or studio LAN. It
 is not a public service:
 
-- The certificate comes from a local CA. Tablets must install `ca.crt` to trust
-  it without a warning. The fingerprint in the QR identifies the leaf
-  certificate, but the native shell does not enforce pinning yet (#660).
+- The certificate comes from a local CA. A paired Android or iOS app pins the
+  confirmed leaf SHA-256 fingerprint, so the paired device does not need to
+  install `ca.crt` for the host UI and API traffic. Desktop browsers still need
+  to trust `ca.crt`. A mismatched host certificate stops the connection and
+  shows recovery guidance; certificate rotation needs a new pairing.
 - There is one owner account. There are no roles, sharing or per-user data.
 - The login limiter is in memory. A host restart clears every lockout; the
 authentication log keeps the earlier failures.

@@ -232,11 +232,11 @@ export function SettingsPage() {
           <h2>Devices</h2>
           {devicesBusy && <LoadingState label="Loading devices…" />}
           <p className="muted">
-            Open the pairing link on the tablet, or paste it or the one-time code
-            into the connect screen. Native camera scanning is not available yet.
-            Choose what the device may do. Read is always included. The code gives
-            the device these scopes for 30 days and expires in two minutes. The
-            code carries the certificate fingerprint.
+            In the mobile app, scan this QR code from the connect screen, or
+            paste the pairing link or one-time code there. Choose what the device
+            may do. Read is always included. The code gives the device these
+            scopes for 30 days and expires in two minutes. The code carries the
+            certificate fingerprint.
           </p>
           <fieldset className="scopes">
             <legend>Device access</legend>

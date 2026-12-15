@@ -7,6 +7,7 @@ import { ConnectPage } from './ConnectPage';
 afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.removeItem('storivara.host');
+  window.localStorage.removeItem('storivara.hostFingerprint');
 });
 
 const networkInfo = {
@@ -99,6 +100,7 @@ describe('ConnectPage', () => {
 
     expect(onConnect).toHaveBeenCalledWith(link);
     expect(window.localStorage.getItem('storivara.host')).toBe(origin);
+    expect(window.localStorage.getItem('storivara.hostFingerprint')).toBe('abc123');
   });
 
   it('pairs with a one-time code after the host check', async () => {

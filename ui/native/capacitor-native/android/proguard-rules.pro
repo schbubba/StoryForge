@@ -1,0 +1,3 @@
+-keep class io.ionic.sslpinning.SSLPinning { *; }
+-keep class dev.storivara.capacitornative.PinnedHostStore { *; }
+-keep class dev.storivara.capacitornative.PinnedTls { *; }

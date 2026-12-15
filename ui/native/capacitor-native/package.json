@@ -1,0 +1,28 @@
+{
+  "name": "@storyforge/capacitor-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StoryForge native host certificate pinning for the Capacitor shell",
+  "license": "MIT",
+  "author": "StoryForge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/schbubba/StoryForge"
+  },
+  "files": [
+    "android/src/main/",
+    "android/build.gradle",
+    "android/proguard-rules.pro",
+    "ios/Sources",
+    "StoryforgeCapacitorNative.podspec",
+    "Package.swift"
+  ],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    },
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

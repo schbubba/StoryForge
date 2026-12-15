@@ -1,15 +1,26 @@
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import type { HostInfo, Readiness } from '../api/client';
+import {
+  certificatePairingMessage,
+  certificateSavedMessage,
+  isCertificateFailure,
+} from './certificate';
+import { nativePlatform, nativeProbe } from './native';
 
 export interface JsonReply {
   status: number;
   body: unknown;
+  fingerprint?: string | null;
 }
 
 export interface HostProbe {
   info: HostInfo;
   readiness: Readiness | null;
   readinessNote: string | null;
+  fingerprint: string | null;
+}
+
+export interface HostProbeOptions {
+  fingerprint?: string | null;
 }
 
 export interface ConnectTarget {
@@ -30,24 +41,29 @@ export class ConnectError extends Error {
   }
 }
 
-export async function getJson(url: string): Promise<JsonReply> {
-  if (Capacitor.isNativePlatform()) {
-    const response = await CapacitorHttp.request({
-      url,
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      connectTimeout: 5000,
-      readTimeout: 5000,
-    });
-    let body: unknown = response.data;
+export async function getJson(
+  url: string,
+  fingerprint: string | null = null,
+): Promise<JsonReply> {
+  if (nativePlatform()) {
+    const response = await nativeProbe(url, fingerprint);
+    let body: unknown = response.body;
     if (typeof body === 'string') {
-      try {
-        body = JSON.parse(body);
-      } catch {
-        // Keep the raw body so the caller can reject a non-JSON answer.
+      if (body) {
+        try {
+          body = JSON.parse(body);
+        } catch {
+          // Keep the raw body so the caller can reject a non-JSON answer.
+        }
+      } else {
+        body = null;
       }
     }
-    return { status: response.status, body };
+    return {
+      status: response.status,
+      body,
+      fingerprint: response.fingerprint ?? null,
+    };
   }
 
   const controller = new AbortController();
@@ -95,6 +111,19 @@ function isReadiness(value: unknown): value is Readiness {
   return typeof readiness.status === 'string' && Array.isArray(readiness.checks);
 }
 
+export function buildPairingTarget(
+  origin: string,
+  code: string,
+  fingerprint: string | null,
+): string {
+  const query = new URLSearchParams();
+  query.set('code', code);
+  if (fingerprint) {
+    query.set('fingerprint', fingerprint);
+  }
+  return `${origin}/pair?${query.toString()}`;
+}
+
 export function parseConnectTarget(
   value: string,
   manualCode: string,
@@ -137,24 +166,22 @@ export function parseConnectTarget(
     throw new ConnectError('Enter the one-time code from the host.');
   }
 
-  const query = new URLSearchParams();
-  if (pairingCode) {
-    query.set('code', pairingCode);
-    if (fingerprint) {
-      query.set('fingerprint', fingerprint);
-    }
-  }
-
   return {
     origin: url.origin,
     pairingCode,
     fingerprint,
-    target: pairingCode ? `${url.origin}/pair?${query.toString()}` : url.origin,
+    target: pairingCode
+      ? buildPairingTarget(url.origin, pairingCode, fingerprint)
+      : url.origin,
   };
 }
 
-export async function probeHost(origin: string): Promise<HostProbe> {
-  const infoReply = await getJson(`${origin}/api/info`);
+export async function probeHost(
+  origin: string,
+  options: HostProbeOptions = {},
+): Promise<HostProbe> {
+  const expectedFingerprint = options.fingerprint ?? null;
+  const infoReply = await getJson(`${origin}/api/info`, expectedFingerprint);
   if (infoReply.status < 200 || infoReply.status >= 300) {
     throw new ConnectError(
       `The host answered with status ${infoReply.status}. Check that the URL points to the StoryForge host.`,
@@ -166,10 +193,14 @@ export async function probeHost(origin: string): Promise<HostProbe> {
     );
   }
 
+  const confirmedFingerprint = expectedFingerprint ?? infoReply.fingerprint ?? null;
   let readiness: Readiness | null = null;
   let readinessNote: string | null = null;
   try {
-    const readyReply = await getJson(`${origin}/api/health/ready`);
+    const readyReply = await getJson(
+      `${origin}/api/health/ready`,
+      confirmedFingerprint,
+    );
     if (readyReply.status === 401 || readyReply.status === 403) {
       readinessNote = 'Sign in to check readiness.';
     } else if (
@@ -181,18 +212,27 @@ export async function probeHost(origin: string): Promise<HostProbe> {
     } else {
       readinessNote = `Readiness is unavailable (status ${readyReply.status}).`;
     }
-  } catch {
+  } catch (cause) {
+    if (isCertificateFailure(cause)) {
+      throw cause;
+    }
     readinessNote = 'Readiness is unavailable.';
   }
 
-  return { info: infoReply.body, readiness, readinessNote };
+  return {
+    info: infoReply.body,
+    readiness,
+    readinessNote,
+    fingerprint: confirmedFingerprint,
+  };
 }
 
-export function connectFailureMessage(cause: unknown): string {
-  const message =
-    cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
-  if (/certificate|ssl|tls|trust|cert_/i.test(message)) {
-    return 'The host certificate is not trusted. Install the host CA certificate or use a trusted certificate, then try again.';
+export function connectFailureMessage(
+  cause: unknown,
+  options: { saved?: boolean } = {},
+): string {
+  if (isCertificateFailure(cause)) {
+    return options.saved ? certificateSavedMessage : certificatePairingMessage;
   }
-  return 'Cannot reach the host. Check the URL and that the host is running. If the host uses a self-signed certificate, install its CA certificate first, then try again.';
+  return 'Cannot reach the host. Check the URL and that the host is running, then try again. If this is a browser and the host uses a self-signed certificate, install its CA certificate first.';
 }
