@@ -50,6 +50,23 @@ export type ReadinessSummary = components['schemas']['ReadinessSummary'];
 export type ExportFile = components['schemas']['Export'];
 export type HostInfo = components['schemas']['Info'];
 export type HostSettings = components['schemas']['HostSettings'];
+export type HostSettingsUpdateRequest =
+  components['schemas']['HostSettingsUpdateRequest'];
+export type ProviderSettings = components['schemas']['ProviderSettings'];
+export type ProviderSettingsList =
+  components['schemas']['ProviderSettingsList'];
+export type ProviderUpdateRequest =
+  components['schemas']['ProviderUpdateRequest'];
+export type ProviderVerification =
+  components['schemas']['ProviderVerification'];
+export type ProviderModel = components['schemas']['ProviderModel'];
+export type ProviderModelList =
+  components['schemas']['ProviderModelList'];
+export type HostBackup = components['schemas']['HostBackup'];
+export type HostBackupList = components['schemas']['HostBackupList'];
+export type DiagnosticsBundle = components['schemas']['DiagnosticsBundle'];
+export type TlsStatus = components['schemas']['TlsStatus'];
+export type TlsImportRequest = components['schemas']['TlsImportRequest'];
 export type OpenApiDocument = {
   info?: {
     title?: string;
@@ -249,6 +266,32 @@ export type PairingGrant = {
   expiresAt: string;
 };
 
+export type ApiToken = {
+  tokenId: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+};
+
+export type CreatedToken = {
+  tokenId: string;
+  name: string;
+  prefix: string;
+  token: string;
+  scopes: string[];
+  expiresAt: string;
+};
+
+export type TokenCreateRequest = {
+  name: string;
+  scopes: string[];
+  expiresInDays?: number;
+};
+
 export const api = {
   me: async () => {
     const identity = await request<Me>('/api/auth/me');
@@ -265,6 +308,82 @@ export const api = {
   info: () => request<HostInfo>('/api/info'),
 
   hostSettings: () => request<HostSettings>('/api/settings'),
+
+  updateHostSettings: (settings: HostSettingsUpdateRequest) =>
+    request<HostSettings>('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(settings),
+    }),
+
+  listProviders: () =>
+    request<ProviderSettingsList>('/api/settings/providers'),
+
+  verifyProvider: (providerId: string, baseUrl?: string) => {
+    const endpoint = baseUrl?.trim();
+    return request<ProviderVerification>(
+      `/api/settings/providers/${encodeURIComponent(providerId)}/verify`,
+      {
+        method: 'POST',
+        ...(endpoint ? { body: JSON.stringify({ baseUrl: endpoint }) } : {}),
+      },
+    );
+  },
+
+  updateProvider: (providerId: string, update: ProviderUpdateRequest) =>
+    request<ProviderSettings>(
+      `/api/settings/providers/${encodeURIComponent(providerId)}`,
+      { method: 'PATCH', body: JSON.stringify(update) },
+    ),
+
+  listProviderModels: (providerId: string) =>
+    request<ProviderModelList>(
+      `/api/settings/providers/${encodeURIComponent(providerId)}/models`,
+    ),
+
+  loadProviderModel: (providerId: string, modelId: string) =>
+    request<ProviderModel>(
+      `/api/settings/providers/${encodeURIComponent(
+        providerId,
+      )}/models/${encodeURIComponent(modelId)}/load`,
+      { method: 'POST' },
+    ),
+
+  unloadProviderModel: (providerId: string, modelId: string) =>
+    request<ProviderModel>(
+      `/api/settings/providers/${encodeURIComponent(
+        providerId,
+      )}/models/${encodeURIComponent(modelId)}/unload`,
+      { method: 'POST' },
+    ),
+
+  listHostBackups: () =>
+    request<HostBackupList>('/api/settings/backups'),
+
+  createHostBackup: () =>
+    request<HostBackup>('/api/settings/backups', { method: 'POST' }),
+
+  createDiagnosticsBundle: () =>
+    request<DiagnosticsBundle>('/api/settings/diagnostics', {
+      method: 'POST',
+    }),
+
+  downloadDiagnosticsBundle: (bundleId: string) =>
+    requestText(
+      `/api/settings/diagnostics/${encodeURIComponent(bundleId)}`,
+    ),
+
+  tlsStatus: () => request<TlsStatus>('/api/settings/tls'),
+
+  downloadLocalCa: () => requestText('/api/settings/tls/ca'),
+
+  generateHostCertificate: () =>
+    request<TlsStatus>('/api/settings/tls/generate', { method: 'POST' }),
+
+  importHostCertificate: (certificate: TlsImportRequest) =>
+    request<TlsStatus>('/api/settings/tls/import', {
+      method: 'POST',
+      body: JSON.stringify(certificate),
+    }),
 
   openApiDocument: () => request<OpenApiDocument>('/openapi.app.json'),
 
@@ -298,6 +417,19 @@ export const api = {
 
   revokeDevice: (id: string) =>
     request<void>(`/api/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  tokens: () => request<ApiToken[]>('/api/auth/tokens'),
+
+  createToken: (token: TokenCreateRequest) =>
+    request<CreatedToken>('/api/auth/tokens', {
+      method: 'POST',
+      body: JSON.stringify(token),
+    }),
+
+  revokeToken: (id: string) =>
+    request<void>(`/api/auth/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
   pairingCode: (scopes: string[]) =>
     request<PairingGrant>('/api/auth/pairing-codes', {

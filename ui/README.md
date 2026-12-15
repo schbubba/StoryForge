@@ -116,8 +116,15 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 - `/batches/{batchId}`: batch facts, child-run links and confirmation-based
   cancel for queued children. A finished batch explains why cancel is not
   available.
-- `/settings`: host mode, readiness, password change, devices and pairing,
-  application API details and sign out.
+- `/settings`: host mode and readiness; safe host settings with restart status;
+  provider list, endpoint verification/save, enable/disable and model
+  inspect/load/unload; TLS status with certificate generate, PEM import and CA
+  download; host backup list/create; diagnostics bundle create/download;
+  password change; API token list/create with one-time reveal, dismissal and
+  confirmed revoke; devices with confirmed revoke and pairing; application API
+  details and sign out. Admin actions are unavailable with a clear scope message
+  for read-only sessions. Provider keys, token hashes, setup tokens, password
+  values and absolute paths are never shown.
 - `/setup` and the login page: first-run owner setup and the Network mode
   sign-in. The mobile shell shows the connect screen before it navigates to a
   host. On Android and iOS the connect screen can scan the pairing QR code with

@@ -57,6 +57,38 @@ function settingsFetch(
         ),
       );
     }
+    if (url === '/api/settings') {
+      return Promise.resolve(
+        reply({
+          securityMode: 'network',
+          host: '127.0.0.1',
+          port: 5180,
+          maxJsonBodyBytes: 1048576,
+          maxUploadBytes: 26214400,
+          restartRequired: false,
+          featureFlags: { projects: true, runs: true },
+        }),
+      );
+    }
+    if (url === '/api/settings/providers') {
+      return Promise.resolve(reply({ providers: [] }));
+    }
+    if (url === '/api/settings/tls') {
+      return Promise.resolve(
+        reply({
+          mode: 'network',
+          hasCertificate: false,
+          daysRemaining: 0,
+          restartRequired: false,
+        }),
+      );
+    }
+    if (url === '/api/settings/backups') {
+      return Promise.resolve(reply({ backups: [] }));
+    }
+    if (url === '/api/auth/tokens') {
+      return Promise.resolve(reply([]));
+    }
     if (url === '/api/auth/devices') {
       if (options.failDevices) {
         return Promise.resolve(

@@ -60,9 +60,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `BatchesPage` (`/batches`): batch list with project/status URL filters,
     50-row load-more paging and active markers. `BatchPage` (`/batches/:batchId`):
     batch details, child-run links, and cancel for queued children.
-  - `SettingsPage` (`/settings`): host info/readiness, password change,
-    document, session, devices/pairing, API details, sign-out. `NotFoundPage`:
-    `*` route in shell.
+  - `SettingsPage` (`/settings`): host info/readiness, safe host settings,
+    providers and models, TLS, backups, diagnostics, password change, document,
+    API tokens, devices/pairing, API details, sign-out. `NotFoundPage`: `*` route
+    in shell.
 - Auth/connect shells also live in `src/pages/`: `LoginPage`, `SetupPage`, and
   `ConnectPage` render `<main className="connect auth-shell">` with their own
   heading, not `Layout` or `PageHeader`. `ErrorBoundary` and session loading
@@ -73,7 +74,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ProjectQaPanel`,
   `ArtifactDetail`, `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
   `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
-  `RunHistory`, `ApprovalReviewPanel`, `ApprovalOutcomeCard`). `RunHistory` is
+  `HostSettingsPanel`, `ProviderSettingsPanel`, `HostTlsPanel`,
+  `HostBackupsPanel`, `HostDiagnosticsPanel`, `ApiTokensPanel`, `RunHistory`,
+  `ApprovalReviewPanel`, `ApprovalOutcomeCard`). `RunHistory` is
   presentational and renders step attempts and artifact references; the focused
   project children own their fetch, error, retry, and busy state; do not move
   that state back into `ProjectPage`. `ApprovalReviewPanel` owns approval
@@ -85,7 +88,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   which own their own fetch, draft, confirmation, busy and error state; shared
   error-title, scope-message and revision-status helpers live in
   `src/lib/reviewErrors.ts`. `ProjectQaPanel` owns QA status, report generation
-  and blocker links and is separate from the approval inbox.
+  and blocker links and is separate from the approval inbox. The settings panels
+  own their fetch, draft, action, confirm and error state; `useAsyncLoad` and
+  `useAlive` in `src/lib/useAsyncLoad.ts` own settings resource reload/retry and
+  stale-response guards. `src/lib/hostOperations.ts` owns permission wording,
+  security mode labels, model state labels and safe endpoint display using only
+  protocol, host and path. `src/lib/download.ts` saves downloaded text as a
+  browser file.
 - `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
   host probing, and saved-host recovery. `src/connect.tsx` is the separate
@@ -116,8 +125,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `BatchesPage`, `BatchPageContent`, `ProjectActions`, `ArtifactDetail`,
   `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
   `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
-  `ProjectQaPanel`, `ApprovalsPage`, `ApprovalReviewPanel`, and
-  `ApprovalOutcomeCard` use `alive`/`active` refs or local flags.
+  `ProjectQaPanel`, `ApprovalsPage`, `ApprovalReviewPanel`,
+  `ApprovalOutcomeCard`, `HostSettingsPanel`, `ProviderSettingsPanel`,
+  `HostTlsPanel`, `HostBackupsPanel`, `HostDiagnosticsPanel` and
+  `ApiTokensPanel` use `alive`/`active` refs or local flags.
   Request counters invalidate old responses
   (`loadRequest`, `listRequest`, `refreshRequest`, `actionRequest`); cleanup
   increments them on unmount. Check the guard after every `await` and before
@@ -204,12 +215,22 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `partial`; `empty` still offers cancel. Batch statuses `partial` and `empty`
   have `StatusBadge` labels and styles.
 - `SettingsPage` owns independent state for document, devices/access, pairing,
-  and password change. `useHostStatus` owns host info/readiness for both
-  `SettingsPage` and `HostSummary`; it loads sequentially with separate errors.
-  `HostSummary` uses the public readiness summary; `SettingsPage` passes
-  `{ full: true }` to keep the full component check details.
-  Non-admin network users see `PermissionDenied` and do not load devices.
-  `PasswordChange` refreshes the device list after a successful change.
+  and password change, and passes `admin` plus current scopes to the settings
+  panels. `ApiTokensPanel` and the devices form render only for Network admins;
+  read-scope panels show data and clear permission notes when admin actions are
+  unavailable. `HostSettingsPanel` keeps its draft on save errors and shows
+  `restartRequired`; `ProviderSettingsPanel` verifies the saved endpoint or an
+  optional entered endpoint, saves endpoints, toggles enablement, inspects
+  models and loads/unloads models; `HostTlsPanel` shows status, generates,
+  imports and downloads the CA without showing key material; `HostBackupsPanel`
+  lists and creates backups; `HostDiagnosticsPanel` creates one bundle and
+  downloads it by bundle id; `ApiTokensPanel` loads token metadata, shows a new
+  token once until dismissed and revokes after confirmation; device revoke also
+  confirms. `useHostStatus` owns host info/readiness for both `SettingsPage` and
+  `HostSummary`; it loads sequentially with separate errors. `HostSummary` uses
+  the public readiness summary; `SettingsPage` passes `{ full: true }` to keep
+  the full component check details. `PasswordChange` refreshes the device list
+  after a successful change.
 - No global state library/context. Session state is server cookies; the only
   persistent UI values are `storivara.host` and `storivara.hostFingerprint` in
   `localStorage` (`src/lib/host.ts`), plus the native pinned host store.
@@ -243,6 +264,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `decideArtifactRevision`, `getProjectQaStatus` and `runProjectQaReport`. All
   use relative same-origin paths with encoded ids and the `?projectId=` artifact
   query; request bodies carry the current session actor and omit empty notes.
+- Settings methods cover `hostSettings`, `updateHostSettings`, `listProviders`,
+  `verifyProvider`, `updateProvider`, `listProviderModels`, `listRuntimeModels`,
+  `loadProviderModel`, `unloadProviderModel`, `listHostBackups`,
+  `createHostBackup`, `createDiagnosticsBundle`, `downloadDiagnosticsBundle`,
+  `tlsStatus`, `downloadLocalCa`, `generateHostCertificate`,
+  `importHostCertificate`, `tokens`, `createToken` and `revokeToken`.
+  `downloadLocalCa` and `downloadDiagnosticsBundle` use `requestText`; the
+  latter fetches by encoded bundle id and ignores any external download URL.
+  `saveTextFile` in `src/lib/download.ts` saves the response as a browser file.
 - `ApiError` carries `status`, `diagnostics`, `blockingRunIds`, `blockers`,
   `requestId`; `requestId` comes from the response `X-Request-Id` header, not the
   body. `blockers` holds `QaBlocker` rows from a blocked export. Use
@@ -305,8 +335,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   the device list.
 - Admin capabilities are hidden without an `admin` scope: `ProjectPage`
   silently hides archive/restore if `api.me()` fails or lacks `admin`;
-  `SettingsPage` hides device management and password change and shows
-  `PermissionDenied` with the current scopes for network non-admins.
+  `SettingsPage` hides admin settings controls, tokens, devices and password
+  change and shows `PermissionDenied` plus per-section permission notes with
+  the current scopes for network non-admins.
   `ProjectActions` renders archive/restore only for admins and disables export
   on archived projects. `ProjectEditForm` and `ProjectUploads` render only with
   `run` scope; uploads show `PermissionDenied` without it.
@@ -533,6 +564,47 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   4. Check keyboard order and focus visibility in the real browser, including
      route transitions and dialogs.
 
+## Edge cases and lessons from #655
+
+- Host settings reads show only the safe settings API fields (`securityMode`,
+  `host`, `port`, `maxJsonBodyBytes`, `maxUploadBytes`, `restartRequired`,
+  `featureFlags`); unknown response fields are ignored. A save keeps the draft on
+  failure and shows `restartRequired` after a successful change. Security mode,
+  bind address and port need a host restart.
+- Provider verification posts an optional `baseUrl` or no body for the saved
+  endpoint. The API returns no provider key or saved endpoint list; the UI never
+  sends or shows credentials, and display of a returned endpoint uses only
+  protocol, host and path (it drops user information, query and fragment).
+  Provider update sends one field (`enabled` or `baseUrl`) per PATCH; model
+  inspection requires an enabled provider, its button is disabled while the
+  provider is disabled, and cached models/errors are hidden or cleared when it
+  is disabled. Saving an endpoint clears the cached verification result, model
+  list and model error for that provider so old state cannot follow the moved
+  endpoint. Model load/unload updates the model row in place. Model states are
+  `unknown`, `not_loaded`, `loading`, `loaded`, `unloading`, `unmanaged` and
+  `error`; load is not offered while loaded, loading or unloading, and unload is
+  offered for loaded models.
+- TLS status never carries key material or paths. Generate, import and CA
+  download are admin only. Import clears the private-key field on validation
+  failure, request failure and success and clears the certificate field on
+  success; a validation error keeps the certificate PEM for correction. CA
+  download is fetched with `requestText` so a missing local CA shows the server
+  error and request ID instead of navigating to a JSON page.
+- Host backups are listed and created only; the host API has no backup download
+  route. Diagnostics creation returns one bundle and its download action fetches
+  `/api/settings/diagnostics/{bundleId}` by encoded bundle id, not by an
+  arbitrary URL from the payload. Both backup creation and diagnostics actions
+  are admin only; read sessions see a clear permission note.
+- API tokens are Network-mode admin only. Creation offers read (always
+  included), run, approve and admin scopes and an optional 1–3650 day expiry.
+  The new secret lives only in component state, appears in a one-time reveal
+  notice, is cleared by Dismiss token or unmount, and is never put in
+  localStorage. The list shows only tokenId, name, prefix, scopes, timestamps
+  and revoked state; unknown token/hash fields from a response are ignored.
+  Token revoke and device revoke both use `ConfirmDialog` with danger styling.
+  Settings tests include unknown secret/path fields in fixtures and assert they
+  are not rendered.
+
 ## Edge cases and lessons from #652
 
 - Artifact review state comes from the existing artifact detail (`decision`),
@@ -686,10 +758,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   overflow at 375/1280 px on core routes and verified `.table-wrap` scrolling
   and skip-link focus/activation. The extracted build and real Chromium
   Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages,
-  the #651 approval inbox, the #653 artifact browser and the #652 artifact
-  review and QA panels were checked with jsdom tests and a build only, not
-  viewed in a browser. Media playback and range seeking were not exercised in a
-  real browser.
+  the #651 approval inbox, the #653 artifact browser, the #652 artifact review
+  and QA panels, and the #655 host settings panels were checked with jsdom tests
+  and a build only, not viewed in a browser. Media playback and range seeking
+  were not exercised in a real browser.
   jsdom covers dialog Escape/focus trap/restoration and skip-link
   markup/existence, not full tab order or layout overflow.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,

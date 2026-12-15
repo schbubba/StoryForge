@@ -7,6 +7,8 @@ import {
   type OpenApiDocument,
   type PairingGrant,
 } from '../api/client';
+import { ApiTokensPanel } from '../components/ApiTokensPanel';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import {
   BusyButton,
   ErrorNotice,
@@ -15,8 +17,13 @@ import {
   errorState,
   type ErrorState,
 } from '../components/Feedback';
+import { HostBackupsPanel } from '../components/HostBackupsPanel';
+import { HostDiagnosticsPanel } from '../components/HostDiagnosticsPanel';
+import { HostSettingsPanel } from '../components/HostSettingsPanel';
+import { HostTlsPanel } from '../components/HostTlsPanel';
 import { PageHeader } from '../components/PageHeader';
 import { PasswordChange } from '../components/PasswordChange';
+import { ProviderSettingsPanel } from '../components/ProviderSettingsPanel';
 import { when } from '../lib/format';
 import { useHostStatus } from '../lib/useHostStatus';
 
@@ -29,6 +36,7 @@ export function SettingsPage() {
   const [pairing, setPairing] = useState<PairingGrant | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [deviceToRevoke, setDeviceToRevoke] = useState<Device | null>(null);
   const [devicesBusy, setDevicesBusy] = useState(false);
   const [accessError, setAccessError] = useState<ErrorState | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -140,10 +148,12 @@ export function SettingsPage() {
     try {
       await api.revokeDevice(id);
       if (alive.current) {
+        setDeviceToRevoke(null);
         await loadDevices();
       }
     } catch (cause) {
       if (alive.current) {
+        setDeviceToRevoke(null);
         setAccessError(errorState(cause, () => void revoke(id)));
       }
     } finally {
@@ -164,7 +174,10 @@ export function SettingsPage() {
 
   return (
     <section className="page">
-      <PageHeader title="Settings" description="This host and its API." />
+      <PageHeader
+        title="Settings"
+        description="This host, its settings, and its API."
+      />
 
       {documentError !== null && <ErrorNotice error={documentError} />}
 
@@ -218,11 +231,19 @@ export function SettingsPage() {
         </p>
       </section>
 
+      <HostSettingsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <ProviderSettingsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <HostTlsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <HostBackupsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <HostDiagnosticsPanel admin={admin} scopes={me?.scopes ?? null} />
+
       {network && admin && <PasswordChange onChanged={() => void loadDevices()} />}
+      {network && admin && <ApiTokensPanel />}
 
       {network && !admin && (
         <PermissionDenied>
-          Device pairing and device management need admin access. This session has:{' '}
+          API token management, device pairing and device management need admin
+          access. This session has:{' '}
           {me?.scopes.join(', ') ?? 'unknown scopes'}.
         </PermissionDenied>
       )}
@@ -329,7 +350,7 @@ export function SettingsPage() {
                         busy={revoking}
                         busyLabel="Revoking…"
                         disabled={pairBusy || revokingId !== null || devicesBusy}
-                        onClick={() => void revoke(device.id)}
+                        onClick={() => setDeviceToRevoke(device)}
                       >
                         Revoke
                       </BusyButton>
@@ -339,6 +360,33 @@ export function SettingsPage() {
               })}
             </ul>
           )}
+          <ConfirmDialog
+            open={deviceToRevoke !== null}
+            title="Revoke device"
+            confirmLabel="Revoke device"
+            busyLabel="Revoking…"
+            danger
+            busy={revokingId === deviceToRevoke?.id}
+            onCancel={() => {
+              if (revokingId === null) {
+                setDeviceToRevoke(null);
+              }
+            }}
+            onConfirm={() => {
+              if (deviceToRevoke !== null) {
+                void revoke(deviceToRevoke.id);
+              }
+            }}
+          >
+            {deviceToRevoke && (
+              <p>
+                Revoke the device session for{' '}
+                <strong>{deviceToRevoke.actor}</strong> ({' '}
+                {deviceToRevoke.scopes.join(', ')})? It will need a new pairing
+                code to connect again.
+              </p>
+            )}
+          </ConfirmDialog>
         </section>
       )}
 
@@ -359,7 +407,8 @@ export function SettingsPage() {
         <h2>Data</h2>
         <p className="muted">
           Runs, steps and approvals are stored by the host in its data directory.
-          This page cannot change them.
+          Host backups and diagnostics use the controls above. This page never
+          shows secrets or absolute paths.
         </p>
       </section>
     </section>

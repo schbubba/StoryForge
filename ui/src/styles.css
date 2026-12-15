@@ -1096,6 +1096,107 @@ ul.outputs {
   overflow-wrap: anywhere;
 }
 
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+}
+
+.provider-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.provider-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.provider-header h3 {
+  margin: 0;
+}
+
+.provider-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.provider-endpoint-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.provider-endpoint-row .field {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .provider-endpoint-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.provider-models {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.provider-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.provider-model p {
+  margin: 0.25rem 0 0;
+}
+
+.one-time-token {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.one-time-token p {
+  margin: 0.4rem 0;
+}
+
+.secret-value {
+  display: block;
+  margin: 0.5rem 0;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .artifact-preview {
   max-height: 28rem;
   overflow: auto;
