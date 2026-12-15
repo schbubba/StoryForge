@@ -64,8 +64,10 @@ internal sealed class HostLogFileProvider : ILoggerProvider
                     level = level.ToString(),
                     category,
                     eventId = eventId.Id,
-                    message,
-                    exception = exception?.ToString(),
+                    message = SecretRedaction.Redact(message),
+                    exception = exception is null
+                        ? null
+                        : SecretRedaction.Redact(exception.ToString()),
                 });
 
                 var today = DateOnly.FromDateTime(now.UtcDateTime);

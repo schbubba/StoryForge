@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using StoryForge.App.Security;
 
 namespace StoryForge.App.Web.Settings;
@@ -13,7 +12,7 @@ namespace StoryForge.App.Web.Settings;
 /// runtime health answer and the tail of each log, with secrets and absolute
 /// home paths removed. A bundle expires after a day.
 /// </summary>
-internal sealed partial class DiagnosticsBundleService
+internal sealed class DiagnosticsBundleService
 {
     private const int MaxLogLines = 200;
     private const int MaxLogFiles = 7;
@@ -93,7 +92,9 @@ internal sealed partial class DiagnosticsBundleService
         var bundleId = $"diag-{stamp}-{suffix}";
         var path = Path.Combine(_bundleDirectory, bundleId + ".json");
         var temporary = path + ".tmp";
-        File.WriteAllText(temporary, RedactSecrets(JsonSerializer.Serialize(content, Json)));
+        File.WriteAllText(
+            temporary,
+            SecretRedaction.Redact(JsonSerializer.Serialize(content, Json)));
         File.Move(temporary, path, overwrite: true);
         HostPermissions.RestrictFile(path);
 
@@ -237,24 +238,7 @@ internal sealed partial class DiagnosticsBundleService
             text = text.Replace(path, "~", StringComparison.OrdinalIgnoreCase);
         }
 
-        return RedactSecrets(text);
-    }
-
-    private static string RedactSecrets(string text)
-    {
-        text = SetupTokenPattern().Replace(text, "setup token: ***");
-        text = ProviderKeyPattern().Replace(text, "sk-***");
-        text = HostTokenPattern().Replace(text, "sf_***");
-        text = SecretFieldPattern().Replace(
-            text,
-            match => "\"" + match.Groups["name"].Value + "\": \"***\"");
-        text = BearerPattern().Replace(text, "Bearer ***");
-        text = PairingCodePattern().Replace(
-            text,
-            match => match.Groups["prefix"].Value + "***");
-        return CookiePattern().Replace(
-            text,
-            match => match.Groups["name"].Value + "=***");
+        return SecretRedaction.Redact(text);
     }
 
     private async Task<(string State, string? Detail)> ProbeAsync(
@@ -317,37 +301,6 @@ internal sealed partial class DiagnosticsBundleService
             .OrderByDescending(path => path.Length)
             .ToArray();
     }
-
-    [GeneratedRegex(@"(?i)setup[\s_-]*token\s*[:=]\s*\S+", RegexOptions.CultureInvariant)]
-    private static partial Regex SetupTokenPattern();
-
-    [GeneratedRegex(@"sk-[A-Za-z0-9_\-]{8,}", RegexOptions.CultureInvariant)]
-    private static partial Regex ProviderKeyPattern();
-
-    [GeneratedRegex(@"sf_[A-Za-z0-9_\-]{8,}", RegexOptions.CultureInvariant)]
-    private static partial Regex HostTokenPattern();
-
-    [GeneratedRegex(
-        @"""(?<name>api_key|apiKey|token|access_token|password|secret|setup_token|cookie)""\s*:\s*""[^""]*""",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex SecretFieldPattern();
-
-    [GeneratedRegex(
-        @"Bearer\s+[A-Za-z0-9._~+/=\-]+",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex BearerPattern();
-
-    [GeneratedRegex(
-        @"(?<name>sf_session|sf_csrf)=[^;\s""]+",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex CookiePattern();
-
-    // A pairing code travels in the query string, and request logging records
-    // the full URL.
-    [GeneratedRegex(
-        @"(?<prefix>[?&]code=)[^&\s""']+",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex PairingCodePattern();
 
     private sealed record BundleContent(
         string AppVersion,

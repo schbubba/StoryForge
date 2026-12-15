@@ -78,6 +78,89 @@ public sealed class ProjectEtagApiTests
         }
     }
 
+    [Fact]
+    public async Task Concurrent_patches_with_the_same_etag_have_one_winner()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateAsync(client);
+
+            for (var round = 0; round < 5; round++)
+            {
+                using var read = await client.GetAsync($"/api/projects/{projectId}");
+                Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+                var etag = Assert.Single(read.Headers.GetValues("ETag"));
+
+                var left = $"Left{round}";
+                var right = $"Right{round}";
+                var responses = await Task.WhenAll(
+                    PatchAsync(client, projectId, left, etag),
+                    PatchAsync(client, projectId, right, etag));
+                using var first = responses[0];
+                using var second = responses[1];
+
+                var accepted = responses
+                    .Where(response => response.StatusCode == HttpStatusCode.OK)
+                    .ToArray();
+                var refused = responses
+                    .Where(response => response.StatusCode == HttpStatusCode.PreconditionFailed)
+                    .ToArray();
+                Assert.Single(accepted);
+                Assert.Single(refused);
+
+                using var winner = JsonDocument.Parse(
+                    await accepted[0].Content.ReadAsStringAsync());
+                var winnerName = winner.RootElement.GetProperty("name").GetString();
+                using var final = await client.GetAsync($"/api/projects/{projectId}");
+                Assert.Equal(HttpStatusCode.OK, final.StatusCode);
+                using var finalProject = JsonDocument.Parse(
+                    await final.Content.ReadAsStringAsync());
+                Assert.Equal(
+                    winnerName,
+                    finalProject.RootElement.GetProperty("name").GetString());
+                Assert.Equal(
+                    Assert.Single(accepted[0].Headers.GetValues("ETag")),
+                    Assert.Single(final.Headers.GetValues("ETag")));
+            }
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_patch_and_archive_with_the_same_etag_have_one_winner()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateAsync(client);
+            using var read = await client.GetAsync($"/api/projects/{projectId}");
+            var etag = Assert.Single(read.Headers.GetValues("ETag"));
+
+            var responses = await Task.WhenAll(
+                PatchAsync(client, projectId, "Changed", etag),
+                PostAsync(client, $"/api/projects/{projectId}/archive", etag));
+            using var first = responses[0];
+            using var second = responses[1];
+
+            Assert.Single(responses, response =>
+                response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, response =>
+                response.StatusCode == HttpStatusCode.PreconditionFailed);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
     private static async Task<string> CreateAsync(HttpClient client)
     {
         using var created = await client.PostAsJsonAsync("/api/projects", new { name = "One" });

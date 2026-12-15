@@ -4,11 +4,21 @@ using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Projects;
 
+internal enum ProjectWriteOutcome
+{
+    Success,
+    NotFound,
+    PreconditionFailed,
+}
+
+internal sealed record ProjectWriteResult(ProjectWriteOutcome Outcome, ProjectDetailDto? Project);
+
 /// <summary>Lists, creates, changes and archives projects.</summary>
 public sealed class ProjectApi
 {
     private readonly IProjectStore _projects;
     private readonly Func<string, IReadOnlyList<ProjectPendingApprovalRecord>> _pendingApprovals;
+    private readonly object[] _writeLocks = CreateWriteLocks();
 
     public ProjectApi(
         IProjectStore projects,
@@ -52,22 +62,42 @@ public sealed class ProjectApi
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var current = _projects.Get(projectId);
-        if (current is null)
+        lock (WriteLock(projectId))
         {
-            return null;
+            var current = _projects.Get(projectId);
+            return current is null ? null : UpdateCore(projectId, current, request);
         }
+    }
 
-        var settings = request.Settings is null
-            ? null
-            : MergeSettings(current.SettingsJson, request.Settings);
-        var project = _projects.Update(projectId, request.Name, request.Description);
-        if (settings is not null)
+    /// <summary>
+    /// Changes a project when the If-Match precondition still names its current
+    /// state. The check and the write share one per-project lock, so two
+    /// requests with the same tag cannot both pass.
+    /// </summary>
+    internal ProjectWriteResult UpdateIfMatch(
+        string projectId,
+        ProjectUpdateRequestDto request,
+        string? ifMatchHeader)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        lock (WriteLock(projectId))
         {
-            project = _projects.UpdateSettings(projectId, settings);
-        }
+            var current = _projects.Get(projectId);
+            if (current is null)
+            {
+                return new(ProjectWriteOutcome.NotFound, null);
+            }
 
-        return project is null ? null : Detail(project);
+            if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(current)))
+            {
+                return new(ProjectWriteOutcome.PreconditionFailed, null);
+            }
+
+            return UpdateCore(projectId, current, request) is { } updated
+                ? new(ProjectWriteOutcome.Success, updated)
+                : new(ProjectWriteOutcome.NotFound, null);
+        }
     }
 
     /// <summary>
@@ -75,11 +105,19 @@ public sealed class ProjectApi
     /// active, so the check and the status change share one transaction.
     /// </summary>
     public ProjectDetailDto? Archive(string projectId) =>
-        Transition(projectId, ProjectStatuses.Archived);
+        LockedTransition(projectId, ProjectStatuses.Archived);
 
     /// <summary>Restores a project that is archived. Runs and artifacts stay.</summary>
     public ProjectDetailDto? Restore(string projectId) =>
-        Transition(projectId, ProjectStatuses.Active);
+        LockedTransition(projectId, ProjectStatuses.Active);
+
+    /// <summary>Archives when the If-Match precondition still holds.</summary>
+    internal ProjectWriteResult ArchiveIfMatch(string projectId, string? ifMatchHeader) =>
+        TransitionIfMatch(projectId, ProjectStatuses.Archived, ifMatchHeader);
+
+    /// <summary>Restores when the If-Match precondition still holds.</summary>
+    internal ProjectWriteResult RestoreIfMatch(string projectId, string? ifMatchHeader) =>
+        TransitionIfMatch(projectId, ProjectStatuses.Active, ifMatchHeader);
 
     /// <summary>
     /// Pending approvals across the project's runs, oldest first. Returns null
@@ -151,21 +189,86 @@ public sealed class ProjectApi
         location.CreatedAt,
         location.UpdatedAt);
 
-    private ProjectDetailDto? Transition(string projectId, string status)
+    private ProjectDetailDto? UpdateCore(
+        string projectId,
+        ProjectRecord current,
+        ProjectUpdateRequestDto request)
     {
-        var project = _projects.Get(projectId);
-        if (project is null)
+        var settings = request.Settings is null
+            ? null
+            : MergeSettings(current.SettingsJson, request.Settings);
+        var project = _projects.Update(projectId, request.Name, request.Description);
+        if (settings is not null)
         {
-            return null;
+            project = _projects.UpdateSettings(projectId, settings);
         }
 
-        if (project.Status == status)
+        return project is null ? null : Detail(project);
+    }
+
+    private ProjectDetailDto? LockedTransition(string projectId, string status)
+    {
+        lock (WriteLock(projectId))
+        {
+            var project = _projects.Get(projectId);
+            return project is null ? null : TransitionCore(projectId, project, status);
+        }
+    }
+
+    private ProjectWriteResult TransitionIfMatch(
+        string projectId,
+        string status,
+        string? ifMatchHeader)
+    {
+        lock (WriteLock(projectId))
+        {
+            var project = _projects.Get(projectId);
+            if (project is null)
+            {
+                return new(ProjectWriteOutcome.NotFound, null);
+            }
+
+            if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(project)))
+            {
+                return new(ProjectWriteOutcome.PreconditionFailed, null);
+            }
+
+            return TransitionCore(projectId, project, status) is { } changed
+                ? new(ProjectWriteOutcome.Success, changed)
+                : new(ProjectWriteOutcome.NotFound, null);
+        }
+    }
+
+    private ProjectDetailDto? TransitionCore(
+        string projectId,
+        ProjectRecord current,
+        string status)
+    {
+        if (current.Status == status)
         {
             throw new InvalidOperationException(
                 $"Project '{projectId}' is already {status}.");
         }
 
-        return Detail(_projects.SetStatus(projectId, status)!);
+        return _projects.SetStatus(projectId, status) is { } project
+            ? Detail(project)
+            : null;
+    }
+
+    private object WriteLock(string projectId) =>
+        _writeLocks[
+            (StringComparer.Ordinal.GetHashCode(projectId) & int.MaxValue)
+            % _writeLocks.Length];
+
+    private static object[] CreateWriteLocks()
+    {
+        var locks = new object[64];
+        for (var index = 0; index < locks.Length; index++)
+        {
+            locks[index] = new object();
+        }
+
+        return locks;
     }
 
     /// <summary>Validates submitted settings and returns their stored JSON.</summary>
@@ -235,4 +338,33 @@ public sealed class ProjectApi
             return new JsonObject();
         }
     }
+}
+
+/// <summary>Strong project validators used by reads and conditional writes.</summary>
+internal static class ProjectEtags
+{
+    public static string For(ProjectDetailDto project) =>
+        For(project.ProjectId, project.UpdatedAt);
+
+    public static string For(ProjectRecord project) =>
+        For(project.ProjectId, project.UpdatedAt);
+
+    /// <summary>
+    /// A missing If-Match is no precondition, so an older client keeps working.
+    /// A present value must name the current state.
+    /// </summary>
+    public static bool MatchesIfMatch(string? header, string etag)
+    {
+        if (string.IsNullOrWhiteSpace(header) || header.Trim() == "*")
+        {
+            return true;
+        }
+
+        return header
+            .Split(',')
+            .Any(value => string.Equals(value.Trim(), etag, StringComparison.Ordinal));
+    }
+
+    private static string For(string projectId, DateTimeOffset updatedAt) =>
+        $"\"{projectId}-{updatedAt.ToUniversalTime().Ticks:x}\"";
 }

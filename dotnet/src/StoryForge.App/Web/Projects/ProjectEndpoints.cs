@@ -46,7 +46,7 @@ internal static class ProjectEndpoints
                     return NotFound(projectId);
                 }
 
-                context.Response.Headers.ETag = ETag(project);
+                context.Response.Headers.ETag = ProjectEtags.For(project);
                 return Results.Ok(project);
             });
 
@@ -54,25 +54,13 @@ internal static class ProjectEndpoints
             "/api/projects/{projectId}",
             (string projectId, ProjectUpdateRequestDto request, HttpContext context) =>
             {
-                if (projects.Get(projectId) is not { } current)
-                {
-                    return NotFound(projectId);
-                }
-
-                if (!MatchesIfMatch(context.Request.Headers.IfMatch, ETag(current)))
-                {
-                    return PreconditionFailed();
-                }
-
                 try
                 {
-                    if (projects.Update(projectId, request) is not { } project)
-                    {
-                        return NotFound(projectId);
-                    }
-
-                    context.Response.Headers.ETag = ETag(project);
-                    return Results.Ok(project);
+                    var result = projects.UpdateIfMatch(
+                        projectId,
+                        request,
+                        context.Request.Headers.IfMatch);
+                    return WriteResult(projectId, result, context);
                 }
                 catch (ArgumentException exception)
                 {
@@ -87,25 +75,12 @@ internal static class ProjectEndpoints
             "/api/projects/{projectId}/archive",
             (string projectId, HttpContext context) =>
             {
-                if (projects.Get(projectId) is not { } current)
-                {
-                    return NotFound(projectId);
-                }
-
-                if (!MatchesIfMatch(context.Request.Headers.IfMatch, ETag(current)))
-                {
-                    return PreconditionFailed();
-                }
-
                 try
                 {
-                    if (projects.Archive(projectId) is not { } project)
-                    {
-                        return NotFound(projectId);
-                    }
-
-                    context.Response.Headers.ETag = ETag(project);
-                    return Results.Ok(project);
+                    var result = projects.ArchiveIfMatch(
+                        projectId,
+                        context.Request.Headers.IfMatch);
+                    return WriteResult(projectId, result, context);
                 }
                 catch (ProjectArchiveBlockedException exception)
                 {
@@ -133,25 +108,12 @@ internal static class ProjectEndpoints
             "/api/projects/{projectId}/restore",
             (string projectId, HttpContext context) =>
             {
-                if (projects.Get(projectId) is not { } current)
-                {
-                    return NotFound(projectId);
-                }
-
-                if (!MatchesIfMatch(context.Request.Headers.IfMatch, ETag(current)))
-                {
-                    return PreconditionFailed();
-                }
-
                 try
                 {
-                    if (projects.Restore(projectId) is not { } project)
-                    {
-                        return NotFound(projectId);
-                    }
-
-                    context.Response.Headers.ETag = ETag(project);
-                    return Results.Ok(project);
+                    var result = projects.RestoreIfMatch(
+                        projectId,
+                        context.Request.Headers.IfMatch);
+                    return WriteResult(projectId, result, context);
                 }
                 catch (InvalidOperationException exception)
                 {
@@ -218,30 +180,27 @@ internal static class ProjectEndpoints
             .WithMetadata(new RequiredScope("run"));
     }
 
+    private static IResult WriteResult(
+        string projectId,
+        ProjectWriteResult result,
+        HttpContext context) =>
+        result.Outcome switch
+        {
+            ProjectWriteOutcome.Success => Written(result.Project!, context),
+            ProjectWriteOutcome.NotFound => NotFound(projectId),
+            _ => PreconditionFailed(),
+        };
+
+    private static IResult Written(ProjectDetailDto project, HttpContext context)
+    {
+        context.Response.Headers.ETag = ProjectEtags.For(project);
+        return Results.Ok(project);
+    }
+
     private static IResult NotFound(string projectId) =>
         Results.NotFound(new WorkflowErrorResponseDto(
             $"Project '{projectId}' was not found.",
             []));
-
-    /// <summary>A strong validator for one project state.</summary>
-    private static string ETag(ProjectDetailDto project) =>
-        $"\"{project.ProjectId}-{project.UpdatedAt.ToUniversalTime().Ticks:x}\"";
-
-    /// <summary>
-    /// A missing If-Match is no precondition, so an older client keeps working.
-    /// A present value must name the current state.
-    /// </summary>
-    private static bool MatchesIfMatch(string? header, string etag)
-    {
-        if (string.IsNullOrWhiteSpace(header) || header.Trim() == "*")
-        {
-            return true;
-        }
-
-        return header
-            .Split(',')
-            .Any(value => string.Equals(value.Trim(), etag, StringComparison.Ordinal));
-    }
 
     private static IResult PreconditionFailed() =>
         Results.Json(

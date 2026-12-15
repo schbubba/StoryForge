@@ -26,8 +26,8 @@ public sealed class UploadRejectedException : Exception
 /// </summary>
 public sealed class UploadService
 {
-    /// <summary>The largest file the route accepts.</summary>
-    public const long MaxUploadBytes = 25L * 1024 * 1024;
+    /// <summary>The default largest file the route accepts.</summary>
+    public const int DefaultMaxUploadBytes = 25 * 1024 * 1024;
 
     /// <summary>Room for the multipart boundaries around the file.</summary>
     public const long MultipartOverhead = 64 * 1024;
@@ -48,20 +48,32 @@ public sealed class UploadService
     private readonly IProjectStore _projects;
     private readonly string _databasePath;
     private readonly ProjectUploadStore _uploads;
+    private readonly object _storeGate = new();
 
     public UploadService(
         IProjectStore projects,
         string databasePath,
-        ProjectUploadStore uploads)
+        ProjectUploadStore uploads,
+        int maxUploadBytes = DefaultMaxUploadBytes)
     {
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentNullException.ThrowIfNull(uploads);
+        if (maxUploadBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxUploadBytes),
+                "The upload limit must be positive.");
+        }
 
         _projects = projects;
         _databasePath = Path.GetFullPath(databasePath);
         _uploads = uploads;
+        MaxUploadBytes = maxUploadBytes;
     }
+
+    /// <summary>The largest file this route accepts.</summary>
+    public int MaxUploadBytes { get; }
 
     /// <summary>
     /// Stores one file and returns its id. Null means the project is unknown.
@@ -122,26 +134,38 @@ public sealed class UploadService
         Directory.CreateDirectory(directory);
         HostPermissions.RestrictDirectory(directory);
 
-        var path = Path.Combine(directory, artifactId + extension);
-        if (!File.Exists(path))
-        {
-            // Write under a temporary name, then rename: a crash never leaves a
-            // truncated file under the final name.
-            var temporary = path + ".tmp";
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
-            HostPermissions.RestrictFile(path);
-        }
-
         var mediaType = declared.Length > 0 ? declared : allowed[0];
-        _uploads.Add(new ProjectUploadRecord(
-            projectId,
-            artifactId,
-            displayName,
-            mediaType,
-            bytes.LongLength,
-            $"projects/{projectId}/uploads/{artifactId}{extension}",
-            DateTimeOffset.UtcNow));
+        lock (_storeGate)
+        {
+            var path = Path.Combine(directory, artifactId + extension);
+            if (!File.Exists(path))
+            {
+                // Write under a unique temporary name, then rename: a crash
+                // never leaves a truncated file and parallel uploads do not
+                // share one temporary file.
+                var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    File.WriteAllBytes(temporary, bytes);
+                    File.Move(temporary, path, overwrite: true);
+                }
+                finally
+                {
+                    TryDelete(temporary);
+                }
+
+                HostPermissions.RestrictFile(path);
+            }
+
+            _uploads.Add(new ProjectUploadRecord(
+                projectId,
+                artifactId,
+                displayName,
+                mediaType,
+                bytes.LongLength,
+                $"projects/{projectId}/uploads/{artifactId}{extension}",
+                DateTimeOffset.UtcNow));
+        }
 
         return new UploadResultDto(
             artifactId,
@@ -183,7 +207,7 @@ public sealed class UploadService
     private static bool IsArtifactId(string value) =>
         value.Length == 64 && value.All(char.IsAsciiHexDigitLower);
 
-    private static UploadRejectedException TooLarge() =>
+    private UploadRejectedException TooLarge() =>
         new(
             413,
             $"The file is larger than {MaxUploadBytes / (1024 * 1024)} MiB.");
@@ -191,13 +215,30 @@ public sealed class UploadService
     private static string DeclaredType(string? contentType) =>
         (contentType ?? string.Empty).Split(';')[0].Trim();
 
-    private static byte[] Read(IFormFile file)
+    private byte[] Read(IFormFile file)
     {
         using var stream = file.OpenReadStream();
         using var buffer = new MemoryStream(
             (int)Math.Min(file.Length, MaxUploadBytes));
         stream.CopyTo(buffer);
         return buffer.ToArray();
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>
