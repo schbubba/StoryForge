@@ -61,12 +61,21 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
 - `/projects/{projectId}`: overview with edit and rename, archive/restore,
-  export, file uploads, runs, approval queue, artifact versions, text preview
-  and diff. Uploads show type, size, artifact id and download; uploads on active
-  projects also offer a run-input handoff. Archived projects show download only.
-  Filesystem paths are never shown. An unsaved edit draft
-  stays in the form when the project reloads; a stale save shows a reload
-  action.
+  export, file uploads, runs, approval queue, artifact versions, preview and
+  diff, with a link to the artifact browser for the project. Uploads show type,
+  size, artifact id and download; uploads on active projects also offer a
+  run-input handoff. Archived projects show download only. Filesystem paths are
+  never shown. An unsaved edit draft stays in the form when the project reloads;
+  a stale save shows a reload action.
+- `/artifacts`: searchable artifact browser. The URL keeps `project`, `q`,
+  `artifact`, `version` and `compare`. It lists artifact families and versions,
+  links versions to their producing run and step, shows lineage parents and
+  children, and offers download without a preview. Text and JSON preview is
+  formatted and bounded; image, audio and video use the content endpoint directly
+  for browser playback and seeking where byte ranges are supported. Large,
+  binary and unsupported content shows a clear message. Version comparison
+  shows a line diff, with first-version, missing-previous and failed-diff states,
+  and is reachable from a version row.
 - `/runs`: recent runs with project, workflow and status filters in the URL,
   50-row load-more paging, active-run count and row markers, error summaries
   and links to projects and run details. While a shown run is active, the list
@@ -109,11 +118,13 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   `/api/health/ready`.
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
-{version}/content`), and the project page previews text artifacts and diffs.
-The approval inbox resolves its pending inputs through workflow step sources and
-previews the matching text, JSON or SVG content. The run page and approval inbox
-show artifact IDs and output names only, not filesystem paths or internal model
-names as workflow outputs.
+{version}/content`), with byte-range support for seeking. The artifact browser
+and project page preview text, JSON, image, audio and video versions, and compare
+text versions by line. The approval inbox resolves its pending inputs through
+workflow step sources and previews the matching text, JSON or SVG content. The
+run page, artifact views and approval inbox show artifact IDs, safe base names
+and output names only, not filesystem paths or internal model names as workflow
+outputs.
 
 ## Mobile shell
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   api,
   isActive,
@@ -40,6 +40,8 @@ export function RunPage() {
 }
 
 function RunPageContent({ runId }: { runId: string }) {
+  const location = useLocation();
+  const hash = location.hash;
   const [run, setRun] = useState<WorkflowRunDetail | null>(null);
   const [attempts, setAttempts] = useState<WorkflowRunAttempt[] | null>(null);
   const [artifacts, setArtifacts] = useState<WorkflowRunArtifact[]>([]);
@@ -197,6 +199,22 @@ function RunPageContent({ runId }: { runId: string }) {
   const canRun = scopes === null || hasScope(scopes, 'run');
   const history = attempts ?? (run ? attemptsFromSteps(run.steps) : []);
   const recovery = run ? recoveryFor(run, history) : null;
+
+  useEffect(() => {
+    if (!hash) {
+      return;
+    }
+    let target: string;
+    try {
+      target = decodeURIComponent(hash.slice(1));
+    } catch {
+      return;
+    }
+    const element = document.getElementById(target);
+    if (element && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'center' });
+    }
+  }, [hash, history.length, run?.runId]);
   const streamDisplay: StreamState =
     run && !isActive(run.status) ? 'ended' : streamState;
 

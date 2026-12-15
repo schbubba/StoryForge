@@ -1082,10 +1082,254 @@ ul.outputs {
 }
 
 .artifact-preview {
+  max-height: 28rem;
+  overflow: auto;
   padding: 0.75rem;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.artifact-filters {
+  display: grid;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+
+.artifact-filters .field {
+  margin: 0;
+}
+
+.artifacts-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: start;
+}
+
+.artifacts-list,
+.artifacts-detail-pane {
+  min-width: 0;
+}
+
+.artifacts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.artifacts-list > h2,
+.artifacts-list > p {
+  margin: 0;
+}
+
+.artifact-browser-list,
+.artifact-version-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.artifact-browser-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.artifact-browser-family {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.artifact-family-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.artifact-version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.artifact-version-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.artifact-version-row.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.artifact-version-main,
+.artifact-version-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.artifact-version-select {
+  min-height: 0;
+  padding: 0.2rem 0.45rem;
+}
+
+.artifact-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.artifact-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.artifact-detail-header h3,
+.artifact-detail-header p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.artifact-facts {
+  margin: 0;
+}
+
+.artifact-message {
+  margin: 0;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.artifact-media {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.artifact-media img,
+.artifact-media video {
+  max-width: 100%;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.artifact-lineage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.artifact-lineage p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.artifact-lineage button {
+  margin: 0.15rem 0.2rem 0.15rem 0;
+}
+
+.artifact-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.artifact-diff h4 {
+  margin: 0;
+}
+
+.artifact-diff-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem 0.8rem;
+}
+
+.artifact-diff-controls .field {
+  margin: 0;
+}
+
+.artifact-diff-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.artifact-diff-result > p {
+  margin: 0;
+}
+
+.line-diff {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0;
+  max-height: 30rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.diff-line {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0 0.6rem;
+  white-space: pre;
+}
+
+.diff-line code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-sign {
+  flex: 0 0 1ch;
+  color: var(--muted);
+  user-select: none;
+}
+
+.diff-added {
+  background: rgba(46, 160, 67, 0.14);
+}
+
+.diff-removed {
+  background: rgba(248, 81, 73, 0.14);
+}
+
+@media (max-width: 800px) {
+  .artifacts-layout,
+  .artifact-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .connect {

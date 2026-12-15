@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type ArtifactVersionDetail } from '../api/client';
-import { when } from '../lib/format';
+import {
+  api,
+  type ArtifactVersionDetail,
+  type ArtifactVersionSummary,
+} from '../api/client';
+import { artifactDownloadName, artifactHasRunSource } from '../lib/artifacts';
+import { formatBytes, when } from '../lib/format';
 import { ArtifactDiff } from './ArtifactDiff';
 import { ArtifactPreview } from './ArtifactPreview';
 import { ErrorNotice, LoadingState, errorState, type ErrorState } from './Feedback';
+import { StatusBadge } from './StatusBadge';
 
 export interface ArtifactSelection {
   projectId: string;
@@ -16,19 +22,35 @@ interface ArtifactDetailProps {
   projectId: string;
   selected: ArtifactSelection;
   onSelect: (selection: ArtifactSelection) => void;
+  versions?: ArtifactVersionSummary[];
+  compareVersion?: number | null;
+  autoCompare?: boolean;
+  onCompareVersionChange?: (version: number | null) => void;
 }
 
-export function ArtifactDetail({ projectId, selected, onSelect }: ArtifactDetailProps) {
+export function ArtifactDetail({
+  projectId,
+  selected,
+  onSelect,
+  versions = [],
+  compareVersion = null,
+  autoCompare = false,
+  onCompareVersionChange,
+}: ArtifactDetailProps) {
   const [detail, setDetail] = useState<ArtifactVersionDetail | null>(null);
   const [error, setError] = useState<ErrorState | null>(null);
   const [busy, setBusy] = useState(false);
+  const contentRequests = useRef(new Map<string, Promise<string>>());
+  const selectedProjectId = selected.projectId;
+  const selectedArtifactId = selected.artifactId;
+  const selectedVersion = selected.version;
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setError(null);
       setDetail(null);
-      if (selected.projectId !== projectId) {
+      if (selectedProjectId !== projectId) {
         setBusy(false);
         return;
       }
@@ -36,8 +58,8 @@ export function ArtifactDetail({ projectId, selected, onSelect }: ArtifactDetail
       try {
         const version = await api.getArtifactVersion(
           projectId,
-          selected.artifactId,
-          selected.version,
+          selectedArtifactId,
+          selectedVersion,
         );
         if (active) {
           setDetail(version);
@@ -56,7 +78,22 @@ export function ArtifactDetail({ projectId, selected, onSelect }: ArtifactDetail
     return () => {
       active = false;
     };
-  }, [projectId, selected]);
+  }, [projectId, selectedProjectId, selectedArtifactId, selectedVersion]);
+
+  const loadContent = useCallback((link: string) => {
+    const cached = contentRequests.current.get(link);
+    if (cached) {
+      return cached;
+    }
+    const request = api.artifactContent(link);
+    contentRequests.current.set(link, request);
+    request.catch(() => {
+      if (contentRequests.current.get(link) === request) {
+        contentRequests.current.delete(link);
+      }
+    });
+    return request;
+  }, []);
 
   return (
     <>
@@ -64,78 +101,163 @@ export function ArtifactDetail({ projectId, selected, onSelect }: ArtifactDetail
       {error !== null && <ErrorNotice error={error} />}
       {detail && (
         <section className="artifact-detail">
-          <h3>
-            {detail.artifactId}@{detail.version}
-          </h3>
-          <p className="muted small">
-            {detail.fileName ? `${detail.fileName} · ` : ''}
-            {detail.artifactType} · {detail.mediaType} · {detail.byteLength} bytes ·{' '}
-            created {when(detail.createdAt)}
-            {detail.runId && (
+          <div className="artifact-detail-header">
+            <div>
+              <h3>
+                {detail.artifactId}@{detail.version}
+              </h3>
+              <p className="muted small">
+                {detail.fileName
+                  ? `${artifactDownloadName(detail)} · `
+                  : ''}
+                {detail.artifactType} · {detail.mediaType} ·{' '}
+                {formatBytes(detail.byteLength)} · created{' '}
+                {when(detail.createdAt)}
+              </p>
+            </div>
+            {detail.contentLink && (
+              <div className="actions">
+                <a
+                  href={detail.contentLink}
+                  download={artifactDownloadName(detail)}
+                >
+                  Download
+                </a>
+              </div>
+            )}
+          </div>
+
+          <dl className="facts artifact-facts">
+            <dt>Status</dt>
+            <dd>
+              <StatusBadge status={detail.status} />
+            </dd>
+            <dt>Media type</dt>
+            <dd>{detail.mediaType || 'unknown'}</dd>
+            <dt>Size</dt>
+            <dd>
+              {formatBytes(detail.byteLength)} ({detail.byteLength} bytes)
+            </dd>
+            <dt>Content hash</dt>
+            <dd>
+              <code>{detail.contentHash ?? '—'}</code>
+            </dd>
+            {detail.episodeId && (
               <>
-                {' '}· run <Link to={`/runs/${detail.runId}`}>{detail.runId}</Link>
+                <dt>Episode</dt>
+                <dd>{detail.episodeId}</dd>
               </>
             )}
-          </p>
-          <p className="muted small">
-            Content hash {detail.contentHash ?? '—'}
-          </p>
+            {detail.decision && (
+              <>
+                <dt>Decision</dt>
+                <dd>
+                  <StatusBadge status={detail.decision.decision} />{' '}
+                  {detail.decision.comment ?? 'No note.'}
+                </dd>
+              </>
+            )}
+            <dt>Producing run</dt>
+            <dd>
+              {artifactHasRunSource(detail.artifactType) && detail.runId ? (
+                <Link to={`/runs/${encodeURIComponent(detail.runId)}`}>
+                  {detail.runId}
+                </Link>
+              ) : detail.artifactType === 'revision' ? (
+                <span className="muted">Revision version; no run recorded.</span>
+              ) : (
+                <span className="muted">No producing run.</span>
+              )}
+            </dd>
+            <dt>Producing step</dt>
+            <dd>
+              {artifactHasRunSource(detail.artifactType) &&
+              detail.runId &&
+              detail.stepId ? (
+                <>
+                  <Link
+                    to={`/runs/${encodeURIComponent(detail.runId)}#step-${encodeURIComponent(
+                      detail.stepId,
+                    )}-${detail.attempt}`}
+                  >
+                    {detail.stepId}
+                  </Link>
+                  {detail.attempt > 0 && (
+                    <span className="muted"> · attempt {detail.attempt}</span>
+                  )}
+                </>
+              ) : (
+                <span className="muted">No producing step.</span>
+              )}
+            </dd>
+          </dl>
+
           <ArtifactPreview
             key={`preview:${detail.artifactId}@${detail.version}`}
             detail={detail}
+            loadContent={loadContent}
           />
 
-          <p>
-            <strong>Parent:</strong>{' '}
-            {detail.parents.length === 0 ? (
-              <span className="muted">
-                This is the first version, so it has no parent.
-              </span>
-            ) : (
-              detail.parents.map((parent) => (
-                <button
-                  key={`${parent.artifactId}@${parent.version}`}
-                  type="button"
-                  onClick={() =>
-                    onSelect({
-                      projectId,
-                      artifactId: parent.artifactId,
-                      version: parent.version,
-                    })
-                  }
-                >
-                  {parent.artifactId}@{parent.version}
-                </button>
-              ))
-            )}
-          </p>
-          <p>
-            <strong>Children:</strong>{' '}
-            {detail.children.length === 0 ? (
-              <span className="muted">None yet.</span>
-            ) : (
-              detail.children.map((child) => (
-                <button
-                  key={`${child.artifactId}@${child.version}`}
-                  type="button"
-                  onClick={() =>
-                    onSelect({
-                      projectId,
-                      artifactId: child.artifactId,
-                      version: child.version,
-                    })
-                  }
-                >
-                  {child.artifactId}@{child.version}
-                </button>
-              ))
-            )}
-          </p>
+          <div className="artifact-lineage">
+            <p>
+              <strong>Parents:</strong>{' '}
+              {detail.parents.length === 0 ? (
+                <span className="muted">
+                  This is the first version, so it has no parent.
+                </span>
+              ) : (
+                detail.parents.map((parent) => (
+                  <button
+                    key={`${parent.artifactId}@${parent.version}-${parent.role}`}
+                    type="button"
+                    onClick={() =>
+                      onSelect({
+                        projectId,
+                        artifactId: parent.artifactId,
+                        version: parent.version,
+                      })
+                    }
+                  >
+                    {parent.artifactId}@{parent.version}
+                    {parent.role ? ` (${parent.role})` : ''}
+                  </button>
+                ))
+              )}
+            </p>
+            <p>
+              <strong>Children:</strong>{' '}
+              {detail.children.length === 0 ? (
+                <span className="muted">None yet.</span>
+              ) : (
+                detail.children.map((child) => (
+                  <button
+                    key={`${child.artifactId}@${child.version}-${child.role}`}
+                    type="button"
+                    onClick={() =>
+                      onSelect({
+                        projectId,
+                        artifactId: child.artifactId,
+                        version: child.version,
+                      })
+                    }
+                  >
+                    {child.artifactId}@{child.version}
+                    {child.role ? ` (${child.role})` : ''}
+                  </button>
+                ))
+              )}
+            </p>
+          </div>
 
           <ArtifactDiff
             key={`diff:${detail.artifactId}@${detail.version}`}
             projectId={projectId}
             detail={detail}
+            versions={versions}
+            loadContent={loadContent}
+            compareVersion={compareVersion}
+            autoCompare={autoCompare}
+            onCompareVersionChange={onCompareVersionChange}
           />
         </section>
       )}

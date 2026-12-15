@@ -52,9 +52,9 @@ const running: WorkflowRunDetail = {
   ],
 };
 
-function renderRun() {
+function renderRun(entry = '/runs/run_1') {
   return render(
-    <MemoryRouter initialEntries={['/runs/run_1']}>
+    <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/runs/:runId" element={<RunPage />} />
       </Routes>
@@ -117,6 +117,28 @@ describe('RunPage', () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
     expect(screen.getByText('text')).toBeInTheDocument();
+  });
+
+  it('scrolls to a step anchor from an artifact link', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(waiting)));
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderRun('/runs/run_1#step-draft-1');
+
+      expect(await screen.findByText('draft')).toBeInTheDocument();
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+      expect(scrollIntoView.mock.instances[0]).toBe(
+        document.getElementById('step-draft-1'),
+      );
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
   });
 
   it('explains the missing approval scope to a read/run device', async () => {
