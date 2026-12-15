@@ -2517,6 +2517,17 @@
             "name": "after",
             "in": "query",
             "required": false,
+            "description": "Return events after this sequence.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "Resume after this event sequence when the stream reconnects.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -2525,7 +2536,7 @@
         ],
         "responses": {
           "200": {
-            "description": "SSE frames; each data line is one event.",
+            "description": "SSE stream. Each frame has an `id:` line with the event sequence and a `data:` line with one `WorkflowRunEvent` JSON object. A reconnect may send `Last-Event-ID` or `after` to resume after that sequence.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -2533,6 +2544,9 @@
                 }
               }
             }
+          },
+          "204": {
+            "description": "The run is terminal and no events remain after the requested cursor, so the client should not reconnect."
           },
           "404": {
             "description": "The run was not found.",

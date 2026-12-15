@@ -61,7 +61,11 @@ from ..services.provider_verification import (
     routes_for,
     same_origin,
 )
-from ..storage.config import redact_runtime_document, restore_redacted_secrets
+from ..storage.config import (
+    prepare_runtime_secret_update,
+    redact_runtime_document,
+    remove_runtime_secrets,
+)
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import WorkflowStepRequest, WorkflowStepResult
@@ -774,8 +778,13 @@ async def get_admin_config(
     _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigResponse:
     store = _require_config_store(container)
-    document = _updated_document(container, store.load(), {})
-    redacted, redacted_fields = redact_runtime_document(document)
+    stored = store.load()
+    document = _updated_document(container, stored, {})
+    redacted, _ = redact_runtime_document(document)
+    # Only stored secrets can round-trip through the placeholder; an
+    # environment-only secret is masked in the effective config but is not a
+    # stored field.
+    _, redacted_fields = redact_runtime_document(stored or {})
     settings_now = runtime_settings_from_document(container.settings, document)
     return RuntimeConfigResponse(
         config=_config_view(redacted),
@@ -804,13 +813,16 @@ async def put_admin_config(
         # Only the supplied fields are serialised, so a client can send the one
         # setting it changes; the rest of the stored document is kept, field by
         # field, including inside a provider section. ``null`` clears a setting.
-        supplied = restore_redacted_secrets(
-            config.model_dump(mode="json", exclude_unset=True),
-            _updated_document(container, stored, {}),
+        raw_supplied = config.model_dump(mode="json", exclude_unset=True)
+        # Restore a placeholder only from the stored document, never from the
+        # effective settings: an environment-only key must stay out of SQLite.
+        supplied, preserved = prepare_runtime_secret_update(
+            raw_supplied, stored or {}
         )
         # Persist the validated, complete document, so GET returns exactly what
         # took effect and a cleared key cannot fall back to the environment.
         document = _updated_document(container, stored, supplied)
+        persisted_document = remove_runtime_secrets(document, except_paths=preserved)
         candidate = runtime_settings_from_document(container.settings, document)
         try:
             check_managed_integrations(candidate, catalog)
@@ -819,7 +831,7 @@ async def put_admin_config(
         invalidated.extend(
             _check_verification(container, catalog, stored, supplied, candidate)
         )
-        return with_config_version(document), document
+        return with_config_version(persisted_document), document
 
     def clear(connection, _document: dict) -> None:
         verifications = container.verifications

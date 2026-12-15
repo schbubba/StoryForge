@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -33,6 +34,7 @@ from ..contracts.exceptions import (
 )
 from ..contracts.media import MediaArtifact, MediaRequest
 from ..integrations.definition import IntegrationDefinition
+from ..providers.limits import MAX_RESPONSE_BODY_BYTES
 from .base import MediaEngine
 from .facts import MediaEngineFacts
 
@@ -148,24 +150,61 @@ class RestMediaEngine(MediaEngine):
             verify=self._verify_tls,
         ) as client:
             try:
-                response = await client.request(
+                async with client.stream(
                     self._capability.method or "POST",
                     url,
                     json=body,
                     headers=headers,
-                )
+                ) as response:
+                    if response.status_code >= 400:
+                        # Read the error body through the same cap, then surface
+                        # the status without retaining the body.
+                        await self._read_body(response)
+                        raise MediaGenerationFailedError(
+                            f"{self.display_name} returned HTTP {response.status_code}",
+                            details={
+                                "engine_id": self.engine_id,
+                                "status": response.status_code,
+                            },
+                        )
+                    return await self._artifacts(response, request)
             except httpx.HTTPError as exc:
                 raise MediaGenerationFailedError(
                     f"{self.display_name} request failed: {exc}",
                     details={"engine_id": self.engine_id},
                 ) from exc
 
-        if response.status_code >= 400:
-            raise MediaGenerationFailedError(
-                f"{self.display_name} returned HTTP {response.status_code}",
-                details={"engine_id": self.engine_id, "status": response.status_code},
-            )
-        return await self._artifacts(response, request)
+    def _too_large(self, limit: int, observed: int | None = None) -> MediaGenerationFailedError:
+        details: dict[str, object] = {
+            "engine_id": self.engine_id,
+            "limit_bytes": limit,
+        }
+        if observed is not None:
+            details["observed_bytes"] = observed
+        return MediaGenerationFailedError(
+            f"Media engine '{self.engine_id}' returned a response body larger than "
+            f"the supported {limit} bytes",
+            details=details,
+        )
+
+    async def _read_body(self, response: httpx.Response) -> bytes:
+        """Read a response body under the shared byte limit."""
+        limit = MAX_RESPONSE_BODY_BYTES
+        declared = response.headers.get("content-length")
+        if declared is not None:
+            try:
+                length = int(declared)
+            except ValueError:
+                length = None
+            if length is not None and length > limit:
+                raise self._too_large(limit, length)
+
+        body = bytearray()
+        async for chunk in response.aiter_bytes():
+            if len(body) + len(chunk) > limit:
+                raise self._too_large(limit, len(body) + len(chunk))
+            body.extend(chunk)
+        return bytes(body)
 
     def _headers(self) -> dict[str, str]:
         response = self._capability.response
@@ -194,10 +233,12 @@ class RestMediaEngine(MediaEngine):
                 f"Integration '{self._definition.id}' has no response mapping"
             )
         if mapping.encoding == "bytes":
-            return [self._artifact(response.content, mapping.media_type, 0, 1)]
+            body = await self._read_body(response)
+            return [self._artifact(body, mapping.media_type, 0, 1)]
 
+        raw = await self._read_body(response)
         try:
-            payload = response.json()
+            payload = json.loads(raw)
         except ValueError as exc:
             raise MediaGenerationFailedError(
                 f"{self.display_name} returned a body that is not JSON",
@@ -465,6 +506,7 @@ async def _refuse_private_host(host: str) -> None:
 __all__ = [
     "MAX_ARTIFACTS",
     "MAX_DOWNLOAD_BYTES",
+    "MAX_RESPONSE_BODY_BYTES",
     "RestMediaEngine",
     "api_key_variable",
     "needs_api_key",

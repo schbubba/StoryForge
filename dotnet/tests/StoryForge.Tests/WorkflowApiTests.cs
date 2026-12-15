@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Batches;
@@ -11,6 +13,7 @@ using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
 
 namespace StoryForge.Tests;
 
@@ -441,6 +444,131 @@ public sealed class WorkflowApiTests
         finally
         {
             Delete(parent);
+        }
+    }
+
+    [Fact]
+    public async Task Run_event_stream_sends_full_event_frames_and_resumes_from_last_event_id()
+    {
+        var parent = TemporaryDirectory();
+        try
+        {
+            var data = Path.Combine(parent, "data");
+            Directory.CreateDirectory(data);
+            var runs = Path.Combine(data, "runs.db");
+            _ = new WorkflowRunStore(runs);
+            SeedRunWithEvents(runs, "run_sse");
+            await using var server = await new WebCommand().StartAsync(new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                Port = 0,
+                DataDirectory = data,
+                WorkflowsDirectory = WorkflowsDirectory(),
+                UiDirectory = Path.Combine(parent, "no-ui"),
+            });
+            using var client = server.CreateClient();
+
+            using (var response = await client.GetAsync("/api/runs/run_sse/events"))
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Equal(
+                    "text/event-stream",
+                    response.Content.Headers.ContentType?.MediaType);
+                var body = await response.Content.ReadAsStringAsync();
+                var frames = body.Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+                Assert.Equal(3, frames.Length);
+                var events = frames.Select(ReadEventFrame).ToArray();
+                Assert.Equal([1L, 2L, 3L], events.Select(item => item.Sequence));
+                Assert.Equal(
+                    ["run.queued", "step.started", "run.succeeded"],
+                    events.Select(item => item.Type));
+                Assert.All(events, item => Assert.False(string.IsNullOrWhiteSpace(item.Payload)));
+                Assert.All(events, item => Assert.True(item.CreatedAt > DateTimeOffset.MinValue));
+            }
+
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "/api/runs/run_sse/events"))
+            {
+                request.Headers.Add("Last-Event-ID", "2");
+                using var response = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var body = await response.Content.ReadAsStringAsync();
+                var frames = body.Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+                var resumed = Assert.Single(frames);
+                Assert.StartsWith("id: 3", resumed, StringComparison.Ordinal);
+                Assert.Equal(3, ReadEventFrame(resumed).Sequence);
+            }
+
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "/api/runs/run_sse/events"))
+            {
+                request.Headers.Add("Last-Event-ID", "3");
+                using var response = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            }
+        }
+        finally
+        {
+            Delete(parent);
+        }
+    }
+
+    private static (long Sequence, string Type, string Payload, DateTimeOffset CreatedAt) ReadEventFrame(
+        string frame)
+    {
+        var lines = frame.Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith("id: ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("data: ", lines[1], StringComparison.Ordinal);
+        var sequence = long.Parse(lines[0]["id: ".Length..], CultureInfo.InvariantCulture);
+        using var document = JsonDocument.Parse(lines[1]["data: ".Length..]);
+        var root = document.RootElement;
+        Assert.Equal(sequence, root.GetProperty("sequence").GetInt64());
+        Assert.False(root.TryGetProperty("event", out _));
+        return (
+            sequence,
+            root.GetProperty("type").GetString()!,
+            root.GetProperty("payload").GetString()!,
+            root.GetProperty("createdAt").GetDateTimeOffset());
+    }
+
+    private static void SeedRunWithEvents(string path, string runId)
+    {
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO runs (
+                    run_id, workflow_id, workflow_version, package_path, status,
+                    provider, model, inputs_json, error, created_at, updated_at)
+                VALUES ($id, 'pkg', '1.0.0', '/tmp/pkg', 'succeeded', NULL, NULL,
+                    '{}', NULL, $now, $now);
+                """;
+            command.Parameters.AddWithValue("$id", runId);
+            command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            command.ExecuteNonQuery();
+        }
+
+        foreach (var (sequence, type, payload) in new[]
+        {
+            (1L, "run.queued", "{}"),
+            (2L, "step.started", "{\"stepId\":\"draft\"}"),
+            (3L, "run.succeeded", "{\"status\":\"succeeded\"}"),
+        })
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO run_events (
+                    run_id, sequence, type, payload_json, created_at)
+                VALUES ($run, $sequence, $type, $payload, $now);
+                """;
+            command.Parameters.AddWithValue("$run", runId);
+            command.Parameters.AddWithValue("$sequence", sequence);
+            command.Parameters.AddWithValue("$type", type);
+            command.Parameters.AddWithValue("$payload", payload);
+            command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            command.ExecuteNonQuery();
         }
     }
 

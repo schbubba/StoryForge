@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import type { WorkflowRunDetail } from '../api/client';
 import { reply } from '../test/reply';
 import { RunPage } from './RunPage';
@@ -58,6 +58,41 @@ function renderRun() {
   );
 }
 
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  closed = false;
+
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this);
+  }
+
+  close() {
+    this.closed = true;
+  }
+
+  message(event: unknown) {
+    this.onmessage?.({ data: JSON.stringify(event) } as MessageEvent<string>);
+  }
+
+  error() {
+    this.onerror?.(new Event('error'));
+  }
+}
+
+function RunSwitcher() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => navigate('/runs/run_2')}>
+        Next run
+      </button>
+      <RunPage />
+    </>
+  );
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('RunPage', () => {
@@ -103,5 +138,81 @@ describe('RunPage', () => {
     );
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.queryByText('Approval needed')).not.toBeInTheDocument();
+  });
+
+  it('shows streamed events and keeps listening after a transient error', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(running)));
+
+    renderRun();
+    await screen.findByText('draft');
+    const source = FakeEventSource.instances[0];
+    expect(source.url).toBe('/api/runs/run_1/events');
+
+    act(() =>
+      source.message({
+        sequence: 1,
+        type: 'run.queued',
+        payload: '{}',
+        createdAt: '2026-12-12T00:00:00Z',
+      }),
+    );
+    expect(await screen.findByText('run.queued')).toBeInTheDocument();
+
+    act(() => source.error());
+    expect(source.closed).toBe(false);
+
+    act(() =>
+      source.message({
+        sequence: 2,
+        type: 'run.started',
+        payload: '{}',
+        createdAt: '2026-12-12T00:00:01Z',
+      }),
+    );
+    expect(await screen.findByText('run.started')).toBeInTheDocument();
+  });
+
+  it('clears events when the run changes', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(running)));
+
+    render(
+      <MemoryRouter initialEntries={['/runs/run_1']}>
+        <Routes>
+          <Route path="/runs/:runId" element={<RunSwitcher />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText('draft');
+    const first = FakeEventSource.instances[0];
+    act(() =>
+      first.message({
+        sequence: 1,
+        type: 'old.event',
+        payload: '{}',
+        createdAt: '2026-12-12T00:00:00Z',
+      }),
+    );
+    expect(await screen.findByText('old.event')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next run' }));
+
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    expect(first.closed).toBe(true);
+    expect(screen.queryByText('old.event')).not.toBeInTheDocument();
+    const second = FakeEventSource.instances[1];
+    expect(second.url).toBe('/api/runs/run_2/events');
+    act(() =>
+      second.message({
+        sequence: 1,
+        type: 'new.event',
+        payload: '{}',
+        createdAt: '2026-12-12T00:00:01Z',
+      }),
+    );
+    expect(await screen.findByText('new.event')).toBeInTheDocument();
   });
 });

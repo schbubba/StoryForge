@@ -25,6 +25,7 @@ from inference.integrations import (
     shipped_catalog,
 )
 from inference.main import create_app
+from inference.media import rest as rest_module
 from inference.media.facts import MediaEngineFacts, shipped_media_facts
 from inference.media.rest import RestMediaEngine
 from tests.support import LoopbackTestClient as TestClient
@@ -399,6 +400,109 @@ async def test_base64_with_line_breaks_is_accepted() -> None:
     artifacts = await _engine(handler).generate(_request())
 
     assert base64.b64decode(artifacts[0].content_base64) == b"png"
+
+
+class _CountingStream(httpx.AsyncByteStream):
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+        self.read = 0
+
+    async def __aiter__(self):
+        for chunk in self._chunks:
+            self.read += 1
+            yield chunk
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_a_base64_response_at_the_limit_succeeds(monkeypatch) -> None:
+    body = json.dumps(
+        {"data": [{"b64_json": base64.b64encode(b"png").decode("ascii")}]}
+    ).encode("utf-8")
+    monkeypatch.setattr(rest_module, "MAX_RESPONSE_BODY_BYTES", len(body))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body, headers={"content-type": "application/json"})
+
+    artifacts = await _engine(handler).generate(_request())
+
+    assert len(artifacts) == 1
+    assert base64.b64decode(artifacts[0].content_base64) == b"png"
+
+
+async def test_a_bytes_response_at_the_limit_succeeds(monkeypatch) -> None:
+    body = b"mp3-bytes"
+    monkeypatch.setattr(rest_module, "MAX_RESPONSE_BODY_BYTES", len(body))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body, headers={"content-type": "audio/mpeg"})
+
+    artifacts = await _engine(handler, document=_speech_document()).generate(
+        _request(modality="speech", text="Hello")
+    )
+
+    assert base64.b64decode(artifacts[0].content_base64) == body
+
+
+@pytest.mark.parametrize("case", ["bytes", "base64", "error"])
+async def test_an_oversized_response_body_is_rejected_without_reading_it_all(
+    case, monkeypatch
+) -> None:
+    limit = 16
+    monkeypatch.setattr(rest_module, "MAX_RESPONSE_BODY_BYTES", limit)
+    stream = _CountingStream([b"x" * 16, b"y" * 16, b"z" * 16, b"w" * 16])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            500 if case == "error" else 200,
+            stream=stream,
+            headers={"content-type": "application/json"},
+        )
+
+    engine = _engine(
+        handler,
+        document=_speech_document() if case == "bytes" else None,
+    )
+    request = (
+        _request(modality="speech", text="Hello")
+        if case == "bytes"
+        else _request()
+    )
+
+    with pytest.raises(MediaGenerationFailedError) as excinfo:
+        await engine.generate(request)
+
+    message = str(excinfo.value)
+    assert engine.engine_id in message
+    assert str(limit) in message
+    # The reader stops as soon as the next chunk would cross the limit.
+    assert stream.read == 2
+
+
+async def test_a_declared_content_length_over_the_limit_is_rejected_first(
+    monkeypatch,
+) -> None:
+    limit = 16
+    monkeypatch.setattr(rest_module, "MAX_RESPONSE_BODY_BYTES", limit)
+    stream = _CountingStream([b"x" * 8, b"y" * 8])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={
+                "content-type": "application/octet-stream",
+                "content-length": str(limit + 1),
+            },
+            stream=stream,
+        )
+
+    with pytest.raises(MediaGenerationFailedError, match=str(limit)):
+        await _engine(handler, document=_speech_document()).generate(
+            _request(modality="speech", text="Hello")
+        )
+
+    assert stream.read == 0
 
 
 async def test_a_missing_key_is_named() -> None:

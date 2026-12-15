@@ -52,6 +52,7 @@ export function RunPage() {
   }, [runId, run?.status]);
 
   useEffect(() => {
+    setEvents([]);
     if (!runId || typeof EventSource === 'undefined') {
       return;
     }
@@ -61,13 +62,21 @@ export function RunPage() {
       try {
         const event = JSON.parse(message.data) as WorkflowRunEvent;
         if (typeof event.sequence === 'number') {
-          setEvents((current) => [...current, event].slice(-100));
+          setEvents((current) => {
+            if (current.some((item) => item.sequence === event.sequence)) {
+              return current;
+            }
+            return [...current, event]
+              .sort((left, right) => left.sequence - right.sequence)
+              .slice(-100);
+          });
         }
       } catch {
         // The stream can carry a keep-alive frame that is not JSON.
       }
     };
-    source.onerror = () => source.close();
+    // Let EventSource reconnect after a transient error; the browser sends
+    // Last-Event-ID with the last sequence it saw so the host can resume.
     return () => source.close();
   }, [runId]);
 

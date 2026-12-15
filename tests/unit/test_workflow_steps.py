@@ -379,6 +379,72 @@ def test_svg_sanitize_rewrites_an_inline_font_style_without_breaking_it(tmp_path
     assert cleaned.endswith("</svg>")
 
 
+def test_svg_sanitize_removes_events_foreign_objects_namespaced_scripts_and_html_images(
+    tmp_path,
+):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">'
+        '<svg:script xmlns:svg="http://www.w3.org/2000/svg">alert(2)</svg:script>'
+        '<foreignObject><div onclick="run()">x</div></foreignObject>'
+        '<rect width="10" height="10" onclick="alert(3)"/>'
+        '<img src="https://evil.test/x">'
+        '</svg>'
+    )
+
+    result = _run(
+        _service(tmp_path),
+        _request("svg.sanitize", output_name="svg", inputs={"svg": svg}),
+    )
+
+    assert result.status == "succeeded"
+    cleaned = result.outputs["svg"]
+    assert "onload" not in cleaned
+    assert "onclick" not in cleaned
+    assert "script" not in cleaned
+    assert "foreignObject" not in cleaned
+    assert "<img" not in cleaned
+    assert "evil.test" not in cleaned
+    assert '<rect width="10" height="10"/>' in cleaned
+    assert cleaned.endswith("</svg>")
+    assert result.diagnostics
+
+
+def test_svg_sanitize_removes_boundary_event_handlers_and_unclosed_foreign_objects(
+    tmp_path,
+):
+    cases = [
+        (
+            '<svg/onload="alert(1)"></svg>',
+            "onload",
+            "<svg></svg>",
+        ),
+        (
+            '<svg xmlns="http://www.w3.org/2000/svg">'
+            '<rect data-x=">" onclick="alert(1)"/></svg>',
+            "onclick",
+            'data-x=">"',
+        ),
+        (
+            '<svg xmlns="http://www.w3.org/2000/svg">'
+            '<foreignObject><div>hidden</div></svg>',
+            "hidden",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+        ),
+    ]
+
+    for svg, forbidden, expected in cases:
+        result = _run(
+            _service(tmp_path),
+            _request("svg.sanitize", output_name="svg", inputs={"svg": svg}),
+        )
+
+        assert result.status == "succeeded"
+        cleaned = result.outputs["svg"]
+        assert forbidden not in cleaned
+        assert expected in cleaned
+        assert result.diagnostics
+
+
 def test_svg_sanitize_removes_external_use_feimage_and_links(tmp_path):
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg">'

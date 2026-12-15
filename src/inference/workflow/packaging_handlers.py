@@ -20,13 +20,28 @@ from .step_support import failed as _failed
 # SVG
 # ---------------------------------------------------------------------------
 
-_SVG_SCRIPT = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.I | re.S)
-_SVG_SCRIPT_TAG = re.compile(r"<script\b[^>]*/>", re.I)
-_SVG_LINK = re.compile(r"<link\b[^>]*>", re.I)
+_SVG_PREFIX = r"(?:[A-Za-z_][A-Za-z0-9_.-]*:)?"
+_SVG_SCRIPT = re.compile(
+    rf"<{_SVG_PREFIX}script\b[^>]*>.*?</{_SVG_PREFIX}script\s*>", re.I | re.S
+)
+_SVG_SCRIPT_TAG = re.compile(rf"<{_SVG_PREFIX}script\b[^>]*>", re.I)
+_SVG_LINK = re.compile(rf"<{_SVG_PREFIX}link\b[^>]*>", re.I)
+_SVG_FOREIGN_OBJECT = re.compile(
+    rf"<{_SVG_PREFIX}foreignObject\b[^>]*(?:/>|>.*?</{_SVG_PREFIX}foreignObject\s*>)",
+    re.I | re.S,
+)
+_SVG_FOREIGN_OBJECT_OPEN = re.compile(
+    rf"<{_SVG_PREFIX}foreignObject\b[^>]*>.*?(?=</svg\s*>|$)", re.I | re.S
+)
 _SVG_RESOURCE = re.compile(
-    r"<(use|feImage|image|img)\b[^>]*(?:/>|>.*?</\1\s*>)", re.I | re.S
+    r"<(use|feImage|image|img)\b[^>]*(?:/>|>.*?</\1\s*>|>)", re.I | re.S
 )
 _SVG_ANCHOR = re.compile(r"<a\b[^>]*>(.*?)</a\s*>", re.I | re.S)
+# A start tag, including quoted values that contain ``>``. The attribute
+# scanner below handles malformed separators and removes every ``on*`` name.
+_SVG_TAG = re.compile(
+    r"""<[A-Za-z][A-Za-z0-9:_.-]*(?:[^<>"']|"[^"]*"|'[^']*')*>""", re.S
+)
 _SVG_HREF = re.compile(
     r"(?:xlink:)?href\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I
 )
@@ -72,6 +87,59 @@ def _attribute_value(match: re.Match[str]) -> str:
         if group is not None:
             return group
     return ""
+
+
+def _strip_event_attributes(tag: str) -> tuple[str, int]:
+    """Remove ``on*`` attributes from one start tag, preserving the rest."""
+    name_match = re.match(r"<[A-Za-z][A-Za-z0-9:_.-]*", tag)
+    if name_match is None or not tag.endswith(">"):
+        return tag, 0
+    end = len(tag) - 1
+    index = name_match.end()
+    pieces = [tag[:index]]
+    removed = 0
+    while index < end:
+        separator_start = index
+        while index < end and (tag[index].isspace() or tag[index] == "/"):
+            index += 1
+        if index >= end:
+            pieces.append(tag[separator_start:index])
+            break
+        attr_start = index
+        while index < end and not tag[index].isspace() and tag[index] not in "=/>":
+            index += 1
+        name = tag[attr_start:index]
+        if not name:
+            pieces.append(tag[separator_start : attr_start + 1])
+            index = attr_start + 1
+            continue
+        cursor = index
+        while cursor < end and tag[cursor].isspace():
+            cursor += 1
+        if cursor < end and tag[cursor] == "=":
+            cursor += 1
+            while cursor < end and tag[cursor].isspace():
+                cursor += 1
+            if cursor < end and tag[cursor] in "\"'":
+                quote = tag[cursor]
+                cursor += 1
+                while cursor < end and tag[cursor] != quote:
+                    cursor += 1
+                if cursor < end:
+                    cursor += 1
+            else:
+                while cursor < end and not tag[cursor].isspace() and tag[cursor] != ">":
+                    cursor += 1
+            attr_end = cursor
+        else:
+            attr_end = index
+        if name[:2].lower() == "on" and len(name) > 2:
+            removed += 1
+        else:
+            pieces.append(tag[separator_start:attr_end])
+        index = attr_end
+    pieces.append(tag[end:])
+    return "".join(pieces), removed
 
 
 def _generic_font_family(value: str) -> str:
@@ -122,6 +190,16 @@ async def svg_sanitize(
     def drop_link(match: re.Match[str]) -> str:
         notes.append("removed a link element")
         return ""
+
+    def drop_foreign_object(match: re.Match[str]) -> str:
+        notes.append("removed a foreignObject element")
+        return ""
+
+    def drop_event_attributes(match: re.Match[str]) -> str:
+        cleaned, count = _strip_event_attributes(match.group(0))
+        if count:
+            notes.append("removed an inline event handler")
+        return cleaned
 
     def drop_resource(match: re.Match[str]) -> str:
         tag = match.group(0)
@@ -183,12 +261,15 @@ async def svg_sanitize(
 
     sanitized = _SVG_SCRIPT.sub(drop_script, svg)
     sanitized = _SVG_SCRIPT_TAG.sub(drop_script, sanitized)
+    sanitized = _SVG_FOREIGN_OBJECT.sub(drop_foreign_object, sanitized)
+    sanitized = _SVG_FOREIGN_OBJECT_OPEN.sub(drop_foreign_object, sanitized)
     sanitized = _SVG_LINK.sub(drop_link, sanitized)
     sanitized = _SVG_RESOURCE.sub(drop_resource, sanitized)
     sanitized = _SVG_ANCHOR.sub(drop_anchor, sanitized)
     sanitized = _SVG_FONT_FACE.sub(drop_font_face, sanitized)
     sanitized = _SVG_IMPORT.sub(drop_import, sanitized)
     sanitized = _SVG_URL.sub(drop_external_url, sanitized)
+    sanitized = _SVG_TAG.sub(drop_event_attributes, sanitized)
     sanitized = _SVG_STYLE_BLOCK.sub(replace_style_block, sanitized)
     sanitized = _SVG_STYLE_ATTR.sub(replace_style_attr, sanitized)
     sanitized = _SVG_FONT_ATTR.sub(replace_attribute_font, sanitized)
