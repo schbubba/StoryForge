@@ -442,17 +442,18 @@ import one; in Network mode a change needs a host restart.
 - On first start, the host uses the runtime bootstrap token to create one
   `admin` key and one `inference` key. It stores their raw values in `app.db`
   with owner-only permissions, then discards the bootstrap value.
-- The runtime never receives a provider key from the UI. Provider keys go from
-  the UI to the host proxy to the runtime admin API, and the host does not log
-  the body.
+- The runtime never receives a provider key from the UI or the host proxy. A
+  provider key is supplied only to the Python runtime process environment at
+  start, and the host does not log it. See `provider-credentials.md`.
 - The host holds one `admin` runtime token for the provider settings proxy and
   one `inference` token for step execution. Both are per install.
 - The runtime has no route that lists or returns a provider secret.
 
 ### 5.9 Secrets and files
 
-- Provider keys and runtime settings stay in `data/inference.db` (current
-  design).
+- Runtime settings stay in `data/inference.db`. Provider keys live only in the
+  Python runtime process environment and are never stored in `data/inference.db`
+  (see [provider-credentials.md](provider-credentials.md)).
 - The host session key, API token hashes and owner hash stay in
   `data/app.db`.
 - Raw API tokens are shown once and never stored in clear text. Create the
@@ -1226,7 +1227,7 @@ Rules:
 data/
   host.json                 # running host URL and instance id
   app.db                    # owner, sessions, devices, settings, audit, runtime tokens
-  inference.db              # runtime config, provider keys, API key hashes
+  inference.db              # runtime config, API key hashes
   logs/
     host-20261212.jsonl
   certs/
@@ -1315,8 +1316,9 @@ committed version.
 - Restore is a separate command. It refuses to run while a host is active.
 - No automatic deletion of artifacts. A project can be archived and restored;
   artifact deletion is not in v1.
-- `data/inference.db` holds provider keys in clear text, as it does today. It is
-  a credential store. A backup of it has the same protection as the original.
+- `data/inference.db` holds runtime settings and API-key hashes, not provider
+  keys. It is still a credential store: protect it and its backups. Provider
+  keys live only in the Python runtime process environment.
 
 ## 10. UI architecture
 
@@ -1361,8 +1363,8 @@ so the browser and the mobile app follow the same rule (decision D13).
 ### 10.3 Client rules
 
 - The UI never calls the Python runtime.
-- The UI never stores a provider key. It sends the key once to the host proxy
-  and clears the field.
+- The UI never stores or sends a provider key. Provider keys are set only in
+  the runtime environment.
 - The UI uses generated types from `openapi.app.json`.
 - A mutation sends an idempotency key when it starts work.
 - A review decision sends `If-Match` with the version it saw.
@@ -1467,13 +1469,15 @@ store. A request scope is not held during a step call.
 | Runtime executable path | Install layout, bootstrap override | Yes. |
 | Owner, session and device hashes | `app.db` | No. |
 | Scheduler limits and UI preferences | `app.db` | No. |
-| Provider keys and provider configuration | `inference.db` | Runtime restart. |
+| Provider configuration | `inference.db` | Runtime restart. |
+| Provider keys | Python runtime process environment | Yes. |
 | Log level | Bootstrap | No. |
 
 Bootstrap values describe process topology only. They do not change workflow or
-provider behaviour. No provider key goes in an environment variable or
-`app.db`. The host reads the security mode after it opens `app.db` and before it
-binds the listener.
+provider behaviour. Provider keys live only in the Python runtime process
+environment; none goes in `app.db`, `inference.db`, logs, artifacts or exported
+configuration. The host reads the security mode after it opens `app.db` and
+before it binds the listener.
 
 ### 11.4 Desktop startup
 
@@ -1616,6 +1620,7 @@ These are decided here. A later change needs a new decision record.
 | D12 | No multi-user, cloud or plugin marketplace in v1. | They change the trust model and the data model. |
 | D13 | The Capacitor shell loads the host-served UI; browser and mobile are one-origin. | It follows issue #403's one-origin rule and needs no CORS. The shell bundles only a connect screen. |
 | D14 | The mobile shell pins the host leaf certificate in a native TLS delegate; there is no user CA install. | A WebView does not expose certificate pinning to web code. The QR carries the fingerprint, and rotation forces a new pairing. |
+| D15 | Provider credentials live only in the Python runtime process environment. | A plaintext key in SQLite or backups is exposed at rest; the environment keeps one credential source and redacted views. See `provider-credentials.md`. |
 
 ### Alternatives considered
 

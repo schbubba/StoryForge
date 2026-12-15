@@ -274,9 +274,10 @@ class OpenAISettings(BaseSettings):
     locality: Locality | None = None
     #: Includes the API version segment. Unset means the definition endpoint.
     base_url: str | None = None
-    #: Marked secret because the runtime store redacts it. The adapter sends a
-    #: plain string, so it is not ``SecretStr`` here. The marker is ordinary
-    #: annotation metadata, so the public schema does not change.
+    #: Marked secret because the runtime redacts it in responses and never
+    #: persists it; the adapter sends a plain string, so it is not ``SecretStr``
+    #: here. The marker is ordinary annotation metadata, so the public schema
+    #: does not change.
     api_key: Annotated[str | None, "secret"] = None
     #: Unset means the definition ``name``.
     display_name: str | None = None
@@ -454,8 +455,9 @@ class AnthropicSettings(BaseSettings):
     #: from a URL.
     locality: Locality | None = None
     base_url: str | None = None
-    #: Marked secret because the runtime store redacts marked fields. The
-    #: adapter sends a plain string, so it is not ``SecretStr`` here.
+    #: Marked secret because the runtime redacts marked fields and never
+    #: persists them. The adapter sends a plain string, so it is not
+    #: ``SecretStr`` here.
     api_key: Annotated[str | None, "secret"] = None
     display_name: str | None = None
     #: The Messages API version header. The client keeps the same value; a test

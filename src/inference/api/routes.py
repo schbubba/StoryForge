@@ -62,9 +62,8 @@ from ..services.provider_verification import (
     same_origin,
 )
 from ..storage.config import (
-    prepare_runtime_secret_update,
-    redact_runtime_document,
-    remove_runtime_secrets,
+    clean_runtime_secret_update,
+    redact_runtime_view,
 )
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
@@ -706,9 +705,9 @@ def _check_verification(
                 raise InvalidRequestError(
                     (
                         f"Integration '{name}' has not passed a verification that "
-                        "used its stored credential; "
+                        "used its credential; "
                         + (
-                            "remove or replace the key before moving its endpoint"
+                            "unset the environment key and restart before moving its endpoint"
                             if moved
                             else "test the endpoint with its credential before enabling it"
                         )
@@ -780,11 +779,7 @@ async def get_admin_config(
     store = _require_config_store(container)
     stored = store.load()
     document = _updated_document(container, stored, {})
-    redacted, _ = redact_runtime_document(document)
-    # Only stored secrets can round-trip through the placeholder; an
-    # environment-only secret is masked in the effective config but is not a
-    # stored field.
-    _, redacted_fields = redact_runtime_document(stored or {})
+    redacted, redacted_fields = redact_runtime_view(document, stored)
     settings_now = runtime_settings_from_document(container.settings, document)
     return RuntimeConfigResponse(
         config=_config_view(redacted),
@@ -814,15 +809,20 @@ async def put_admin_config(
         # setting it changes; the rest of the stored document is kept, field by
         # field, including inside a provider section. ``null`` clears a setting.
         raw_supplied = config.model_dump(mode="json", exclude_unset=True)
-        # Restore a placeholder only from the stored document, never from the
-        # effective settings: an environment-only key must stay out of SQLite.
-        supplied, preserved = prepare_runtime_secret_update(
-            raw_supplied, stored or {}
-        )
+        # Provider credentials come only from the process environment. A
+        # placeholder or null is a no-op; a plaintext key is rejected before it
+        # can reach the stored document.
+        supplied, rejected_secrets = clean_runtime_secret_update(raw_supplied)
+        if rejected_secrets:
+            raise InvalidRequestError(
+                "Provider API keys are read from the environment only; "
+                "set the provider credential variable and restart",
+                details={"setting": rejected_secrets[0]},
+            )
         # Persist the validated, complete document, so GET returns exactly what
-        # took effect and a cleared key cannot fall back to the environment.
+        # took effect and cleared settings cannot fall back to the environment.
+        # The store strips provider credentials before the write.
         document = _updated_document(container, stored, supplied)
-        persisted_document = remove_runtime_secrets(document, except_paths=preserved)
         candidate = runtime_settings_from_document(container.settings, document)
         try:
             check_managed_integrations(candidate, catalog)
@@ -831,7 +831,7 @@ async def put_admin_config(
         invalidated.extend(
             _check_verification(container, catalog, stored, supplied, candidate)
         )
-        return with_config_version(persisted_document), document
+        return with_config_version(document), document
 
     def clear(connection, _document: dict) -> None:
         verifications = container.verifications
@@ -904,13 +904,13 @@ async def verify_integration(
         )
 
     # A test must not turn admin access into a credential probe of another host:
-    # the stored key is sent only to the host the definition is configured for.
+    # the configured key is sent only to the host the definition is configured for.
     configured = effective_endpoint(loaded, settings_now, os.environ)
     api_key = provider_api_key(definition, settings_now, os.environ)
     if candidate is not None and (
         configured is None or not same_origin(base_url, configured)
     ):
-        # A different scheme, host or port must not receive the stored secret.
+        # A different scheme, host or port must not receive the configured key.
         api_key = None
 
     method, path = health_route(definition)

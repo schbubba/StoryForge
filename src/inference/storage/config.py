@@ -7,6 +7,7 @@ path and authentication bootstrap) are deliberately excluded.
 
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
 from collections.abc import Callable
@@ -60,6 +61,8 @@ class RuntimeConfigStore:
         return _decode_document(row)
 
     def save(self, document: dict) -> datetime:
+        """Replace the stored document; provider credentials are never written."""
+        document = remove_runtime_secrets(document)
         updated_at = datetime.now(UTC)
         with self._database.connect() as connection:
             connection.execute(
@@ -87,7 +90,8 @@ class RuntimeConfigStore:
         cannot both read the same document and overwrite each other: the second
         waits for the first to commit, then reads its result. The callback may
         raise; the transaction rolls back and the stored document stays as it
-        was. ``after_save`` runs inside the same transaction, so a related
+        was. Provider credentials are stripped before the write.
+        ``after_save`` runs inside the same transaction, so a related
         delete cannot land between the write and the change it describes.
         """
         with self._database.connect() as connection:
@@ -98,6 +102,7 @@ class RuntimeConfigStore:
                 ).fetchone()
                 stored = _decode_document(row)
                 document, result = change(stored)
+                document = remove_runtime_secrets(document)
                 updated_at = datetime.now(UTC)
                 connection.execute(
                     """
@@ -130,11 +135,9 @@ class RuntimeConfigStore:
 def redact_runtime_document(document: dict) -> tuple[dict, list[str]]:
     """Replace set secrets with a stable placeholder.
 
-    The placeholder round-trips: a later update may send it back unchanged to
-    keep the stored secret without ever revealing it.
+    The value of a set secret is never returned. An update may send the
+    placeholder back as a no-op, but it is never written to the stored document.
     """
-    import copy
-
     redacted = copy.deepcopy(document)
     redacted_fields: list[str] = []
     for section, key in SECRET_PATHS:
@@ -145,64 +148,48 @@ def redact_runtime_document(document: dict) -> tuple[dict, list[str]]:
     return redacted, redacted_fields
 
 
-def restore_redacted_secrets(incoming: dict, current: dict) -> dict:
-    """Carry forward a stored secret when the update sends the placeholder.
+def redact_runtime_view(
+    document: dict, stored: dict | None
+) -> tuple[dict, list[str]]:
+    """Mask effective secrets and legacy stored fields in the admin view.
 
-    A placeholder that has no stored secret to restore (for example an
-    environment-only key) is removed from the update instead of being written
-    back as the literal placeholder or copied from the environment.
+    A stored key is never an effective value. Its field is still shown as the
+    placeholder and listed in ``redacted_fields`` so an operator knows to clean
+    it, but the key itself never enters the returned document.
     """
-    import copy
+    redacted, _ = redact_runtime_document(document)
+    _, stored_fields = redact_runtime_document(stored or {})
+    for path in stored_fields:
+        section, key = path.split(".", 1)
+        if not isinstance(redacted.get(section), dict):
+            redacted[section] = {}
+        redacted[section][key] = REDACTED_SECRET
+    return redacted, stored_fields
 
-    restored = copy.deepcopy(incoming)
+
+def clean_runtime_secret_update(incoming: dict) -> tuple[dict, list[str]]:
+    """Remove secret fields from an update and list any plaintext values.
+
+    Provider credentials come only from the process environment. A placeholder
+    or null for a secret field is accepted as a no-op; any other value is
+    rejected by the caller and never reaches the stored document.
+    """
+    cleaned = copy.deepcopy(incoming)
+    rejected: list[str] = []
     for section, key in SECRET_PATHS:
-        incoming_section = restored.get(section)
-        if not isinstance(incoming_section, dict):
+        values = cleaned.get(section)
+        if not isinstance(values, dict) or key not in values:
             continue
-        if incoming_section.get(key) != REDACTED_SECRET:
-            continue
-        current_section = current.get(section)
-        stored = (
-            current_section.get(key) if isinstance(current_section, dict) else None
-        )
-        if stored:
-            incoming_section[key] = stored
-        else:
-            incoming_section.pop(key, None)
-    return restored
+        value = values.pop(key)
+        if value is not None and value != REDACTED_SECRET:
+            rejected.append(f"{section}.{key}")
+    return cleaned, rejected
 
 
-def prepare_runtime_secret_update(
-    incoming: dict, stored: dict
-) -> tuple[dict, set[tuple[str, str]]]:
-    """Prepare an update's secrets and list the paths it may persist."""
-    supplied = restore_redacted_secrets(incoming, stored)
-    preserved: set[tuple[str, str]] = set()
-    for section, key in SECRET_PATHS:
-        stored_section = stored.get(section)
-        if isinstance(stored_section, dict) and key in stored_section:
-            preserved.add((section, key))
-        incoming_section = incoming.get(section)
-        if (
-            isinstance(incoming_section, dict)
-            and key in incoming_section
-            and incoming_section[key] != REDACTED_SECRET
-        ):
-            preserved.add((section, key))
-    return supplied, preserved
-
-
-def remove_runtime_secrets(
-    document: dict, *, except_paths: set[tuple[str, str]] | None = None
-) -> dict:
-    """Return a copy without secret fields, except the paths named."""
-    import copy
-
-    kept = except_paths or set()
+def remove_runtime_secrets(document: dict) -> dict:
+    """Return a copy without secret fields."""
     stripped = copy.deepcopy(document)
     for section, key in SECRET_PATHS:
-        if (section, key) in kept:
-            continue
         values = stripped.get(section)
         if isinstance(values, dict):
             values.pop(key, None)
@@ -214,8 +201,8 @@ __all__ = [
     "SECRET_PATHS",
     "derive_secret_paths",
     "RuntimeConfigStore",
-    "prepare_runtime_secret_update",
+    "clean_runtime_secret_update",
     "redact_runtime_document",
+    "redact_runtime_view",
     "remove_runtime_secrets",
-    "restore_redacted_secrets",
 ]

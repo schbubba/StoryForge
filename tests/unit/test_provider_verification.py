@@ -40,7 +40,11 @@ from inference.services.provider_verification import (
     probe_timeouts,
     same_origin,
 )
-from inference.storage.config import RuntimeConfigStore
+from inference.storage.config import (
+    REDACTED_SECRET,
+    RuntimeConfigStore,
+    remove_runtime_secrets,
+)
 from inference.storage.database import Database
 from inference.storage.keys import ApiKeyStore, ApiScope
 from inference.storage.verification import IntegrationVerificationStore
@@ -114,7 +118,9 @@ def _client(
         auth_enabled=True,
         **overrides,
     )
-    config.save(with_config_version(runtime_document(settings)))
+    config.save(
+        with_config_version(remove_runtime_secrets(runtime_document(settings)))
+    )
     app = create_app(
         settings,
         config_store=config,
@@ -373,7 +379,7 @@ def test_the_stored_key_reaches_the_configured_origin(tmp_path, monkeypatch):
 
 
 def test_a_candidate_on_another_port_receives_no_stored_key(tmp_path, monkeypatch):
-    """A different port is a different origin, so the stored key stays home."""
+    """A different port is a different origin, so the configured key stays home."""
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY", "super-secret")
     client, token, _, _ = _client(
         tmp_path,
@@ -414,18 +420,18 @@ def test_a_keyed_provider_cannot_move_after_a_keyless_verification(
     assert auth == [None]
     assert moved.status_code == 400
     assert moved.json()["error"]["code"] == "invalid_request"
-    assert "stored credential" in caplog.text
+    assert "used its credential" in caplog.text
     assert (
         config.load().get("integration_endpoints", {}).get("lmstudio") is None
     )
 
 
-def test_clearing_the_key_allows_a_move_and_a_new_key_is_used_at_the_new_origin(
+def test_moving_and_rotating_an_environment_key_needs_an_environment_change(
     tmp_path,
 ):
-    """The supported move: remove the old key, move, then set the new key."""
+    """The supported move: unset the environment key, restart, move, then rotate."""
     with _stub_endpoint(200) as (target, _, auth):
-        client, token, config, _ = _client(
+        client, token, config, verifications = _client(
             tmp_path,
             colibri=ColibriSettings(
                 _env_file=None,
@@ -444,27 +450,80 @@ def test_clearing_the_key_allows_a_move_and_a_new_key_is_used_at_the_new_origin(
                 headers=_auth(token),
                 json={"colibri": {"api_key": None}},
             )
-            moved = client.put(
+            still_refused = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
                 json={"colibri": {"base_url": target}},
             )
-            keyed = client.put(
+            rejected = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
                 json={"colibri": {"api_key": "new-key"}},
             )
-            tested = client.post(
-                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+
+        assert refused.status_code == 400
+        assert cleared.status_code == 200
+        assert still_refused.status_code == 400
+        assert rejected.status_code == 400
+        assert rejected.json()["error"]["details"]["setting"] == "colibri.api_key"
+        stored = config.load()
+        assert "api_key" not in stored.get("colibri", {})
+        assert "old-key" not in json.dumps(stored)
+
+        keys = ApiKeyStore(Database(tmp_path / "inference.db"))
+        unkeyed = make_settings(
+            database_path=str(tmp_path / "inference.db"),
+            auth_enabled=True,
+            colibri=ColibriSettings(
+                _env_file=None, base_url="http://127.0.0.1:1234/v1"
+            ),
+        )
+        with TestClient(
+            create_app(
+                unkeyed,
+                config_store=config,
+                api_keys=keys,
+                verifications=verifications,
+            )
+        ) as moved_client:
+            moved = moved_client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"base_url": target}},
             )
 
-    assert refused.status_code == 400
-    assert cleared.status_code == 200
-    assert moved.status_code == 200
-    assert keyed.status_code == 200
+        assert moved.status_code == 200
+        assert config.load()["colibri"]["base_url"] == target
+
+        rotated = make_settings(
+            database_path=str(tmp_path / "inference.db"),
+            auth_enabled=True,
+            colibri=ColibriSettings(
+                _env_file=None,
+                base_url="http://127.0.0.1:1234/v1",
+                api_key="new-key",
+            ),
+        )
+        with TestClient(
+            create_app(
+                rotated,
+                config_store=config,
+                api_keys=keys,
+                verifications=verifications,
+            )
+        ) as rotated_client:
+            tested = rotated_client.post(
+                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+            )
+            enabled = rotated_client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"colibri": {"enabled": True}},
+            )
+
     assert tested.status_code == 200
+    assert enabled.status_code == 200
     assert auth == ["Bearer new-key"]
-    assert config.load()["colibri"]["base_url"] == target
 
 
 def test_enabling_a_keyed_provider_needs_a_credential_bearing_pass(tmp_path, caplog):
@@ -501,7 +560,7 @@ def test_enabling_a_keyed_provider_needs_a_credential_bearing_pass(tmp_path, cap
             )
 
     assert refused.status_code == 400
-    assert "stored credential" in caplog.text
+    assert "used its credential" in caplog.text
     assert tested.status_code == 200
     assert enabled.status_code == 200
     assert auth == ["Bearer secret"]
@@ -627,7 +686,10 @@ def test_the_config_view_reports_the_endpoint_and_its_pass(tmp_path):
     assert entry["verified_at"] is not None
 
 
-def test_the_config_view_follows_a_saved_enable_and_key(tmp_path):
+def test_the_config_view_follows_a_saved_enable_and_environment_key(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("INFERENCE_OPENAI_API_KEY", "sk-test")
     client, token, _, _ = _client(tmp_path)
     with _stub_endpoint(200) as (base_url, _, _):
         with client:
@@ -646,20 +708,22 @@ def test_the_config_view_follows_a_saved_enable_and_key(tmp_path):
                 headers=_auth(token),
                 json={"providers": {"lmstudio": True}},
             )
-            keyed = client.put(
+            rejected = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"openai": {"api_key": "sk-test"}},
+                json={"openai": {"api_key": "sk-test-other"}},
             )
             response = client.get("/v1/admin/config", headers=_auth(token))
 
     assert enabled.status_code == 200
-    assert keyed.status_code == 200
+    assert rejected.status_code == 400
+    assert "sk-test" not in response.text
     entries = {
         item["definition_id"]: item for item in response.json()["integrations"]
     }
     assert entries["lmstudio"]["enabled"] is True
     assert entries["openai"]["api_key_set"] is True
+    assert response.json()["config"]["openai"]["api_key"] == REDACTED_SECRET
 
 
 def test_a_group_less_definition_resolves_its_timeout_reference():

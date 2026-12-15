@@ -4,7 +4,8 @@ The environment supplies bootstrap values and credentials only. On an empty
 database the runtime defaults are written once; the environment does not seed
 them. Afterwards the stored document wins, while infrastructure-only values
 (bind address, logging, database path and authentication bootstrap) always come
-from the process environment.
+from the process environment. Provider credentials come only from the process
+environment and are never written to the stored document.
 """
 
 from __future__ import annotations
@@ -38,12 +39,20 @@ RUNTIME_FIELDS: tuple[str, ...] = tuple(
 #: stops storing seeded provider identity values, so the integration definition
 #: supplies them unless the operator chose a value. Version 5 does the same for
 #: the five tuning values that moved into the definition's ``config`` section.
-CONFIG_DOCUMENT_VERSION = 5
+#: Version 6 removes stored provider credentials: keys come only from the
+#: process environment and are never written to SQLite.
+CONFIG_DOCUMENT_VERSION = 6
 CONFIG_VERSION_FIELD = "config_version"
 
 
 def runtime_document(settings: ServiceSettings) -> dict[str, Any]:
-    """Return only the settings that belong in the database, without its marker."""
+    """Return the effective runtime settings for views and validation.
+
+    The values include active provider credentials from the process settings so
+    admin views can mask them. This is not the stored form: every write goes
+    through :class:`RuntimeConfigStore`, which strips credential fields, and
+    migration removes a stored key on read.
+    """
     return settings.model_dump(mode="json", exclude=set(INFRASTRUCTURE_FIELDS))
 
 
@@ -122,7 +131,13 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(version, int):
         version = 1
     if version >= CONFIG_DOCUMENT_VERSION:
-        return document
+        without_secrets = remove_runtime_secrets(document)
+        if without_secrets != document:
+            logger.warning(
+                "Removed stored provider credentials; keys come from the environment only",
+                extra={"setting": "provider_keys", "document_version": version},
+            )
+        return without_secrets
     migrated = dict(document)
     # Version 2 is the step that stopped trusting a stored auto_load_models value.
     if version < 2 and migrated.pop("auto_load_models", None):
@@ -182,6 +197,15 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
                     "Returned a seeded tuning value to its definition",
                     extra={"setting": section, "document_version": version},
                 )
+    # Version 6 removes stored provider credentials. A key that sat on disk is
+    # treated as exposed; the environment is the only credential source now.
+    without_secrets = remove_runtime_secrets(migrated)
+    if without_secrets != migrated:
+        logger.info(
+            "Removed stored provider credentials; keys come from the environment only",
+            extra={"setting": "provider_keys", "document_version": version},
+        )
+        migrated = without_secrets
     migrated[CONFIG_VERSION_FIELD] = CONFIG_DOCUMENT_VERSION
     return migrated
 
@@ -290,13 +314,14 @@ def persisted_runtime_document(
 ) -> dict[str, Any]:
     """Return the values an admin reads and edits from the stored document.
 
-    This is the document as saved: a key that is absent stays absent, so the
-    startup fallback (the field default) applies to it rather than being frozen
-    into an API response. A legacy document is migrated first,
-    exactly as startup reads it, and the version marker is not an API value.
+    This is the document as saved, with provider credentials removed for every
+    version: a key that is absent stays absent, so the startup fallback (the
+    field default) applies to it rather than being frozen into an API response.
+    A legacy document is migrated first, exactly as startup reads it, and the
+    version marker is not an API value.
     """
     if stored is None:
-        return runtime_document(settings)
+        return remove_runtime_secrets(runtime_document(settings))
     migrated = migrate_runtime_document(stored)
     return {
         key: value for key, value in migrated.items() if key != CONFIG_VERSION_FIELD
@@ -356,16 +381,29 @@ def load_runtime_settings(
     document = store.load()
     if document is None:
         # The environment supplies credentials, not stored runtime values;
-        # keep environment-only secrets out of the seeded document.
+        # keep environment-only secrets out of the seeded document and validate
+        # the document before the first save, so a failed start writes nothing.
         document = with_config_version(remove_runtime_secrets(runtime_document(base)))
+        settings = runtime_settings_from_document(base, document)
         store.save(document)
-        return base, document
-    version = document.get(CONFIG_VERSION_FIELD)
+        return settings, document
+    original = document
     document = migrate_runtime_document(document)
-    settings = runtime_settings_from_document(base, document)
-    if document.get(CONFIG_VERSION_FIELD) != version:
-        # Persist the upgrade only once the document is known to be valid, so a
-        # failed start cannot rewrite stored configuration.
+    try:
+        settings = runtime_settings_from_document(base, document)
+    except ConfigurationError:
+        if document != original:
+            logger.warning(
+                "Migrated runtime configuration failed validation and was not saved; "
+                "any stored provider key remains on disk until the document is fixed",
+                extra={
+                    "document_version": original.get(CONFIG_VERSION_FIELD),
+                },
+            )
+        raise
+    if document != original:
+        # Persist the upgrade or sanitized document only once it is known to be
+        # valid, so a failed start cannot rewrite stored configuration.
         store.save(document)
     return settings, document
 

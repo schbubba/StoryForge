@@ -210,9 +210,10 @@ Terms, used only this way:
 - **Configuration field**: a value the user sets at runtime. It is declared, and
   it has a name.
 - **Secret value**: the value of an `auth.fields` entry whose `secret` is true.
-  It is never stored in the definition. Registration reads it from
-  `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the `api_key` of the settings
-  group the definition names.
+  It is never stored in the definition or runtime configuration. Registration
+  reads it from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the `api_key` of
+  the settings group the definition names, which is itself supplied only by its
+  environment variable.
 
 Substitution rules:
 
@@ -478,9 +479,10 @@ Errors name the file, the field and the rule. For example:
 ## 7. Security
 
 - Definitions describe auth needs. They never hold credentials.
-- A secret field value is never stored in a definition. Registration reads it
-  from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the `api_key` of the
-  settings group the definition names, when the process starts.
+- A secret field value is never stored in a definition or runtime configuration.
+  Registration reads it from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the
+  `api_key` of the settings group the definition names, when the process starts;
+  the group's key comes only from its environment variable.
 - The app shows the field name and whether it is set. It never prints the value.
 - Logs, error messages and the catalog listing redact secret values. A test
   feeds a known value through each path and asserts it does not appear.
