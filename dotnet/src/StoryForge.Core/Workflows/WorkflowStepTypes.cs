@@ -370,6 +370,26 @@ public static class WorkflowStepTypes
                 new("bundle-cover", "The optional cover must not collide with a document name.")
             ]),
         new(
+            "evaluate",
+            "1.0.0",
+            "Evaluate conditions against a previous step output and optionally reroute on failure.",
+            "The runtime evaluates a non-empty JSON array of deterministic conditions against declared fields of the source object and returns internal structured metadata with each condition result and explanation. A failed evaluation can route execution back to an upstream retryStep with evaluation feedback, up to maxRetries; when retries are exhausted the run fails with the failed explanations.",
+            [
+                new("source", WorkflowDataKind.Object, true, "Output object from an earlier step to evaluate.")
+            ],
+            [],
+            [
+                new("conditions", WorkflowFieldType.String, true, "JSON array of conditions. Each has id, field, operator, value and optional explanation."),
+                new("method", WorkflowFieldType.String, false, "Evaluation method; this platform version supports deterministic.", "deterministic"),
+                new("retryStep", WorkflowFieldType.String, false, "Upstream step to run again when evaluation fails."),
+                new("maxRetries", WorkflowFieldType.Integer, false, "Maximum automatic retries after a failed evaluation; default 0, at most 20.", "0", 0, 20)
+            ],
+            new("python", ["evaluation"]),
+            [
+                new("evaluation-conditions", "conditions must be a non-empty JSON array with supported operators, unique ids, scalar values and declared source fields."),
+                new("evaluation-retry", "retryStep must name an upstream step of the source step, and maxRetries must be at least 1 when retryStep is set.")
+            ]),
+        new(
             "human.approval",
             "1.0.0",
             "Pause a run for a person to approve, reject or request changes.",

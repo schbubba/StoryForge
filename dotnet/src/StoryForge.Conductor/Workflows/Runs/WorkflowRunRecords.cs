@@ -62,7 +62,8 @@ public sealed record WorkflowRunStepRecord(
     string? Model,
     string? RequestId,
     DateTimeOffset? StartedAt,
-    DateTimeOffset? FinishedAt);
+    DateTimeOffset? FinishedAt,
+    string? EvaluationJson = null);
 
 /// <summary>One immutable approval decision for one round of one step.</summary>
 public sealed record WorkflowApprovalRecord(

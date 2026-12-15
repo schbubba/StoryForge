@@ -585,8 +585,9 @@ public sealed class WorkflowRunService
         var skipped = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            foreach (var step in session.Steps)
+            for (var stepIndex = 0; stepIndex < session.Steps.Count; stepIndex++)
             {
+                var step = session.Steps[stepIndex];
                 cancellationToken.ThrowIfCancellationRequested();
 
             if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
@@ -747,7 +748,13 @@ public sealed class WorkflowRunService
                 continue;
             }
 
-            var request = session.CreateRequest(step, runId, run.Provider, run.Model);
+            var pendingFeedback = _store.GetFeedback(runId, step.Id);
+            var request = session.CreateRequest(
+                step,
+                runId,
+                run.Provider,
+                run.Model,
+                pendingFeedback);
             var required = _loader.StepTypes.TryGet(step.TypeId, step.TypeVersion, out var type)
                 ? type.Inputs
                     .Where(port => port.Required)
@@ -820,6 +827,43 @@ public sealed class WorkflowRunService
                 return;
             }
 
+            if (response.Succeeded
+                && response.Evaluation is null
+                && string.Equals(step.TypeId, "evaluate", StringComparison.Ordinal)
+                && string.Equals(step.TypeVersion, "1.0.0", StringComparison.Ordinal))
+            {
+                var failure = new[] { $"Step '{step.Id}' returned no evaluation result." };
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Failed,
+                    response.Outputs,
+                    failure,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId);
+                Fail(runId, failure);
+                return;
+            }
+
+            if (response.Succeeded && response.Evaluation is not null)
+            {
+                if (HandleEvaluationResponse(
+                    runId,
+                    session,
+                    step,
+                    nextAttempt,
+                    response,
+                    skipped,
+                    ref stepIndex))
+                {
+                    return;
+                }
+
+                continue;
+            }
+
             if (!response.Succeeded)
             {
                 var failure = response.Diagnostics.Count == 0
@@ -854,6 +898,21 @@ public sealed class WorkflowRunService
                     response.RequestId);
                 Fail(runId, diagnostics);
                 return;
+            }
+
+            if (step.Outputs.Count == 0)
+            {
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Succeeded,
+                    response.Outputs,
+                    response.Diagnostics,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId);
+                continue;
             }
 
             // The artifact file must exist before the step is marked succeeded,
@@ -905,6 +964,173 @@ public sealed class WorkflowRunService
         }
     }
 
+    /// <summary>
+    /// Records a successful evaluation or routes a failed one to its retry
+    /// target. Returns true when the run must stop, and false when the loop
+    /// continues from the current or rewound step index.
+    /// </summary>
+    private bool HandleEvaluationResponse(
+        string runId,
+        WorkflowRunSession session,
+        WorkflowStepDefinition step,
+        int nextAttempt,
+        WorkflowStepResponse response,
+        HashSet<string> skipped,
+        ref int stepIndex)
+    {
+        var evaluation = response.Evaluation!;
+        if (evaluation.Passed)
+        {
+            var evaluationDiagnostics = session.Accept(step, response);
+            if (evaluationDiagnostics.Count > 0)
+            {
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Failed,
+                    response.Outputs,
+                    evaluationDiagnostics,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId,
+                    evaluation);
+                Fail(runId, evaluationDiagnostics);
+                return true;
+            }
+
+            if (step.Outputs.Count == 0)
+            {
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Succeeded,
+                    response.Outputs,
+                    evaluationDiagnostics,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId,
+                    evaluation);
+            }
+            else
+            {
+                var evaluationArtifact = WriteStepArtifactFile(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    response.Outputs);
+                _store.FinishStepWithArtifact(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Succeeded,
+                    response.Outputs,
+                    evaluationDiagnostics,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId,
+                    evaluationArtifact,
+                    evaluation);
+            }
+
+            skipped.Remove(step.Id);
+            return false;
+        }
+
+        var failedConditions = evaluation.Conditions
+            .Where(condition => !condition.Passed)
+            .ToArray();
+        var failureMessages = failedConditions.Length == 0
+            ? new[] { evaluation.Summary }
+            : failedConditions
+                .Select(condition =>
+                    $"Condition '{condition.Id}' failed: {condition.Explanation}")
+                .ToArray();
+        var retryStep = step.Configuration.TryGetValue("retryStep", out var rawRetry)
+            && !string.IsNullOrWhiteSpace(rawRetry)
+                ? rawRetry.Trim()
+                : null;
+        var maxRetries = step.Configuration.TryGetValue("maxRetries", out var rawMax)
+            && int.TryParse(
+                rawMax,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var parsedMax)
+                ? parsedMax
+                : 0;
+        var retriesUsed = _store.GetEvaluationRetryCount(runId, step.Id);
+        var targetIndex = retryStep is null
+            ? -1
+            : FindStepIndex(session, retryStep);
+        var resetSteps = retryStep is null || targetIndex < 0
+            ? Array.Empty<string>()
+            : ResetStepsForEvaluation(session, retryStep);
+        var retrying = retryStep is not null
+            && targetIndex >= 0
+            && maxRetries > 0
+            && retriesUsed < maxRetries
+            && resetSteps.Length > 0;
+        if (retrying)
+        {
+            var feedback = new WorkflowEvaluationFeedback(
+                step.Id,
+                nextAttempt,
+                evaluation.Passed,
+                evaluation.Summary,
+                evaluation.Conditions);
+            _store.FinishFailedEvaluation(
+                runId,
+                step.Id,
+                nextAttempt,
+                response.Outputs,
+                failureMessages,
+                response.Provider,
+                response.Model,
+                response.RequestId,
+                evaluation,
+                retryStep,
+                retriesUsed,
+                maxRetries,
+                resetSteps,
+                retrying: true,
+                feedback,
+                runError: null);
+            foreach (var resetStep in resetSteps)
+            {
+                skipped.Remove(resetStep);
+            }
+
+            stepIndex = targetIndex - 1;
+            return false;
+        }
+
+        var terminalDiagnostics = new List<string>
+        {
+            $"Step '{step.Id}' evaluation failed after {nextAttempt} attempt(s) "
+                + $"(maxRetries {maxRetries}): {evaluation.Summary}",
+        };
+        terminalDiagnostics.AddRange(failureMessages);
+        _store.FinishFailedEvaluation(
+            runId,
+            step.Id,
+            nextAttempt,
+            response.Outputs,
+            terminalDiagnostics,
+            response.Provider,
+            response.Model,
+            response.RequestId,
+            evaluation,
+            retryStep,
+            retriesUsed,
+            maxRetries,
+            Array.Empty<string>(),
+            retrying: false,
+            feedback: null,
+            runError: terminalDiagnostics[0]);
+        return true;
+    }
+
     /// <summary>Repairs a succeeded step whose artifact was never recorded.</summary>
     private void EnsureStepArtifact(
         string runId,
@@ -912,6 +1138,11 @@ public sealed class WorkflowRunService
         int attempt,
         IReadOnlyDictionary<string, JsonNode?> outputs)
     {
+        if (outputs.Count == 0)
+        {
+            return;
+        }
+
         var recorded = _store.HasArtifact(runId, stepId, attempt);
         var artifact = WriteStepArtifactFile(runId, stepId, attempt, outputs);
         if (!recorded)
@@ -1003,6 +1234,48 @@ public sealed class WorkflowRunService
         }
 
         return null;
+    }
+
+    private static int FindStepIndex(WorkflowRunSession session, string stepId)
+    {
+        for (var candidateIndex = 0;
+            candidateIndex < session.Steps.Count;
+            candidateIndex++)
+        {
+            if (string.Equals(
+                session.Steps[candidateIndex].Id,
+                stepId,
+                StringComparison.Ordinal))
+            {
+                return candidateIndex;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The steps an evaluation retry must run again: the configured retry step
+    /// and every step that depends on it, in dependency order.
+    /// </summary>
+    private static string[] ResetStepsForEvaluation(WorkflowRunSession session, string retryStepId)
+    {
+        var reset = new HashSet<string>(StringComparer.Ordinal) { retryStepId };
+        var ordered = new List<string>();
+        foreach (var step in session.Steps)
+        {
+            if (reset.Contains(step.Id))
+            {
+                ordered.Add(step.Id);
+            }
+            else if (step.Dependencies().Any(reset.Contains))
+            {
+                reset.Add(step.Id);
+                ordered.Add(step.Id);
+            }
+        }
+
+        return [.. ordered];
     }
 
     /// <summary>

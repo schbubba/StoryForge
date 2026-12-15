@@ -36,7 +36,7 @@ public sealed class WorkflowApiTests
         var list = service.List();
 
         Assert.Empty(list.Diagnostics);
-        Assert.Equal(4, list.Packages.Count);
+        Assert.Equal(5, list.Packages.Count);
         Assert.Contains(list.Packages, package => package.Id == "example-story");
         var summary = list.Packages.Single(package => package.Id == "short-drama-episode");
         Assert.Equal("short-drama-episode", summary.Path);
@@ -340,7 +340,7 @@ public sealed class WorkflowApiTests
             using var client = server.CreateClient();
 
             using var list = await GetJsonAsync(client, "/api/workflows");
-            Assert.Equal(4, list.RootElement.GetProperty("packages").GetArrayLength());
+            Assert.Equal(5, list.RootElement.GetProperty("packages").GetArrayLength());
             Assert.Equal(0, list.RootElement.GetProperty("diagnostics").GetArrayLength());
             var summary = list.RootElement.GetProperty("packages")
                 .EnumerateArray()

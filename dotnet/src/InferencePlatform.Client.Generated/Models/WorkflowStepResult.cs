@@ -21,6 +21,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public List<string> Diagnostics { get; set; }
 #endif
+        /// <summary>The evaluation property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.WorkflowEvaluationResult? Evaluation { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.WorkflowEvaluationResult Evaluation { get; set; }
+#endif
         /// <summary>The model property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -74,6 +82,7 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "diagnostics", n => { Diagnostics = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
+                { "evaluation", n => { Evaluation = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationResult>(global::InferencePlatform.Generated.Models.WorkflowEvaluationResult.CreateFromDiscriminatorValue); } },
                 { "model", n => { Model = n.GetStringValue(); } },
                 { "outputs", n => { Outputs = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepResult_outputs>(global::InferencePlatform.Generated.Models.WorkflowStepResult_outputs.CreateFromDiscriminatorValue); } },
                 { "provider", n => { Provider = n.GetStringValue(); } },
@@ -89,6 +98,7 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteCollectionOfPrimitiveValues<string>("diagnostics", Diagnostics);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationResult>("evaluation", Evaluation);
             writer.WriteStringValue("model", Model);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepResult_outputs>("outputs", Outputs);
             writer.WriteStringValue("provider", Provider);

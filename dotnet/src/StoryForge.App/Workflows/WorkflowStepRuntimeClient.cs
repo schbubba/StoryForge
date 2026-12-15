@@ -67,6 +67,11 @@ public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposabl
             body["model"] = request.Model;
         }
 
+        if (request.Feedback is not null)
+        {
+            body["feedback"] = FeedbackJson(request.Feedback);
+        }
+
         HttpResponseMessage response;
         try
         {
@@ -123,13 +128,18 @@ public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposabl
                         .ToArray()
                     : [];
 
+                var evaluation = root.TryGetProperty("evaluation", out var evaluationElement)
+                    && evaluationElement.ValueKind == JsonValueKind.Object
+                    ? ParseEvaluation(evaluationElement)
+                    : null;
                 return new WorkflowStepResponse(
                     status,
                     outputs,
                     diagnostics,
                     root.TryGetProperty("provider", out var provider) ? provider.GetString() : null,
                     root.TryGetProperty("model", out var model) ? model.GetString() : null,
-                    root.TryGetProperty("request_id", out var requestId) ? requestId.GetString() : null);
+                    root.TryGetProperty("request_id", out var requestId) ? requestId.GetString() : null,
+                    evaluation);
             }
             catch (JsonException exception)
             {
@@ -145,6 +155,74 @@ public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposabl
             _http.Dispose();
         }
     }
+
+    private static JsonObject FeedbackJson(WorkflowEvaluationFeedback feedback) =>
+        new()
+        {
+            ["evaluation_step_id"] = feedback.EvaluationStepId,
+            ["attempt"] = feedback.Attempt,
+            ["passed"] = feedback.Passed,
+            ["summary"] = feedback.Summary,
+            ["conditions"] = new JsonArray(
+                feedback.Conditions.Select(ConditionJson).ToArray<JsonNode?>()),
+        };
+
+    private static JsonObject ConditionJson(WorkflowEvaluationConditionResult condition) =>
+        new()
+        {
+            ["id"] = condition.Id,
+            ["field"] = condition.Field,
+            ["operator"] = condition.Operator,
+            ["expected"] = condition.Expected?.DeepClone(),
+            ["actual"] = condition.Actual?.DeepClone(),
+            ["passed"] = condition.Passed,
+            ["explanation"] = condition.Explanation,
+        };
+
+    private static WorkflowEvaluationResult ParseEvaluation(JsonElement element)
+    {
+        var conditions = new List<WorkflowEvaluationConditionResult>();
+        if (element.TryGetProperty("conditions", out var items)
+            && items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in items.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                conditions.Add(new WorkflowEvaluationConditionResult(
+                    Text(item, "id"),
+                    Text(item, "field"),
+                    Text(item, "operator"),
+                    Node(item, "expected"),
+                    Node(item, "actual"),
+                    item.TryGetProperty("passed", out var passed)
+                        && passed.ValueKind is JsonValueKind.True or JsonValueKind.False
+                        && passed.GetBoolean(),
+                    Text(item, "explanation")));
+            }
+        }
+
+        return new WorkflowEvaluationResult(
+            element.TryGetProperty("method", out var method) ? method.GetString() ?? "deterministic" : "deterministic",
+            element.TryGetProperty("passed", out var resultPassed)
+                && resultPassed.ValueKind is JsonValueKind.True or JsonValueKind.False
+                && resultPassed.GetBoolean(),
+            Text(element, "summary"),
+            conditions);
+    }
+
+    private static string Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
+
+    private static JsonNode? Node(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
+            ? JsonNode.Parse(value.GetRawText())
+            : null;
 
     private static WorkflowStepResponse Failed(string diagnostic) =>
         new(

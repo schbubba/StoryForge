@@ -1,0 +1,22 @@
+schema: storyforge.data-model/v1
+id: note
+name: Product note
+version: 1.0.0
+kind: object
+description: A drafted product note.
+fields:
+  - name: title
+    type: string
+    required: true
+    description: The note title.
+  - name: body
+    type: string
+    required: true
+    description: The note body.
+  - name: readinessScore
+    type: integer
+    required: true
+    description: How ready the note is, from 1 to 5.
+    constraints:
+      minimum: "1"
+      maximum: "5"

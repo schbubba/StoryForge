@@ -25,6 +25,7 @@ public static class ProjectBackup
         ("projects", "project_id = $id"),
         ("runs", "project_id = $id"),
         ("run_steps", "run_id IN (SELECT run_id FROM main.runs WHERE project_id = $id)"),
+        ("run_feedback", "run_id IN (SELECT run_id FROM main.runs WHERE project_id = $id)"),
         ("run_events", "run_id IN (SELECT run_id FROM main.runs WHERE project_id = $id)"),
         ("approvals", "run_id IN (SELECT run_id FROM main.runs WHERE project_id = $id)"),
         ("run_artifacts", "run_id IN (SELECT run_id FROM main.runs WHERE project_id = $id)"),
@@ -330,6 +331,8 @@ public static class ProjectBackup
                 DELETE FROM approvals WHERE run_id IN
                   (SELECT run_id FROM runs WHERE project_id = $id);
                 DELETE FROM run_events WHERE run_id IN
+                  (SELECT run_id FROM runs WHERE project_id = $id);
+                DELETE FROM run_feedback WHERE run_id IN
                   (SELECT run_id FROM runs WHERE project_id = $id);
                 DELETE FROM run_steps WHERE run_id IN
                   (SELECT run_id FROM runs WHERE project_id = $id);

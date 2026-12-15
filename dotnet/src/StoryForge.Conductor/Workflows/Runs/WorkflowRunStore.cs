@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Workflows;
 
 namespace StoryForge.Conductor.Workflows.Runs;
 
@@ -82,6 +83,7 @@ public partial class WorkflowRunStore
                 status TEXT NOT NULL,
                 outputs_json TEXT NULL,
                 diagnostics_json TEXT NULL,
+                evaluation_json TEXT NULL,
                 provider TEXT NULL,
                 model TEXT NULL,
                 request_id TEXT NULL,
@@ -102,6 +104,15 @@ public partial class WorkflowRunStore
                 owner_id TEXT NOT NULL,
                 acquired_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS run_feedback (
+                run_id TEXT NOT NULL,
+                step_id TEXT NOT NULL,
+                evaluation_step_id TEXT NOT NULL,
+                evaluation_attempt INTEGER NOT NULL,
+                feedback_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (run_id, step_id)
             );
             CREATE TABLE IF NOT EXISTS approvals (
                 run_id TEXT NOT NULL,
@@ -190,6 +201,7 @@ public partial class WorkflowRunStore
         AddColumn(connection, "runs", "package_hash", "TEXT NULL");
         AddColumn(connection, "runs", "package_snapshot_path", "TEXT NULL");
         AddColumn(connection, "run_artifacts", "project_id", "TEXT NULL");
+        AddColumn(connection, "run_steps", "evaluation_json", "TEXT NULL");
     }
 
     /// <summary>Adds one nullable column when it is absent.</summary>
@@ -838,6 +850,7 @@ public partial class WorkflowRunStore
             runId,
             "step.skipped",
             new { stepId, attempt, diagnostics = new[] { reason } });
+        ClearFeedbackRow(connection, transaction, runId, stepId);
         transaction.Commit();
     }
 
@@ -851,12 +864,13 @@ public partial class WorkflowRunStore
         IReadOnlyList<string> diagnostics,
         string? provider,
         string? model,
-        string? requestId)
+        string? requestId,
+        WorkflowEvaluationResult? evaluation = null)
     {
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        UpdateStepRow(
+        FinishStepAttempt(
             connection,
             transaction,
             runId,
@@ -868,13 +882,24 @@ public partial class WorkflowRunStore
             provider,
             model,
             requestId,
+            evaluation is null ? null : JsonSerializer.Serialize(evaluation, Json),
             now);
-        InsertEvent(
-            connection,
-            transaction,
-            runId,
-            status == WorkflowRunStatuses.Succeeded ? "step.succeeded" : "step.finished",
-            new { stepId, attempt, status, diagnostics });
+        if (evaluation is not null)
+        {
+            InsertEvaluationCompletedEvent(
+                connection,
+                transaction,
+                runId,
+                stepId,
+                attempt,
+                evaluation);
+        }
+
+        if (status == WorkflowRunStatuses.Succeeded)
+        {
+            ClearFeedbackRow(connection, transaction, runId, stepId);
+        }
+
         transaction.Commit();
     }
 
@@ -892,12 +917,328 @@ public partial class WorkflowRunStore
         string? provider,
         string? model,
         string? requestId,
-        WorkflowArtifactRecord artifact)
+        WorkflowArtifactRecord artifact,
+        WorkflowEvaluationResult? evaluation = null)
     {
         ArgumentNullException.ThrowIfNull(artifact);
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        FinishStepAttempt(
+            connection,
+            transaction,
+            runId,
+            stepId,
+            attempt,
+            status,
+            outputs,
+            diagnostics,
+            provider,
+            model,
+            requestId,
+            evaluation is null ? null : JsonSerializer.Serialize(evaluation, Json),
+            now);
+        if (evaluation is not null)
+        {
+            InsertEvaluationCompletedEvent(
+                connection,
+                transaction,
+                runId,
+                stepId,
+                attempt,
+                evaluation);
+        }
+
+        AddArtifactRow(connection, transaction, artifact);
+        if (status == WorkflowRunStatuses.Succeeded)
+        {
+            ClearFeedbackRow(connection, transaction, runId, stepId);
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Records a completed failed evaluation and either routes the run back to
+    /// the configured retry step or ends the run, in one transaction.
+    /// </summary>
+    public void FinishFailedEvaluation(
+        string runId,
+        string stepId,
+        int attempt,
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?>? outputs,
+        IReadOnlyList<string> diagnostics,
+        string? provider,
+        string? model,
+        string? requestId,
+        WorkflowEvaluationResult evaluation,
+        string? retryStep,
+        int retriesUsed,
+        int maxRetries,
+        IReadOnlyList<string> resetSteps,
+        bool retrying,
+        WorkflowEvaluationFeedback? feedback,
+        string? runError)
+    {
+        ArgumentNullException.ThrowIfNull(evaluation);
+        var now = Timestamp(DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        FinishStepAttempt(
+            connection,
+            transaction,
+            runId,
+            stepId,
+            attempt,
+            WorkflowRunStatuses.Failed,
+            outputs,
+            diagnostics,
+            provider,
+            model,
+            requestId,
+            JsonSerializer.Serialize(evaluation, Json),
+            now);
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "evaluation.failed",
+            new
+            {
+                stepId,
+                attempt,
+                passed = evaluation.Passed,
+                summary = evaluation.Summary,
+                conditions = evaluation.Conditions,
+                retryStep,
+                retriesUsed,
+                maxRetries,
+                retrying,
+                resetSteps = retrying ? resetSteps : Array.Empty<string>(),
+            });
+        if (retrying && retryStep is not null && feedback is not null)
+        {
+            StoreEvaluationRetry(
+                connection,
+                transaction,
+                runId,
+                stepId,
+                evaluation.Summary,
+                retryStep,
+                resetSteps,
+                feedback,
+                attempt,
+                now);
+        }
+        else
+        {
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE runs SET status = $status, error = $error, updated_at = $now
+                    WHERE run_id = $id;
+                    """;
+                update.Parameters.AddWithValue("$status", WorkflowRunStatuses.Failed);
+                update.Parameters.AddWithValue("$error", (object?)runError ?? evaluation.Summary);
+                update.Parameters.AddWithValue("$now", now);
+                update.Parameters.AddWithValue("$id", runId);
+                update.ExecuteNonQuery();
+            }
+
+            InsertEvent(
+                connection,
+                transaction,
+                runId,
+                "run.failed",
+                new { diagnostics, invalidInput = false });
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>The number of automatic evaluation retries already performed for one step.</summary>
+    public int GetEvaluationRetryCount(string runId, string stepId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM run_events
+            WHERE run_id = $id AND type = 'evaluation.failed'
+            ORDER BY sequence;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        using var reader = command.ExecuteReader();
+        var count = 0;
+        while (reader.Read())
+        {
+            try
+            {
+                using var payload = JsonDocument.Parse(reader.GetString(0));
+                var root = payload.RootElement;
+                if (root.TryGetProperty("stepId", out var eventStepId)
+                    && string.Equals(
+                        eventStepId.GetString(),
+                        stepId,
+                        StringComparison.Ordinal)
+                    && root.TryGetProperty("retrying", out var retrying)
+                    && retrying.ValueKind == JsonValueKind.True)
+                {
+                    count++;
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>The pending evaluation feedback for one step, or null.</summary>
+    public WorkflowEvaluationFeedback? GetFeedback(string runId, string stepId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT feedback_json FROM run_feedback
+            WHERE run_id = $id AND step_id = $step;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$step", stepId);
+        var json = command.ExecuteScalar() as string;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<WorkflowEvaluationFeedback>(json, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int? SupersedeLatestRow(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId,
+        string reason)
+    {
+        int? attempt = null;
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = """
+                SELECT MAX(attempt) FROM run_steps
+                WHERE run_id = $id AND step_id = $step;
+                """;
+            select.Parameters.AddWithValue("$id", runId);
+            select.Parameters.AddWithValue("$step", stepId);
+            var value = select.ExecuteScalar();
+            if (value is null || value is DBNull)
+            {
+                return null;
+            }
+
+            attempt = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        }
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = """
+            UPDATE run_steps SET status = $status, diagnostics_json = $diagnostics
+            WHERE run_id = $id AND step_id = $step AND attempt = $attempt;
+            """;
+        update.Parameters.AddWithValue("$status", WorkflowRunStatuses.Superseded);
+        update.Parameters.AddWithValue(
+            "$diagnostics",
+            JsonSerializer.Serialize(new[] { reason }, Json));
+        update.Parameters.AddWithValue("$id", runId);
+        update.Parameters.AddWithValue("$step", stepId);
+        update.Parameters.AddWithValue("$attempt", attempt.Value);
+        return update.ExecuteNonQuery() == 0 ? null : attempt;
+    }
+
+    private static void ReopenApprovalIfPresent(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId,
+        string note)
+    {
+        int? highest = null;
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = """
+                SELECT MAX(round) FROM approvals
+                WHERE run_id = $id AND step_id = $step;
+                """;
+            select.Parameters.AddWithValue("$id", runId);
+            select.Parameters.AddWithValue("$step", stepId);
+            var value = select.ExecuteScalar();
+            if (value is null || value is DBNull)
+            {
+                return;
+            }
+
+            highest = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        }
+
+        var round = highest.Value + 1;
+        using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT OR IGNORE INTO approvals (
+                run_id, step_id, round, decision, actor, note, decided_at)
+            VALUES ($id, $step, $round, $decision, $actor, $note, $now);
+            """;
+        insert.Parameters.AddWithValue("$id", runId);
+        insert.Parameters.AddWithValue("$step", stepId);
+        insert.Parameters.AddWithValue("$round", round);
+        insert.Parameters.AddWithValue("$decision", "changes_requested");
+        insert.Parameters.AddWithValue("$actor", "system");
+        insert.Parameters.AddWithValue("$note", note);
+        insert.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+        if (insert.ExecuteNonQuery() == 0)
+        {
+            return;
+        }
+
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "approval.recorded",
+            new
+            {
+                stepId,
+                round,
+                decision = "changes_requested",
+                actor = "system",
+            });
+    }
+
+    private static void FinishStepAttempt(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId,
+        int attempt,
+        string status,
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?>? outputs,
+        IReadOnlyList<string> diagnostics,
+        string? provider,
+        string? model,
+        string? requestId,
+        string? evaluationJson,
+        string now)
+    {
         UpdateStepRow(
             connection,
             transaction,
@@ -910,6 +1251,7 @@ public partial class WorkflowRunStore
             provider,
             model,
             requestId,
+            evaluationJson,
             now);
         InsertEvent(
             connection,
@@ -917,8 +1259,117 @@ public partial class WorkflowRunStore
             runId,
             status == WorkflowRunStatuses.Succeeded ? "step.succeeded" : "step.finished",
             new { stepId, attempt, status, diagnostics });
-        AddArtifactRow(connection, transaction, artifact);
-        transaction.Commit();
+    }
+
+    private static void StoreEvaluationRetry(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId,
+        string evaluationSummary,
+        string retryStep,
+        IReadOnlyList<string> resetSteps,
+        WorkflowEvaluationFeedback feedback,
+        int attempt,
+        string now)
+    {
+        var reason = $"Evaluation step '{stepId}' failed: {evaluationSummary}";
+        foreach (var resetStep in resetSteps)
+        {
+            if (string.Equals(resetStep, stepId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var resetAttempt = SupersedeLatestRow(
+                connection,
+                transaction,
+                runId,
+                resetStep,
+                reason);
+            if (resetAttempt is null)
+            {
+                continue;
+            }
+
+            InsertEvent(
+                connection,
+                transaction,
+                runId,
+                "step.superseded",
+                new
+                {
+                    stepId = resetStep,
+                    attempt = resetAttempt.Value,
+                    diagnostics = new[] { reason },
+                });
+            ReopenApprovalIfPresent(
+                connection,
+                transaction,
+                runId,
+                resetStep,
+                $"Re-opened by evaluation retry on step '{stepId}'.");
+        }
+
+        using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT INTO run_feedback (
+                run_id, step_id, evaluation_step_id, evaluation_attempt,
+                feedback_json, created_at)
+            VALUES ($run, $step, $evaluation, $attempt, $feedback, $now)
+            ON CONFLICT(run_id, step_id) DO UPDATE SET
+                evaluation_step_id = excluded.evaluation_step_id,
+                evaluation_attempt = excluded.evaluation_attempt,
+                feedback_json = excluded.feedback_json,
+                created_at = excluded.created_at;
+            """;
+        insert.Parameters.AddWithValue("$run", runId);
+        insert.Parameters.AddWithValue("$step", retryStep);
+        insert.Parameters.AddWithValue("$evaluation", stepId);
+        insert.Parameters.AddWithValue("$attempt", attempt);
+        insert.Parameters.AddWithValue("$feedback", JsonSerializer.Serialize(feedback, Json));
+        insert.Parameters.AddWithValue("$now", now);
+        insert.ExecuteNonQuery();
+    }
+
+    private static void InsertEvaluationCompletedEvent(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId,
+        int attempt,
+        WorkflowEvaluationResult evaluation)
+    {
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "evaluation.completed",
+            new
+            {
+                stepId,
+                attempt,
+                passed = evaluation.Passed,
+                summary = evaluation.Summary,
+                conditions = evaluation.Conditions,
+            });
+    }
+
+    private static void ClearFeedbackRow(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM run_feedback WHERE run_id = $id AND step_id = $step;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$step", stepId);
+        command.ExecuteNonQuery();
     }
 
     private static void UpdateStepRow(
@@ -933,14 +1384,16 @@ public partial class WorkflowRunStore
         string? provider,
         string? model,
         string? requestId,
+        string? evaluationJson,
         string now)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             UPDATE run_steps SET status = $status, outputs_json = $outputs,
-                diagnostics_json = $diagnostics, provider = $provider, model = $model,
-                request_id = $request, finished_at = $now
+                diagnostics_json = $diagnostics, evaluation_json = $evaluation,
+                provider = $provider, model = $model, request_id = $request,
+                finished_at = $now
             WHERE run_id = $id AND step_id = $step AND attempt = $attempt;
             """;
         command.Parameters.AddWithValue("$status", status);
@@ -950,6 +1403,7 @@ public partial class WorkflowRunStore
         command.Parameters.AddWithValue(
             "$diagnostics",
             diagnostics.Count == 0 ? DBNull.Value : JsonSerializer.Serialize(diagnostics, Json));
+        command.Parameters.AddWithValue("$evaluation", (object?)evaluationJson ?? DBNull.Value);
         command.Parameters.AddWithValue("$provider", (object?)provider ?? DBNull.Value);
         command.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
         command.Parameters.AddWithValue("$request", (object?)requestId ?? DBNull.Value);
@@ -973,7 +1427,7 @@ public partial class WorkflowRunStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT run_id, step_id, attempt, status, outputs_json, diagnostics_json,
-                   provider, model, request_id, started_at, finished_at
+                   provider, model, request_id, started_at, finished_at, evaluation_json
             FROM run_steps WHERE run_id = $id ORDER BY rowid;
             """;
         command.Parameters.AddWithValue("$id", runId);
@@ -995,7 +1449,7 @@ public partial class WorkflowRunStore
         command.CommandText = """
             SELECT s.run_id, s.step_id, s.attempt, s.status, s.outputs_json,
                    s.diagnostics_json, s.provider, s.model, s.request_id,
-                   s.started_at, s.finished_at
+                   s.started_at, s.finished_at, s.evaluation_json
             FROM run_steps s
             JOIN (
                 SELECT step_id, MAX(attempt) AS attempt FROM run_steps
@@ -1026,7 +1480,8 @@ public partial class WorkflowRunStore
         reader.IsDBNull(7) ? null : reader.GetString(7),
         reader.IsDBNull(8) ? null : reader.GetString(8),
         reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
-        reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10)));
+        reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10)),
+        reader.IsDBNull(11) ? null : reader.GetString(11));
 
     /// <summary>
     /// Records one decision for one round. Every round keeps its own row, so a

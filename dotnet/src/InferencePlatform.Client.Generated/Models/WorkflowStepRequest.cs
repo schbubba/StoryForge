@@ -21,6 +21,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration Configuration { get; set; }
 #endif
+        /// <summary>The feedback property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback? Feedback { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback Feedback { get; set; }
+#endif
         /// <summary>The inputs property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -128,6 +136,7 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "configuration", n => { Configuration = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration>(global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration.CreateFromDiscriminatorValue); } },
+                { "feedback", n => { Feedback = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback>(global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback.CreateFromDiscriminatorValue); } },
                 { "inputs", n => { Inputs = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_inputs>(global::InferencePlatform.Generated.Models.WorkflowStepRequest_inputs.CreateFromDiscriminatorValue); } },
                 { "model", n => { Model = n.GetStringValue(); } },
                 { "output_name", n => { OutputName = n.GetStringValue(); } },
@@ -149,6 +158,7 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration>("configuration", Configuration);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback>("feedback", Feedback);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_inputs>("inputs", Inputs);
             writer.WriteStringValue("model", Model);
             writer.WriteStringValue("output_name", OutputName);

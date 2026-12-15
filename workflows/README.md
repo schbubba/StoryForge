@@ -18,5 +18,55 @@ adds two approval gates, a shot list, stills, voice, music, effects, a timeline
 and one rendered MP4. It needs an image, speech, music and effect engine, and
 ffmpeg for the render. `freelancer-onboarding-kit` drafts a set of client
 documents, validates their word ranges, invites a change request at one
-approval and bundles the result. All packages use general platform step types
-and package-local data models; the old C# project and its commands are removed.
+approval and bundles the result. `evaluate-retry-example` drafts a product note,
+evaluates declared model fields with generic deterministic conditions, and
+routes back to the draft with structured feedback once before failing.
+
+All packages use general platform step types and package-local data models; the
+old C# project and its commands are removed.
+
+## Evaluate steps
+
+`evaluate@1.0.0` reads one required object input named `source` from an earlier
+step output and checks a JSON array of conditions declared in configuration.
+Each condition names a declared model `field`, an `operator`, a scalar `value`
+and an optional `explanation`. Supported operators are `==`, `!=`, `<`, `<=`,
+`>`, `>=` and `contains`; operators are exact. `conditions` accepts at most 64
+conditions; ids are at most 64 characters, field paths at most 256 and
+explanations at most 500. The result is internal structured metadata, not a
+workflow output model:
+
+```yaml
+- id: quality
+  uses: evaluate@1.0.0
+  description: Check the drafted output and retry it once when needed.
+  depends-on:
+    - draft
+  config:
+    conditions: |
+      [
+        {
+          "id": "score",
+          "field": "score",
+          "operator": ">=",
+          "value": 4,
+          "explanation": "The score must be at least 4."
+        }
+      ]
+    retryStep: draft
+    maxRetries: "1"
+  inputs:
+    - name: source
+      model: models/review.yaml
+      from: draft.review
+```
+
+`retryStep` must name an upstream step that the source step depends on, and
+`maxRetries` must be at least `1` when it is set (at most `20`). A failed
+evaluation marks the retry step and its dependents superseded, stores pending
+feedback for the retry step, and runs them again in dependency order. Templates
+can read that internal feedback with `{{feedback}}`; the value is JSON with the
+evaluation step id, attempt, summary and condition results. Every evaluation
+attempt is kept in run history. When retries are exhausted, the run fails with
+the failed condition explanations. See `docs/design/declarative-workflows.md`
+for the complete contract and the future model-assisted result path.

@@ -4,12 +4,14 @@ StoryForge runs declarative workflow packages. A package describes a process as
 steps, data models and prompts. The C# host discovers, validates and runs the
 package, and the Python inference service calls the model.
 
-The repository contains four packages. `workflows/short-drama-episode` plans
+The repository contains five packages. `workflows/short-drama-episode` plans
 one short-drama episode from a brief and story context, drafts it and reviews
 the draft. `workflows/short-drama-production` adds approval gates, shots,
 stills, voice, music, effects, a timeline and a rendered video.
 `workflows/freelancer-onboarding-kit` drafts, reviews and bundles a set of
-client documents. `workflows/example-story` is the minimal reference.
+client documents. `workflows/evaluate-retry-example` shows the generic evaluate
+step with bounded retry routing and structured feedback.
+`workflows/example-story` is the minimal reference.
 
 Model inference runs through a separate Python service with provider-neutral
 contracts, so the same workflow can use a deterministic mock harness
@@ -37,7 +39,7 @@ and security and runtime configuration (milestone #9, closed).
 - **Step types:** text and plan steps (`text.generate`, `plan.generate`,
   `text.review`, `text.validate`, `foreach.generate`), deterministic steps
   (`template.render`, `data.select`, `data.collect`, `data.merge`,
-  `timeline.build`, `svg.sanitize`), media steps (`media.generate`,
+  `timeline.build`, `svg.sanitize`, `evaluate`), media steps (`media.generate`,
   `timeline.render`), packaging steps (`bundle.package`, `export.package`)
   and `human.approval`.
 - **Durable runs:** a run, its steps, events and approvals live in
