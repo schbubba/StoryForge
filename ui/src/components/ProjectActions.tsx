@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, type ProjectDetail } from '../api/client';
+import { api, ApiError, type ProjectDetail, type QaBlocker } from '../api/client';
 import { hasScope } from '../api/session';
+import { artifactBrowserUrl } from '../lib/artifacts';
 import {
   BusyButton,
   ErrorNotice,
@@ -20,6 +21,7 @@ interface ProjectActionsProps {
 }
 
 type ArchiveErrorState = ErrorState & { runIds: string[] };
+type ExportErrorState = ErrorState & { blockers: QaBlocker[] };
 
 export function ProjectActions({
   projectId,
@@ -36,7 +38,7 @@ export function ProjectActions({
   const [archiveRetryLabel, setArchiveRetryLabel] = useState('Try again');
   const [projectBusy, setProjectBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
-  const [exportError, setExportError] = useState<ErrorState | null>(null);
+  const [exportError, setExportError] = useState<ExportErrorState | null>(null);
   const active = useRef(true);
   const projectBusyRef = useRef(false);
   const exportBusyRef = useRef(false);
@@ -135,7 +137,10 @@ export function ProjectActions({
       link.click();
     } catch (cause) {
       if (isCurrent()) {
-        setExportError(errorState(cause, () => void exportProject()));
+        setExportError({
+          ...errorState(cause, () => void exportProject()),
+          blockers: cause instanceof ApiError ? cause.blockers : [],
+        });
       }
     } finally {
       exportBusyRef.current = false;
@@ -200,7 +205,40 @@ export function ProjectActions({
         Archive keeps every run and artifact. StoryForge does not hard delete
         projects, and an active run blocks an archive.
       </p>
-      {exportError !== null && <ErrorNotice error={exportError} />}
+      {exportError !== null && (
+        <ErrorNotice
+          title={
+            exportError.blockers.length > 0
+              ? 'Export blocked by the QA gate'
+              : undefined
+          }
+          error={exportError}
+        >
+          {exportError.blockers.length > 0 && (
+            <div className="export-blockers">
+              <p>The open QA gate has these blockers:</p>
+              <ul>
+                {exportError.blockers.map((blocker, index) => (
+                  <li
+                    key={`${blocker.code}:${blocker.artifactId}@${blocker.version}:${index}`}
+                  >
+                    {blocker.message}{' '}
+                    <Link
+                      to={artifactBrowserUrl(
+                        projectId,
+                        blocker.artifactId,
+                        blocker.version,
+                      )}
+                    >
+                      Open {blocker.artifactId}@{blocker.version}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </ErrorNotice>
+      )}
       {archiveError && (
         <ErrorNotice error={archiveError} retryLabel={archiveRetryLabel}>
           {archiveError.runIds.length > 0 && (

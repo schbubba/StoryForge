@@ -20,9 +20,14 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { ProjectActions } from '../components/ProjectActions';
 import { ProjectEditForm } from '../components/ProjectEditForm';
+import { ProjectQaPanel } from '../components/ProjectQaPanel';
 import { ProjectUploads } from '../components/ProjectUploads';
 import { StatusBadge } from '../components/StatusBadge';
-import { artifactVersionCount, mergeArtifactFamilies } from '../lib/artifactFamilies';
+import {
+  artifactVersionCount,
+  loadProjectFamilies,
+  mergeArtifactFamilies,
+} from '../lib/artifactFamilies';
 import { when } from '../lib/format';
 import { uploadFamilyFromResult } from '../lib/projectUploads';
 
@@ -54,6 +59,8 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ProjectApproval[]>([]);
   const [scopes, setScopes] = useState<string[] | null>(null);
+  const [actor, setActor] = useState<string | null>(null);
+  const [qaRefresh, setQaRefresh] = useState(0);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
   const [artifactOffset, setArtifactOffset] = useState(0);
   const [artifactTotal, setArtifactTotal] = useState(0);
@@ -64,6 +71,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [error, setError] = useState<ErrorState | null>(null);
   const [artifactError, setArtifactError] = useState<ErrorState | null>(null);
   const loadRequest = useRef(0);
+  const artifactListRequest = useRef(0);
   const alive = useRef(true);
   const artifactsRef = useRef(artifacts);
   artifactsRef.current = artifacts;
@@ -73,6 +81,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       return;
     }
     const request = ++loadRequest.current;
+    artifactListRequest.current += 1;
     setLoading(true);
     setError(null);
     try {
@@ -113,27 +122,55 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       .then((identity) => {
         if (active) {
           setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+          setActor(typeof identity.actor === 'string' ? identity.actor : null);
         }
       })
       .catch(() => {
-        // Keep admin actions hidden when the session cannot be read.
+        // Keep admin and review actions hidden when the session cannot be read.
       });
     return () => {
       active = false;
       alive.current = false;
       loadRequest.current += 1;
+      artifactListRequest.current += 1;
     };
   }, []);
+
+  const refreshArtifacts = async () => {
+    if (!alive.current) {
+      return;
+    }
+    const request = ++artifactListRequest.current;
+    setArtifactError(null);
+    try {
+      const families = await loadProjectFamilies(projectId);
+      if (!alive.current || request !== artifactListRequest.current) {
+        return;
+      }
+      const uploads = families.filter(
+        (family) => family.artifactType === 'upload',
+      ).length;
+      setArtifacts(families);
+      setArtifactOffset(artifactVersionCount(families));
+      setArtifactTotal(artifactVersionCount(families) + uploads);
+      setArtifactHasMore(false);
+    } catch (cause) {
+      if (alive.current && request === artifactListRequest.current) {
+        setArtifactError(errorState(cause, () => void refreshArtifacts()));
+      }
+    }
+  };
 
   const loadOlderArtifacts = async () => {
     if (!alive.current) {
       return;
     }
+    const request = ++artifactListRequest.current;
     setArtifactPageBusy(true);
     setArtifactError(null);
     try {
       const page = await api.listProjectArtifacts(projectId, 200, artifactOffset);
-      if (!alive.current) {
+      if (!alive.current || request !== artifactListRequest.current) {
         return;
       }
       setArtifacts((current) => mergeArtifactFamilies(current, page.families));
@@ -141,7 +178,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       setArtifactTotal(page.total);
       setArtifactHasMore(page.hasMore);
     } catch (cause) {
-      if (alive.current) {
+      if (alive.current && request === artifactListRequest.current) {
         setArtifactError(errorState(cause, () => void loadOlderArtifacts()));
       }
     } finally {
@@ -324,6 +361,12 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             )}
           </section>
 
+          <ProjectQaPanel
+            projectId={projectId}
+            scopes={scopes}
+            refreshToken={qaRefresh}
+          />
+
           <section className="card project-section" aria-labelledby="project-artifacts">
             <h2 id="project-artifacts">Artifacts</h2>
             <p className="muted small">
@@ -430,6 +473,12 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
                     (family) => family.artifactId === selected.artifactId,
                   )?.versions ?? []
                 }
+                actor={actor}
+                scopes={scopes}
+                onReviewChanged={() => {
+                  setQaRefresh((value) => value + 1);
+                  void refreshArtifacts();
+                }}
               />
             )}
           </section>

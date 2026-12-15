@@ -39,6 +39,10 @@ export function ArtifactsPage() {
   const compareVersion = compareText ? Number(compareText) : null;
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [identity, setIdentity] = useState<{
+    actor: string;
+    scopes: string[];
+  } | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<ErrorState | null>(null);
   const [families, setFamilies] = useState<ArtifactFamily[]>([]);
@@ -72,14 +76,16 @@ export function ArtifactsPage() {
     }
   };
 
-  const loadFamilies = async (id: string) => {
+  const loadFamilies = async (id: string, preserve = false) => {
     if (!alive.current || !id) {
       return;
     }
     const request = ++artifactsRequest.current;
     setLoading(true);
     setError(null);
-    setFamilies([]);
+    if (!preserve) {
+      setFamilies([]);
+    }
     try {
       const list = await loadProjectFamilies(id);
       if (!alive.current || request !== artifactsRequest.current) {
@@ -99,8 +105,23 @@ export function ArtifactsPage() {
 
   useEffect(() => {
     alive.current = true;
+    let active = true;
     void loadProjects();
+    api
+      .me()
+      .then((me) => {
+        if (active) {
+          setIdentity({
+            actor: typeof me.actor === 'string' ? me.actor : '',
+            scopes: Array.isArray(me.scopes) ? me.scopes : [],
+          });
+        }
+      })
+      .catch(() => {
+        // Keep review actions unavailable when the session cannot be read.
+      });
     return () => {
+      active = false;
       alive.current = false;
       projectsRequest.current += 1;
       artifactsRequest.current += 1;
@@ -180,7 +201,7 @@ export function ArtifactsPage() {
       <PageHeader
         back={{ to: '/projects', label: 'Projects' }}
         title="Artifacts"
-        description="Search artifact families, inspect lineage and provenance, preview supported content and compare versions."
+        description="Search artifact families, inspect lineage and provenance, review artifact versions, add ratings and revisions, preview supported content and compare versions."
       />
 
       {projectsError !== null && <ErrorNotice error={projectsError} />}
@@ -389,6 +410,9 @@ export function ArtifactsPage() {
                   compareVersion={compareVersion}
                   autoCompare={compareVersion !== null}
                   onCompareVersionChange={setCompareVersion}
+                  actor={identity?.actor ?? null}
+                  scopes={identity?.scopes ?? null}
+                  onReviewChanged={() => void loadFamilies(projectId, true)}
                 />
               </section>
             ) : (

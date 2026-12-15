@@ -32,17 +32,21 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `ProjectsPage` (`/projects`): project list with archived filter, creation,
     and offset load-more paging (50 rows shown per page).
   - `ProjectPage` (`/projects/:projectId`): coordinator for the overview,
-    edit/archive/restore actions, uploads, runs, approval queue, artifact
-    list/pagination and selected artifact; delegates actions, edit, uploads and
-    artifact detail/preview/diff, and links to the project's artifact browser.
+    edit/archive/restore actions, uploads, runs, approval queue, QA review,
+    artifact list/pagination and selected artifact; delegates actions, edit,
+    uploads, QA review, and artifact detail/preview/diff/review, and links to
+    the project's artifact browser. It loads the session actor and scopes for
+    review actions and refreshes artifacts plus `ProjectQaPanel` after review
+    changes.
   - `ArtifactsPage` (`/artifacts`): searchable artifact browser with URL query
     state (`project`, `q`, `artifact`, `version`, `compare`). A project selector
     defaults to the first project; it loads every artifact family page with
     `loadProjectFamilies`, filters families/versions across ids, names, types,
     media types, statuses, hashes, run/step and attempts, shows versions with
     links to runs and a compare action, and renders the selected `ArtifactDetail`
-    with the family versions. Upload and `revision` versions do not get run or
-    step links; revision detail says it is a revision version with no run.
+    with the family versions, session actor/scopes and review actions. Upload
+    and `revision` versions do not get run or step links; revision detail says
+    it is a revision version with no run.
   - `RunsPage` (`/runs`): recent runs with project/workflow/status URL
     filters, 50-row load-more paging, active markers and error summaries.
   - `RunPage` (`/runs/:runId`): run facts, ordered attempt history and output
@@ -66,15 +70,22 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `src/components/` holds shared primitives (`Layout`, `PageHeader`,
   `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
   `ErrorBoundary`, `StatusBadge`) and focused project children
-  (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ArtifactDetail`,
-  `ArtifactPreview`, `ArtifactDiff`, `RunHistory`, `ApprovalReviewPanel`,
-  `ApprovalOutcomeCard`). `RunHistory` is presentational and renders step
-  attempts and artifact references; the focused project children own their
-  fetch, error, retry, and busy state; do not move that state back into
-  `ProjectPage`. `ApprovalReviewPanel` owns approval content loading, choice/note
-  state and the decision submit guard; `ApprovalsPage` owns the cross-project
-  queue, URL selection and outcome; `ApprovalOutcomeCard` renders the decision
-  or closed result and loads the workflow for the next step when needed.
+  (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ProjectQaPanel`,
+  `ArtifactDetail`, `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
+  `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
+  `RunHistory`, `ApprovalReviewPanel`, `ApprovalOutcomeCard`). `RunHistory` is
+  presentational and renders step attempts and artifact references; the focused
+  project children own their fetch, error, retry, and busy state; do not move
+  that state back into `ProjectPage`. `ApprovalReviewPanel` owns approval
+  content loading, choice/note state and the decision submit guard;
+  `ApprovalsPage` owns the cross-project queue, URL selection and outcome;
+  `ApprovalOutcomeCard` renders the decision or closed result and loads the
+  workflow for the next step when needed. `ArtifactReviewPanel` composes
+  `ArtifactDecisionPanel`, `ArtifactRatingPanel` and `ArtifactRevisionPanel`,
+  which own their own fetch, draft, confirmation, busy and error state; shared
+  error-title, scope-message and revision-status helpers live in
+  `src/lib/reviewErrors.ts`. `ProjectQaPanel` owns QA status, report generation
+  and blocker links and is separate from the approval inbox.
 - `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
   host probing, and saved-host recovery. `src/connect.tsx` is the separate
@@ -103,7 +114,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Guard async work against unmounts and overlapping requests. `ProjectPageContent`,
   `ProjectsPage`, `CatalogPage`, `ProjectEditForm`, `ProjectUploads`, `RunPageContent`,
   `BatchesPage`, `BatchPageContent`, `ProjectActions`, `ArtifactDetail`,
-  `ArtifactPreview`, `ArtifactDiff`, `ApprovalsPage`, `ApprovalReviewPanel`, and
+  `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
+  `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
+  `ProjectQaPanel`, `ApprovalsPage`, `ApprovalReviewPanel`, and
   `ApprovalOutcomeCard` use `alive`/`active` refs or local flags.
   Request counters invalidate old responses
   (`loadRequest`, `listRequest`, `refreshRequest`, `actionRequest`); cleanup
@@ -225,9 +238,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   return `{ project, etag }`, and mutations send `If-Match` when an ETag is
   known. `api.uploadProjectFile` posts one FormData file; `requestText()` fetches
   artifact and upload content and returns raw text.
-- `ApiError` carries `status`, `diagnostics`, `blockingRunIds`, `requestId`;
-  `requestId` comes from the response `X-Request-Id` header, not the body. Use
-  `errorState(cause, retry?)` to preserve it.
+- Review methods cover `getArtifactRatings`, `recordArtifactDecision`,
+  `rateArtifact`, `listProjectRevisions`, `requestArtifactRevision`,
+  `decideArtifactRevision`, `getProjectQaStatus` and `runProjectQaReport`. All
+  use relative same-origin paths with encoded ids and the `?projectId=` artifact
+  query; request bodies carry the current session actor and omit empty notes.
+- `ApiError` carries `status`, `diagnostics`, `blockingRunIds`, `blockers`,
+  `requestId`; `requestId` comes from the response `X-Request-Id` header, not the
+  body. `blockers` holds `QaBlocker` rows from a blocked export. Use
+  `errorState(cause, retry?)` to preserve the request id.
 - `/openapi.app.json` is fetched and proxied by Vite. `api.info()` reads
   `/api/info`, `api.readiness()` reads the full `/api/health/ready`, and
   `api.readinessSummary()` reads the public `/api/health/ready/summary`; setup, login,
@@ -336,8 +355,18 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `ConfirmDialog` focuses Cancel for `danger` dialogs and Confirm otherwise,
   traps Tab/Shift+Tab inside, handles Escape and backdrop clicks unless busy,
   disables both buttons and focuses the dialog while busy, and restores focus
-  on close. `RunPage` run cancel and `BatchPage` batch cancel use it; archive,
-  restore, and device revoke execute immediately.
+  on close. `RunPage` run cancel, `BatchPage` batch cancel, artifact
+  approve/reject and revision accept/reject/rollback use it; archive, restore,
+  and device revoke execute immediately.
+- Artifact review actions are separate from run decisions. Conflict (409),
+  missing artifact content or version (404), and timeout/runtime failures keep
+  the draft decision note, rating note or revision instruction in place and
+  show a titled `ErrorNotice` with the server message and request id. Project
+  QA shows the export gate, blocker links to the artifact browser with project,
+  artifact and version query values (built by `artifactBrowserUrl` in
+  `src/lib/artifacts.ts`), stored reports and latest review/calibration; a
+  blocked export names the open QA gate and lists its blockers with artifact
+  links.
 - `ErrorBoundary` is a class component at the app root. It catches render
   errors only, logs to the console, and shows Reload page / Go to workflows.
   Fetch failures stay local to pages.
@@ -504,6 +533,37 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   4. Check keyboard order and focus visibility in the real browser, including
      route transitions and dialogs.
 
+## Edge cases and lessons from #652
+
+- Artifact review state comes from the existing artifact detail (`decision`),
+  project revision list (filtered by selected `artifactId`) and version ratings
+  endpoint. The API requires the current session `actor` in every review
+  mutation; `ArtifactsPage` and `ProjectPage` load `api.me()` for actor and
+  scopes, and read-only sessions see the data with `PermissionDenied` action
+  hints instead of controls. Uploads are not project artifacts and do not render
+  the review panel.
+- Decision and revision requests use confirmation dialogs; decision and rating
+  forms and revision actions keep their draft note or instruction after a
+  failed request. Title 409 errors as conflicts, 404 revision-request errors as
+  missing artifact content, and 504/502 revision errors as timeout/runtime
+  failures. A successful decision updates the detail in place and refreshes QA
+  and artifact lists; a revision accept/reject/rollback also reloads detail
+  without dropping the panel, and a revision request refreshes the   artifact list while keeping the current version open. A 409 decision conflict
+  triggers a detail refresh, shows the winning decision and keeps the draft
+  choice and note visible locally. Successful rating/revision-request writes
+  clear an earlier load error and reload the list when the initial read was
+  unavailable.
+- `ProjectPage` review refreshes reuse `loadProjectFamilies` so all previously
+  loaded artifact versions stay visible instead of resetting to the first page;
+  a successful refresh or retry clears an earlier artifact refresh error.
+- `ProjectQaPanel` reads `/api/projects/{projectId}/qa/status` for the gate,
+  summary, reports and latest review/calibration. Blocker links open
+  `/artifacts?project=...&artifact=...&version=...`. `ApiError.blockers` keeps
+  the blocked-export blocker list for `ProjectActions`, so a refused export
+  names the open QA gate and links each blocker. Creating a QA report updates
+  the list locally and reloads status so the gate and summary reconcile with
+  the host. QA and artifact review never change run approval controls.
+
 ## Edge cases and lessons from #653
 
 - Artifact browser search is client-side over all pages loaded by
@@ -626,9 +686,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   overflow at 375/1280 px on core routes and verified `.table-wrap` scrolling
   and skip-link focus/activation. The extracted build and real Chromium
   Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages,
-  the #651 approval inbox and the #653 artifact browser were checked with jsdom
-  tests and a build only, not viewed in a browser. Media playback and range
-  seeking were not exercised in a real browser.
+  the #651 approval inbox, the #653 artifact browser and the #652 artifact
+  review and QA panels were checked with jsdom tests and a build only, not
+  viewed in a browser. Media playback and range seeking were not exercised in a
+  real browser.
   jsdom covers dialog Escape/focus trap/restoration and skip-link
   markup/existence, not full tab order or layout overflow.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,

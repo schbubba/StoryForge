@@ -16,6 +16,9 @@ const labels: Record<string, string> = {
   changes_requested: 'Changes requested',
   partial: 'Partial',
   empty: 'Empty',
+  requested: 'Pending',
+  accepted: 'Accepted',
+  rolled_back: 'Rolled back',
 };
 
 export function StatusBadge({ status }: StatusBadgeProps) {
