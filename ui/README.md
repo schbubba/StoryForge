@@ -72,6 +72,15 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   and links to projects and run details. While a shown run is active, the list
   refreshes its newest rows in the background. Workflow catalog links keep the
   workflow filter.
+- `/approvals`: approval inbox across active and archived projects, oldest first,
+  with project and run links and `?run=...&step=...` deep links. The focused
+  review panel shows the approval prompt and available subject, cover and README
+  content next to the decision controls. A reviewer chooses Approve or Reject
+  and may add an optional note; duplicate submission is blocked, a failed
+  decision keeps the note and choice, and a closed or already-decided approval
+  refreshes with a clear message and leaves the queue. After a decision the
+  panel shows the run state and next step. Content shows only workflow output,
+  never filesystem paths or internal metadata.
 - `/runs/{runId}`: run facts with the latest update time, ordered step attempts
   with timing, runtime, output names, diagnostics and request IDs, separate
   output-artifact references, approvals and decisions, live event stream with
@@ -101,8 +110,10 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
 {version}/content`), and the project page previews text artifacts and diffs.
-The run page shows artifact IDs and output names only, not filesystem paths or
-internal model names as workflow outputs.
+The approval inbox resolves its pending inputs through workflow step sources and
+previews the matching text, JSON or SVG content. The run page and approval inbox
+show artifact IDs and output names only, not filesystem paths or internal model
+names as workflow outputs.
 
 ## Mobile shell
 

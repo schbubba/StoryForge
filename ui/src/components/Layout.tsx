@@ -4,6 +4,7 @@ const links = [
   { to: '/', label: 'Workflows', end: true },
   { to: '/projects', label: 'Projects' },
   { to: '/runs', label: 'Runs' },
+  { to: '/approvals', label: 'Approvals' },
   { to: '/batches', label: 'Batches' },
   { to: '/settings', label: 'Settings' },
 ];
