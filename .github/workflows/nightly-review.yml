@@ -1,0 +1,59 @@
+name: Nightly maintainability review
+
+# Runs a dependency-free, deterministic maintainability scan once a day and
+# updates one rolling report issue for weekly triage. Findings do not fail this
+# workflow; script, baseline, or GitHub errors do. See
+# docs/design/review-cadence.md.
+#
+# A manual run must start from main: github.sha is the snapshot in the report.
+on:
+  schedule:
+    # Daily at 06:17 UTC. The offset avoids top-of-hour scheduling delays.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  # The scan reads the checkout and updates the one report issue.
+  contents: read
+  issues: write
+
+# One nightly report at a time. A queued run waits; it does not cancel the
+# active run or race it on the report issue.
+concurrency:
+  group: nightly-review
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Run nightly maintainability report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      # A manual run from a branch would record that branch commit in the
+      # rolling report. Only main is a valid snapshot source.
+      - name: Refuse a manual run from a branch
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main. github.sha would be a branch commit."
+          exit 1
+
+      # The script has no third-party dependency, so the pinned CI set is not
+      # installed here. It scans the tree, applies .github/nightly-review-baseline.json,
+      # and creates, updates, or leaves unchanged the single open report issue.
+      - name: Scan and update the rolling report
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+          SHA: ${{ github.sha }}
+        run: |
+          python scripts/nightly_review.py \
+            --repository "$REPOSITORY" \
+            --api-url "$API_URL" \
+            --sha "$SHA"

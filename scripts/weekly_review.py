@@ -3,13 +3,13 @@
 The scheduled workflow runs this script in ``open`` mode on Thursday and in
 ``check`` mode on Friday. Opening is idempotent for one cycle: a retry reuses
 the issues that already exist instead of creating duplicates. It sends the
-hand-off only after all five issues exist or are found. Checking reports the
+hand-off only after all tracking issues exist or are found. Checking reports the
 closed and open tracks, an earlier open cycle, and any week with no tracking
 issues.
 
 The hand-off is one ``repository_dispatch`` event plus one recorded marker
-comment on each of the five issues. The repository has no machine-to-machine
-Freebuff endpoint and no listener, so a person or agent picks the five issues up
+comment on each tracking issue. The repository has no machine-to-machine
+Freebuff endpoint and no listener, so a person or agent picks the issues up
 manually; the marker proves the dispatch was sent. See
 ``docs/design/weekly-review-cycle.md``.
 """
@@ -43,6 +43,12 @@ CYCLE_IN_TITLE = re.compile(r"^\[review-cycle (\d{4}-W\d{2})\]")
 SHA_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
 # The gap scan is bounded so an old repository cannot produce a huge report.
 GAP_LOOKBACK_WEEKS = 52
+NUMBER_WORDS = {5: "five", 6: "six"}
+
+
+def _count_word(count: int) -> str:
+    """Return a readable count for the cycle's prose."""
+    return NUMBER_WORDS.get(count, str(count))
 
 
 class CycleError(RuntimeError):
@@ -89,7 +95,7 @@ class TrackStatus:
 
 @dataclass(frozen=True)
 class CycleStatus:
-    """The five tracks of one cycle and their issue states."""
+    """The review tracks of one cycle and their issue states."""
 
     cycle: str
     tracks: tuple[TrackStatus, ...]
@@ -122,7 +128,7 @@ class StatusReport:
 
     @property
     def missing_handoff(self) -> bool:
-        """The five issues exist but no hand-off marker was recorded."""
+        """The issues exist but no hand-off marker was recorded."""
         return self.current.missing_count == 0 and not self.handoff
 
     @property
@@ -163,11 +169,34 @@ REVIEWS: tuple[Review, ...] = (
         title="Code review",
         scope=(
             "Review the Python service under `src/`, the Core and Conductor libraries, the App "
-            "host and the Ops scripts for correctness, maintainability, architecture consistency, "
-            "test gaps and regressions."
+            "host and the Ops scripts for correctness, regressions, contract behavior and "
+            "test gaps. Leave long-term maintainability and architecture consistency to the "
+            "maintainability track."
         ),
         output="Record each actionable finding as a new backlog issue.",
         restrictions="Do not change source code in this pass. Do not duplicate an open issue.",
+    ),
+    Review(
+        key="maintainability",
+        title="Maintainability review",
+        scope=(
+            "Review the repository for long-term maintainability: complexity, duplication, "
+            "coupling, responsibility boundaries, dead or redundant code, inconsistent "
+            "patterns, testability and fixtures, configuration and API extensibility, and "
+            "architecture or documentation drift. Use the checklist, evidence rules and "
+            "finding format in `docs/design/review-cadence.md`, and start from the active "
+            "findings in the latest nightly maintainability report."
+        ),
+        output=(
+            "Record each actionable finding as a new backlog issue in the format in "
+            "`docs/design/review-cadence.md`. Include the nightly fingerprint when one "
+            "exists. State path or location, evidence, impact, recommendation and severity."
+        ),
+        restrictions=(
+            "Do not change source code in this pass. Do not duplicate an open issue. Do not "
+            "report style preferences without evidence. Do not repeat the code correctness "
+            "or security tracks."
+        ),
     ),
     Review(
         key="security",
@@ -215,7 +244,7 @@ REVIEWS: tuple[Review, ...] = (
             "documentation where it is wrong, stale or missing."
         ),
         output=(
-            "Start after the four audit tracks close. Review the same snapshot, and record a "
+            "Start after all audit tracks close. Review the same snapshot, and record a "
             "change accepted after the snapshot and its effect on the documentation. Update "
             "documentation only. Do not open backlog issues from this pass. Write a discrepancy "
             "that needs a code change in this issue, without opening an issue."
@@ -278,7 +307,7 @@ def handoff_comment(cycle: str, sha: str) -> str:
             handoff_marker(cycle),
             f"Cycle `{cycle}` hand-off: sent `{DISPATCH_EVENT}` for snapshot `{sha}`.",
             "",
-            "No listener subscribes to the event yet. A person or agent picks the five "
+            "No listener subscribes to the event yet. A person or agent picks the "
             "tracking issues up from the queue.",
         ]
     )
@@ -311,15 +340,17 @@ def issue_body(cycle: str, sha: str, review: Review, index: int) -> str:
             f"- Review the recorded snapshot commit `{sha}`. Do not review a moving branch.",
             "- Keep this issue open until the review is done. Close it when the work "
             "is complete or reported as incomplete.",
-            "- The other four tracks review the same snapshot. Do not wait for their "
-            "results unless this track needs them.",
+            f"- The other {_count_word(len(REVIEWS) - 1)} tracks review the same snapshot. "
+            "Do not wait for their results unless this track needs them.",
             "- Report a failure or an unfinished area in this issue. Do not call the cycle "
             "complete while work remains.",
             (
-                "- Gate: start this documentation review only after the four audit "
-                "tracks are closed. Closing this issue early fails the Friday check."
+                "- Gate: start this documentation review only after the "
+                f"{_count_word(len(REVIEWS) - 1)} audit tracks are closed. Closing this "
+                "issue early fails the Friday check."
                 if review.key == "documentation"
-                else "- The documentation track starts after the four audit tracks close."
+                else "- The documentation track starts after the "
+                f"{_count_word(len(REVIEWS) - 1)} audit tracks close."
             ),
             "",
         ]
@@ -327,7 +358,7 @@ def issue_body(cycle: str, sha: str, review: Review, index: int) -> str:
 
 
 def open_cycle(backend: Backend, cycle: str, sha: str) -> CycleOutcome:
-    """Create or reuse the five issues, then send the hand-off.
+    """Create or reuse the review issues, then send the hand-off.
 
     An open issue from another cycle blocks the new cycle: two cycles must not
     run at the same time. A retry for the same cycle reuses its issues.
@@ -370,12 +401,14 @@ def open_cycle(backend: Backend, cycle: str, sha: str) -> CycleOutcome:
         # The issues exist and are the queue; only the notification failed. Say
         # that plainly so an operator can retry without recreating them. No
         # marker is recorded, so the Friday check reports the missing hand-off.
-        raise CycleError(f"the five issues exist, but the hand-off failed: {exc}") from exc
+        count = _count_word(len(REVIEWS))
+        raise CycleError(f"the {count} issues exist, but the hand-off failed: {exc}") from exc
     try:
         backend.record_handoff(cycle, sha, issues)
     except CycleError as exc:
+        count = _count_word(len(REVIEWS))
         raise CycleError(
-            f"the hand-off was sent, but its record on the five issues failed: {exc}"
+            f"the hand-off was sent, but its record on the {count} issues failed: {exc}"
         ) from exc
     return CycleOutcome(
         cycle=cycle,
@@ -534,7 +567,7 @@ def render_status(report: StatusReport) -> str:
             [
                 "",
                 "The documentation track closed while the audit tracks are still open. "
-                "It must start after the four audit tracks close.",
+                f"It must start after the {_count_word(len(REVIEWS) - 1)} audit tracks close.",
             ]
         )
 

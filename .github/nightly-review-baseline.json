@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "suppressions": [
+    {
+      "fingerprint": "csharp-module-size:dotnet/src/StoryForge.App/Web/WebCommand.cs",
+      "check": "csharp-module-size",
+      "path": "dotnet/src/StoryForge.App/Web/WebCommand.cs",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "csharp-module-size:dotnet/src/StoryForge.App/WorkflowCommand.cs",
+      "check": "csharp-module-size",
+      "path": "dotnet/src/StoryForge.App/WorkflowCommand.cs",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "csharp-module-size:dotnet/src/StoryForge.Conductor/Projects/ProjectStore.cs",
+      "check": "csharp-module-size",
+      "path": "dotnet/src/StoryForge.Conductor/Projects/ProjectStore.cs",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "csharp-module-size:dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunService.cs",
+      "check": "csharp-module-size",
+      "path": "dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunService.cs",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "csharp-module-size:dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs",
+      "check": "csharp-module-size",
+      "path": "dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:scripts/check_integration_docs.py:check_readme",
+      "check": "python-function-size",
+      "path": "scripts/check_integration_docs.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/api/routes.py:verify_integration",
+      "check": "python-function-size",
+      "path": "src/inference/api/routes.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/main.py:create_app",
+      "check": "python-function-size",
+      "path": "src/inference/main.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/media/assembly.py:build_command",
+      "check": "python-function-size",
+      "path": "src/inference/media/assembly.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/media/registry.py:media_catalog_and_availability",
+      "check": "python-function-size",
+      "path": "src/inference/media/registry.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/providers/anthropic/adapter.py:AnthropicProvider.stream",
+      "check": "python-function-size",
+      "path": "src/inference/providers/anthropic/adapter.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/providers/openai_compatible/adapter.py:OpenAICompatibleProvider._normalise",
+      "check": "python-function-size",
+      "path": "src/inference/providers/openai_compatible/adapter.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/providers/openai_compatible/adapter.py:OpenAICompatibleProvider.stream",
+      "check": "python-function-size",
+      "path": "src/inference/providers/openai_compatible/adapter.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/services/inference_service.py:InferenceService.stream",
+      "check": "python-function-size",
+      "path": "src/inference/services/inference_service.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/services/model_selection.py:ModelSelectionService.rank",
+      "check": "python-function-size",
+      "path": "src/inference/services/model_selection.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/workflow/media_handlers.py:media_generate",
+      "check": "python-function-size",
+      "path": "src/inference/workflow/media_handlers.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/workflow/packaging_handlers.py:svg_sanitize",
+      "check": "python-function-size",
+      "path": "src/inference/workflow/packaging_handlers.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/workflow/text_handlers.py:_text_step",
+      "check": "python-function-size",
+      "path": "src/inference/workflow/text_handlers.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/workflow/timeline_handlers.py:timeline_build",
+      "check": "python-function-size",
+      "path": "src/inference/workflow/timeline_handlers.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-function-size:src/inference/workflow/timeline_render_handlers.py:timeline_render",
+      "check": "python-function-size",
+      "path": "src/inference/workflow/timeline_render_handlers.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-module-size:scripts/engines.py",
+      "check": "python-module-size",
+      "path": "scripts/engines.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-module-size:scripts/weekly_review.py",
+      "check": "python-module-size",
+      "path": "scripts/weekly_review.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-module-size:src/inference/api/routes.py",
+      "check": "python-module-size",
+      "path": "src/inference/api/routes.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-module-size:src/inference/configuration/settings.py",
+      "check": "python-module-size",
+      "path": "src/inference/configuration/settings.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-module-size:src/inference/integrations/loader.py",
+      "check": "python-module-size",
+      "path": "src/inference/integrations/loader.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "python-module-size:src/inference/providers/openai_compatible/adapter.py",
+      "check": "python-module-size",
+      "path": "src/inference/providers/openai_compatible/adapter.py",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    },
+    {
+      "fingerprint": "typescript-module-size:ui/src/pages/ProjectPage.tsx",
+      "check": "typescript-module-size",
+      "path": "ui/src/pages/ProjectPage.tsx",
+      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
+      "expires": "2027-03-31"
+    }
+  ]
+}

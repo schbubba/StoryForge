@@ -87,9 +87,10 @@ def test_cycle_id_uses_the_iso_week_and_year() -> None:
     assert weekly_review.cycle_for(date(2026, 12, 13)) == "2026-W50"
 
 
-def test_the_five_titles_are_stable() -> None:
+def test_the_six_titles_are_stable() -> None:
     assert [weekly_review.issue_title(CYCLE, review) for review in weekly_review.REVIEWS] == [
         "[review-cycle 2026-W51] Code review",
+        "[review-cycle 2026-W51] Maintainability review",
         "[review-cycle 2026-W51] Security review",
         "[review-cycle 2026-W51] Python package security review",
         "[review-cycle 2026-W51] Node package review",
@@ -97,21 +98,21 @@ def test_the_five_titles_are_stable() -> None:
     ]
 
 
-def test_all_five_issues_record_the_same_snapshot() -> None:
+def test_all_six_issues_record_the_same_snapshot() -> None:
     backend = FakeBackend()
 
     outcome = weekly_review.open_cycle(backend, CYCLE, SHA)
 
-    assert len(backend.titles) == 5
-    assert len(set(backend.titles)) == 5
+    assert len(backend.titles) == 6
+    assert len(set(backend.titles)) == 6
     assert all(CYCLE in body for body in backend.bodies)
     assert all(set(re.findall(r"\b[0-9a-f]{40}\b", body)) == {SHA} for body in backend.bodies)
-    assert len(outcome.issues) == 5
-    assert outcome.created == (100, 101, 102, 103, 104)
+    assert len(outcome.issues) == 6
+    assert outcome.created == (100, 101, 102, 103, 104, 105)
     assert outcome.dispatched is True
 
 
-def test_the_hand_off_comes_after_all_five_issues() -> None:
+def test_the_hand_off_comes_after_all_six_issues() -> None:
     backend = FakeBackend()
 
     weekly_review.open_cycle(backend, CYCLE, SHA)
@@ -123,13 +124,14 @@ def test_the_hand_off_comes_after_all_five_issues() -> None:
         "create",
         "create",
         "create",
+        "create",
         "dispatch",
         "handoff",
     ]
     assert len(backend.payloads) == 1
     assert backend.payloads[0]["cycle"] == CYCLE
     assert backend.payloads[0]["sha"] == SHA
-    assert backend.payloads[0]["issues"] == [100, 101, 102, 103, 104]
+    assert backend.payloads[0]["issues"] == [100, 101, 102, 103, 104, 105]
 
 
 def test_a_failed_create_sends_no_hand_off() -> None:
@@ -147,10 +149,10 @@ def test_a_failed_hand_off_says_the_issues_exist() -> None:
     backend = FakeBackend()
     backend.fail_dispatch = True
 
-    with pytest.raises(weekly_review.CycleError, match="the five issues exist"):
+    with pytest.raises(weekly_review.CycleError, match="the six issues exist"):
         weekly_review.open_cycle(backend, CYCLE, SHA)
 
-    assert len(backend.titles) == 5
+    assert len(backend.titles) == 6
     # No marker is recorded, so the Friday check reports the missing hand-off.
     assert backend.markers == []
 
@@ -160,7 +162,7 @@ def test_the_open_run_records_the_hand_off_on_every_issue() -> None:
 
     weekly_review.open_cycle(backend, CYCLE, SHA)
 
-    assert [number for number, _ in backend.markers] == [100, 101, 102, 103, 104]
+    assert [number for number, _ in backend.markers] == [100, 101, 102, 103, 104, 105]
     assert all(marker == weekly_review.handoff_marker(CYCLE) for _, marker in backend.markers)
     assert backend.calls.index("dispatch") < backend.calls.index("handoff")
 
@@ -202,12 +204,12 @@ def test_a_closed_cycle_without_a_hand_off_is_not_called_complete(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     backend = FakeBackend()
-    seed_cycle(backend, CYCLE, closed=5, handoff=False)
+    seed_cycle(backend, CYCLE, closed=6, handoff=False)
 
     assert weekly_review.report_status(backend, CYCLE) == 1
 
     output = capsys.readouterr().out
-    assert "Status: all 5 tracks are closed, hand-off not recorded." in output
+    assert "Status: all 6 tracks are closed, hand-off not recorded." in output
     assert "Status: complete" not in output
 
 
@@ -246,14 +248,14 @@ def test_the_documentation_track_cannot_close_before_the_audit_tracks(
 
     output = capsys.readouterr().out
     assert f"::error::cycle {CYCLE} documentation track closed before the audit tracks" in output
-    assert "must start after the four audit tracks close" in output
+    assert "must start after the five audit tracks close" in output
 
 
 def test_the_documentation_track_may_close_after_the_audit_tracks(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     backend = FakeBackend()
-    seed_cycle(backend, CYCLE, closed=4)
+    seed_cycle(backend, CYCLE, closed=5)
 
     assert weekly_review.report_status(backend, CYCLE) == 0
     assert "documentation track closed before" not in capsys.readouterr().out
@@ -268,8 +270,8 @@ def test_a_retry_reuses_existing_issues() -> None:
 
     assert "create" not in backend.calls
     assert outcome.created == ()
-    assert outcome.reused == (100, 101, 102, 103, 104)
-    assert backend.payloads[-1]["issues"] == [100, 101, 102, 103, 104]
+    assert outcome.reused == (100, 101, 102, 103, 104, 105)
+    assert backend.payloads[-1]["issues"] == [100, 101, 102, 103, 104, 105]
 
 
 def test_an_open_earlier_cycle_blocks_the_new_one() -> None:
@@ -290,7 +292,7 @@ def test_the_same_cycle_is_not_seen_as_an_earlier_cycle() -> None:
     outcome = weekly_review.open_cycle(backend, CYCLE, SHA)
 
     assert outcome.skipped is None
-    assert len(backend.titles) == 5
+    assert len(backend.titles) == 6
 
 
 def test_the_documentation_track_does_not_open_issues() -> None:
@@ -394,7 +396,7 @@ def test_a_dry_run_changes_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     assert weekly_review.main(["--repository", "o/r", "--sha", SHA, "--dry-run"]) == 0
 
     output = capsys.readouterr().out
-    assert output.count("[review-cycle ") == 5
+    assert output.count("[review-cycle ") == 6
     assert weekly_review.DISPATCH_EVENT in output
 
 
@@ -581,17 +583,45 @@ def test_a_marker_for_another_cycle_is_not_this_cycles_handoff(
 
 
 def test_issue_bodies_state_the_documentation_gate() -> None:
-    documentation = weekly_review.issue_body(CYCLE, SHA, weekly_review.REVIEWS[-1], 5)
+    documentation = weekly_review.issue_body(
+        CYCLE, SHA, weekly_review.REVIEWS[-1], len(weekly_review.REVIEWS)
+    )
     code = weekly_review.issue_body(CYCLE, SHA, weekly_review.REVIEWS[0], 1)
 
-    assert "start this documentation review only after the four audit" in documentation
+    assert "start this documentation review only after the five audit" in documentation
     assert "Closing this issue early fails the Friday check." in documentation
     assert "Closing this issue early fails the Friday check." not in code
 
 
-def test_reviews_are_five_distinct_tracks() -> None:
-    assert len(weekly_review.REVIEWS) == 5
-    assert len({review.key for review in weekly_review.REVIEWS}) == 5
+def test_the_maintainability_track_requires_evidence_and_a_fingerprint() -> None:
+    review = next(review for review in weekly_review.REVIEWS if review.key == "maintainability")
+    body = weekly_review.issue_body(CYCLE, SHA, review, 2)
+
+    assert "docs/design/review-cadence.md" in review.scope
+    assert "nightly maintainability report" in review.scope
+    assert "nightly fingerprint" in review.output
+    assert "evidence" in review.output
+    assert "severity" in review.output
+    assert "style preferences without evidence" in review.restrictions
+    assert "docs/design/review-cadence.md" in body
+
+
+def test_code_and_maintainability_scopes_do_not_overlap() -> None:
+    reviews = {review.key: review for review in weekly_review.REVIEWS}
+    code = reviews["code"].scope
+    maintainability = reviews["maintainability"].scope
+
+    assert "for correctness, regressions, contract behavior and test gaps" in code
+    assert "complexity" not in code
+    assert "duplication" not in code
+    assert "Leave long-term maintainability and architecture consistency" in code
+    assert "complexity, duplication" in maintainability
+    assert "architecture or documentation drift" in maintainability
+
+
+def test_reviews_are_six_distinct_tracks() -> None:
+    assert len(weekly_review.REVIEWS) == 6
+    assert len({review.key for review in weekly_review.REVIEWS}) == 6
     assert all(isinstance(review, Review) for review in weekly_review.REVIEWS)
 
 
@@ -616,14 +646,14 @@ def test_status_counts_closed_open_and_missing_tracks() -> None:
     status = weekly_review.collect_status(backend, CYCLE).current
 
     assert status.closed_count == 3
-    assert status.open_count == 2
+    assert status.open_count == 3
     assert status.missing_count == 0
     assert status.complete is False
 
 
 def test_a_complete_cycle_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
     backend = FakeBackend()
-    seed_cycle(backend, CYCLE, closed=5)
+    seed_cycle(backend, CYCLE, closed=6)
 
     assert weekly_review.report_status(backend, CYCLE) == 0
     assert "Status: complete" in capsys.readouterr().out
@@ -638,7 +668,7 @@ def test_an_open_cycle_is_reported_but_not_a_failure(
     assert weekly_review.report_status(backend, CYCLE) == 0
 
     output = capsys.readouterr().out
-    assert "2 of 5 tracks closed, 3 open, 0 missing" in output
+    assert "2 of 6 tracks closed, 4 open, 0 missing" in output
     assert "::warning::cycle 2026-W51 track Documentation review is still open" in output
 
 
@@ -647,7 +677,7 @@ def test_a_missing_cycle_fails_the_check(capsys: pytest.CaptureFixture[str]) -> 
 
     output = capsys.readouterr().out
     assert "Status: no tracking issues" in output
-    assert "::error::cycle 2026-W51 has 5 missing tracking issue(s)" in output
+    assert "::error::cycle 2026-W51 has 6 missing tracking issue(s)" in output
 
 
 def test_the_open_run_does_not_fail_on_a_skipped_cycle(
@@ -657,7 +687,7 @@ def test_the_open_run_does_not_fail_on_a_skipped_cycle(
 
     output = capsys.readouterr().out
     assert "::error::" not in output
-    assert "::warning::cycle 2026-W51 has 5 missing tracking issue(s)" in output
+    assert "::warning::cycle 2026-W51 has 6 missing tracking issue(s)" in output
 
 
 def test_main_check_mode_fails_without_a_cycle(
@@ -671,14 +701,14 @@ def test_main_check_mode_fails_without_a_cycle(
     )
 
     assert code == 1
-    assert "::error::cycle 2026-W51 has 5 missing tracking issue(s)" in capsys.readouterr().out
+    assert "::error::cycle 2026-W51 has 6 missing tracking issue(s)" in capsys.readouterr().out
 
 
 def test_main_check_mode_passes_a_complete_cycle(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     backend = FakeBackend()
-    seed_cycle(backend, CYCLE, closed=5)
+    seed_cycle(backend, CYCLE, closed=6)
     monkeypatch.setenv("GITHUB_TOKEN", "token")
     monkeypatch.setattr(weekly_review, "GitHubBackend", lambda *args: backend)
 
@@ -702,7 +732,7 @@ def test_a_fresh_open_run_is_quiet_about_its_new_tracks(
     code = weekly_review.main(["--repository", "o/r", "--sha", SHA])
 
     assert code == 0
-    assert len(backend.titles) == 5
+    assert len(backend.titles) == 6
     output = capsys.readouterr().out
     assert "is still open" not in output
     assert "::warning::" not in output
@@ -710,7 +740,7 @@ def test_a_fresh_open_run_is_quiet_about_its_new_tracks(
 
 def test_a_partial_cycle_fails_the_check(capsys: pytest.CaptureFixture[str]) -> None:
     backend = FakeBackend()
-    seed_cycle(backend, CYCLE, closed=4)
+    seed_cycle(backend, CYCLE, closed=5)
     # Remove one track, as a failed create would leave it.
     backend.existing.pop(weekly_review.issue_title(CYCLE, weekly_review.REVIEWS[0]))
 
@@ -720,8 +750,8 @@ def test_a_partial_cycle_fails_the_check(capsys: pytest.CaptureFixture[str]) -> 
 
 def test_a_missed_week_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
     backend = FakeBackend()
-    seed_cycle(backend, "2026-W48", closed=5)
-    seed_cycle(backend, CYCLE, closed=5)
+    seed_cycle(backend, "2026-W48", closed=6)
+    seed_cycle(backend, CYCLE, closed=6)
 
     assert weekly_review.report_status(backend, CYCLE) == 0
 
@@ -734,13 +764,13 @@ def test_a_missed_week_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
 def test_an_earlier_open_cycle_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
     backend = FakeBackend()
     seed_cycle(backend, "2026-W50", closed=2)
-    seed_cycle(backend, CYCLE, closed=5)
+    seed_cycle(backend, CYCLE, closed=6)
 
     report = weekly_review.collect_status(backend, CYCLE)
 
     assert [status.cycle for status in report.earlier_open] == ["2026-W50"]
     assert weekly_review.report_status(backend, CYCLE) == 0
-    assert "::warning::cycle 2026-W50 still has 3 open track(s)" in capsys.readouterr().out
+    assert "::warning::cycle 2026-W50 still has 4 open track(s)" in capsys.readouterr().out
 
 
 def test_the_gap_scan_is_bounded() -> None:
