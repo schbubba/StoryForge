@@ -455,6 +455,64 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task Archive_and_restore_need_admin_scope()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/projects")
+        {
+            Content = JsonContent.Create(new { name = "Guarded project" }),
+        };
+        create.Headers.Add("X-CSRF-Token", csrf);
+        using var created = await owner.SendAsync(create);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var projectId = body.RootElement.GetProperty("projectId").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(projectId));
+
+        // A paired device with the default read and run scopes cannot archive or restore.
+        var now = DateTimeOffset.UtcNow;
+        var store = new SecurityStore(Path.Combine(data.Path, "app.db"));
+        store.CreateSession(new SessionRecord(
+            PasswordHash.Hash("device-cookie"),
+            "tablet",
+            ["read", "run"],
+            PasswordHash.Hash("device-csrf"),
+            "device",
+            now,
+            now.AddDays(1),
+            null));
+        using var device = Client(server);
+        device.DefaultRequestHeaders.Add("Cookie", "sf_session=device-cookie; sf_csrf=device-csrf");
+        foreach (var action in new[] { "archive", "restore" })
+        {
+            using var denied = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"/api/projects/{projectId}/{action}");
+            denied.Headers.Add("X-CSRF-Token", "device-csrf");
+            Assert.Equal(HttpStatusCode.Forbidden, (await device.SendAsync(denied)).StatusCode);
+        }
+
+        // An admin token can archive and restore the project.
+        var adminToken = await CreateTokenAsync(owner, csrf, ["admin"]);
+        using var admin = Client(server);
+        admin.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", adminToken);
+        using var archived = await admin.PostAsync(
+            $"/api/projects/{projectId}/archive",
+            null);
+        Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+        using var restored = await admin.PostAsync(
+            $"/api/projects/{projectId}/restore",
+            null);
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+    }
+
+    [Fact]
     public async Task An_owner_import_needs_a_restart()
     {
         using var data = new TempDirectory();
