@@ -596,7 +596,8 @@ any diagnostic is present. Use `IsValid` and the diagnostics to report why.
 ## Application API
 
 `StoryForge.App web --workflows <dir>` serves the workflow API on a loopback
-address:
+address in local mode; Network mode binds a LAN address with TLS and sign-in.
+The core routes are:
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -697,7 +698,9 @@ These are implementation follow-ups. The target design is in
 - A parallel scheduler. Runs execute one at a time from the store.
 - A change-request control in the web UI. The API and the CLI accept
   `changes_requested`; the UI shows approve and reject only.
-- Approval identity. The actor is a free string until the host has sessions.
+- Approval identity. The actor is a free string that defaults to `local` in
+  local mode; in Network mode a decision records the authenticated actor (owner,
+  device or token name).
 
 ## Verification
 

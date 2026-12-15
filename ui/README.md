@@ -36,15 +36,20 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 ## Pages
 
-- `Workflows`: list packages, inspect inputs and steps, and start a run.
-- `Runs`: recent runs.
-- `Runs/{id}`: steps, approvals, decisions, cancel and the event stream.
-- `Settings`: host origin, access rule and API version.
+- `/`: workflow catalog. List packages, inspect inputs and steps, and start a run.
+- `/projects`: project list and create action.
+- `/projects/{projectId}`: project runs, approval queue, artifact versions,
+  text preview, diff, export, archive and restore.
+- `/runs`: recent runs.
+- `/runs/{runId}`: steps, approvals, decisions, cancel and the event stream.
+- `/settings`: host mode, readiness, devices and pairing, application API
+  details and sign out.
+- `/setup` and the login page: first-run owner setup and the Network mode
+  sign-in. The mobile shell shows the connect screen before it navigates to a
+  host.
 
-The app API has no project resource yet, so the UI has no project list page.
-The catalog lists workflow packages and the runs page lists runs. Artifact
-content is not served by the app API yet, so the run page shows output names
-only; content is tracked on #410.
+Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
+{version}/content`), and the project page previews text artifacts and diffs.
 
 ## Mobile shell
 

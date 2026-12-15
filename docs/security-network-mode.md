@@ -18,13 +18,15 @@ Network mode is stricter:
 
 - It refuses to start until an owner account exists and a certificate is
   available.
-- Requests need a session cookie or a bearer token, except the setup, login and
-  pairing routes.
+- Requests need a session cookie or a bearer token, except the public routes:
+  setup, login, pairing, `/api/health`, `/api/info` and `/openapi.app.json`.
+  `/api/health/ready` needs the `read` scope.
 - Host and Origin are checked on every request. A DNS name that does not belong
   to the host is refused, and a change from another origin is refused.
 - A change from a browser needs the `X-CSRF-Token` header that matches the
   `sf_csrf` cookie and the session.
-- Request bodies are limited to 1 MiB.
+- JSON request bodies are limited to 1 MiB by default. File uploads are
+  limited to 25 MiB.
 - A failed login locks that client address for a short time.
 - Responses carry HSTS, and HTML also carries `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP that blocks framing, objects and foreign

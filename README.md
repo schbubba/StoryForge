@@ -12,8 +12,9 @@ stills, voice, music, effects, a timeline and a rendered video.
 client documents. `workflows/example-story` is the minimal reference.
 
 Model inference runs through a separate Python service with provider-neutral
-contracts, so the same workflow can use a deterministic mock, Colibri, Anthropic
-or a hosted OpenAI-compatible API without changing the package.
+contracts, so the same workflow can use a deterministic mock harness
+(`scripts/serve_mock_inference.py`), Colibri, Anthropic or a hosted
+OpenAI-compatible API without changing the package.
 
 **Status:** the text workflow path runs end to end through the Python runtime.
 A real run of `short-drama-episode` produced an outline, a draft and a review
@@ -36,7 +37,7 @@ and security and runtime configuration (milestone #9, closed).
 - **Step types:** text and plan steps (`text.generate`, `plan.generate`,
   `text.review`, `text.validate`, `foreach.generate`), deterministic steps
   (`template.render`, `data.select`, `data.collect`, `data.merge`,
-  `timeline.build`), media steps (`media.generate`,
+  `timeline.build`, `svg.sanitize`), media steps (`media.generate`,
   `timeline.render`), packaging steps (`bundle.package`, `export.package`)
   and `human.approval`.
 - **Durable runs:** a run, its steps, events and approvals live in
@@ -44,8 +45,10 @@ and security and runtime configuration (milestone #9, closed).
   cancelled.
 - **Run records:** `workflow run --out <dir>` writes each step output and a
   `run.json` with the provider, model and request id of every step.
-- **Workflow API:** a loopback-only `web` host serves package discovery,
-  inspection, validation, run start, run events and approval decisions.
+- **Workflow API:** the `web` host serves projects, workflow discovery and
+  validation, runs, artifacts, exports, settings, auth and approval decisions.
+  Local mode is loopback-only; Network mode adds TLS, owner login and device
+  pairing.
 - **Provider management:** the Python service discovers models, reports
   capability and locality, and enables a provider only after its endpoint passes
   a connection test.
@@ -92,8 +95,8 @@ and the inference API are in the
 | Prompts | Package `system`, `template` and `format` configuration |
 | Runs | Durable SQLite store, ordered steps, events, approval pause and resume |
 | Run records | `--out` writes per-step outputs and `run.json` with provenance |
-| Workflow API | Loopback `web` host for discovery, inspection, validation, runs and decisions |
-| Inference | Mock provider, plus Colibri, OpenAI, LM Studio and llama.cpp over the OpenAI-compatible adapter, and Anthropic over its own Messages API adapter, with capability discovery |
+| Workflow API | `web` host for projects, workflows, runs, artifacts, settings, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
+| Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus Colibri, OpenAI, LM Studio and llama.cpp over the OpenAI-compatible adapter, Anthropic over its own Messages API adapter, and the shipped declarative integration catalog, with capability discovery |
 | Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 ## Getting started
@@ -140,8 +143,9 @@ Validate the packages without a model:
 dotnet run --project dotnet/src/StoryForge.App -- workflow validate --workflows workflows
 ```
 
-A real run needs a model whose output limit fits the step. The mock provider
-advertises a 128-token output limit, so it cannot complete the outline step.
+A real run needs a model whose output limit fits the step. The mock harness
+provider advertises a 128-token output limit, so it cannot complete the outline
+step.
 Use a local model with a larger limit, as the run evidence in
 `.experiments/workflow-run-e2e-runtime/` does.
 
@@ -161,11 +165,15 @@ dotnet run --project dotnet/src/StoryForge.App -- workflow approve <runId> <step
 ```text
 dotnet/                 C# host, conductor, core, client, contracts and tests
 src/inference/          Python inference service
-scripts/                OpenAPI export, mock service, engine and CI helpers
+ui/                     React web client and Capacitor connect shell
+integrations/           Shipped declarative inference and media definitions
+schemas/                JSON schema for declarative integrations
+scripts/                OpenAPI export, mock service, engine, install and CI helpers
 tests/                  Python unit, integration and mock tests
 workflows/              Declarative workflow packages
 docs/                   Design, service and milestone documentation
 openapi.json            Checked-in inference wire contract
+openapi.app.json        Checked-in application API contract
 .github/workflows/ci.yml Required checks for every pull request
 ```
 
@@ -174,6 +182,8 @@ openapi.json            Checked-in inference wire contract
 - [StoryForge target architecture](docs/design/architecture.md)
 - [Weekly review cycle](docs/design/weekly-review-cycle.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
+- [Declarative integration catalog](docs/design/declarative-integrations.md)
+- [Label taxonomy (proposal)](docs/design/label-taxonomy.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
 - [Network security mode](docs/security-network-mode.md)
@@ -195,9 +205,10 @@ openapi.json            Checked-in inference wire contract
 
 `main` is protected. Every change lands through a pull request, and these checks
 must pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also
-executes `Ruff` (over `src`, `tests` and `scripts`), `Python tests (Windows)` and
-`Package build` (which builds the sdist and wheel and installs the wheel into a
-clean environment); they are not required checks, but a red one is a regression.
+executes `Ruff` (over `src`, `tests` and `scripts`), `Dependency audit`,
+`Python tests (Windows)`, `UI`, `Package build` (which builds the sdist and
+wheel and installs the wheel into a clean environment) and the `Package smoke`
+jobs; they are not required checks, but a red one is a regression.
 The [CI workflow](.github/workflows/ci.yml) defines the gates; the detailed
 branch workflow is in the
 [inference service README](docs/inference-service.md#branch-and-pull-request-workflow).
@@ -211,9 +222,11 @@ branch workflow is in the
   `/v1/health` stays public; startup refuses a non-loopback bind without authentication,
   and while authentication is off a non-loopback client is refused. There is no rate limiting, so keep it behind a trusted network rather
   than exposing it directly. The .NET client sends a configured
-  `StoryForge:Inference:BearerToken` on every request. The workflow API
-  (`StoryForge.App web`) is a single-user local tool: it does not authenticate
-  visitors and refuses to bind beyond loopback. Setup steps are in the
+  `StoryForge:Inference:BearerToken` on every request. The `StoryForge.App web`
+  host is a single-user tool. Local mode does not authenticate visitors and
+  refuses to bind beyond loopback; Network mode adds an owner login, TLS and
+  paired devices, as described in
+  [Network security mode](docs/security-network-mode.md). Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
 - Runs execute one at a time from the durable store. A run that waits for
   approval releases the worker; there is no parallel scheduler.
