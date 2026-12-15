@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { api, ApiError } from './api/client';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { LoadingState } from './components/Feedback';
 import { Layout } from './components/Layout';
 import { CatalogPage } from './pages/CatalogPage';
 import { LoginPage } from './pages/LoginPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SetupPage } from './pages/SetupPage';
@@ -11,7 +14,7 @@ import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-export default function App() {
+function AppContent() {
   const [auth, setAuth] = useState<'loading' | 'login' | 'ready'>('loading');
 
   useEffect(() => {
@@ -28,7 +31,11 @@ export default function App() {
   }
 
   if (auth === 'loading') {
-    return <p className="muted">Checking the host session…</p>;
+    return (
+      <main className="connect error-shell">
+        <LoadingState label="Checking the host session…" />
+      </main>
+    );
   }
 
   if (auth === 'login') {
@@ -44,7 +51,16 @@ export default function App() {
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/:runId" element={<RunPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
   );
 }

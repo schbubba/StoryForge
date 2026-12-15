@@ -1,24 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { api, type Device, type Me, type PairingGrant, type Readiness } from '../api/client';
-import { errorMessage } from '../lib/format';
-
-interface OpenApiInfo {
-  info?: {
-    title?: string;
-    version?: string;
-    description?: string;
-  };
-}
+import {
+  api,
+  type Device,
+  type HostInfo,
+  type Me,
+  type OpenApiDocument,
+  type PairingGrant,
+  type Readiness,
+} from '../api/client';
+import {
+  BusyButton,
+  ErrorNotice,
+  LoadingState,
+  PermissionDenied,
+  errorState,
+  type ErrorState,
+} from '../components/Feedback';
+import { PageHeader } from '../components/PageHeader';
 
 export function SettingsPage() {
-  const [document, setDocument] = useState<OpenApiInfo | null>(null);
+  const [document, setDocument] = useState<OpenApiDocument | null>(null);
+  const [info, setInfo] = useState<HostInfo | null>(null);
   const [readiness, setReadiness] = useState<Readiness | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [documentError, setDocumentError] = useState<ErrorState | null>(null);
+  const [infoError, setInfoError] = useState<ErrorState | null>(null);
+  const [readinessError, setReadinessError] = useState<ErrorState | null>(null);
+  const [hostBusy, setHostBusy] = useState(true);
   const [me, setMe] = useState<Me | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairing, setPairing] = useState<PairingGrant | null>(null);
-  const [accessError, setAccessError] = useState<string | null>(null);
+  const [pairBusy, setPairBusy] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [devicesBusy, setDevicesBusy] = useState(false);
+  const [accessError, setAccessError] = useState<ErrorState | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [grant, setGrant] = useState({ run: true, approve: false, admin: false });
 
   const admin = me?.scopes.includes('admin') ?? false;
@@ -29,31 +45,57 @@ export function SettingsPage() {
     ...(grant.approve || grant.admin ? ['approve'] : []),
     ...(grant.admin ? ['admin'] : []),
   ];
+  const scopesRef = useRef(scopes);
+  scopesRef.current = scopes;
+
+  const loadDocument = async () => {
+    setDocumentError(null);
+    try {
+      setDocument(await api.openApiDocument());
+    } catch (cause) {
+      setDocumentError(errorState(cause, () => void loadDocument()));
+    }
+  };
+
+  const loadHost = async () => {
+    setHostBusy(true);
+    setInfoError(null);
+    setReadinessError(null);
+    try {
+      setInfo(await api.info());
+    } catch (cause) {
+      setInfoError(errorState(cause, () => void loadHost()));
+    }
+    try {
+      setReadiness(await api.readiness());
+    } catch (cause) {
+      setReadinessError(errorState(cause, () => void loadHost()));
+    }
+    setHostBusy(false);
+  };
+
+  const loadDevices = async () => {
+    setDevicesBusy(true);
+    setAccessError(null);
+    try {
+      setDevices(await api.devices());
+    } catch (cause) {
+      setAccessError(errorState(cause, () => void loadDevices()));
+    } finally {
+      setDevicesBusy(false);
+    }
+  };
 
   useEffect(() => {
-    fetch('/openapi.app.json')
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`The API document returned ${response.status}.`);
-        }
-        return response.json() as Promise<OpenApiInfo>;
-      })
-      .then(setDocument)
-      .catch((cause: unknown) => setError(errorMessage(cause)));
-
-    api
-      .readiness()
-      .then(setReadiness)
-      .catch(() => {
-        // A host that cannot answer is shown as unknown, not as an error.
-      });
+    void loadDocument();
+    void loadHost();
 
     api
       .me()
       .then(async (identity) => {
         setMe(identity);
         if (identity.scopes.includes('admin')) {
-          setDevices(await api.devices());
+          await loadDevices();
         }
       })
       .catch(() => {
@@ -62,25 +104,32 @@ export function SettingsPage() {
   }, []);
 
   const pair = async () => {
+    setPairBusy(true);
     setAccessError(null);
     try {
-      setPairing(await api.pairingCode(scopes));
+      setPairing(await api.pairingCode(scopesRef.current));
     } catch (cause) {
-      setAccessError(errorMessage(cause));
+      setAccessError(errorState(cause, () => void pair()));
+    } finally {
+      setPairBusy(false);
     }
   };
 
   const revoke = async (id: string) => {
+    setRevokingId(id);
     setAccessError(null);
     try {
       await api.revokeDevice(id);
-      setDevices(await api.devices());
+      await loadDevices();
     } catch (cause) {
-      setAccessError(errorMessage(cause));
+      setAccessError(errorState(cause, () => void revoke(id)));
+    } finally {
+      setRevokingId(null);
     }
   };
 
   const logout = async () => {
+    setLoggingOut(true);
     try {
       await api.logout();
     } finally {
@@ -90,18 +139,19 @@ export function SettingsPage() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <h1>Settings</h1>
-          <p className="muted">This host and its API.</p>
-        </div>
-      </header>
+      <PageHeader title="Settings" description="This host and its API." />
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {documentError !== null && <ErrorNotice error={documentError} />}
 
       <section className="card">
         <h2>Host</h2>
         <dl className="facts">
+          <dt>Host</dt>
+          <dd>
+            {info
+              ? `${info.product} ${info.version} · ${info.securityMode} access`
+              : 'Unknown'}
+          </dd>
           <dt>Origin</dt>
           <dd className="mono">{window.location.origin}</dd>
           <dt>Access</dt>
@@ -132,10 +182,17 @@ export function SettingsPage() {
             <a href="/openapi.app.json">OpenAPI document</a>
           </dd>
         </dl>
+        {hostBusy && <LoadingState label="Loading host status…" />}
+        {infoError !== null && <ErrorNotice error={infoError} />}
+        {readinessError !== null && <ErrorNotice error={readinessError} />}
         {network && (
-          <button type="button" onClick={() => void logout()}>
+          <BusyButton
+            busy={loggingOut}
+            busyLabel="Signing out…"
+            onClick={() => void logout()}
+          >
             Sign out
-          </button>
+          </BusyButton>
         )}
         <p className="muted small">
           To change the host on a mobile device, clear the app data and connect
@@ -143,9 +200,16 @@ export function SettingsPage() {
         </p>
       </section>
 
+      {network && !admin && (
+        <PermissionDenied>
+          Device pairing and device management need admin access.
+        </PermissionDenied>
+      )}
+
       {network && admin && (
-        <section className="card">
+        <section className="card" aria-busy={devicesBusy || undefined}>
           <h2>Devices</h2>
+          {devicesBusy && <LoadingState label="Loading devices…" />}
           <p className="muted">
             Scan the code with a tablet camera. Choose what the device may do. Read
             is always included. The code gives the device these scopes for 30 days
@@ -200,9 +264,15 @@ export function SettingsPage() {
             manages devices, tokens and pairing. Grant them only to a device you
             trust.
           </p>
-          <button type="button" className="primary" onClick={() => void pair()}>
+          <BusyButton
+            className="primary"
+            busy={pairBusy}
+            busyLabel="Pairing…"
+            disabled={revokingId !== null || devicesBusy}
+            onClick={() => void pair()}
+          >
             Pair a device
-          </button>
+          </BusyButton>
           {pairing && (
             <div className="pairing">
               <QRCodeSVG value={pairing.url} size={180} />
@@ -218,23 +288,31 @@ export function SettingsPage() {
               </dl>
             </div>
           )}
-          {accessError && <p className="error" role="alert">{accessError}</p>}
+          {accessError !== null && <ErrorNotice error={accessError} />}
           {devices.length > 0 && (
             <ul className="list">
-              {devices.map((device) => (
-                <li key={device.id}>
-                  <span>
-                    {device.actor} · {device.scopes.join(', ')} · ends{' '}
-                    {new Date(device.expiresAt).toLocaleDateString()}
-                    {device.revokedAt ? ' · revoked' : ''}
-                  </span>
-                  {!device.revokedAt && (
-                    <button type="button" onClick={() => void revoke(device.id)}>
-                      Revoke
-                    </button>
-                  )}
-                </li>
-              ))}
+              {devices.map((device) => {
+                const revoking = revokingId === device.id;
+                return (
+                  <li key={device.id}>
+                    <span>
+                      {device.actor} · {device.scopes.join(', ')} · ends{' '}
+                      {new Date(device.expiresAt).toLocaleDateString()}
+                      {device.revokedAt ? ' · revoked' : ''}
+                    </span>
+                    {!device.revokedAt && (
+                      <BusyButton
+                        busy={revoking}
+                        busyLabel="Revoking…"
+                        disabled={pairBusy || revokingId !== null || devicesBusy}
+                        onClick={() => void revoke(device.id)}
+                      >
+                        Revoke
+                      </BusyButton>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

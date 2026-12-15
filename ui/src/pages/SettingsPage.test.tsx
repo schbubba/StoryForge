@@ -4,11 +4,34 @@ import userEvent from '@testing-library/user-event';
 import { reply } from '../test/reply';
 import { SettingsPage } from './SettingsPage';
 
-function settingsFetch(devices: unknown[] = []) {
+function settingsFetch(
+  devices: unknown[] = [],
+  options: {
+    failInfo?: () => boolean;
+    failDevices?: boolean;
+    failPairing?: () => boolean;
+    me?: unknown;
+  } = {},
+) {
   return vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
     if (url === '/openapi.app.json') {
       return Promise.resolve(reply({ info: { title: 'StoryForge', version: '1.0.0' } }));
+    }
+    if (url === '/api/info') {
+      if (options.failInfo?.()) {
+        return Promise.resolve(
+          reply({ error: 'Host unavailable.' }, 503, { 'X-Request-Id': 'req_settings' }),
+        );
+      }
+      return Promise.resolve(
+        reply({
+          product: 'StoryForge',
+          version: '1.0.0',
+          securityMode: 'network',
+          capabilities: ['runs'],
+        }),
+      );
     }
     if (url === '/api/health/ready') {
       return Promise.resolve(
@@ -20,18 +43,30 @@ function settingsFetch(devices: unknown[] = []) {
     }
     if (url === '/api/auth/me') {
       return Promise.resolve(
-        reply({
-          mode: 'Network',
-          actor: 'owner',
-          scopes: ['read', 'run', 'admin'],
-          kind: 'owner',
-        }),
+        reply(
+          options.me ?? {
+            mode: 'Network',
+            actor: 'owner',
+            scopes: ['read', 'run', 'admin'],
+            kind: 'owner',
+          },
+        ),
       );
     }
     if (url === '/api/auth/devices') {
+      if (options.failDevices) {
+        return Promise.resolve(
+          reply({ error: 'Device list failed.' }, 500, { 'X-Request-Id': 'req_devices' }),
+        );
+      }
       return Promise.resolve(reply(devices));
     }
     if (url === '/api/auth/pairing-codes') {
+      if (options.failPairing?.()) {
+        return Promise.resolve(
+          reply({ error: 'Pairing failed.' }, 500, { 'X-Request-Id': 'req_pair' }),
+        );
+      }
       return Promise.resolve(
         reply({
           code: 'ABCD2345',
@@ -49,6 +84,15 @@ function settingsFetch(devices: unknown[] = []) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('SettingsPage', () => {
+  it('shows host information and readiness', async () => {
+    vi.stubGlobal('fetch', settingsFetch());
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('StoryForge 1.0.0 · network access')).toBeInTheDocument();
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+  });
+
   it('pairs a device with read and run access by default', async () => {
     const fetchMock = settingsFetch();
     vi.stubGlobal('fetch', fetchMock);
@@ -86,6 +130,89 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
 
     expect(await screen.findByText(/read, run, approve/)).toBeInTheDocument();
+  });
+
+  it('shows a host failure with its request id and retries', async () => {
+    let failInfo = true;
+    vi.stubGlobal(
+      'fetch',
+      settingsFetch([], {
+        failInfo: () => failInfo,
+        me: { mode: 'Local', actor: 'local', scopes: ['admin'], kind: 'owner' },
+      }),
+    );
+
+    render(<SettingsPage />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Host unavailable.');
+    expect(alert).toHaveTextContent('req_settings');
+
+    failInfo = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('StoryForge 1.0.0 · network access')).toBeInTheDocument();
+  });
+
+  it('shows a device-list error with its request id', async () => {
+    vi.stubGlobal('fetch', settingsFetch([], { failDevices: true }));
+
+    render(<SettingsPage />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Device list failed.');
+    expect(alert).toHaveTextContent('req_devices');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows a permission notice to non-admin network users', async () => {
+    vi.stubGlobal(
+      'fetch',
+      settingsFetch([], {
+        me: { mode: 'Network', actor: 'tablet', scopes: ['read', 'run'], kind: 'device' },
+      }),
+    );
+
+    render(<SettingsPage />);
+    expect(await screen.findByText('Permission required')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Devices' })).not.toBeInTheDocument();
+  });
+
+  it('uses the latest scopes when retrying a failed pairing request', async () => {
+    let fail = true;
+    const fetchMock = settingsFetch([], {
+      failPairing: () => {
+        if (fail) {
+          fail = false;
+          return true;
+        }
+        return false;
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<SettingsPage />);
+    await screen.findByText('Devices');
+    await userEvent.click(screen.getByRole('button', { name: 'Pair a device' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Pairing failed.');
+    expect(alert).toHaveTextContent('req_pair');
+
+    await userEvent.click(screen.getByLabelText('Approve runs'));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(([url]) => String(url) === '/api/auth/pairing-codes'),
+      ).toHaveLength(2),
+    );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/auth/pairing-codes',
+      expect.objectContaining({
+        body: JSON.stringify({
+          scopes: ['read', 'run', 'approve'],
+          deviceName: 'tablet',
+        }),
+      }),
+    );
   });
 
   it('adds approve access when the owner chooses it', async () => {

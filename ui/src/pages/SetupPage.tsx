@@ -1,31 +1,31 @@
 import { useState } from 'react';
+import { api } from '../api/client';
+import { BusyButton, ErrorNotice, errorState, type ErrorState } from '../components/Feedback';
 
 export function SetupPage() {
   const [token, setToken] = useState('');
   const [name, setName] = useState('owner');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorState | null>(null);
+  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
-    const response = await fetch('/api/auth/setup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, name, password }),
-    });
-    if (response.ok) {
+    setBusy(true);
+    try {
+      await api.setup(token, name, password);
       setDone(true);
-      return;
+    } catch (cause) {
+      setError(errorState(cause));
+    } finally {
+      setBusy(false);
     }
-
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    setError(body?.error ?? 'Setup failed.');
   };
 
   return (
-    <main className="connect">
+    <main className="connect auth-shell">
       <h1>First setup</h1>
       <p className="muted">
         Start the host in local mode and read the setup token from its output.
@@ -37,27 +37,41 @@ export function SetupPage() {
           <code>--mode network</code>.
         </p>
       ) : (
-        <form onSubmit={(event) => void submit(event)}>
+        <form aria-busy={busy} onSubmit={(event) => void submit(event)}>
           <label className="field">
             <span>Setup token</span>
-            <input value={token} onChange={(event) => setToken(event.target.value)} />
+            <input
+              autoComplete="off"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+            />
           </label>
           <label className="field">
             <span>Owner name</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} />
+            <input
+              autoComplete="username"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
           </label>
           <label className="field">
             <span>Password (12 or more characters)</span>
             <input
               type="password"
+              autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
-          {error && <p className="error" role="alert">{error}</p>}
-          <button type="submit" className="primary">
+          {error !== null && <ErrorNotice error={error} />}
+          <BusyButton
+            type="submit"
+            className="primary"
+            busy={busy}
+            busyLabel="Creating the owner…"
+          >
             Create the owner
-          </button>
+          </BusyButton>
         </form>
       )}
     </main>

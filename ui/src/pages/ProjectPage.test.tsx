@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { reply } from '../test/reply';
 import { ProjectPage } from './ProjectPage';
 
@@ -72,6 +72,18 @@ function renderPage() {
         <Route path="/projects/:projectId" element={<ProjectPage />} />
       </Routes>
     </MemoryRouter>,
+  );
+}
+
+function ProjectSwitcher() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => navigate('/projects/project_2')}>
+        Next project
+      </button>
+      <ProjectPage />
+    </>
   );
 }
 
@@ -439,6 +451,342 @@ describe('ProjectPage', () => {
     expect(await screen.findByText('$.title')).toBeInTheDocument();
     expect(screen.getByText('"A"')).toBeInTheDocument();
     expect(screen.getByText('"B"')).toBeInTheDocument();
+  });
+
+  it('clears project state when navigating to a project whose load fails', async () => {
+    const base = stubFetch();
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/projects/project_2')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: 'Second project failed.' }), {
+            status: 500,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Request-Id': 'req_second',
+            },
+          }),
+        );
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects/project_1']}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectSwitcher />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('First project')).toBeInTheDocument();
+    expect(await screen.findByText('run_inside')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next project' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Second project failed.');
+    expect(alert).toHaveTextContent('req_second');
+    expect(screen.queryByText('First project')).not.toBeInTheDocument();
+    expect(screen.queryByText('run_inside')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Review' })).not.toBeInTheDocument();
+  });
+
+  it('clears an old project action error when navigating to another project', async () => {
+    stubFetch({
+      '/api/projects/project_1/archive': new Response(
+        JSON.stringify({ error: 'Archive failed.' }),
+        {
+          status: 500,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Request-Id': 'req_archive',
+          },
+        },
+      ),
+      '/api/projects/project_2': {
+        ...detail,
+        projectId: 'project_2',
+        name: 'Second project',
+      },
+      '/api/projects/project_2/runs?limit=200': [],
+      '/api/projects/project_2/approvals': [],
+      '/api/projects/project_2/artifacts?limit=200&offset=0': page([]),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/projects/project_1']}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectSwitcher />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive project' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Archive failed.');
+    expect(alert).toHaveTextContent('req_archive');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next project' }));
+    expect(await screen.findByRole('heading', { name: 'Second project' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('First project')).not.toBeInTheDocument();
+  });
+
+  it('keeps new project controls usable when navigating during an archive request', async () => {
+    let resolveArchive: ((value: Response) => void) | undefined;
+    const base = stubFetch({
+      '/api/projects/project_2': {
+        ...detail,
+        projectId: 'project_2',
+        name: 'Second project',
+      },
+      '/api/projects/project_2/runs?limit=200': [],
+      '/api/projects/project_2/approvals': [],
+      '/api/projects/project_2/artifacts?limit=200&offset=0': page([]),
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/projects/project_1/archive' && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolveArchive = resolve;
+        });
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects/project_1']}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectSwitcher />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive project' }));
+    expect(await screen.findByRole('button', { name: 'Archiving…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next project' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Second project' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Archive project' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Export project' })).toBeEnabled();
+
+    await act(async () => {
+      resolveArchive?.(reply({ ...detail, status: 'archived' }));
+    });
+    expect(screen.getByRole('button', { name: 'Archive project' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Restore project' })).not.toBeInTheDocument();
+  });
+
+  it('hides empty project sections when the project load fails', async () => {
+    stubFetch({
+      '/api/projects/project_1': new Response(
+        JSON.stringify({ error: 'Project failed.' }),
+        {
+          status: 500,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Request-Id': 'req_project',
+          },
+        },
+      ),
+    });
+
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Project failed.');
+    expect(alert).toHaveTextContent('req_project');
+    expect(screen.queryByText('No approvals are waiting.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No runs in this project yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No artifacts yet/)).not.toBeInTheDocument();
+  });
+
+  it('retries a failed export from the error notice', async () => {
+    const base = stubFetch();
+    let fail = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/projects/project_1/exports' && init?.method === 'POST') {
+        if (fail) {
+          fail = false;
+          return Promise.resolve(
+            reply({ error: 'Export failed.' }, 500, { 'X-Request-Id': 'req_export' }),
+          );
+        }
+        return Promise.resolve(
+          reply({
+            exportId: 'export-1',
+            projectId: 'project_1',
+            fileName: 'first-project.md',
+            mediaType: 'text/markdown',
+            sizeBytes: 12,
+            createdAt: '2026-12-14T00:00:00Z',
+            downloadUrl: '/api/exports/export-1',
+          }),
+        );
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Export project' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Export failed.');
+    expect(alert).toHaveTextContent('req_export');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === '/api/projects/project_1/exports',
+      ),
+    ).toHaveLength(2);
+    click.mockRestore();
+  });
+
+  it('retries an archive error that has no blocking runs', async () => {
+    const base = stubFetch();
+    let fail = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/projects/project_1/archive' && init?.method === 'POST') {
+        if (fail) {
+          fail = false;
+          return Promise.resolve(
+            reply({ error: 'Archive failed.' }, 500, { 'X-Request-Id': 'req_archive' }),
+          );
+        }
+        return Promise.resolve(reply({ ...detail, status: 'archived' }));
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive project' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Archive failed.');
+    expect(alert).toHaveTextContent('req_archive');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('button', { name: 'Restore project' }),
+    ).toBeInTheDocument();
+  });
+
+  it('retries failed artifact detail and diff requests', async () => {
+    const base = stubFetch({
+      [artifactsUrl]: page([
+        {
+          artifactId: 'outline',
+          artifactType: 'step-output',
+          episodeId: null,
+          versions: [versionOne, versionTwo],
+        },
+      ]),
+      [contentLink]: new Response('{"title":"B"}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    });
+    let failDetail = true;
+    let failDiff = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/artifacts/outline/versions/2?projectId=project_1') {
+        if (failDetail) {
+          failDetail = false;
+          return Promise.resolve(
+            reply({ error: 'Detail failed.' }, 500, { 'X-Request-Id': 'req_detail' }),
+          );
+        }
+        return Promise.resolve(reply(versionDetail));
+      }
+      if (url === '/api/artifacts/outline/versions/2/diff?projectId=project_1') {
+        if (failDiff) {
+          failDiff = false;
+          return Promise.resolve(
+            reply({ error: 'Diff failed.' }, 500, { 'X-Request-Id': 'req_diff' }),
+          );
+        }
+        return Promise.resolve(
+          reply({
+            artifactId: 'outline',
+            version: 2,
+            parent: { artifactId: 'outline', version: 1, role: 'primary' },
+            changes: [{ path: '$.title', before: '"A"', after: '"B"' }],
+          }),
+        );
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+    fireEvent.click(await screen.findByText('Version 2'));
+
+    const detailAlert = await screen.findByRole('alert');
+    expect(detailAlert).toHaveTextContent('Detail failed.');
+    expect(detailAlert).toHaveTextContent('req_detail');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('outline@2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with parent' }));
+    const diffAlert = await screen.findByRole('alert');
+    expect(diffAlert).toHaveTextContent('Diff failed.');
+    expect(diffAlert).toHaveTextContent('req_diff');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('$.title')).toBeInTheDocument();
+  });
+
+  it('shows a preview error and retries the content request', async () => {
+    const base = stubFetch({
+      [artifactsUrl]: page([
+        {
+          artifactId: 'outline',
+          artifactType: 'step-output',
+          episodeId: null,
+          versions: [versionTwo],
+        },
+      ]),
+      '/api/artifacts/outline/versions/2?projectId=project_1': versionDetail,
+    });
+    let failPreview = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input) === contentLink) {
+        if (failPreview) {
+          failPreview = false;
+          return Promise.resolve(
+            reply({ error: 'Preview failed.' }, 500, { 'X-Request-Id': 'req_preview' }),
+          );
+        }
+        return Promise.resolve(
+          new Response('{"title":"B"}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+    fireEvent.click(await screen.findByText('Version 2'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Preview failed.');
+    expect(alert).toHaveTextContent('req_preview');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('{"title":"B"}')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url) === contentLink),
+    ).toHaveLength(2);
   });
 
   it('says when the first version has no parent', async () => {

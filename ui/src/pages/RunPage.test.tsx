@@ -140,6 +140,68 @@ describe('RunPage', () => {
     expect(screen.queryByText('Approval needed')).not.toBeInTheDocument();
   });
 
+  it('asks for confirmation before cancelling a run', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply(running));
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await screen.findByText('draft');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel run' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/runs/run_1/cancel',
+      expect.anything(),
+    );
+  });
+
+  it('shows a failed cancel with its request id and no retry button', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).endsWith('/cancel')) {
+        return Promise.resolve(
+          reply({ error: 'Cancel failed.' }, 500, { 'X-Request-Id': 'req_cancel' }),
+        );
+      }
+      return Promise.resolve(reply(running));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await screen.findByText('draft');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, cancel run' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Cancel failed.');
+    expect(alert).toHaveTextContent('req_cancel');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('shows a failed approval decision with its request id and no retry button', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).endsWith('/decision')) {
+        return Promise.resolve(
+          reply({ error: 'Decision failed.' }, 500, { 'X-Request-Id': 'req_decision' }),
+        );
+      }
+      return Promise.resolve(reply(waiting));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderRun();
+    await screen.findByText('Approval needed');
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Decision failed.');
+    expect(alert).toHaveTextContent('req_decision');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('shows streamed events and keeps listening after a transient error', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
