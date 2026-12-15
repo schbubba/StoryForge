@@ -17,6 +17,8 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { uploadDownloadUrl } from '../lib/projectUploads';
+import { fillInputFromUpload } from '../lib/uploadInput';
 
 export function CatalogPage() {
   const navigate = useNavigate();
@@ -31,10 +33,19 @@ export function CatalogPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<ErrorState | null>(null);
+  const [uploadBusy, setUploadBusy] = useState<string | null>(null);
+  const uploadId = search.get('upload');
+  const alive = useRef(true);
+  const loadRequest = useRef(0);
   const formRef = useRef({ selected, projectId, inputs });
   formRef.current = { selected, projectId, inputs };
 
   const load = async () => {
+    if (!alive.current) {
+      return;
+    }
+    const request = ++loadRequest.current;
     setLoading(true);
     setError(null);
     try {
@@ -42,22 +53,89 @@ export function CatalogPage() {
         api.listWorkflows(),
         api.listProjects(false, 200),
       ]);
+      const requested = search.get('project');
+      let available = list;
+      if (requested && !list.some((project) => project.projectId === requested)) {
+        try {
+          const detail = await api.getProject(requested);
+          if (detail.project.status === 'active') {
+            available = [
+              {
+                projectId: detail.project.projectId,
+                name: detail.project.name,
+                description: detail.project.description ?? null,
+                status: detail.project.status,
+                runCount: 0,
+                createdAt: detail.project.createdAt,
+                updatedAt: detail.project.updatedAt,
+              },
+              ...list,
+            ];
+          }
+        } catch {
+          // Keep the active list when the requested project is missing or archived.
+        }
+      }
+      if (!alive.current || request !== loadRequest.current) {
+        return;
+      }
       setPackages(response.packages);
       setDiagnostics(response.diagnostics);
-      setProjects(list);
+      setProjects(available);
       setProjectId((current) =>
-        list.some((project) => project.projectId === current) ? current : '',
+        available.some((project) => project.projectId === current) ? current : '',
       );
     } catch (cause) {
-      setError(errorState(cause, () => void load()));
+      if (alive.current && request === loadRequest.current) {
+        setError(errorState(cause, () => void load()));
+      }
     } finally {
-      setLoading(false);
+      if (alive.current && request === loadRequest.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    alive.current = true;
     void load();
+    return () => {
+      alive.current = false;
+      loadRequest.current += 1;
+    };
   }, []);
+
+  const useUploadedFile = async (
+    input: WorkflowDetail['inputs'][number],
+  ) => {
+    if (!alive.current || !uploadId || !projectId || !selected) {
+      return;
+    }
+    setUploadError(null);
+    setUploadBusy(input.name);
+    try {
+      const text = await api.artifactContent(uploadDownloadUrl(projectId, uploadId));
+      if (!alive.current) {
+        return;
+      }
+      const filled = fillInputFromUpload(selected, input.name, text);
+      if ('error' in filled) {
+        setUploadError(messageError(filled.error));
+        return;
+      }
+      setInputs((current) => ({ ...current, [input.name]: filled.value }));
+    } catch (cause) {
+      if (alive.current) {
+        setUploadError(
+          errorState(cause, () => void useUploadedFile(input)),
+        );
+      }
+    } finally {
+      if (alive.current) {
+        setUploadBusy(null);
+      }
+    }
+  };
 
   const open = async (summary: WorkflowSummary) => {
     setOpeningId(`${summary.id}@${summary.version}`);
@@ -196,33 +274,52 @@ export function CatalogPage() {
             )}
 
             <h3>Inputs</h3>
+            {uploadId && projectId && (
+              <p className="muted small">
+                Uploaded project file available. Use it to fill an input below.
+              </p>
+            )}
+            {uploadError !== null && <ErrorNotice error={uploadError} />}
             {selected.inputs.length === 0 ? (
               <p className="muted">This package takes no inputs.</p>
             ) : (
               <div className="inputs">
                 {selected.inputs.map((input) => (
-                  <label key={input.name} className="field">
-                    <span>
-                      {input.name}
-                      {input.required && <strong className="required"> required</strong>}
-                      <span className="muted"> · {input.model}</span>
-                    </span>
-                    {input.description && (
-                      <span className="muted small">{input.description}</span>
+                  <div key={input.name} className="field input-field">
+                    <label>
+                      <span>
+                        {input.name}
+                        {input.required && <strong className="required"> required</strong>}
+                        <span className="muted"> · {input.model}</span>
+                      </span>
+                      {input.description && (
+                        <span className="muted small">{input.description}</span>
+                      )}
+                      <textarea
+                        rows={6}
+                        spellCheck={false}
+                        placeholder='{"example": "JSON value"}'
+                        value={inputs[input.name] ?? ''}
+                        onChange={(event) =>
+                          setInputs((current) => ({
+                            ...current,
+                            [input.name]: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    {uploadId && projectId && (
+                      <BusyButton
+                        busy={uploadBusy === input.name}
+                        busyLabel="Loading upload…"
+                        disabled={uploadBusy !== null && uploadBusy !== input.name}
+                        aria-label={`Use uploaded file for ${input.name}`}
+                        onClick={() => void useUploadedFile(input)}
+                      >
+                        Use uploaded file
+                      </BusyButton>
                     )}
-                    <textarea
-                      rows={6}
-                      spellCheck={false}
-                      placeholder='{"example": "JSON value"}'
-                      value={inputs[input.name] ?? ''}
-                      onChange={(event) =>
-                        setInputs((current) => ({
-                          ...current,
-                          [input.name]: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
+                  </div>
                 ))}
               </div>
             )}

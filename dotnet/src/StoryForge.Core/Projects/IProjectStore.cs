@@ -13,7 +13,10 @@ public interface IProjectStore
     ProjectRecord? Get(string projectId);
 
     /// <summary>Projects by most recent change, with run counts.</summary>
-    IReadOnlyList<ProjectSummaryRecord> List(bool includeArchived, int limit = 50);
+    IReadOnlyList<ProjectSummaryRecord> List(
+        bool includeArchived,
+        int limit = 50,
+        int offset = 0);
 
     /// <summary>Updates the name and description. Null leaves a field unchanged.</summary>
     ProjectRecord? Update(string projectId, string? name, string? description);

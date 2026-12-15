@@ -32,8 +32,11 @@ public sealed class ProjectApi
     }
 
     /// <summary>Projects by most recent change, with run counts.</summary>
-    public IReadOnlyList<ProjectSummaryDto> List(bool includeArchived = false, int limit = 50) =>
-        _projects.List(includeArchived, limit)
+    public IReadOnlyList<ProjectSummaryDto> List(
+        bool includeArchived = false,
+        int limit = 50,
+        int offset = 0) =>
+        _projects.List(includeArchived, limit, offset)
             .Select(summary => new ProjectSummaryDto(
                 summary.Project.ProjectId,
                 summary.Project.Name,

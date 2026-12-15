@@ -221,7 +221,10 @@ public sealed class ProjectStore : IProjectStore
     }
 
     /// <summary>Projects by most recent change, with their run counts.</summary>
-    public IReadOnlyList<ProjectSummaryRecord> List(bool includeArchived, int limit = 50)
+    public IReadOnlyList<ProjectSummaryRecord> List(
+        bool includeArchived,
+        int limit = 50,
+        int offset = 0)
     {
         using var connection = Open();
         var hasRuns = TableExists(connection, "runs");
@@ -234,18 +237,19 @@ public sealed class ProjectStore : IProjectStore
                 FROM projects p
                 WHERE $all = 1 OR p.status = $active
                 ORDER BY p.updated_at DESC, p.project_id
-                LIMIT $limit;
+                LIMIT $limit OFFSET $offset;
                 """
             : """
                 SELECT p.*, 0 AS run_count
                 FROM projects p
                 WHERE $all = 1 OR p.status = $active
                 ORDER BY p.updated_at DESC, p.project_id
-                LIMIT $limit;
+                LIMIT $limit OFFSET $offset;
                 """;
         command.Parameters.AddWithValue("$all", includeArchived ? 1 : 0);
         command.Parameters.AddWithValue("$active", ProjectStatuses.Active);
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 200));
+        command.Parameters.AddWithValue("$offset", Math.Max(0, offset));
         using var reader = command.ExecuteReader();
         var projects = new List<ProjectSummaryRecord>();
         while (reader.Read())

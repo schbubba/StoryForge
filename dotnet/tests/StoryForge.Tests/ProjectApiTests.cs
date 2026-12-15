@@ -113,6 +113,53 @@ public sealed class ProjectApiTests
     }
 
     [Fact]
+    public async Task Host_pages_the_project_list()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await new WebCommand()
+                .StartAsync(new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
+                });
+            using var client = server.CreateClient();
+            var ids = new List<string>();
+            for (var index = 1; index <= 3; index++)
+            {
+                using var created = await client.PostAsJsonAsync(
+                    "/api/projects",
+                    new { name = $"Paged project {index}" });
+                Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+                using var createdJson = JsonDocument.Parse(
+                    await created.Content.ReadAsStringAsync());
+                ids.Add(createdJson.RootElement.GetProperty("projectId").GetString()!);
+            }
+
+            using var first = await GetJsonAsync(
+                client,
+                "/api/projects?limit=2&offset=0");
+            using var second = await GetJsonAsync(
+                client,
+                "/api/projects?limit=2&offset=2");
+            var paged = first.RootElement.EnumerateArray()
+                .Concat(second.RootElement.EnumerateArray())
+                .Select(item => item.GetProperty("projectId").GetString()!)
+                .ToArray();
+
+            Assert.Equal(2, first.RootElement.GetArrayLength());
+            Assert.Equal(1, second.RootElement.GetArrayLength());
+            Assert.Equal(ids.OrderBy(id => id), paged.OrderBy(id => id));
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Host_starts_a_run_only_in_an_active_project()
     {
         var data = TemporaryDirectory();

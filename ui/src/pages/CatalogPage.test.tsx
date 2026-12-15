@@ -257,4 +257,289 @@ describe('CatalogPage', () => {
     );
     expect(await screen.findByText('run started')).toBeInTheDocument();
   });
+
+  it('fills an object input from an uploaded JSON file', async () => {
+    const id = 'a'.repeat(64);
+    const detailWithModel = {
+      ...detail,
+      models: [
+        {
+          id: 'episode-brief',
+          name: 'Episode brief',
+          version: '1.0.0',
+          kind: 'object',
+          description: 'The episode brief.',
+          path: 'models/episode-brief.yaml',
+          fields: [],
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detailWithModel));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(
+          reply([
+            {
+              projectId: 'project_1',
+              name: 'First project',
+              description: null,
+              status: 'active',
+              runCount: 0,
+              createdAt: '2026-12-13T00:00:00Z',
+              updatedAt: '2026-12-13T00:00:00Z',
+            },
+          ]),
+        );
+      }
+      if (url === `/api/projects/project_1/uploads/${id}`) {
+        return Promise.resolve(
+          new Response('{"title":"From upload"}', {
+            status: 200,
+            headers: { 'Content-Type': 'text/plain' },
+          }),
+        );
+      }
+      if (url === '/api/runs' && init?.method === 'POST') {
+        return Promise.resolve(reply({ runId: 'run_9', status: 'queued' }, 202));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/?project=project_1&upload=${id}`]}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+          <Route path="/runs/:runId" element={<p>run started</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    expect(
+      await screen.findByText(/Uploaded project file available/),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use uploaded file for brief' }),
+    );
+    const brief = (await screen.findByRole('textbox', {
+      name: /brief/i,
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(brief.value).toContain('"title": "From upload"'));
+    await userEvent.click(screen.getByRole('button', { name: /start run/i }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/runs',
+        expect.objectContaining({
+          body: expect.stringContaining('"title":"From upload"'),
+        }),
+      ),
+    );
+  });
+
+  it('shows a JSON error when a markdown brief fills an object input', async () => {
+    const id = 'c'.repeat(64);
+    const detailWithModel = {
+      ...detail,
+      models: [
+        {
+          id: 'episode-brief',
+          name: 'Episode brief',
+          version: '1.0.0',
+          kind: 'object',
+          description: 'The episode brief.',
+          path: 'models/episode-brief.yaml',
+          fields: [],
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detailWithModel));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(
+          reply([
+            {
+              projectId: 'project_1',
+              name: 'First project',
+              description: null,
+              status: 'active',
+              runCount: 0,
+              createdAt: '2026-12-13T00:00:00Z',
+              updatedAt: '2026-12-13T00:00:00Z',
+            },
+          ]),
+        );
+      }
+      if (url === `/api/projects/project_1/uploads/${id}`) {
+        return Promise.resolve(
+          new Response('# Brief\n', {
+            status: 200,
+            headers: { 'Content-Type': 'text/markdown' },
+          }),
+        );
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/?project=project_1&upload=${id}`]}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use uploaded file for brief' }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('not valid JSON');
+    expect(alert).toHaveTextContent('Add a JSON file');
+    const brief = (await screen.findByRole('textbox', {
+      name: /brief/i,
+    })) as HTMLTextAreaElement;
+    expect(brief.value).toBe('');
+  });
+
+  it('resolves a handoff project outside the first project page', async () => {
+    const id = 'd'.repeat(64);
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/projects/project_far') {
+        return Promise.resolve(
+          reply({
+            projectId: 'project_far',
+            name: 'Far project',
+            description: null,
+            status: 'active',
+            settings: null,
+            createdAt: '2026-12-13T00:00:00Z',
+            updatedAt: '2026-12-13T00:00:00Z',
+          }),
+        );
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detail));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/?project=project_far&upload=${id}`]}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    expect(await screen.findByDisplayValue('Far project')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Uploaded project file available/),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/projects/project_far',
+      expect.anything(),
+    );
+  });
+
+  it('fills a text input from an uploaded markdown file', async () => {
+    const id = 'b'.repeat(64);
+    const detailWithTextModel = {
+      ...detail,
+      models: [
+        {
+          id: 'brief',
+          name: 'Brief text',
+          version: '1.0.0',
+          kind: 'text',
+          description: 'The brief text.',
+          path: 'models/episode-brief.yaml',
+          fields: [],
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detailWithTextModel));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(
+          reply([
+            {
+              projectId: 'project_1',
+              name: 'First project',
+              description: null,
+              status: 'active',
+              runCount: 0,
+              createdAt: '2026-12-13T00:00:00Z',
+              updatedAt: '2026-12-13T00:00:00Z',
+            },
+          ]),
+        );
+      }
+      if (url === `/api/projects/project_1/uploads/${id}`) {
+        return Promise.resolve(
+          new Response('# Brief\n', {
+            status: 200,
+            headers: { 'Content-Type': 'text/markdown' },
+          }),
+        );
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/?project=project_1&upload=${id}`]}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use uploaded file for brief' }),
+    );
+    const brief = (await screen.findByRole('textbox', {
+      name: /brief/i,
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(brief.value).toContain('# Brief'));
+    expect(JSON.parse(brief.value)).toBe('# Brief\n');
+  });
 });

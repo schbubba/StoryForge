@@ -51,6 +51,38 @@ public sealed class ProjectStoreTests
     }
 
     [Fact]
+    public void Store_pages_the_project_list_with_an_offset()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var store = new ProjectStore(Path.Combine(root, "runs.db"));
+            var created = Enumerable.Range(1, 4)
+                .Select(index => store.Create($"Project {index}", null).ProjectId)
+                .ToArray();
+
+            var first = store.List(includeArchived: true, limit: 2, offset: 0);
+            var second = store.List(includeArchived: true, limit: 2, offset: 2);
+            var beyond = store.List(includeArchived: true, limit: 2, offset: 10);
+            var negative = store.List(includeArchived: true, limit: 2, offset: -1);
+
+            Assert.Equal(2, first.Count);
+            Assert.Equal(2, second.Count);
+            Assert.Empty(beyond);
+            Assert.Equal(
+                created.OrderBy(id => id),
+                first.Concat(second).Select(item => item.Project.ProjectId).OrderBy(id => id));
+            Assert.Equal(
+                first.Select(item => item.Project.ProjectId),
+                negative.Select(item => item.Project.ProjectId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Store_conditional_writes_refuse_a_stale_etag()
     {
         var root = TemporaryDirectory();

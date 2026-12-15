@@ -281,7 +281,8 @@ public sealed class ProjectReviewTests
 
         public IReadOnlyList<ProjectSummaryRecord> List(
             bool includeArchived,
-            int limit = 50) =>
+            int limit = 50,
+            int offset = 0) =>
             _projects.Values
                 .Where(project =>
                     includeArchived || project.Status == ProjectStatuses.Active)

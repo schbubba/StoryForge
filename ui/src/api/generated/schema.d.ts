@@ -3465,6 +3465,7 @@ export interface operations {
             query?: {
                 includeArchived?: boolean;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -3530,6 +3531,7 @@ export interface operations {
             /** @description The project. */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {

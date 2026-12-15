@@ -13,8 +13,10 @@ import {
 interface ProjectActionsProps {
   projectId: string;
   project: ProjectDetail;
+  etag: string | null;
   scopes: string[] | null;
-  onProjectChange: (project: ProjectDetail) => void;
+  onProjectChange: (project: ProjectDetail, etag: string | null) => void;
+  onReload: () => void;
 }
 
 type ArchiveErrorState = ErrorState & { runIds: string[] };
@@ -22,17 +24,23 @@ type ArchiveErrorState = ErrorState & { runIds: string[] };
 export function ProjectActions({
   projectId,
   project,
+  etag,
   scopes,
   onProjectChange,
+  onReload,
 }: ProjectActionsProps) {
   const scopesLoaded = scopes !== null;
   const canAdmin = scopes?.includes('admin') ?? false;
   const canRun = hasScope(scopes, 'run');
   const [archiveError, setArchiveError] = useState<ArchiveErrorState | null>(null);
+  const [archiveRetryLabel, setArchiveRetryLabel] = useState('Try again');
   const [projectBusy, setProjectBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<ErrorState | null>(null);
   const active = useRef(true);
+  const projectBusyRef = useRef(false);
+  const exportBusyRef = useRef(false);
+  const lastEtag = useRef(etag);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
 
@@ -43,35 +51,66 @@ export function ProjectActions({
     };
   }, []);
 
-  const isCurrent = () => active.current && projectId === projectIdRef.current;
-
-  const changeStatus = async (archiving: boolean) => {
-    if (!isCurrent()) {
+  useEffect(() => {
+    if (lastEtag.current === etag) {
       return;
     }
+    lastEtag.current = etag;
+    setArchiveError(null);
+    setExportError(null);
+  }, [etag]);
+
+  const isCurrent = () => active.current && projectId === projectIdRef.current;
+
+  const reloadProject = () => {
+    setArchiveError(null);
+    setArchiveRetryLabel('Try again');
+    onReload();
+  };
+
+  const changeStatus = async (archiving: boolean) => {
+    if (!isCurrent() || projectBusyRef.current) {
+      return;
+    }
+    projectBusyRef.current = true;
     setProjectBusy(true);
     setArchiveError(null);
     try {
-      const nextProject = archiving
-        ? await api.archiveProject(projectId)
-        : await api.restoreProject(projectId);
+      const result = archiving
+        ? await api.archiveProject(projectId, etag)
+        : await api.restoreProject(projectId, etag);
       if (!isCurrent()) {
         return;
       }
-      onProjectChange(nextProject);
+      onProjectChange(result.project, result.etag);
     } catch (cause) {
       if (!isCurrent()) {
         return;
       }
+      if (cause instanceof ApiError && cause.status === 412) {
+        setArchiveRetryLabel('Reload project');
+        setArchiveError({
+          message:
+            'This project changed since you opened it. Reload the project before you archive or restore.',
+          requestId: cause.requestId,
+          retry: () => reloadProject(),
+          runIds: [],
+        });
+        return;
+      }
       const runIds = cause instanceof ApiError ? cause.blockingRunIds : [];
+      setArchiveRetryLabel(runIds.length > 0 ? 'Reload project' : 'Try again');
       setArchiveError({
         ...errorState(
           cause,
-          runIds.length === 0 ? () => void changeStatus(archiving) : undefined,
+          runIds.length > 0
+            ? () => reloadProject()
+            : () => void changeStatus(archiving),
         ),
         runIds,
       });
     } finally {
+      projectBusyRef.current = false;
       if (isCurrent()) {
         setProjectBusy(false);
       }
@@ -79,9 +118,10 @@ export function ProjectActions({
   };
 
   const exportProject = async () => {
-    if (!isCurrent()) {
+    if (!isCurrent() || exportBusyRef.current) {
       return;
     }
+    exportBusyRef.current = true;
     setExportBusy(true);
     setExportError(null);
     try {
@@ -98,6 +138,7 @@ export function ProjectActions({
         setExportError(errorState(cause, () => void exportProject()));
       }
     } finally {
+      exportBusyRef.current = false;
       if (isCurrent()) {
         setExportBusy(false);
       }
@@ -161,7 +202,7 @@ export function ProjectActions({
       </p>
       {exportError !== null && <ErrorNotice error={exportError} />}
       {archiveError && (
-        <ErrorNotice error={archiveError}>
+        <ErrorNotice error={archiveError} retryLabel={archiveRetryLabel}>
           {archiveError.runIds.length > 0 && (
             <p>
               {archiveError.runIds.map((runId) => (

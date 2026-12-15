@@ -16,8 +16,8 @@ internal static class ProjectEndpoints
 
         app.MapGet(
             "/api/projects",
-            (bool? includeArchived, int? limit) =>
-                Results.Ok(projects.List(includeArchived ?? false, limit ?? 50)));
+            (bool? includeArchived, int? limit, int? offset) =>
+                Results.Ok(projects.List(includeArchived ?? false, limit ?? 50, offset ?? 0)));
 
         app.MapPost(
             "/api/projects",

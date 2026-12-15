@@ -14,32 +14,123 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
 
+const PAGE_SIZE = 50;
+// One extra row tells us whether a next page exists without an empty fetch.
+const FETCH_LIMIT = PAGE_SIZE + 1;
+
+function pageOf(list: ProjectSummary[]) {
+  return {
+    projects: list.slice(0, PAGE_SIZE),
+    hasMore: list.length > PAGE_SIZE,
+  };
+}
+
 export function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<ErrorState | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<ErrorState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const formRef = useRef({ name, description });
   formRef.current = { name, description };
+  const listRequest = useRef(0);
+  const alive = useRef(true);
+  const loadMoreBusy = useRef(false);
+
+  const startListRequest = () => {
+    const request = ++listRequest.current;
+    setLoading(true);
+    setLoadMoreError(null);
+    setLoadingMore(false);
+    loadMoreBusy.current = false;
+    return request;
+  };
+
+  const applyFirstPage = (list: ProjectSummary[]) => {
+    const page = pageOf(list);
+    setProjects(page.projects);
+    setHasMore(page.hasMore);
+  };
+
+  const fetchFirstPage = (showArchived: boolean) =>
+    api.listProjects(showArchived, FETCH_LIMIT, 0);
 
   const load = async (showArchived = includeArchived) => {
-    setLoading(true);
+    const request = startListRequest();
     setError(null);
     try {
-      setProjects(await api.listProjects(showArchived, 200));
+      const list = await fetchFirstPage(showArchived);
+      if (!alive.current || request !== listRequest.current) {
+        return;
+      }
+      applyFirstPage(list);
     } catch (cause) {
-      setError(errorState(cause, () => void load(showArchived)));
+      if (alive.current && request === listRequest.current) {
+        setError(errorState(cause, () => void load(showArchived)));
+      }
     } finally {
-      setLoading(false);
+      if (alive.current && request === listRequest.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      listRequest.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
     void load(includeArchived);
   }, [includeArchived]);
+
+  const loadMore = async () => {
+    if (
+      !alive.current ||
+      loadMoreBusy.current ||
+      loading ||
+      !hasMore
+    ) {
+      return;
+    }
+    const request = listRequest.current;
+    const offset = projects.length;
+    loadMoreBusy.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const next = await api.listProjects(includeArchived, FETCH_LIMIT, offset);
+      if (!alive.current || request !== listRequest.current) {
+        return;
+      }
+      const page = pageOf(next);
+      setProjects((current) => {
+        const known = new Set(current.map((project) => project.projectId));
+        return [
+          ...current,
+          ...page.projects.filter((project) => !known.has(project.projectId)),
+        ];
+      });
+      setHasMore(page.hasMore);
+    } catch (cause) {
+      if (alive.current && request === listRequest.current) {
+        setLoadMoreError(errorState(cause, () => void loadMore()));
+      }
+    } finally {
+      if (alive.current && request === listRequest.current) {
+        setLoadingMore(false);
+        loadMoreBusy.current = false;
+      }
+    }
+  };
 
   const create = async () => {
     const values = {
@@ -63,12 +154,24 @@ export function ProjectsPage() {
       return;
     }
 
+    let request = 0;
     try {
-      setProjects(await api.listProjects(includeArchived, 200));
+      request = startListRequest();
+      const list = await fetchFirstPage(includeArchived);
+      if (alive.current && request === listRequest.current) {
+        applyFirstPage(list);
+      }
     } catch (cause) {
-      setError(errorState(cause, () => void load(includeArchived)));
+      if (alive.current && request === listRequest.current) {
+        setError(errorState(cause, () => void load(includeArchived)));
+      }
     } finally {
-      setBusy(false);
+      if (alive.current) {
+        setBusy(false);
+        if (request === listRequest.current) {
+          setLoading(false);
+        }
+      }
     }
   };
 
@@ -122,7 +225,7 @@ export function ProjectsPage() {
         <span>Show archived projects</span>
       </label>
 
-      {loading && projects.length === 0 ? (
+      {loading ? (
         <LoadingState label="Loading projects…" />
       ) : projects.length === 0 ? (
         error === null && (
@@ -133,38 +236,53 @@ export function ProjectsPage() {
           </EmptyState>
         )
       ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th>Name</th>
-                <th>Runs</th>
-                <th>Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.map((project) => (
-                <tr key={project.projectId}>
-                  <td>
-                    <StatusBadge status={project.status} />
-                  </td>
-                  <td>
-                    <Link to={`/projects/${project.projectId}`}>{project.name}</Link>
-                    {project.description && (
-                      <span className="muted small"> {project.description}</span>
-                    )}
-                  </td>
-                  <td>{project.runCount}</td>
-                  <td className="muted">{when(project.updatedAt)}</td>
+        <>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>Name</th>
+                  <th>Runs</th>
+                  <th>Updated</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {projects.length === 200 && (
-        <p className="muted small">Showing the most recent 200 projects.</p>
+              </thead>
+              <tbody>
+                {projects.map((project) => (
+                  <tr key={project.projectId}>
+                    <td>
+                      <StatusBadge status={project.status} />
+                    </td>
+                    <td>
+                      <Link to={`/projects/${project.projectId}`}>{project.name}</Link>
+                      {project.description && (
+                        <span className="muted small"> {project.description}</span>
+                      )}
+                    </td>
+                    <td>{project.runCount}</td>
+                    <td className="muted">{when(project.updatedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {loadMoreError !== null && <ErrorNotice error={loadMoreError} />}
+          <div className="pagination">
+            <p className="muted small">
+              Showing {projects.length} project
+              {projects.length === 1 ? '' : 's'}.
+            </p>
+            {hasMore && (
+              <BusyButton
+                busy={loadingMore}
+                busyLabel="Loading more…"
+                onClick={() => void loadMore()}
+              >
+                Load more projects
+              </BusyButton>
+            )}
+          </div>
+        </>
       )}
     </section>
   );

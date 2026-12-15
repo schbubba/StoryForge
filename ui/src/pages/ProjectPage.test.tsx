@@ -258,6 +258,10 @@ describe('ProjectPage', () => {
       'href',
       '/runs/run_b',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reload project' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    );
   });
 
   it('hides archive from a session without admin scope', async () => {
@@ -488,7 +492,7 @@ describe('ProjectPage', () => {
     expect(alert).toHaveTextContent('req_second');
     expect(screen.queryByText('First project')).not.toBeInTheDocument();
     expect(screen.queryByText('run_inside')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Review' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Approvals' })).not.toBeInTheDocument();
   });
 
   it('clears an old project action error when navigating to another project', async () => {
@@ -805,6 +809,594 @@ describe('ProjectPage', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => String(url) === contentLink),
     ).toHaveLength(2);
+  });
+
+  it('shows the five project sections in order with empty uploads', async () => {
+    stubFetch();
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    const headings = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      'Overview',
+      'Uploads',
+      'Runs',
+      'Approvals',
+      'Artifacts',
+    ]);
+    expect(await screen.findByText('No files uploaded yet.')).toBeInTheDocument();
+  });
+
+  it('edits the project name and description with its ETag', async () => {
+    const updated = {
+      ...detail,
+      name: 'Renamed project',
+      description: 'A new description.',
+      updatedAt: '2026-12-14T00:00:00Z',
+    };
+    let reads = 0;
+    const base = stubFetch();
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/projects/project_1' && (!init || !init.method)) {
+        reads += 1;
+        return Promise.resolve(reply(detail, 200, { ETag: '"project_1-a"' }));
+      }
+      if (url === '/api/projects/project_1' && init?.method === 'PATCH') {
+        return Promise.resolve(
+          reply(updated, 200, { ETag: '"project_1-b"' }),
+        );
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    expect(name.value).toBe('First project');
+    fireEvent.change(name, { target: { value: '  Renamed project  ' } });
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: '  A new description.  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByText('Project saved.')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Renamed project' }),
+    ).toBeInTheDocument();
+    const patch = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === '/api/projects/project_1' && init?.method === 'PATCH',
+    );
+    expect(patch?.[1]?.headers).toEqual(
+      expect.objectContaining({ 'If-Match': '"project_1-a"' }),
+    );
+    expect(patch?.[1]?.body).toContain('"name":"Renamed project"');
+    expect(patch?.[1]?.body).toContain('"description":"A new description."');
+    expect(reads).toBe(1);
+  });
+
+  it('shows a stale edit conflict and reloads the project', async () => {
+    const serverProject = {
+      ...detail,
+      name: 'Changed elsewhere',
+      updatedAt: '2026-12-14T00:00:00Z',
+    };
+    let reads = 0;
+    let patches = 0;
+    const base = stubFetch();
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/projects/project_1' && (!init || !init.method)) {
+          reads += 1;
+          return Promise.resolve(
+            reply(reads === 1 ? detail : serverProject, 200, {
+              ETag: reads === 1 ? '"project_1-old"' : '"project_1-new"',
+            }),
+          );
+        }
+        if (url === '/api/projects/project_1' && init?.method === 'PATCH') {
+          patches += 1;
+          return Promise.resolve(
+            reply(
+              {
+                error: 'The project changed since you read it. Reload and try again.',
+              },
+              412,
+              { 'X-Request-Id': 'req_conflict' },
+            ),
+          );
+        }
+        return base(input);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'Local name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('changed since you opened it');
+    expect(alert).toHaveTextContent('req_conflict');
+    expect(patches).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload project' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Changed elsewhere' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'Changed elsewhere',
+    );
+  });
+
+  it('sends If-Match for archive and guards duplicate clicks', async () => {
+    let resolveArchive: ((value: Response) => void) | undefined;
+    const base = stubFetch();
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/projects/project_1' && (!init || !init.method)) {
+          return Promise.resolve(
+            reply(detail, 200, { ETag: '"project_1-a"' }),
+          );
+        }
+        if (url === '/api/projects/project_1/archive') {
+          return new Promise<Response>((resolve) => {
+            resolveArchive = resolve;
+          });
+        }
+        return base(input);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const archive = await screen.findByRole('button', { name: 'Archive project' });
+    fireEvent.click(archive);
+    expect(await screen.findByRole('button', { name: 'Archiving…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Archiving…' }));
+
+    const archiveCalls = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        String(url) === '/api/projects/project_1/archive' &&
+        init?.method === 'POST',
+    );
+    expect(archiveCalls).toHaveLength(1);
+    expect(archiveCalls[0][1]?.headers).toEqual(
+      expect.objectContaining({ 'If-Match': '"project_1-a"' }),
+    );
+
+    await act(async () => {
+      resolveArchive?.(
+        reply({ ...detail, status: 'archived' }, 200, {
+          ETag: '"project_1-b"',
+        }),
+      );
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Restore project' }),
+    ).toBeInTheDocument();
+  });
+
+  it('sends If-Match for restore and guards duplicate clicks', async () => {
+    let resolveRestore: ((value: Response) => void) | undefined;
+    const base = stubFetch();
+    const archived = { ...detail, status: 'archived' };
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/projects/project_1' && (!init || !init.method)) {
+          return Promise.resolve(
+            reply(archived, 200, { ETag: '"project_1-a"' }),
+          );
+        }
+        if (url === '/api/projects/project_1/restore') {
+          return new Promise<Response>((resolve) => {
+            resolveRestore = resolve;
+          });
+        }
+        return base(input);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const restore = await screen.findByRole('button', { name: 'Restore project' });
+    fireEvent.click(restore);
+    expect(await screen.findByRole('button', { name: 'Restoring…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Restoring…' }));
+
+    const restoreCalls = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        String(url) === '/api/projects/project_1/restore' &&
+        init?.method === 'POST',
+    );
+    expect(restoreCalls).toHaveLength(1);
+    expect(restoreCalls[0][1]?.headers).toEqual(
+      expect.objectContaining({ 'If-Match': '"project_1-a"' }),
+    );
+
+    await act(async () => {
+      resolveRestore?.(
+        reply(detail, 200, { ETag: '"project_1-b"' }),
+      );
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Archive project' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a stale archive conflict with a reload action', async () => {
+    let reads = 0;
+    const base = stubFetch();
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/projects/project_1' && (!init || !init.method)) {
+          reads += 1;
+          return Promise.resolve(
+            reply(reads === 1 ? detail : { ...detail, name: 'Server project' }, 200, {
+              ETag: reads === 1 ? '"project_1-a"' : '"project_1-b"',
+            }),
+          );
+        }
+        if (url === '/api/projects/project_1/archive') {
+          return Promise.resolve(
+            reply({ error: 'The project changed since you read it.' }, 412, {
+              'X-Request-Id': 'req_stale_archive',
+            }),
+          );
+        }
+        return base(input);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Archive project' }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('changed since you opened it');
+    fireEvent.click(screen.getByRole('button', { name: 'Reload project' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Server project' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    );
+  });
+
+  it('shows uploaded files without filesystem paths', async () => {
+    stubFetch({
+      [artifactsUrl]: page(
+        [
+          {
+            artifactId: 'a'.repeat(64),
+            artifactType: 'upload',
+            episodeId: null,
+            versions: [
+              {
+                ...versionOne,
+                artifactId: 'a'.repeat(64),
+                artifactType: 'upload',
+                runId: 'a'.repeat(64),
+                stepId: '',
+                attempt: 0,
+                mediaType: 'text/markdown',
+                byteLength: 2048,
+                contentHash: 'a'.repeat(64),
+                fileName: 'brief.md',
+              },
+            ],
+          },
+          {
+            artifactId: 'outline',
+            artifactType: 'step-output',
+            episodeId: null,
+            versions: [versionOne],
+          },
+        ],
+        false,
+        2,
+      ),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('brief.md')).toBeInTheDocument();
+    expect(screen.getByText(/text\/markdown · 2\.0 KiB/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Download' }).getAttribute('href'),
+    ).toBe(`/api/projects/project_1/uploads/${'a'.repeat(64)}`);
+    expect(
+      screen
+        .getByRole('link', { name: 'Use in run inputs' })
+        .getAttribute('href'),
+    ).toBe(`/?project=project_1&upload=${'a'.repeat(64)}`);
+    expect(screen.getByText(/Showing 1 of 1 artifact versions/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/[A-Za-z]:\\|\/home\//);
+  });
+
+  it('offers download only for image uploads and archived projects', async () => {
+    stubFetch({
+      [artifactsUrl]: page([
+        {
+          artifactId: 'c'.repeat(64),
+          artifactType: 'upload',
+          episodeId: null,
+          versions: [
+            {
+              ...versionOne,
+              artifactId: 'c'.repeat(64),
+              artifactType: 'upload',
+              runId: '',
+              stepId: '',
+              attempt: 0,
+              mediaType: 'image/png',
+              byteLength: 512,
+              contentHash: 'c'.repeat(64),
+              fileName: 'cover.png',
+            },
+          ],
+        },
+      ]),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('cover.png')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Download' }).getAttribute('href'),
+    ).toBe(`/api/projects/project_1/uploads/${'c'.repeat(64)}`);
+    expect(
+      screen.queryByRole('link', { name: 'Use in run inputs' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/run inputs do not accept images yet/),
+    ).toBeInTheDocument();
+  });
+
+  it('does not offer run input links for an archived project upload', async () => {
+    const id = 'd'.repeat(64);
+    stubFetch({
+      '/api/projects/project_1': { ...detail, status: 'archived' },
+      [artifactsUrl]: page([
+        {
+          artifactId: id,
+          artifactType: 'upload',
+          episodeId: null,
+          versions: [
+            {
+              ...versionOne,
+              artifactId: id,
+              artifactType: 'upload',
+              runId: '',
+              stepId: '',
+              attempt: 0,
+              mediaType: 'text/markdown',
+              byteLength: 7,
+              contentHash: id,
+              fileName: 'brief.md',
+            },
+          ],
+        },
+      ]),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('brief.md')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Use in run inputs' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Restore the project to use files in runs/),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps an unsaved edit draft when the project reloads', async () => {
+    let resolveArchive: ((value: Response) => void) | undefined;
+    const base = stubFetch();
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/projects/project_1' && (!init || !init.method)) {
+          return Promise.resolve(
+            reply(detail, 200, { ETag: '"project_1-a"' }),
+          );
+        }
+        if (url === '/api/projects/project_1/archive') {
+          return new Promise<Response>((resolve) => {
+            resolveArchive = resolve;
+          });
+        }
+        return base(input);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const description = (await screen.findByLabelText(
+      'Description',
+    )) as HTMLTextAreaElement;
+    fireEvent.change(description, { target: { value: 'My unsaved draft.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive project' }));
+    await act(async () => {
+      resolveArchive?.(
+        reply(
+          { ...detail, status: 'archived', updatedAt: '2026-12-14T00:00:00Z' },
+          200,
+          { ETag: '"project_1-b"' },
+        ),
+      );
+    });
+
+    expect(
+      await screen.findByRole('button', { name: 'Restore project' }),
+    ).toBeInTheDocument();
+    expect(
+      (screen.getByLabelText('Description') as HTMLTextAreaElement).value,
+    ).toBe('My unsaved draft.');
+  });
+
+  it('uploads a file, shows progress, and retries a server refusal', async () => {
+    const upload = {
+      artifactId: 'b'.repeat(64),
+      fileName: 'brief.md',
+      sizeBytes: 7,
+      contentType: 'text/markdown',
+    };
+    let uploads = 0;
+    let resolveUpload: ((value: Response) => void) | undefined;
+    const base = stubFetch();
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/projects/project_1/uploads' && init?.method === 'POST') {
+          uploads += 1;
+          if (uploads === 1) {
+            return new Promise<Response>((resolve) => {
+              resolveUpload = resolve;
+            });
+          }
+          return Promise.resolve(reply(upload, 201));
+        }
+        return base(input);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const input = (await screen.findByLabelText('Choose file')) as HTMLInputElement;
+    const file = new File(['# Brief'], '../../owner/brief.md', {
+      type: 'text/markdown',
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(
+      await screen.findByText(/Selected: brief\.md · text\/markdown · 7 B/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/owner/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload file' }));
+    expect(
+      await screen.findByRole('button', { name: 'Uploading…' }),
+    ).toBeDisabled();
+
+    await act(async () => {
+      resolveUpload?.(
+        reply(
+          { error: 'The file type \'.exe\' is not allowed.' },
+          415,
+          { 'X-Request-Id': 'req_upload' },
+        ),
+      );
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('not allowed');
+    expect(alert).toHaveTextContent('req_upload');
+    expect(uploads).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Uploaded brief.md')).toBeInTheDocument();
+    expect(screen.getAllByText(/text\/markdown · 7 B/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(upload.artifactId).length).toBeGreaterThan(0);
+    const useLinks = screen.getAllByRole('link', { name: 'Use in run inputs' });
+    expect(useLinks.length).toBeGreaterThan(0);
+    expect(useLinks[0].getAttribute('href')).toBe(
+      `/?project=project_1&upload=${upload.artifactId}`,
+    );
+    expect(uploads).toBe(2);
+    expect(document.body.textContent).not.toContain('owner');
+  });
+
+  it('uses the host upload limit from settings before sending', async () => {
+    const fetchMock = stubFetch({
+      '/api/settings': { maxUploadBytes: 1024 },
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText(/Maximum size: 1\.0 KiB/),
+    ).toBeInTheDocument();
+    const input = (await screen.findByLabelText('Choose file')) as HTMLInputElement;
+    const file = new File(['x'.repeat(2048)], 'brief.md', {
+      type: 'text/markdown',
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Upload file' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'larger than 1.0 KiB',
+    );
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === '/api/projects/project_1/uploads',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('refuses an unsupported upload type and a too-large file before sending', async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+
+    const input = (await screen.findByLabelText('Choose file')) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [new File(['x'], 'tool.exe', { type: 'application/octet-stream' })],
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Upload file' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This file type is not supported',
+    );
+
+    const big = new File(['x'], 'big.md', { type: 'text/markdown' });
+    Object.defineProperty(big, 'size', { value: 26 * 1024 * 1024 });
+    fireEvent.change(input, { target: { files: [big] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Upload file' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'larger than 25 MiB',
+    );
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === '/api/projects/project_1/uploads',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('hides edit and upload controls without run scope', async () => {
+    stubFetch({
+      '/api/auth/me': {
+        mode: 'Network',
+        actor: 'reader',
+        scopes: ['read'],
+        kind: 'device',
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText(/Uploading files needs run access/)).toBeInTheDocument(),
+    );
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Choose file')).not.toBeInTheDocument();
   });
 
   it('says when the first version has no parent', async () => {

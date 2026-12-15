@@ -14,6 +14,11 @@ export type ProjectDetail = components['schemas']['ProjectDetail'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
 export type ProjectApproval = components['schemas']['ProjectApproval'];
+export type UploadResult = components['schemas']['UploadResult'];
+export type ProjectWithEtag = {
+  project: ProjectDetail;
+  etag: string | null;
+};
 export type ArtifactVersionSummary = components['schemas']['ArtifactVersionSummary'];
 export type ArtifactFamily = components['schemas']['ArtifactFamily'];
 export type ArtifactList = components['schemas']['ArtifactList'];
@@ -24,6 +29,7 @@ export type Readiness = components['schemas']['Readiness'];
 export type ReadinessSummary = components['schemas']['ReadinessSummary'];
 export type ExportFile = components['schemas']['Export'];
 export type HostInfo = components['schemas']['Info'];
+export type HostSettings = components['schemas']['HostSettings'];
 export type OpenApiDocument = {
   info?: {
     title?: string;
@@ -118,14 +124,27 @@ async function requestText(path: string): Promise<string> {
   return text;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+function etagFrom(response: Response): string | null {
+  const headers = response.headers;
+  if (!headers || typeof headers.get !== 'function') {
+    return null;
+  }
+  return headers.get('ETag');
+}
+
+async function requestDetailed<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<{ data: T; etag: string | null }> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const csrf = method === 'GET' || method === 'HEAD' ? null : csrfToken();
+  const formData =
+    typeof FormData !== 'undefined' && init?.body instanceof FormData;
   const response = await fetch(path, {
     ...init,
     headers: {
       Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.body && !formData ? { 'Content-Type': 'application/json' } : {}),
       ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       ...(init?.headers ?? {}),
     },
@@ -160,7 +179,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
 
-  return body as T;
+  return { data: body as T, etag: etagFrom(response) };
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await requestDetailed<T>(path, init)).data;
+}
+
+async function projectWithEtag(
+  path: string,
+  init?: RequestInit,
+): Promise<ProjectWithEtag> {
+  const { data, etag } = await requestDetailed<ProjectDetail>(path, init);
+  return { project: data, etag };
+}
+
+function ifMatch(etag: string | null): RequestInit['headers'] {
+  return etag ? { 'If-Match': etag } : undefined;
 }
 
 export type Me = {
@@ -201,6 +236,8 @@ export const api = {
     }),
 
   info: () => request<HostInfo>('/api/info'),
+
+  hostSettings: () => request<HostSettings>('/api/settings'),
 
   openApiDocument: () => request<OpenApiDocument>('/openapi.app.json'),
 
@@ -275,13 +312,14 @@ export const api = {
         `?projectId=${encodeURIComponent(projectId)}`,
     ),
 
-  listProjects: (includeArchived = false, limit = 50) =>
+  listProjects: (includeArchived = false, limit = 50, offset = 0) =>
     request<ProjectSummary[]>(
-      `/api/projects?includeArchived=${includeArchived}&limit=${limit}`,
+      `/api/projects?includeArchived=${includeArchived}&limit=${limit}` +
+        (offset > 0 ? `&offset=${offset}` : ''),
     ),
 
-  getProject: (projectId: string) =>
-    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`),
+  getProject: (projectId: string): Promise<ProjectWithEtag> =>
+    projectWithEtag(`/api/projects/${encodeURIComponent(projectId)}`),
 
   listProjectApprovals: (projectId: string) =>
     request<ProjectApproval[]>(
@@ -294,21 +332,37 @@ export const api = {
       body: JSON.stringify(project),
     }),
 
-  updateProject: (projectId: string, project: ProjectUpdateRequest) =>
-    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`, {
+  updateProject: (
+    projectId: string,
+    project: ProjectUpdateRequest,
+    etag: string | null = null,
+  ): Promise<ProjectWithEtag> =>
+    projectWithEtag(`/api/projects/${encodeURIComponent(projectId)}`, {
       method: 'PATCH',
       body: JSON.stringify(project),
+      headers: ifMatch(etag),
     }),
 
-  archiveProject: (projectId: string) =>
-    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}/archive`, {
+  archiveProject: (projectId: string, etag: string | null = null) =>
+    projectWithEtag(`/api/projects/${encodeURIComponent(projectId)}/archive`, {
       method: 'POST',
+      headers: ifMatch(etag),
     }),
 
-  restoreProject: (projectId: string) =>
-    request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}/restore`, {
+  restoreProject: (projectId: string, etag: string | null = null) =>
+    projectWithEtag(`/api/projects/${encodeURIComponent(projectId)}/restore`, {
       method: 'POST',
+      headers: ifMatch(etag),
     }),
+
+  uploadProjectFile: (projectId: string, file: File | Blob) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<UploadResult>(
+      `/api/projects/${encodeURIComponent(projectId)}/uploads`,
+      { method: 'POST', body: form },
+    );
+  },
 
   startRun: (start: StartRunRequest) =>
     request<components['schemas']['WorkflowRunStartResponse']>('/api/runs', {
