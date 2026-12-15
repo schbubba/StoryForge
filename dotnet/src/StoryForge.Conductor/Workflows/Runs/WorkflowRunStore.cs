@@ -856,32 +856,19 @@ public partial class WorkflowRunStore
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = """
-                UPDATE run_steps SET status = $status, outputs_json = $outputs,
-                    diagnostics_json = $diagnostics, provider = $provider, model = $model,
-                    request_id = $request, finished_at = $now
-                WHERE run_id = $id AND step_id = $step AND attempt = $attempt;
-                """;
-            command.Parameters.AddWithValue("$status", status);
-            command.Parameters.AddWithValue(
-                "$outputs",
-                outputs is null ? DBNull.Value : JsonSerializer.Serialize(outputs, Json));
-            command.Parameters.AddWithValue(
-                "$diagnostics",
-                diagnostics.Count == 0 ? DBNull.Value : JsonSerializer.Serialize(diagnostics, Json));
-            command.Parameters.AddWithValue("$provider", (object?)provider ?? DBNull.Value);
-            command.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
-            command.Parameters.AddWithValue("$request", (object?)requestId ?? DBNull.Value);
-            command.Parameters.AddWithValue("$now", now);
-            command.Parameters.AddWithValue("$id", runId);
-            command.Parameters.AddWithValue("$step", stepId);
-            command.Parameters.AddWithValue("$attempt", attempt);
-            command.ExecuteNonQuery();
-        }
-
+        UpdateStepRow(
+            connection,
+            transaction,
+            runId,
+            stepId,
+            attempt,
+            status,
+            outputs,
+            diagnostics,
+            provider,
+            model,
+            requestId,
+            now);
         InsertEvent(
             connection,
             transaction,
@@ -889,6 +876,88 @@ public partial class WorkflowRunStore
             status == WorkflowRunStatuses.Succeeded ? "step.succeeded" : "step.finished",
             new { stepId, attempt, status, diagnostics });
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// Finishes a step attempt and records its artifact in one transaction, so
+    /// a successful step cannot land without its artifact row.
+    /// </summary>
+    public void FinishStepWithArtifact(
+        string runId,
+        string stepId,
+        int attempt,
+        string status,
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?>? outputs,
+        IReadOnlyList<string> diagnostics,
+        string? provider,
+        string? model,
+        string? requestId,
+        WorkflowArtifactRecord artifact)
+    {
+        ArgumentNullException.ThrowIfNull(artifact);
+        var now = Timestamp(DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        UpdateStepRow(
+            connection,
+            transaction,
+            runId,
+            stepId,
+            attempt,
+            status,
+            outputs,
+            diagnostics,
+            provider,
+            model,
+            requestId,
+            now);
+        InsertEvent(
+            connection,
+            transaction,
+            runId,
+            status == WorkflowRunStatuses.Succeeded ? "step.succeeded" : "step.finished",
+            new { stepId, attempt, status, diagnostics });
+        AddArtifactRow(connection, transaction, artifact);
+        transaction.Commit();
+    }
+
+    private static void UpdateStepRow(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId,
+        string stepId,
+        int attempt,
+        string status,
+        IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?>? outputs,
+        IReadOnlyList<string> diagnostics,
+        string? provider,
+        string? model,
+        string? requestId,
+        string now)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE run_steps SET status = $status, outputs_json = $outputs,
+                diagnostics_json = $diagnostics, provider = $provider, model = $model,
+                request_id = $request, finished_at = $now
+            WHERE run_id = $id AND step_id = $step AND attempt = $attempt;
+            """;
+        command.Parameters.AddWithValue("$status", status);
+        command.Parameters.AddWithValue(
+            "$outputs",
+            outputs is null ? DBNull.Value : JsonSerializer.Serialize(outputs, Json));
+        command.Parameters.AddWithValue(
+            "$diagnostics",
+            diagnostics.Count == 0 ? DBNull.Value : JsonSerializer.Serialize(diagnostics, Json));
+        command.Parameters.AddWithValue("$provider", (object?)provider ?? DBNull.Value);
+        command.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
+        command.Parameters.AddWithValue("$request", (object?)requestId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$id", runId);
+        command.Parameters.AddWithValue("$step", stepId);
+        command.Parameters.AddWithValue("$attempt", attempt);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>The latest attempt at one step, or null.</summary>
@@ -1162,6 +1231,15 @@ public partial class WorkflowRunStore
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        AddArtifactRow(connection, transaction, artifact);
+        transaction.Commit();
+    }
+
+    private static void AddArtifactRow(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        WorkflowArtifactRecord artifact)
+    {
         var (projectId, workflowId) = RunScope(connection, transaction, artifact.RunId);
         using (var command = connection.CreateCommand())
         {
@@ -1195,8 +1273,21 @@ public partial class WorkflowRunStore
                 workflowId,
                 artifact);
         }
+    }
 
-        transaction.Commit();
+    /// <summary>True when one step attempt already has an artifact row.</summary>
+    public bool HasArtifact(string runId, string stepId, int attempt)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM run_artifacts
+            WHERE run_id = $run AND step_id = $step AND attempt = $attempt;
+            """;
+        command.Parameters.AddWithValue("$run", runId);
+        command.Parameters.AddWithValue("$step", stepId);
+        command.Parameters.AddWithValue("$attempt", attempt);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
     }
 
     /// <summary>

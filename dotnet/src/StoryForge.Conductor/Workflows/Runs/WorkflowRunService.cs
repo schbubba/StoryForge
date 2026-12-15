@@ -624,6 +624,7 @@ public sealed class WorkflowRunService
                     return;
                 }
 
+                EnsureStepArtifact(runId, step.Id, completed.Attempt, restored);
                 continue;
             }
 
@@ -715,25 +716,34 @@ public sealed class WorkflowRunService
                 var decisionDiagnostics = session.Accept(
                     step,
                     new WorkflowStepResponse(WorkflowRunStatuses.Succeeded, decision, []));
-                _store.FinishStep(
-                    runId,
-                    step.Id,
-                    attempt,
-                    decisionDiagnostics.Count == 0
-                        ? WorkflowRunStatuses.Succeeded
-                        : WorkflowRunStatuses.Failed,
-                    decision,
-                    decisionDiagnostics,
-                    null,
-                    null,
-                    null);
                 if (decisionDiagnostics.Count > 0)
                 {
+                    _store.FinishStep(
+                        runId,
+                        step.Id,
+                        attempt,
+                        WorkflowRunStatuses.Failed,
+                        decision,
+                        decisionDiagnostics,
+                        null,
+                        null,
+                        null);
                     Fail(runId, decisionDiagnostics);
                     return;
                 }
 
-                RecordStepArtifact(runId, step.Id, attempt, decision);
+                var approvalArtifact = WriteStepArtifactFile(runId, step.Id, attempt, decision);
+                _store.FinishStepWithArtifact(
+                    runId,
+                    step.Id,
+                    attempt,
+                    WorkflowRunStatuses.Succeeded,
+                    decision,
+                    decisionDiagnostics,
+                    null,
+                    null,
+                    null,
+                    approvalArtifact);
                 continue;
             }
 
@@ -830,27 +840,37 @@ public sealed class WorkflowRunService
             }
 
             var diagnostics = session.Accept(step, response);
-            var succeeded = diagnostics.Count == 0;
-            _store.FinishStep(
-                runId,
-                step.Id,
-                nextAttempt,
-                succeeded
-                    ? WorkflowRunStatuses.Succeeded
-                    : WorkflowRunStatuses.Failed,
-                response.Outputs,
-                // A successful step may carry notes, such as an SVG rewrite.
-                succeeded ? response.Diagnostics : diagnostics,
-                response.Provider,
-                response.Model,
-                response.RequestId);
-            if (!succeeded)
+            if (diagnostics.Count > 0)
             {
+                _store.FinishStep(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    WorkflowRunStatuses.Failed,
+                    response.Outputs,
+                    diagnostics,
+                    response.Provider,
+                    response.Model,
+                    response.RequestId);
                 Fail(runId, diagnostics);
                 return;
             }
 
-            RecordStepArtifact(runId, step.Id, nextAttempt, response.Outputs);
+            // The artifact file must exist before the step is marked succeeded,
+            // and the artifact row lands in the same transaction as that mark.
+            var artifact = WriteStepArtifactFile(runId, step.Id, nextAttempt, response.Outputs);
+            _store.FinishStepWithArtifact(
+                runId,
+                step.Id,
+                nextAttempt,
+                WorkflowRunStatuses.Succeeded,
+                response.Outputs,
+                // A successful step may carry notes, such as an SVG rewrite.
+                response.Diagnostics,
+                response.Provider,
+                response.Model,
+                response.RequestId,
+                artifact);
         }
 
             if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
@@ -885,11 +905,22 @@ public sealed class WorkflowRunService
         }
     }
 
-    /// <summary>
-    /// Stores a successful step result as a content-addressed JSON artifact and
-    /// links it to the step attempt, so every stage has a hash and a source.
-    /// </summary>
-    private void RecordStepArtifact(
+    /// <summary>Repairs a succeeded step whose artifact was never recorded.</summary>
+    private void EnsureStepArtifact(
+        string runId,
+        string stepId,
+        int attempt,
+        IReadOnlyDictionary<string, JsonNode?> outputs)
+    {
+        var recorded = _store.HasArtifact(runId, stepId, attempt);
+        var artifact = WriteStepArtifactFile(runId, stepId, attempt, outputs);
+        if (!recorded)
+        {
+            _store.AddArtifact(artifact);
+        }
+    }
+
+    private WorkflowArtifactRecord WriteStepArtifactFile(
         string runId,
         string stepId,
         int attempt,
@@ -908,12 +939,26 @@ public sealed class WorkflowRunService
             dataDirectory,
             relativePath.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (!File.Exists(path))
+        if (!File.Exists(path) || new FileInfo(path).Length != bytes.LongLength)
         {
-            File.WriteAllBytes(path, bytes);
+            // Stage under a unique temporary name, then rename: a stopped write
+            // never leaves a truncated file under the final content address.
+            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllBytes(temporary, bytes);
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
         }
 
-        _store.AddArtifact(new WorkflowArtifactRecord(
+        return new WorkflowArtifactRecord(
             runId,
             stepId,
             attempt,
@@ -922,7 +967,7 @@ public sealed class WorkflowRunService
             relativePath,
             bytes.LongLength,
             $"step:{stepId}#{attempt}",
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow);
     }
 
     /// <summary>Writes the project artifact manifest once, after the run stops.</summary>

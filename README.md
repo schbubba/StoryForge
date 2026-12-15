@@ -130,6 +130,18 @@ Run both test suites:
 dotnet test dotnet/InferencePlatform.sln
 ```
 
+Run the dependency advisory gates locally. They fail on high or critical .NET
+and Python advisories (matching the `Dependency audit` CI job). The Python gate
+audits both lock files, `requirements-runtime.txt` and `requirements-ci.txt`,
+with the pinned `pip-audit` from `requirements-audit.txt`:
+
+```bash
+.venv/Scripts/python -m pip install --require-hashes -r requirements-audit.txt
+.venv/Scripts/python scripts/check_vulnerable_python.py
+```
+
+On macOS/Linux, use `.venv/bin/python` instead.
+
 List the packages and their contracts:
 
 ```bash

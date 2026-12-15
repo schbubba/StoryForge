@@ -298,6 +298,83 @@ public sealed class ProjectStorageTests
     }
 
     [Fact]
+    public void Restore_with_overwrite_removes_files_not_in_the_archive()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var data = Path.Combine(root, "data");
+            var store = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            var projects = new ProjectStore(store.DatabasePath);
+            var project = projects.Create("Restore cleanup", null);
+            var projectDirectory = ProjectStorage.ProjectDirectory(
+                store.DatabasePath,
+                project.ProjectId);
+            Directory.CreateDirectory(Path.Combine(projectDirectory, "artifacts"));
+            var kept = Path.Combine(projectDirectory, "artifacts", "keep.txt");
+            File.WriteAllText(kept, "keep");
+            var archive = Path.Combine(root, "backup.zip");
+            ProjectBackup.Create(store.DatabasePath, project.ProjectId, archive);
+
+            var stale = Path.Combine(projectDirectory, "artifacts", "stale.txt");
+            var staleDirectory = Path.Combine(projectDirectory, "stale-dir");
+            File.WriteAllText(stale, "stale");
+            Directory.CreateDirectory(staleDirectory);
+
+            Assert.Equal(
+                project.ProjectId,
+                ProjectBackup.Restore(store.DatabasePath, archive, overwrite: true));
+
+            Assert.True(File.Exists(kept));
+            Assert.False(File.Exists(stale));
+            Assert.False(Directory.Exists(staleDirectory));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Restore_with_overwrite_keeps_old_files_when_copying_fails()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var data = Path.Combine(root, "data");
+            var store = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            var projects = new ProjectStore(store.DatabasePath);
+            var project = projects.Create("Restore failure", null);
+            var artifacts = Path.Combine(
+                ProjectStorage.ProjectDirectory(store.DatabasePath, project.ProjectId),
+                "artifacts");
+            Directory.CreateDirectory(artifacts);
+            var keep = Path.Combine(artifacts, "keep.txt");
+            File.WriteAllText(keep, "keep");
+            var archive = Path.Combine(root, "backup.zip");
+            ProjectBackup.Create(store.DatabasePath, project.ProjectId, archive);
+
+            var old = Path.Combine(artifacts, "old.txt");
+            File.WriteAllText(old, "old");
+            File.Delete(keep);
+            Directory.CreateDirectory(keep);
+
+            var failure = Record.Exception(
+                () => ProjectBackup.Restore(store.DatabasePath, archive, overwrite: true));
+
+            Assert.True(
+                failure is IOException or UnauthorizedAccessException,
+                failure?.ToString());
+            Assert.True(File.Exists(old));
+            Assert.NotNull(projects.Get(project.ProjectId));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Restore_refuses_an_unknown_format_version()
     {
         var root = TemporaryDirectory();

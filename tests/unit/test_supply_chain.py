@@ -11,10 +11,17 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
+from scripts import check_vulnerable_python
 from tests.unit._lockfile import lock_entries
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCKS = (ROOT / "requirements-ci.txt", ROOT / "requirements-runtime.txt")
+LOCKS = (
+    ROOT / "requirements-ci.txt",
+    ROOT / "requirements-runtime.txt",
+    ROOT / "requirements-audit.txt",
+)
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 DOTNET = ROOT / "dotnet"
 
@@ -104,3 +111,60 @@ def test_workflow_actions_are_pinned_to_commit_shas():
     assert mutable == [], (
         "pin every action to a commit SHA (a tag can be moved): " + "; ".join(mutable)
     )
+
+
+def test_python_audit_keeps_high_critical_and_unknown_severities() -> None:
+    report = {
+        "dependencies": [
+            {
+                "name": "demo",
+                "version": "1.0",
+                "vulns": [
+                    {"id": "LOW", "aliases": []},
+                    {"id": "MODERATE", "aliases": []},
+                    {"id": "HIGH", "aliases": ["GHSA-high"]},
+                    {"id": "HIGH", "aliases": ["GHSA-high"]},
+                    {"id": "CRITICAL", "aliases": []},
+                    {"id": "UNKNOWN", "aliases": []},
+                ],
+            }
+        ]
+    }
+    severities = {
+        "LOW": "low",
+        "MODERATE": "moderate",
+        "HIGH": "high",
+        "CRITICAL": "critical",
+        "UNKNOWN": "unknown",
+    }
+
+    findings = check_vulnerable_python.findings_for(
+        "requirements-ci.txt", report, lambda vuln: severities[str(vuln["id"])]
+    )
+
+    assert findings == [
+        "requirements-ci.txt: demo 1.0 high: HIGH (GHSA-high)",
+        "requirements-ci.txt: demo 1.0 critical: CRITICAL",
+        "requirements-ci.txt: demo 1.0 unknown: UNKNOWN",
+    ]
+
+
+def test_python_audit_defaults_to_both_lock_files() -> None:
+    assert [path.name for path in check_vulnerable_python.DEFAULT_TARGETS] == [
+        "requirements-runtime.txt",
+        "requirements-ci.txt",
+    ]
+
+
+def test_python_audit_resolves_severity_from_an_osv_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    details = {
+        "PYSEC-1": {"database_specific": {}},
+        "GHSA-1": {"database_specific": {"severity": "HIGH"}},
+    }
+    monkeypatch.setattr(check_vulnerable_python, "_fetch_osv", details.get)
+
+    lookup = check_vulnerable_python.SeverityLookup()
+
+    assert lookup.severity({"id": "PYSEC-1", "aliases": ["GHSA-1"]}) == "high"
