@@ -201,6 +201,7 @@ openapi.app.json        Checked-in application API contract
 
 - [StoryForge target architecture](docs/design/architecture.md)
 - [Weekly review cycle](docs/design/weekly-review-cycle.md)
+- [Review cadence and maintainability review](docs/design/review-cadence.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
 - [Label taxonomy (proposal)](docs/design/label-taxonomy.md)

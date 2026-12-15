@@ -15,7 +15,8 @@ Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers package
 trust and privileged step access, [`user-ownership-layer.md`](user-ownership-layer.md)
 covers user ownership, service connections and project grants,
-[`resource-aware-scheduling.md`](resource-aware-scheduling.md)
+[`review-cadence.md`](review-cadence.md) covers the maintainability review
+and nightly review cadence, [`resource-aware-scheduling.md`](resource-aware-scheduling.md)
 covers deferred work and resource limits, [`provider-specialization.md`](provider-specialization.md)
 covers domain metadata and evaluation, and [`vocabulary-frequency.md`](vocabulary-frequency.md)
 covers usage word counts.
