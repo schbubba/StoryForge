@@ -22,6 +22,7 @@ import { ProjectActions } from '../components/ProjectActions';
 import { ProjectEditForm } from '../components/ProjectEditForm';
 import { ProjectUploads } from '../components/ProjectUploads';
 import { StatusBadge } from '../components/StatusBadge';
+import { artifactVersionCount, mergeArtifactFamilies } from '../lib/artifactFamilies';
 import { when } from '../lib/format';
 import { uploadFamilyFromResult } from '../lib/projectUploads';
 
@@ -38,40 +39,8 @@ function Age(seconds: number) {
   return `${Math.floor(seconds / 86400)} d`;
 }
 
-// The server pages artifact versions only. An upload rides on the first page
-// and must not move the offset, or the next page skips a version.
-function VersionCount(families: ArtifactFamily[]) {
-  return families
-    .filter((family) => family.artifactType !== 'upload')
-    .reduce((sum, family) => sum + family.versions.length, 0);
-}
-
 function ShownCount(families: ArtifactFamily[]) {
   return families.reduce((sum, family) => sum + family.versions.length, 0);
-}
-
-function MergeFamilies(
-  current: ArtifactFamily[],
-  next: ArtifactFamily[],
-): ArtifactFamily[] {
-  const merged = new Map(
-    current.map((family) => [family.artifactId, { ...family, versions: [...family.versions] }]),
-  );
-  for (const family of next) {
-    const existing = merged.get(family.artifactId);
-    if (!existing) {
-      merged.set(family.artifactId, family);
-      continue;
-    }
-    const known = new Set(existing.versions.map((version) => version.version));
-    for (const version of family.versions) {
-      if (!known.has(version.version)) {
-        existing.versions.push(version);
-      }
-    }
-    existing.versions.sort((left, right) => left.version - right.version);
-  }
-  return [...merged.values()];
 }
 
 export function ProjectPage() {
@@ -121,7 +90,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       setRuns(projectRuns);
       setApprovals(queue);
       setArtifacts(artifactPage.families);
-      setArtifactOffset(artifactPage.offset + VersionCount(artifactPage.families));
+      setArtifactOffset(artifactPage.offset + artifactVersionCount(artifactPage.families));
       setArtifactTotal(artifactPage.total);
       setArtifactHasMore(artifactPage.hasMore);
     } catch (cause) {
@@ -167,8 +136,8 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       if (!alive.current) {
         return;
       }
-      setArtifacts((current) => MergeFamilies(current, page.families));
-      setArtifactOffset(page.offset + VersionCount(page.families));
+      setArtifacts((current) => mergeArtifactFamilies(current, page.families));
+      setArtifactOffset(page.offset + artifactVersionCount(page.families));
       setArtifactTotal(page.total);
       setArtifactHasMore(page.hasMore);
     } catch (cause) {
@@ -304,6 +273,10 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
 
           <section className="card project-section" aria-labelledby="project-approvals">
             <h2 id="project-approvals">Approvals</h2>
+            <p className="muted small">
+              <Link to="/approvals">Open the approval inbox</Link> to review
+              approvals across projects.
+            </p>
             {project.settings &&
               (project.settings.requireApproval !== undefined ||
                 project.settings.reviewer) && (
@@ -336,6 +309,14 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
                       {approval.attempt}
                       {' · waiting '}
                       {Age(approval.ageSeconds)}
+                      {' · '}
+                      <Link
+                        to={`/approvals?run=${encodeURIComponent(
+                          approval.runId,
+                        )}&step=${encodeURIComponent(approval.stepId)}`}
+                      >
+                        Review
+                      </Link>
                     </li>
                   ))}
                 </ul>

@@ -367,7 +367,14 @@ function RunPageContent({ runId }: { runId: string }) {
           <section className="card approval" aria-label="Approval" aria-busy={busy}>
             <h2>Approval needed</h2>
             <p>
-              Step <strong>{run.pendingStepId}</strong> is waiting for a decision.
+              Step <strong>{run.pendingStepId}</strong> is waiting for a decision.{' '}
+              <Link
+                to={`/approvals?run=${encodeURIComponent(
+                  run.runId,
+                )}&step=${encodeURIComponent(run.pendingStepId)}`}
+              >
+                Review in the approval inbox
+              </Link>
             </p>
             {run.pendingPrompt && <p>{run.pendingPrompt}</p>}
             {run.pendingInputs && run.pendingInputs.length > 0 && (

@@ -5,6 +5,7 @@ import { onSessionExpired } from './api/session';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingState } from './components/Feedback';
 import { Layout } from './components/Layout';
+import { ApprovalsPage } from './pages/ApprovalsPage';
 import { BatchPage } from './pages/BatchPage';
 import { BatchesPage } from './pages/BatchesPage';
 import { CatalogPage } from './pages/CatalogPage';
@@ -89,6 +90,7 @@ function AppContent() {
         <Route path="projects/:projectId" element={<ProjectPage />} />
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/:runId" element={<RunPage />} />
+        <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="batches" element={<BatchesPage />} />
         <Route path="batches/:batchId" element={<BatchPage />} />
         <Route path="settings" element={<SettingsPage />} />

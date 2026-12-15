@@ -794,6 +794,230 @@ button.danger {
   border-color: #b58a2e;
 }
 
+.approvals-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: start;
+}
+
+.approvals-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.approvals-queue > h2,
+.approvals-queue > p {
+  margin: 0;
+}
+
+.approval-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.approval-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.approval-list-item.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.approval-select {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  width: 100%;
+  min-height: 0;
+  padding: 0.35rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.approval-list-item.selected .approval-select {
+  background: var(--panel);
+}
+
+.approval-item-project {
+  font-weight: 600;
+}
+
+.approval-item-run {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.approval-item-prompt {
+  overflow-wrap: anywhere;
+}
+
+.approval-list-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0 0.35rem;
+}
+
+.approvals-review-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.approval-review {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.approval-review-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.approval-review-header .breadcrumb {
+  margin: 0 0 0.25rem;
+}
+
+.approval-prompt h3,
+.approval-review-grid h3 {
+  margin-top: 0;
+}
+
+.approval-prompt p {
+  margin: 0;
+  font-weight: 500;
+}
+
+.approval-review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+  gap: 1rem;
+  align-items: start;
+}
+
+.approval-content-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+.approval-content-block h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.approval-content-text {
+  max-height: 26rem;
+  margin: 0;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+.approval-decision {
+  min-width: 0;
+  padding-left: 1rem;
+  border-left: 1px solid var(--line);
+}
+
+.decision-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: 0;
+}
+
+.decision-choices legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.decision-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.2rem;
+  cursor: pointer;
+}
+
+.approval-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.approval-outcome h2,
+.approval-outcome p,
+.approval-placeholder p {
+  margin: 0;
+}
+
+.approval-kept-note {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-kept-note span {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 900px) {
+  .approval-review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .approval-decision {
+    padding-top: 0.9rem;
+    padding-left: 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .approvals-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .outputs {
   display: flex;
   flex-wrap: wrap;

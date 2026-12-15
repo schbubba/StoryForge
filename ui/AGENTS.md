@@ -40,6 +40,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `RunPage` (`/runs/:runId`): run facts, ordered attempt history and output
     references (`RunHistory`), polling, SSE events with reconnect state,
     approvals/decisions, cancel, and recovery actions.
+  - `ApprovalsPage` (`/approvals`): approval inbox across active and archived
+    projects, oldest first, with project/run links, `?run=...&step=...` deep
+    links, refresh, stale/closed notices, and a focused `ApprovalReviewPanel`
+    that shows the prompt, resolved input content and decision controls and
+    reports the resulting run state and next step.
   - `BatchesPage` (`/batches`): batch list with project/status URL filters,
     50-row load-more paging and active markers. `BatchPage` (`/batches/:batchId`):
     batch details, child-run links, and cancel for queued children.
@@ -54,10 +59,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
   `ErrorBoundary`, `StatusBadge`) and focused project children
   (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ArtifactDetail`,
-  `ArtifactPreview`, `ArtifactDiff`, `RunHistory`). `RunHistory` is presentational
-  and renders step attempts and artifact references; the focused project
-  children own their fetch, error, retry, and busy state; do not move that state
-  back into `ProjectPage`.
+  `ArtifactPreview`, `ArtifactDiff`, `RunHistory`, `ApprovalReviewPanel`,
+  `ApprovalOutcomeCard`). `RunHistory` is presentational and renders step
+  attempts and artifact references; the focused project children own their
+  fetch, error, retry, and busy state; do not move that state back into
+  `ProjectPage`. `ApprovalReviewPanel` owns approval content loading, choice/note
+  state and the decision submit guard; `ApprovalsPage` owns the cross-project
+  queue, URL selection and outcome; `ApprovalOutcomeCard` renders the decision
+  or closed result and loads the workflow for the next step when needed.
 - `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
   host probing, and saved-host recovery. `src/connect.tsx` is the separate
@@ -66,7 +75,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 ## State, routing, async ownership
 
 - Routes inside `Layout`: `/`, `/projects`, `/projects/:projectId`, `/runs`,
-  `/runs/:runId`, `/batches`, `/batches/:batchId`, `/settings`, `*`; the app root wraps content in
+  `/runs/:runId`, `/approvals`, `/batches`, `/batches/:batchId`, `/settings`, `*`; the app root wraps content in
   `ErrorBoundary`. `/setup` is special: `App.tsx` checks
   `window.location.pathname === '/setup'` before the session check and renders
   `SetupPage` outside the main routes.
@@ -83,7 +92,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Guard async work against unmounts and overlapping requests. `ProjectPageContent`,
   `ProjectsPage`, `CatalogPage`, `ProjectEditForm`, `ProjectUploads`, `RunPageContent`,
   `BatchesPage`, `BatchPageContent`, `ProjectActions`, `ArtifactDetail`,
-  `ArtifactPreview`, and `ArtifactDiff` use `alive`/`active` refs or local flags.
+  `ArtifactPreview`, `ArtifactDiff`, `ApprovalsPage`, `ApprovalReviewPanel`, and
+  `ApprovalOutcomeCard` use `alive`/`active` refs or local flags.
   Request counters invalidate old responses
   (`loadRequest`, `listRequest`, `refreshRequest`, `actionRequest`); cleanup
   increments them on unmount. Check the guard after every `await` and before
@@ -131,6 +141,37 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   decision, cancel, retry-run, retry-step and resume share the action counter so
   only the latest action updates state. A refused action shows the server error
   and refreshes the run. Cancel confirmation uses `ConfirmDialog`.
+- `ApprovalsPage` loads all projects with `includeArchived=true` (200-row
+  pages) and each project's `/approvals` queue, loads `getRun` for every queue
+  row, removes rows whose run is no longer waiting on that step, and sorts by
+  run `updatedAt` ascending with server `ageSeconds` as the fallback. Selecting
+  a row writes `run` and `step` to the URL query; an initial deep link selects
+  the matching row, and a missing one shows a clear closed/stale notice. A
+  successful or refused-closed decision removes the row locally; refresh removes
+  stale rows and reports why. Selecting a queue item moves focus to the review
+  workspace so keyboard users do not tab through the remaining queue in the
+  stacked narrow layout. Decision success replaces the panel with
+  `ApprovalOutcomeCard`, which shows the returned run status and resolves the
+  direct next step names from the workflow package (fetching the workflow if it
+  was still loading or failed during review); rejection shows the cancelled
+  state and no next step. A closed result keeps the draft choice and note
+  visible even though the panel unmounts.
+- `loadProjectFamilies` in `src/lib/artifactFamilies.ts` owns artifact paging and
+  family merging for both `ProjectPage` and approvals, including the upload
+  offset quirk. `ApprovalReviewPanel` and `src/lib/approvalContent.ts` load
+  workflow detail and project artifact families, map pending inputs through
+  `WorkflowStepInput.from` (`<step>.<output>`), pick the newest artifact version
+  from this run and source step, and preview `text/*`, `application/json`,
+  `+json` and `image/svg+xml` content through `artifactContent`. Content cards
+  show only the input label and consumed output text, never artifact paths,
+  model paths, package metadata or request details. Missing sources or
+  artifacts show a clear unavailable message; workflow, artifact-list and
+  per-input content failures all offer retry. The decision form requires an
+  Approve/Reject radio choice, keeps the optional note, guards against
+  duplicate submits with a synchronous ref plus busy state, and keeps the note,
+  choice and item on a non-closed failure. On a failed decision it refreshes the
+  run; when the run or pending step moved on it switches to the closed result
+  with the server error and request ID.
 - `BatchPage` polls while the batch is absent or `batchIsActive(status)`
   (`queued`, `running`), shows child-run links, and cancels with a confirmation
   dialog that explains only queued children are cancelled. It needs the `run`
@@ -234,8 +275,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `ErrorNotice` renders `role="alert"`, message, request ID when present,
     optional children, and a busy-aware retry button. `RunPage` passes
     `retryBusy`/`retryBusyLabel` while a load retry is in progress.
-  - `BusyButton` defaults to `type="button"`, disables while busy, sets
+  -   `BusyButton` defaults to `type="button"`, disables while busy, sets
     `aria-busy`, and swaps to `busyLabel`; forms set `aria-busy={busy}`.
+    `ApprovalsPage` uses `BusyButton` for refresh, and `ApprovalReviewPanel`
+    keeps its form disabled while submitting.
   - `LoadingState` uses `role="status"` with polite live updates. Show it for
     initial loads without data; keep existing data during reloads and avoid
     empty states when load failed. `ProjectPage` hides project sections when
@@ -244,14 +287,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     warning `role="status"` notice.
 - Retry policy (verified): retry appears for load/refresh operations, failed
   run start/create/open, export, device revoke, pairing, artifact
-  detail/diff/preview, project edit/upload, and project archive/restore. Run
+  detail/diff/preview, project edit/upload, project archive/restore, and
+  approval inbox content/workflow loads. Run
   recovery actions (retry step, retry run, resume) and batch cancel show the
   action error without a retry button and refresh the run or batch state; a
   refused state change keeps the server explanation and request ID. A
   stale 412 project write offers `Reload project`; a blocked archive shows its
   blocking run links and `Reload project`; other archive/restore failures retry
-  the action. Retry is omitted for validation errors, setup/login/connect/
-  password form failures and run decisions/cancel. `HostSummary`
+  the action.   Retry is omitted for validation errors, setup/login/connect/
+  password form failures, run decisions/cancel, and approval decisions. `HostSummary`
   offers a compact retry for a failed host-info load; its failure text is a
   status, not an alert, so the sign-in form error remains the only alert.
 - `errorMessage()` maps a 403 scope refusal to the current session scopes, a
@@ -291,9 +335,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `.required` marker.
 - Responsive rules: `.content` is fluid with `max-width: 1100px`,
   `min-width: 0`, and padding that drops at 600 px; `.page` is a column with
-  `min-width: 0`; `.catalog` is two columns until 800 px; `.facts` collapses
-  to one column at 600 px; `.connect` uses `min(420px, calc(100% - 2rem))` and
-  tighter vertical margin below 600 px.
+  `min-width: 0`; `.catalog` is two columns until 800 px; `.approvals-layout`
+  stacks the queue over the review pane at 800 px and `.approval-review-grid`
+  stacks content over decision controls at 900 px; `.facts` collapses to one
+  column at 600 px; `.connect` uses `min(420px, calc(100% - 2rem))` and tighter
+  vertical margin below 600 px.
 - Tables must be wrapped in `.table-wrap` (`overflow-x: auto`, max-width 100%).
   `.table` has `min-width: 36rem`, so un-wrapped tables can overflow narrow
   pages. Artifact previews use `<pre>` with internal horizontal scrolling.
@@ -459,6 +505,31 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `run.error` and step diagnostics are multi-line server strings; `oneLine()`
   keeps the first line and bounds display length.
 
+## Edge cases and lessons from #651
+
+- Project approvals come from `GET /api/projects/{projectId}/approvals`, so the
+  inbox must include archived projects and page through all projects with
+  `includeArchived=true`; a single project list page can miss waiting approvals.
+  `RunPage` and `ProjectPage` link to `/approvals?run=...&step=...` for deep links.
+- Approval inputs are workflow step inputs whose `from` names a source step
+  output (`collect.result`, `sanitize.svg`, `readme.text`). The project artifact
+  family is keyed by the workflow and source step, and a run can have several
+  versions for a retried step; filter by `runId` and `stepId` and pick the
+  highest version for that run. Inputs from run `inputs.*` or missing artifacts
+  are shown as unavailable rather than guessed.
+- Previewing an SVG cover as text uses `image/svg+xml`; JSON content is
+  pretty-printed for reading but is never rendered as HTML. Do not show
+  `WorkflowPackageDetail.path`, model paths, family metadata or artifact paths in
+  the approval panel.
+- A refused decision can mean another reviewer already acted. Refresh the run
+  before clearing state: if it is no longer waiting on that step, remove the
+  queue item and show the closed result with the server message and request ID;
+  otherwise keep the note and choice and show the action error.
+- The content effect and decision submit are keyed to the selected approval
+  (`ApprovalReviewPanel` is keyed by run, step and attempt). Keep the duplicate
+  submit guard synchronous with a ref as well as `busy` state so two rapid
+  submits before a render cannot both call `decide`.
+
 ## Edge cases and lessons from #645
 
 - Run list paging requests 51 rows and shows 50, like project paging, and
@@ -494,7 +565,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   overflow at 375/1280 px on core routes and verified `.table-wrap` scrolling
   and skip-link focus/activation. The extracted build and real Chromium
   Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages
-  were checked with jsdom tests and a build only, not viewed in a browser.
+  and the #651 approval inbox were checked with jsdom tests and a build only,
+  not viewed in a browser.
   jsdom covers dialog Escape/focus trap/restoration and skip-link
   markup/existence, not full tab order or layout overflow.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,
