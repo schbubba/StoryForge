@@ -179,6 +179,58 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task A_paired_device_needs_csrf_and_a_bearer_token_does_not()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/auth/pairing-codes")
+        {
+            Content = JsonContent.Create(
+                new { scopes = new[] { "read", "run" }, deviceName = "tablet" }),
+        };
+        create.Headers.Add("X-CSRF-Token", csrf);
+        var created = await owner.SendAsync(create);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var grant = await created.Content.ReadFromJsonAsync<PairingResponse>();
+        Assert.NotNull(grant);
+
+        using var device = Client(server, allowRedirect: false);
+        var paired = await device.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = grant!.Code,
+                ["deviceName"] = "tablet",
+            }));
+        Assert.Equal(HttpStatusCode.Found, paired.StatusCode);
+        var deviceCsrf = ReadCsrf(paired);
+
+        using var missing = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.SendAsync(missing)).StatusCode);
+
+        using var wrong = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        wrong.Headers.Add("X-CSRF-Token", "wrong-token");
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.SendAsync(wrong)).StatusCode);
+
+        // CSRF and scope pass, so the missing run reaches the handler as a 404.
+        using var valid = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        valid.Headers.Add("X-CSRF-Token", deviceCsrf);
+        Assert.Equal(HttpStatusCode.NotFound, (await device.SendAsync(valid)).StatusCode);
+
+        // A bearer token has no session cookie and still needs no CSRF token.
+        var runToken = await CreateTokenAsync(owner, csrf, ["run"]);
+        using var bearer = Client(server);
+        bearer.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", runToken);
+        using var tokenCancel = new HttpRequestMessage(HttpMethod.Post, "/api/runs/missing/cancel");
+        Assert.Equal(HttpStatusCode.NotFound, (await bearer.SendAsync(tokenCancel)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_wrong_origin_is_refused()
     {
         using var data = new TempDirectory();
