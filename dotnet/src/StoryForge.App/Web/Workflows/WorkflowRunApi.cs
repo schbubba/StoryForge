@@ -13,12 +13,14 @@ public sealed class WorkflowRunApi
     private readonly WorkflowPackageLoader _loader;
     private readonly IProjectStore _projects;
     private readonly bool _autoRun;
+    private readonly WorkflowUploadInputResolver? _uploadResolver;
 
     public WorkflowRunApi(
         WorkflowRunService runs,
         WorkflowPackageLoader loader,
         IProjectStore projects,
-        bool autoRun = true)
+        bool autoRun = true,
+        WorkflowUploadInputResolver? uploadResolver = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(loader);
@@ -28,15 +30,43 @@ public sealed class WorkflowRunApi
         _loader = loader;
         _projects = projects;
         _autoRun = autoRun;
+        _uploadResolver = uploadResolver;
     }
 
     /// <summary>The service the endpoints call directly in tests.</summary>
     public WorkflowRunService Runs => _runs;
 
+    /// <summary>Resolves upload references in inputs before a run is queued.</summary>
+    public async Task<IReadOnlyDictionary<string, JsonNode?>> ResolveInputsAsync(
+        WorkflowPackage package,
+        string projectId,
+        IReadOnlyDictionary<string, JsonNode?> inputs,
+        CancellationToken cancellationToken = default)
+    {
+        if (_uploadResolver is null)
+        {
+            if (inputs.Values.Any(value =>
+                value is JsonObject reference
+                && reference.ContainsKey(
+                    WorkflowUploadInputResolver.UploadReferenceProperty)))
+            {
+                throw new InvalidOperationException(
+                    "This host cannot resolve upload references for run inputs.");
+            }
+
+            return inputs;
+        }
+
+        return await _uploadResolver
+            .ResolveAsync(package, projectId, inputs, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Queues one run for a package.</summary>
-    public (WorkflowRunStartResponseDto? Response, string? Error) Start(
+    public async Task<(WorkflowRunStartResponseDto? Response, string? Error)> StartAsync(
         string workflowsDirectory,
-        WorkflowRunStartRequestDto request)
+        WorkflowRunStartRequestDto request,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -91,10 +121,16 @@ public sealed class WorkflowRunApi
         var model = string.IsNullOrWhiteSpace(request.Model)
             ? settings.DefaultModel
             : request.Model;
+        var resolvedInputs = await ResolveInputsAsync(
+                package,
+                projectId,
+                inputs,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         var runId = _runs.Start(
             package,
-            inputs,
+            resolvedInputs,
             provider,
             model,
             projectId);

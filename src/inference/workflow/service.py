@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..contracts.exceptions import InferenceError
-from .artifacts import WorkflowArtifactStore
+from .artifacts import ArtifactReference, WorkflowArtifactStore
 from .contracts import WorkflowStepRequest, WorkflowStepResult
 from .handlers import HANDLERS, StepContext
 
@@ -27,6 +27,10 @@ class WorkflowStepService:
         self.inference = inference
         self.media = media
         self.artifacts = artifacts
+
+    def store_artifact(self, data: bytes, media_type: str) -> ArtifactReference:
+        """Write input bytes to the artifact store and return their reference."""
+        return self.artifacts.put_bytes(data, media_type)
 
     async def execute(self, request: WorkflowStepRequest) -> WorkflowStepResult:
         handler = HANDLERS.get(f"{request.type_id}@{request.type_version}")

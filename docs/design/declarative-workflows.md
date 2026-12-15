@@ -418,6 +418,27 @@ A `binary` value is an artifact reference, not bytes in the run record. It has
 `artifactId`, `sha256`, `mediaType`, `path` and `byteLength`; the path is
 relative to the runtime artifact root.
 
+### Upload references in run inputs
+
+For an active project, a client can send a project upload artifact id as a
+run input value:
+
+```json
+{"uploadArtifactId":"<64 lowercase hex characters>"}
+```
+
+The host checks that the id names an upload in the run's project and that the
+stored bytes still match the id. A missing upload returns `404`, an archived
+project or changed upload returns `409`, and a malformed id returns `400`.
+For a binary input, the host stages the bytes through
+`POST /v1/workflow/artifacts` and replaces the value with the canonical artifact
+reference before the run is queued; paths in that reference are relative to the
+runtime artifact root. A text input receives the decoded UTF-8 text, and an
+object input receives the parsed JSON object. Runtime staging failures return
+`413` when the upload is too large, `502` for an invalid runtime response or
+refusal, and `503` when the runtime cannot be reached. Mapping a markdown brief
+into object fields remains with the model-driven launch in #649.
+
 Artifact writes are capped. `artifact_max_bytes` limits one artifact and
 `artifact_store_max_bytes` limits the whole artifact directory. The defaults are
 64 MiB and 1 GiB. A step that crosses either limit fails with a diagnostic that

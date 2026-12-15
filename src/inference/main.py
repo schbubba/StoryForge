@@ -399,6 +399,11 @@ def create_app(
     app.add_middleware(
         BodySizeLimitMiddleware,
         max_bytes=lambda: getattr(app.state, "settings", settings).max_request_bytes,
+        overrides={
+            "/v1/workflow/artifacts": lambda: getattr(
+                app.state, "settings", settings
+            ).artifact_max_bytes,
+        },
     )
 
     @app.middleware("http")

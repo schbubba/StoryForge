@@ -102,6 +102,8 @@ public sealed class OpenApiContractTests
                 .Replace("__integration__", "{integration_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Workflow.Steps.Execute.ToPostRequestInformation(
                 new Generated.Models.WorkflowStepRequest())),
+            ResolvePath(api.V1.Workflow.Artifacts.ToPostRequestInformation(
+                new MemoryStream())),
         }.ToHashSet(StringComparer.Ordinal);
 
         var publishedPaths = Document.RootElement.GetProperty("paths").EnumerateObject()

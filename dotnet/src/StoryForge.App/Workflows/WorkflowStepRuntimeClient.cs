@@ -1,5 +1,7 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Core.Workflows;
@@ -11,7 +13,8 @@ namespace StoryForge.App.Workflows;
 /// prompt rendering, media calls and rendering; this client only transports the
 /// request and maps the result.
 /// </summary>
-public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposable
+public sealed class WorkflowStepRuntimeClient
+    : IWorkflowStepRuntime, IWorkflowArtifactStager, IDisposable
 {
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
@@ -148,6 +151,139 @@ public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposabl
         }
     }
 
+    public async Task<WorkflowStagedArtifact> StageAsync(
+        byte[] content,
+        string mediaType,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentException.ThrowIfNullOrWhiteSpace(mediaType);
+        if (content.Length == 0)
+        {
+            throw new ArgumentException("The upload is empty.", nameof(content));
+        }
+
+        var requestedMediaType = mediaType.Trim();
+        using var body = new ByteArrayContent(content);
+        body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var path = "/v1/workflow/artifacts?media_type="
+            + Uri.EscapeDataString(requestedMediaType);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http
+                .PostAsync(path, body, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or TaskCanceledException)
+        {
+            throw new WorkflowArtifactStagingException(
+                503,
+                "The workflow runtime could not be reached to store the upload.");
+        }
+
+        using (response)
+        {
+            string text;
+            try
+            {
+                text = await response.Content
+                    .ReadAsStringAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TaskCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (
+                exception is HttpRequestException or TaskCanceledException)
+            {
+                throw new WorkflowArtifactStagingException(
+                    502,
+                    "The workflow runtime did not return the stored upload.");
+            }
+
+            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+            {
+                throw new WorkflowArtifactStagingException(
+                    413,
+                    "The upload is larger than the workflow runtime accepts.");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new WorkflowArtifactStagingException(
+                    502,
+                    "The workflow runtime refused to store the upload.");
+            }
+
+            string? artifactId;
+            string? sha256;
+            string? returnedMedia;
+            string? relativePath;
+            long byteLength;
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    throw new JsonException("Expected an object.");
+                }
+
+                artifactId = StringProperty(root, "artifact_id");
+                sha256 = StringProperty(root, "sha256");
+                returnedMedia = StringProperty(root, "media_type");
+                relativePath = StringProperty(root, "path");
+                if (!root.TryGetProperty("byte_length", out var lengthElement)
+                    || lengthElement.ValueKind != JsonValueKind.Number
+                    || !lengthElement.TryGetInt64(out byteLength))
+                {
+                    throw new JsonException("Missing byte_length.");
+                }
+            }
+            catch (JsonException)
+            {
+                throw new WorkflowArtifactStagingException(
+                    502,
+                    "The workflow runtime returned an invalid artifact reference.");
+            }
+
+            var expected = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+            if (!string.Equals(artifactId, expected, StringComparison.Ordinal)
+                || !string.Equals(sha256, expected, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(returnedMedia)
+                || !returnedMedia.Contains('/')
+                || !string.Equals(
+                    returnedMedia,
+                    requestedMediaType,
+                    StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(relativePath)
+                || Path.IsPathRooted(relativePath)
+                || relativePath is "." or ".."
+                || relativePath.Contains('/')
+                || relativePath.Contains('\\')
+                || byteLength != content.Length)
+            {
+                throw new WorkflowArtifactStagingException(
+                    502,
+                    "The workflow runtime returned an invalid artifact reference.");
+            }
+
+            return new WorkflowStagedArtifact(
+                artifactId!,
+                sha256!,
+                requestedMediaType.ToLowerInvariant(),
+                relativePath,
+                byteLength);
+        }
+    }
+
     public void Dispose()
     {
         if (_ownsClient)
@@ -155,6 +291,12 @@ public sealed class WorkflowStepRuntimeClient : IWorkflowStepRuntime, IDisposabl
             _http.Dispose();
         }
     }
+
+    private static string? StringProperty(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static JsonObject FeedbackJson(WorkflowEvaluationFeedback feedback) =>
         new()

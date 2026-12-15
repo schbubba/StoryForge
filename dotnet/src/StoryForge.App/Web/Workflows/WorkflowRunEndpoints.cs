@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 
 namespace StoryForge.App.Web.Workflows;
@@ -41,7 +42,7 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs",
-            (WorkflowRunStartRequestDto request) =>
+            async (WorkflowRunStartRequestDto request, CancellationToken cancellationToken) =>
             {
                 if (request.Inputs is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null })
                 {
@@ -52,7 +53,9 @@ internal static class WorkflowRunEndpoints
 
                 try
                 {
-                    var (response, error) = runs.Start(workflowsDirectory, request);
+                    var (response, error) = await runs
+                        .StartAsync(workflowsDirectory, request, cancellationToken)
+                        .ConfigureAwait(false);
                     return response is null
                         ? Results.NotFound(new WorkflowErrorResponseDto(error!, []))
                         : Results.Accepted($"/api/runs/{response.RunId}", response);
@@ -62,6 +65,12 @@ internal static class WorkflowRunEndpoints
                     return Results.NotFound(new WorkflowErrorResponseDto(
                         exception.Message,
                         []));
+                }
+                catch (WorkflowArtifactStagingException exception)
+                {
+                    return Results.Json(
+                        new WorkflowErrorResponseDto(exception.Message, []),
+                        statusCode: exception.StatusCode);
                 }
                 catch (Exception exception) when (
                     exception is ArgumentException or IOException)
