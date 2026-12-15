@@ -6,6 +6,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingState } from './components/Feedback';
 import { Layout } from './components/Layout';
 import { ApprovalsPage } from './pages/ApprovalsPage';
+import { ArtifactsPage } from './pages/ArtifactsPage';
 import { BatchPage } from './pages/BatchPage';
 import { BatchesPage } from './pages/BatchesPage';
 import { CatalogPage } from './pages/CatalogPage';
@@ -88,6 +89,7 @@ function AppContent() {
         <Route index element={<CatalogPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectPage />} />
+        <Route path="artifacts" element={<ArtifactsPage />} />
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/:runId" element={<RunPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />

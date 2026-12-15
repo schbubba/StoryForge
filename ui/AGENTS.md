@@ -34,7 +34,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `ProjectPage` (`/projects/:projectId`): coordinator for the overview,
     edit/archive/restore actions, uploads, runs, approval queue, artifact
     list/pagination and selected artifact; delegates actions, edit, uploads and
-    artifact detail/preview/diff.
+    artifact detail/preview/diff, and links to the project's artifact browser.
+  - `ArtifactsPage` (`/artifacts`): searchable artifact browser with URL query
+    state (`project`, `q`, `artifact`, `version`, `compare`). A project selector
+    defaults to the first project; it loads every artifact family page with
+    `loadProjectFamilies`, filters families/versions across ids, names, types,
+    media types, statuses, hashes, run/step and attempts, shows versions with
+    links to runs and a compare action, and renders the selected `ArtifactDetail`
+    with the family versions. Upload and `revision` versions do not get run or
+    step links; revision detail says it is a revision version with no run.
   - `RunsPage` (`/runs`): recent runs with project/workflow/status URL
     filters, 50-row load-more paging, active markers and error summaries.
   - `RunPage` (`/runs/:runId`): run facts, ordered attempt history and output
@@ -74,8 +82,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 ## State, routing, async ownership
 
-- Routes inside `Layout`: `/`, `/projects`, `/projects/:projectId`, `/runs`,
-  `/runs/:runId`, `/approvals`, `/batches`, `/batches/:batchId`, `/settings`, `*`; the app root wraps content in
+- Routes inside `Layout`: `/`, `/projects`, `/projects/:projectId`, `/artifacts`,
+  `/runs`, `/runs/:runId`, `/approvals`, `/batches`, `/batches/:batchId`,
+  `/settings`, `*`; the app root wraps content in
   `ErrorBoundary`. `/setup` is special: `App.tsx` checks
   `window.location.pathname === '/setup'` before the session check and renders
   `SetupPage` outside the main routes.
@@ -86,9 +95,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   so a route change unmounts the old screen instead of rendering stale data
   before an effect runs. Do not replace this with an effect that clears state
   after the prop changes.
-- `selected` artifact state belongs to `ProjectPageContent`; `ArtifactDetail`
-  is keyed by `projectId:artifactId:version`, and its `ArtifactPreview` and
-  `ArtifactDiff` children use distinct keys. Changing selection remounts detail.
+- `selected` artifact state belongs to `ProjectPageContent` or the
+  `ArtifactsPage` URL query; `ArtifactDetail` is keyed by
+  `projectId:artifactId:version`, and its `ArtifactPreview` and `ArtifactDiff`
+  children use distinct keys. Changing selection remounts detail; changing the
+  compare baseline updates `ArtifactDiff` through its props.
 - Guard async work against unmounts and overlapping requests. `ProjectPageContent`,
   `ProjectsPage`, `CatalogPage`, `ProjectEditForm`, `ProjectUploads`, `RunPageContent`,
   `BatchesPage`, `BatchPageContent`, `ProjectActions`, `ArtifactDetail`,
@@ -157,8 +168,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   state and no next step. A closed result keeps the draft choice and note
   visible even though the panel unmounts.
 - `loadProjectFamilies` in `src/lib/artifactFamilies.ts` owns artifact paging and
-  family merging for both `ProjectPage` and approvals, including the upload
-  offset quirk. `ApprovalReviewPanel` and `src/lib/approvalContent.ts` load
+  family merging for `ProjectPage`, `ArtifactsPage` and approvals, including the
+  upload offset quirk. `ApprovalReviewPanel` and `src/lib/approvalContent.ts` load
   workflow detail and project artifact families, map pending inputs through
   `WorkflowStepInput.from` (`<step>.<output>`), pick the newest artifact version
   from this run and source step, and preview `text/*`, `application/json`,
@@ -227,9 +238,24 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   login, setup, `/api/auth/me`, or the exact wrong-current-password 401 does not
   notify. `api.me()` stores the current scopes for `errorMessage()`; a 403
   scope error names those scopes and suggests the owner or a new pairing.
-- `api.artifactContent(detail.contentLink)` uses the detail's `contentLink`.
-  Preview renders only for `text/*` or `application/json`; other media types
-  render nothing. Diff is requested only when the version reports parents.
+- `api.artifactContent(detail.contentLink)` uses the detail's `contentLink`
+  for text and JSON preview and for line-diff inputs. `ArtifactPreview` formats
+  JSON for reading, parses JSON before limiting long formatted previews, bounds
+  preview reads to 256 KiB and 200,000 characters, renders `image/*`, `audio/*`
+  and `video/*` directly from the content link so the browser can send range
+  requests for seeking, and shows a message plus the detail download action for
+  large, binary or unsupported content. `ArtifactDetail` owns a per-version
+  content-promise map (`loadContent`) shared by `ArtifactPreview` and
+  `ArtifactDiff`; failed promises are evicted so preview or diff retry works,
+  while concurrent or repeated reads of the same content link share one request
+  in direct compare and `?compare=...` deep-link flows. `ArtifactDiff`
+  builds line candidates from family versions and parent links, computes the
+  line diff in `src/lib/lineDiff.ts` (bounded to 20,000 lines and 4M cells), and
+  distinguishes first-version, missing-previous (404 on the baseline), oversized
+  or non-text input, and retryable failures. A single `resetComparison` helper
+  invalidates in-flight requests, clears busy/results and resets the auto-run
+  guard when the baseline or an incoming `compare` value changes. The host
+  `/diff` endpoint remains available but the UI line diff reads version content.
 - On Windows, `npm run generate` can report an LF/CRLF line-ending warning even
   when content is unchanged. Verify
   `git diff --exit-code -- src/api/generated`; do not commit line-ending churn.
@@ -336,7 +362,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Responsive rules: `.content` is fluid with `max-width: 1100px`,
   `min-width: 0`, and padding that drops at 600 px; `.page` is a column with
   `min-width: 0`; `.catalog` is two columns until 800 px; `.approvals-layout`
-  stacks the queue over the review pane at 800 px and `.approval-review-grid`
+  stacks the queue over the review pane at 800 px, `.artifacts-layout` stacks
+  the artifact list over the detail pane at 800 px and `.artifact-filters`
+  stacks its fields at 800 px; `.approval-review-grid`
   stacks content over decision controls at 900 px; `.facts` collapses to one
   column at 600 px; `.connect` uses `min(420px, calc(100% - 2rem))` and tighter
   vertical margin below 600 px.
@@ -476,6 +504,39 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   4. Check keyboard order and focus visibility in the real browser, including
      route transitions and dialogs.
 
+## Edge cases and lessons from #653
+
+- Artifact browser search is client-side over all pages loaded by
+  `loadProjectFamilies`; the project selector includes archived projects, and
+  `q` filters versions by family and version fields without dropping a matching
+  family. Selection and comparison baseline live in the URL (`artifact`,
+  `version`, `compare`).
+- Media elements use the content link directly rather than fetching a blob, so
+  browser seeking can issue byte-range requests. Upload content uses the upload
+  download route; artifact content uses the range-enabled artifact route.
+- Preview and download never require each other: download is shown in
+  `ArtifactDetail` whenever `contentLink` exists, including large, binary and
+  unsupported files. Display names use `artifactDownloadName`/`baseName`; fetch
+  errors do not expose the content URL or storage path.
+- Line diff candidates combine same-family versions with parent lineage links.
+  A 404 on the baseline version content shows a missing-previous message; other
+  failures preserve the request ID and offer retry. Very large inputs or
+  non-text versions show an explanation instead of a failed request. Baseline
+  changes and incoming `compare` query changes cancel the in-flight request and
+  clear busy so stale responses cannot replace the new state.
+- `ArtifactDetail` keys its load effect on primitive selected fields rather than
+  the `selected` object identity, so search edits or compare URL updates in
+  `ArtifactsPage` keep the selected detail, preview and diff mounted without
+  refetching the version detail.
+- Run and step links point to `/runs/{runId}` and
+  `/runs/{runId}#step-{stepId}-{attempt}`; `RunPage` scrolls to a matching hash
+  target after step history renders (covered by a `RunPage` test mocking
+  `scrollIntoView`). Uploads and `revision` versions have no producing run or
+  step link.
+- Tests that fetch the same content link more than once (preview then diff)
+  must return a new `Response` per call; a shared `Response` body is consumed
+  after the first read.
+
 ## Edge cases and lessons from #646
 
 - Route-reset and archive-navigation lessons are covered under State, routing,
@@ -564,9 +625,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - **Unverified browser check:** the pre-extraction #646 pass found no page
   overflow at 375/1280 px on core routes and verified `.table-wrap` scrolling
   and skip-link focus/activation. The extracted build and real Chromium
-  Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages
-  and the #651 approval inbox were checked with jsdom tests and a build only,
-  not viewed in a browser.
+  Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages,
+  the #651 approval inbox and the #653 artifact browser were checked with jsdom
+  tests and a build only, not viewed in a browser. Media playback and range
+  seeking were not exercised in a real browser.
   jsdom covers dialog Escape/focus trap/restoration and skip-link
   markup/existence, not full tab order or layout overflow.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,

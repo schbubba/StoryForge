@@ -326,6 +326,12 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
 
           <section className="card project-section" aria-labelledby="project-artifacts">
             <h2 id="project-artifacts">Artifacts</h2>
+            <p className="muted small">
+              <Link to={`/artifacts?project=${encodeURIComponent(projectId)}`}>
+                Open the artifact browser
+              </Link>{' '}
+              to search, preview media and compare versions.
+            </p>
             {artifactError !== null && <ErrorNotice error={artifactError} />}
             {runFamilies.length === 0 && (
               <EmptyState>
@@ -419,6 +425,11 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
                 projectId={projectId}
                 selected={selected}
                 onSelect={setSelected}
+                versions={
+                  artifacts.find(
+                    (family) => family.artifactId === selected.artifactId,
+                  )?.versions ?? []
+                }
               />
             )}
           </section>

@@ -92,8 +92,12 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     const url = String(input);
     if (url in extra) {
       const value = extra[url];
+      const resolved =
+        typeof value === 'function'
+          ? (value as () => unknown)()
+          : value;
       return Promise.resolve(
-        value instanceof Response ? value : reply(value),
+        resolved instanceof Response ? resolved : reply(resolved),
       );
     }
     if (url === '/api/auth/me') {
@@ -433,28 +437,34 @@ describe('ProjectPage', () => {
         },
       ]),
       '/api/artifacts/outline/versions/2?projectId=project_1': versionDetail,
-      [contentLink]: new Response('{"title":"B"}', {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-      '/api/artifacts/outline/versions/2/diff?projectId=project_1': {
-        artifactId: 'outline',
-        version: 2,
-        parent: { artifactId: 'outline', version: 1, role: 'primary' },
-        changes: [{ path: '$.title', before: '"A"', after: '"B"' }],
-      },
+      [contentLink]: () =>
+        new Response('{"title":"B"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      '/api/artifacts/outline/versions/1/content?projectId=project_1': () =>
+        new Response('{"title":"A"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
     });
 
     renderPage();
 
     fireEvent.click(await screen.findByText('Version 2'));
     expect(await screen.findByText('outline@2')).toBeInTheDocument();
-    expect(await screen.findByText('{"title":"B"}')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Compare with parent'));
+    expect(
+      await screen.findByText(
+        (_, element) =>
+          element?.tagName === 'PRE' &&
+          Boolean(element.textContent?.includes('"title": "B"')),
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Compare versions'));
 
-    expect(await screen.findByText('$.title')).toBeInTheDocument();
-    expect(screen.getByText('"A"')).toBeInTheDocument();
-    expect(screen.getByText('"B"')).toBeInTheDocument();
+    const diff = await screen.findByRole('list', { name: 'Line diff' });
+    expect(diff).toHaveTextContent('"title": "A"');
+    expect(diff).toHaveTextContent('"title": "B"');
   });
 
   it('clears project state when navigating to a project whose load fails', async () => {
@@ -711,13 +721,16 @@ describe('ProjectPage', () => {
           versions: [versionOne, versionTwo],
         },
       ]),
-      [contentLink]: new Response('{"title":"B"}', {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+      [contentLink]: () =>
+        new Response('{"title":"B"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
     });
     let failDetail = true;
     let failDiff = true;
+    const baselineContent =
+      '/api/artifacts/outline/versions/1/content?projectId=project_1';
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/artifacts/outline/versions/2?projectId=project_1') {
@@ -729,7 +742,7 @@ describe('ProjectPage', () => {
         }
         return Promise.resolve(reply(versionDetail));
       }
-      if (url === '/api/artifacts/outline/versions/2/diff?projectId=project_1') {
+      if (url === baselineContent) {
         if (failDiff) {
           failDiff = false;
           return Promise.resolve(
@@ -737,11 +750,9 @@ describe('ProjectPage', () => {
           );
         }
         return Promise.resolve(
-          reply({
-            artifactId: 'outline',
-            version: 2,
-            parent: { artifactId: 'outline', version: 1, role: 'primary' },
-            changes: [{ path: '$.title', before: '"A"', after: '"B"' }],
+          new Response('{"title":"A"}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
           }),
         );
       }
@@ -758,12 +769,14 @@ describe('ProjectPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('outline@2')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Compare with parent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare versions' }));
     const diffAlert = await screen.findByRole('alert');
     expect(diffAlert).toHaveTextContent('Diff failed.');
     expect(diffAlert).toHaveTextContent('req_diff');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('$.title')).toBeInTheDocument();
+    const diff = await screen.findByRole('list', { name: 'Line diff' });
+    expect(diff).toHaveTextContent('"title": "A"');
+    expect(diff).toHaveTextContent('"title": "B"');
   });
 
   it('shows a preview error and retries the content request', async () => {
@@ -805,7 +818,13 @@ describe('ProjectPage', () => {
     expect(alert).toHaveTextContent('Preview failed.');
     expect(alert).toHaveTextContent('req_preview');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('{"title":"B"}')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        (_, element) =>
+          element?.tagName === 'PRE' &&
+          Boolean(element.textContent?.includes('"title": "B"')),
+      ),
+    ).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.filter(([url]) => String(url) === contentLink),
     ).toHaveLength(2);
