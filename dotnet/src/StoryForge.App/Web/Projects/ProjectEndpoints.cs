@@ -120,7 +120,7 @@ internal static class ProjectEndpoints
                         []));
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("admin"));
 
         app.MapGet(
             "/api/projects/{projectId}/approvals",
@@ -160,7 +160,7 @@ internal static class ProjectEndpoints
                         []));
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("admin"));
 
         app.MapGet(
             "/api/projects/{projectId}/locations",
