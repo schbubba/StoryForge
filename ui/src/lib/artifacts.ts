@@ -87,6 +87,15 @@ export function formatArtifactText(
 export const artifactHasRunSource = (artifactType: string) =>
   artifactType !== 'upload' && artifactType !== 'revision';
 
+export const artifactBrowserUrl = (
+  projectId: string,
+  artifactId: string,
+  version: number,
+) =>
+  `/artifacts?project=${encodeURIComponent(
+    projectId,
+  )}&artifact=${encodeURIComponent(artifactId)}&version=${version}`;
+
 export function familyDisplayName(family: ArtifactFamily) {
   const fileName = family.versions.find((version) => version.fileName)?.fileName;
   return baseName(fileName ?? family.artifactId);

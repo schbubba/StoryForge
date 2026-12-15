@@ -90,8 +90,26 @@ function stubFetch(extra: Record<string, unknown> = {}) {
         resolved instanceof Response ? resolved : reply(resolved),
       );
     }
+    if (url === '/api/auth/me') {
+      return Promise.resolve(
+        reply({
+          mode: 'Network',
+          actor: 'owner',
+          scopes: ['read', 'run', 'approve', 'admin'],
+          kind: 'owner',
+        }),
+      );
+    }
     if (url === '/api/projects?includeArchived=true&limit=200') {
       return Promise.resolve(reply([project]));
+    }
+    if (url.includes('/ratings?projectId=')) {
+      return Promise.resolve(
+        reply({ ratings: [], count: 0, average: null }),
+      );
+    }
+    if (url === '/api/projects/project_1/revisions') {
+      return Promise.resolve(reply({ revisions: [], count: 0 }));
     }
     return Promise.resolve(reply({ error: 'not found' }, 404));
   });
@@ -488,5 +506,79 @@ describe('ArtifactsPage', () => {
         /previous version \(version 1\) is missing/i,
       ),
     ).toBeInTheDocument();
+  });
+
+  it('approves an artifact version from the browser and shows the actor', async () => {
+    const decision = {
+      artifactId: 'outline',
+      version: 1,
+      decision: 'approved',
+      comment: 'Looks ready.',
+      actor: 'owner',
+      decidedAt: '2026-12-14T00:00:00Z',
+    };
+    const base = stubFetch({
+      [artifactsUrl]: page([
+        {
+          artifactId: 'outline',
+          artifactType: 'step-output',
+          episodeId: null,
+          versions: [versionOne],
+        },
+      ]),
+      '/api/artifacts/outline/versions/1?projectId=project_1': {
+        ...versionOne,
+        parents: [],
+        children: [],
+        contentLink: versionOneLink,
+        diffLink: null,
+      },
+      [versionOneLink]: () =>
+        new Response('{"title":"A"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        String(input) ===
+          '/api/artifacts/outline/versions/1/decision?projectId=project_1' &&
+        init?.method === 'POST'
+      ) {
+        return Promise.resolve(reply(decision));
+      }
+      return base(input);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage('/artifacts?project=project_1&artifact=outline&version=1');
+
+    expect(
+      await screen.findByRole('heading', { name: 'outline@1' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Review, ratings and revisions/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Approve'));
+    fireEvent.change(screen.getByLabelText('Decision note (optional)'), {
+      target: { value: 'Looks ready.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Record decision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve artifact' }));
+
+    expect(
+      await screen.findByText('Artifact version approved.'),
+    ).toBeInTheDocument();
+    expect((await screen.findAllByText('Approved')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('owner').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Looks ready\./).length).toBeGreaterThan(0);
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url) ===
+            '/api/artifacts/outline/versions/1/decision?projectId=project_1' &&
+          init?.method === 'POST',
+      ),
+    ).toBe(true);
   });
 });

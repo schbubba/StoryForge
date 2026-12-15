@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   api,
+  type ArtifactDecision,
   type ArtifactVersionDetail,
   type ArtifactVersionSummary,
 } from '../api/client';
@@ -9,6 +10,7 @@ import { artifactDownloadName, artifactHasRunSource } from '../lib/artifacts';
 import { formatBytes, when } from '../lib/format';
 import { ArtifactDiff } from './ArtifactDiff';
 import { ArtifactPreview } from './ArtifactPreview';
+import { ArtifactReviewPanel } from './ArtifactReviewPanel';
 import { ErrorNotice, LoadingState, errorState, type ErrorState } from './Feedback';
 import { StatusBadge } from './StatusBadge';
 
@@ -26,6 +28,9 @@ interface ArtifactDetailProps {
   compareVersion?: number | null;
   autoCompare?: boolean;
   onCompareVersionChange?: (version: number | null) => void;
+  actor?: string | null;
+  scopes?: string[] | null;
+  onReviewChanged?: () => void;
 }
 
 export function ArtifactDetail({
@@ -36,20 +41,30 @@ export function ArtifactDetail({
   compareVersion = null,
   autoCompare = false,
   onCompareVersionChange,
+  actor = null,
+  scopes = null,
+  onReviewChanged,
 }: ArtifactDetailProps) {
   const [detail, setDetail] = useState<ArtifactVersionDetail | null>(null);
   const [error, setError] = useState<ErrorState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reloadDetailToken, setReloadDetailToken] = useState(0);
   const contentRequests = useRef(new Map<string, Promise<string>>());
+  const lastSelection = useRef<string | null>(null);
   const selectedProjectId = selected.projectId;
   const selectedArtifactId = selected.artifactId;
   const selectedVersion = selected.version;
 
   useEffect(() => {
     let active = true;
+    const selectionKey = `${selectedProjectId}:${selectedArtifactId}:${selectedVersion}`;
+    const selectionChanged = lastSelection.current !== selectionKey;
+    lastSelection.current = selectionKey;
     const load = async () => {
       setError(null);
-      setDetail(null);
+      if (selectionChanged) {
+        setDetail(null);
+      }
       if (selectedProjectId !== projectId) {
         setBusy(false);
         return;
@@ -78,7 +93,13 @@ export function ArtifactDetail({
     return () => {
       active = false;
     };
-  }, [projectId, selectedProjectId, selectedArtifactId, selectedVersion]);
+  }, [
+    projectId,
+    selectedProjectId,
+    selectedArtifactId,
+    selectedVersion,
+    reloadDetailToken,
+  ]);
 
   const loadContent = useCallback((link: string) => {
     const cached = contentRequests.current.get(link);
@@ -152,8 +173,14 @@ export function ArtifactDetail({
               <>
                 <dt>Decision</dt>
                 <dd>
-                  <StatusBadge status={detail.decision.decision} />{' '}
-                  {detail.decision.comment ?? 'No note.'}
+                  <StatusBadge status={detail.decision.decision} /> by{' '}
+                  <strong>{detail.decision.actor}</strong> ·{' '}
+                  {when(detail.decision.decidedAt)}
+                  {detail.decision.comment && (
+                    <div className="muted small">
+                      Note: {detail.decision.comment}
+                    </div>
+                  )}
                 </dd>
               </>
             )}
@@ -259,6 +286,39 @@ export function ArtifactDetail({
             autoCompare={autoCompare}
             onCompareVersionChange={onCompareVersionChange}
           />
+
+          {detail.artifactType !== 'upload' && (
+            <ArtifactReviewPanel
+              projectId={projectId}
+              artifactId={detail.artifactId}
+              version={detail.version}
+              decision={detail.decision ?? null}
+              actor={actor}
+              scopes={scopes}
+              onDecisionRecorded={(decision: ArtifactDecision) => {
+                setDetail((current) =>
+                  current ? { ...current, decision } : current,
+                );
+                onReviewChanged?.();
+              }}
+              onDecisionConflict={() => {
+                setReloadDetailToken((value) => value + 1);
+                onReviewChanged?.();
+              }}
+              onOpenVersion={(version) =>
+                onSelect({
+                  projectId,
+                  artifactId: detail.artifactId,
+                  version,
+                })
+              }
+              onRevisionChanged={() => {
+                setReloadDetailToken((value) => value + 1);
+                onReviewChanged?.();
+              }}
+              onArtifactsChanged={() => onReviewChanged?.()}
+            />
+          )}
         </section>
       )}
     </>

@@ -701,6 +701,21 @@ button.danger {
   color: var(--danger);
 }
 
+.badge-requested {
+  border-color: #b58a2e;
+  color: var(--warning);
+}
+
+.badge-accepted {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.badge-rolled_back {
+  border-color: #8a8f98;
+  color: #6b7078;
+}
+
 .notice {
   display: flex;
   flex-direction: column;
@@ -1323,6 +1338,194 @@ ul.outputs {
 
 .diff-removed {
   background: rgba(248, 81, 73, 0.14);
+}
+
+.artifact-review {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.artifact-review > h4,
+.artifact-review-block > h5 {
+  margin: 0;
+}
+
+.artifact-review-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.artifact-review-block > p,
+.artifact-decision-current p,
+.artifact-rating-list p,
+.artifact-revision-item p,
+.qa-gate p,
+.qa-latest p,
+.qa-report p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.artifact-decision-form,
+.artifact-rating-form,
+.artifact-revision-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.artifact-decision-form .field,
+.artifact-rating-form .field,
+.artifact-revision-form .field {
+  margin: 0;
+}
+
+.artifact-decision-current,
+.artifact-decision-kept {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.artifact-decision-kept p {
+  margin: 0;
+}
+
+.artifact-rating-list,
+.artifact-revision-list,
+.qa-report-list,
+.qa-blocker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.artifact-rating-list li,
+.artifact-revision-item,
+.qa-report {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.artifact-revision-head,
+.qa-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+
+.project-qa {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.qa-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.qa-gate h3,
+.qa-latest h3,
+.qa-reports h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.qa-gate-ready {
+  border-color: var(--accent);
+}
+
+.qa-gate-ready h3 {
+  color: var(--accent);
+}
+
+.qa-gate-blocked {
+  border-color: var(--danger);
+}
+
+.qa-gate-blocked h3 {
+  color: var(--danger);
+}
+
+.qa-blocker-list li {
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.qa-facts {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.qa-latest,
+.qa-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.qa-reports-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.export-blockers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.export-blockers p {
+  margin: 0;
+}
+
+.export-blockers ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
 }
 
 @media (max-width: 800px) {

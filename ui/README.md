@@ -61,21 +61,32 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
 - `/projects/{projectId}`: overview with edit and rename, archive/restore,
-  export, file uploads, runs, approval queue, artifact versions, preview and
-  diff, with a link to the artifact browser for the project. Uploads show type,
-  size, artifact id and download; uploads on active projects also offer a
-  run-input handoff. Archived projects show download only. Filesystem paths are
-  never shown. An unsaved edit draft stays in the form when the project reloads;
-  a stale save shows a reload action.
+  export, file uploads, runs, approval queue, QA review, artifact versions,
+  preview and diff, with a link to the artifact browser for the project. The QA
+  review section shows the export gate (ready or blocked with blocker links to
+  artifact versions), approved/rejected/pending counts, latest QA review and
+  calibration, and stored QA reports with a run-report action when the session
+  has the run scope. A blocked export names the open QA gate and links its
+  blockers to the related artifact versions. Uploads show type, size, artifact
+  id and download; uploads on active projects also offer a run-input handoff.
+  Archived projects show download only. Filesystem paths are never shown. An
+  unsaved edit draft stays in the form when the project reloads; a stale save
+  shows a reload action.
 - `/artifacts`: searchable artifact browser. The URL keeps `project`, `q`,
   `artifact`, `version` and `compare`. It lists artifact families and versions,
   links versions to their producing run and step, shows lineage parents and
-  children, and offers download without a preview. Text and JSON preview is
-  formatted and bounded; image, audio and video use the content endpoint directly
-  for browser playback and seeking where byte ranges are supported. Large,
-  binary and unsupported content shows a clear message. Version comparison
-  shows a line diff, with first-version, missing-previous and failed-diff states,
-  and is reachable from a version row.
+  children, and offers download without a preview. The selected version shows
+  its current decision with actor and note, and lets a reviewer approve or
+  reject with a note and confirmation, add a 1–5 rating, request a revision,
+  and accept, reject or roll back revisions where the API supports it. Artifact
+  review actions are labelled separate from the run approval gate; failed
+  actions keep the draft note or instruction and show conflict, missing-content
+  and timeout errors clearly. Text and JSON preview is formatted and bounded;
+  image, audio and video use the content endpoint directly for browser playback
+  and seeking where byte ranges are supported. Large, binary and unsupported
+  content shows a clear message. Version comparison shows a line diff, with
+  first-version, missing-previous and failed-diff states, and is reachable from
+  a version row.
 - `/runs`: recent runs with project, workflow and status filters in the URL,
   50-row load-more paging, active-run count and row markers, error summaries
   and links to projects and run details. While a shown run is active, the list

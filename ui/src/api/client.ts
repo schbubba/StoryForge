@@ -31,6 +31,20 @@ export type ArtifactList = components['schemas']['ArtifactList'];
 export type ArtifactVersionDetail = components['schemas']['ArtifactVersionDetail'];
 export type ArtifactDiff = components['schemas']['ArtifactDiff'];
 export type ArtifactLink = components['schemas']['ArtifactLink'];
+export type ArtifactDecision = components['schemas']['ArtifactDecision'];
+export type ArtifactDecisionRequest = components['schemas']['ArtifactDecisionRequest'];
+export type ArtifactRating = components['schemas']['ArtifactRating'];
+export type ArtifactRatingList = components['schemas']['ArtifactRatingList'];
+export type ArtifactRatingRequest = components['schemas']['ArtifactRatingRequest'];
+export type ArtifactRevision = components['schemas']['ArtifactRevision'];
+export type ArtifactRevisionList = components['schemas']['ArtifactRevisionList'];
+export type ArtifactRevisionRequest = components['schemas']['ArtifactRevisionRequest'];
+export type ArtifactRevisionDecisionRequest = components['schemas']['ArtifactRevisionDecisionRequest'];
+export type QaBlocker = components['schemas']['QaBlocker'];
+export type QaSummary = components['schemas']['QaSummary'];
+export type QaGate = components['schemas']['QaGate'];
+export type QaReport = components['schemas']['QaReport'];
+export type QaStatus = components['schemas']['QaStatus'];
 export type Readiness = components['schemas']['Readiness'];
 export type ReadinessSummary = components['schemas']['ReadinessSummary'];
 export type ExportFile = components['schemas']['Export'];
@@ -63,6 +77,7 @@ export class ApiError extends Error {
   readonly status: number;
   readonly diagnostics: Diagnostic[];
   readonly blockingRunIds: string[];
+  readonly blockers: QaBlocker[];
   readonly requestId: string | null;
 
   constructor(
@@ -71,12 +86,14 @@ export class ApiError extends Error {
     diagnostics: Diagnostic[] = [],
     blockingRunIds: string[] = [],
     requestId: string | null = null,
+    blockers: QaBlocker[] = [],
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.diagnostics = diagnostics;
     this.blockingRunIds = blockingRunIds;
+    this.blockers = blockers;
     this.requestId = requestId;
   }
 }
@@ -106,6 +123,7 @@ async function requestText(path: string): Promise<string> {
       error?: string;
       diagnostics?: Diagnostic[];
       blockingRunIds?: string[];
+      blockers?: QaBlocker[];
     };
     let problem: ProblemBody | null = null;
     if (text) {
@@ -125,6 +143,7 @@ async function requestText(path: string): Promise<string> {
       problem?.diagnostics ?? [],
       problem?.blockingRunIds ?? [],
       requestIdFrom(response),
+      problem?.blockers ?? [],
     );
   }
   return text;
@@ -171,6 +190,7 @@ async function requestDetailed<T>(
       error?: string;
       diagnostics?: Diagnostic[];
       blockingRunIds?: string[];
+      blockers?: QaBlocker[];
     } | null;
     const message = problem?.error ?? `Request failed with status ${response.status}.`;
     if (response.status === 401 && shouldNotifySessionExpired(path, message)) {
@@ -182,6 +202,7 @@ async function requestDetailed<T>(
       problem?.diagnostics ?? [],
       problem?.blockingRunIds ?? [],
       requestIdFrom(response),
+      problem?.blockers ?? [],
     );
   }
 
@@ -343,6 +364,74 @@ export const api = {
     request<ArtifactDiff>(
       `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/diff` +
         `?projectId=${encodeURIComponent(projectId)}`,
+    ),
+
+  getArtifactRatings: (projectId: string, artifactId: string, version: number) =>
+    request<ArtifactRatingList>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/ratings` +
+        `?projectId=${encodeURIComponent(projectId)}`,
+    ),
+
+  recordArtifactDecision: (
+    projectId: string,
+    artifactId: string,
+    version: number,
+    decision: ArtifactDecisionRequest,
+  ) =>
+    request<ArtifactDecision>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/decision` +
+        `?projectId=${encodeURIComponent(projectId)}`,
+      { method: 'POST', body: JSON.stringify(decision) },
+    ),
+
+  rateArtifact: (
+    projectId: string,
+    artifactId: string,
+    version: number,
+    rating: ArtifactRatingRequest,
+  ) =>
+    request<ArtifactRating>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/ratings` +
+        `?projectId=${encodeURIComponent(projectId)}`,
+      { method: 'POST', body: JSON.stringify(rating) },
+    ),
+
+  listProjectRevisions: (projectId: string) =>
+    request<ArtifactRevisionList>(
+      `/api/projects/${encodeURIComponent(projectId)}/revisions`,
+    ),
+
+  requestArtifactRevision: (
+    projectId: string,
+    artifactId: string,
+    version: number,
+    revision: ArtifactRevisionRequest,
+  ) =>
+    request<ArtifactRevision>(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/revisions` +
+        `?projectId=${encodeURIComponent(projectId)}`,
+      { method: 'POST', body: JSON.stringify(revision) },
+    ),
+
+  decideArtifactRevision: (
+    revisionId: string,
+    action: 'accept' | 'reject' | 'rollback',
+    decision: ArtifactRevisionDecisionRequest,
+  ) =>
+    request<ArtifactRevision>(
+      `/api/revisions/${encodeURIComponent(revisionId)}/${action}`,
+      { method: 'POST', body: JSON.stringify(decision) },
+    ),
+
+  getProjectQaStatus: (projectId: string) =>
+    request<QaStatus>(
+      `/api/projects/${encodeURIComponent(projectId)}/qa/status`,
+    ),
+
+  runProjectQaReport: (projectId: string) =>
+    request<QaReport>(
+      `/api/projects/${encodeURIComponent(projectId)}/qa/reports`,
+      { method: 'POST' },
     ),
 
   listProjects: (includeArchived = false, limit = 50, offset = 0) =>
