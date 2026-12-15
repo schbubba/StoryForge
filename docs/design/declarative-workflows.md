@@ -436,8 +436,14 @@ reference before the run is queued; paths in that reference are relative to the
 runtime artifact root. A text input receives the decoded UTF-8 text, and an
 object input receives the parsed JSON object. Runtime staging failures return
 `413` when the upload is too large, `502` for an invalid runtime response or
-refusal, and `503` when the runtime cannot be reached. Mapping a markdown brief
-into object fields remains with the model-driven launch in #649.
+refusal, and `503` when the runtime cannot be reached. The workflow catalog can
+fill an object input from an uploaded markdown brief. It maps headings or
+`Field: value` lines to model field names, ignoring case and spacing, uses
+bullet lines for text arrays, parses numeric and boolean values into their
+model types, and uses a leading level-one heading for a `title` field or the
+only remaining required text field. The owner reviews the filled form before
+starting the run. The host upload-reference contract itself
+accepts a JSON object for an object input.
 
 Artifact writes are capped. `artifact_max_bytes` limits one artifact and
 `artifact_store_max_bytes` limits the whole artifact directory. The defaults are

@@ -12,6 +12,7 @@ internal static class SystemEndpoints
     private const string RequestIdHeader = "X-Request-Id";
     private const string IdempotencyHeader = "Idempotency-Key";
     private const string ReplayHeader = "Idempotency-Replayed";
+    internal const string RunCreatedItem = "storyforge.run-created";
     private const int MaxRequestIdLength = 64;
     private const int MaxKeyLength = 128;
 
@@ -149,7 +150,9 @@ internal static class SystemEndpoints
             }
 
             var bytes = capture.ToArray();
-            if (context.Response.StatusCode < 500)
+            // A failed start is safe to retry unless it already queued a run.
+            if (context.Response.StatusCode < 500
+                || context.Items.ContainsKey(RunCreatedItem))
             {
                 store.Store(
                     key,

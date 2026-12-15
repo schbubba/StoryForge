@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 
@@ -21,8 +22,20 @@ internal static class WorkflowRunEndpoints
 
         app.MapGet(
             "/api/runs",
-            (int? limit, int? offset, string? projectId, string? status) =>
-                Results.Ok(runs.List(limit ?? 50, offset ?? 0, projectId, status)));
+            (
+                int? limit,
+                int? offset,
+                string? projectId,
+                string? status,
+                string? workflowId,
+                string? workflowVersion) =>
+                Results.Ok(runs.List(
+                    limit ?? 50,
+                    offset ?? 0,
+                    projectId,
+                    status,
+                    workflowId,
+                    workflowVersion)));
 
         app.MapGet(
             "/api/projects/{projectId}/runs",
@@ -42,7 +55,10 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs",
-            async (WorkflowRunStartRequestDto request, CancellationToken cancellationToken) =>
+            async (
+                WorkflowRunStartRequestDto request,
+                HttpContext context,
+                CancellationToken cancellationToken) =>
             {
                 if (request.Inputs is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null })
                 {
@@ -56,9 +72,13 @@ internal static class WorkflowRunEndpoints
                     var (response, error) = await runs
                         .StartAsync(workflowsDirectory, request, cancellationToken)
                         .ConfigureAwait(false);
-                    return response is null
-                        ? Results.NotFound(new WorkflowErrorResponseDto(error!, []))
-                        : Results.Accepted($"/api/runs/{response.RunId}", response);
+                    if (response is null)
+                    {
+                        return Results.NotFound(new WorkflowErrorResponseDto(error!, []));
+                    }
+
+                    context.Items[SystemEndpoints.RunCreatedItem] = true;
+                    return Results.Accepted($"/api/runs/{response.RunId}", response);
                 }
                 catch (KeyNotFoundException exception)
                 {
