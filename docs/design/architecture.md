@@ -74,14 +74,14 @@ The facts below come from the repository at this design.
 | Area | Today | Gap for the target |
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, settings, setup and login. Project detail shows an overview with edit, archive/restore and export, file uploads, runs, the approval queue, artifact versions, text preview and diff. Uploads on active projects link to the workflow catalog handoff; binary inputs are sent as an upload artifact reference and staged by the runtime, and markdown briefs map into object input fields. The catalog renders model-driven input forms with a JSON fallback, validates fields before start, and sends an idempotency key for an unchanged retry. Archived projects show download only. Unsaved edit drafts survive a project reload, and stale writes show a conflict with reload. The project list supports an archived filter, create and load-more paging. Settings shows host mode and readiness, devices and pairing, the API version and sign out. | No provider settings screen. No certificate controls. No artifact decision, rating or revision screen. No media viewer. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, batches, batch detail, settings, setup and login. Project detail shows an overview with edit, archive/restore and export, file uploads, runs, the approval queue, artifact versions, text preview and diff. Uploads on active projects link to the workflow catalog handoff; binary inputs are sent as an upload artifact reference and staged by the runtime, and markdown briefs map into object input fields. The catalog renders model-driven input forms with a JSON fallback, validates fields before start, and sends an idempotency key for an unchanged retry. Archived projects show download only. Unsaved edit drafts survive a project reload, and stale writes show a conflict with reload. The project list supports an archived filter, create and load-more paging. The runs list filters by project, workflow and status, refreshes active rows and uses load-more paging. Run detail shows attempt history with timing, diagnostics, request IDs and output references, live events, cancel confirmation, failed-step and failed-run retry, resume, and explanations for unavailable actions; active runs poll while SSE reconnects without duplicate or reordered events. Batch pages list and inspect batches, link child runs, and confirm cancel for queued children. Settings shows host mode and readiness, devices and pairing, the API version and sign out. | No provider settings screen. No certificate controls. No artifact decision, rating or revision screen. No media viewer. |
 | App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; settings, providers, models, TLS, backups and diagnostics; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
 | Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF, login limits and device pairing. Bearer tokens have scopes. The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit and no multi-user role model. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
-| Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs. | Run artifacts do not show their declared outputs in the UI yet. |
+| Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | No media viewer yet. |
 
 ### 2.1 Current host API and UI
 
@@ -965,8 +965,8 @@ a missing step output or a different model than the step output it reads, and
 refuses outputs in a v1 package. A run artifact in
 `GET /api/runs/{runId}/artifacts` carries `outputs`, the names of the declared
 outputs whose source step produced it. The Start run screen lists the
-declared outputs in a "Final outputs" section. The run screen does not show
-the artifact outputs yet.
+declared outputs in a "Final outputs" section. The run screen shows step
+attempts and output references with their declared output names.
 
 ## 7. Runs and the conductor
 
@@ -1396,8 +1396,9 @@ and the mobile app follow the same rule (decision D13).
 - A review decision sends `If-Match` with the version it saw.
 - A run screen uses SSE first and polling as a fallback. Polling every 2 seconds
   while a run is active is enough.
-- The UI reads SSE with `fetch`, not `EventSource`, so it can send headers and
-  abort a stale stream. The session cookie is sent automatically.
+- The UI reads SSE with `EventSource` on the run page, keeps every unique
+  event ordered by sequence, and relies on browser reconnect with
+  `Last-Event-ID`. The session cookie is sent automatically.
 - A failed request shows the problem `code`, `detail` and diagnostics. Do not
   show a raw stack trace.
 - Text content is rendered as text, not HTML. Markdown is rendered through a

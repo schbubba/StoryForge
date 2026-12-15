@@ -67,8 +67,26 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   Filesystem paths are never shown. An unsaved edit draft
   stays in the form when the project reloads; a stale save shows a reload
   action.
-- `/runs`: recent runs, optionally filtered by workflow from the catalog.
-- `/runs/{runId}`: steps, approvals, decisions, cancel and the event stream.
+- `/runs`: recent runs with project, workflow and status filters in the URL,
+  50-row load-more paging, active-run count and row markers, error summaries
+  and links to projects and run details. While a shown run is active, the list
+  refreshes its newest rows in the background. Workflow catalog links keep the
+  workflow filter.
+- `/runs/{runId}`: run facts with the latest update time, ordered step attempts
+  with timing, runtime, output names, diagnostics and request IDs, separate
+  output-artifact references, approvals and decisions, live event stream with
+  stream state and short evaluation/retry event details (reconnects without
+  duplicate or reordered events), cancel with
+  confirmation, and recovery actions. Recovery offers retry step for a failed
+  run with a failed step, retry run for a failure before the first step, and
+  resume for an interrupted queued/running run. Unavailable actions explain
+  why, and a refused state change shows the server message, request ID and
+  refreshes the run.
+- `/batches`: batch list with project and status filters, 50-row load-more
+  paging and active-batch markers.
+- `/batches/{batchId}`: batch facts, child-run links and confirmation-based
+  cancel for queued children. A finished batch explains why cancel is not
+  available.
 - `/settings`: host mode, readiness, password change, devices and pairing,
   application API details and sign out.
 - `/setup` and the login page: first-run owner setup and the Network mode
@@ -83,6 +101,8 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
 {version}/content`), and the project page previews text artifacts and diffs.
+The run page shows artifact IDs and output names only, not filesystem paths or
+internal model names as workflow outputs.
 
 ## Mobile shell
 

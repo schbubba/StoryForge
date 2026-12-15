@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   api,
   isActive,
+  type WorkflowRunArtifact,
+  type WorkflowRunAttempt,
   type WorkflowRunDetail,
   type WorkflowRunEvent,
 } from '../api/client';
@@ -16,9 +18,21 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { RunHistory } from '../components/RunHistory';
 import { StatusBadge } from '../components/StatusBadge';
 import { oneLine, when } from '../lib/format';
+import { attemptsFromSteps, eventDetail, recoveryFor } from '../lib/runs';
 import { hasScope } from '../api/session';
+
+type StreamState = 'connecting' | 'live' | 'reconnecting' | 'unavailable' | 'ended';
+
+const STREAM_LABELS: Record<StreamState, string> = {
+  connecting: 'Connecting…',
+  live: 'Live',
+  reconnecting: 'Reconnecting…',
+  unavailable: 'Polling only',
+  ended: 'Run finished',
+};
 
 export function RunPage() {
   const { runId = '' } = useParams();
@@ -27,9 +41,13 @@ export function RunPage() {
 
 function RunPageContent({ runId }: { runId: string }) {
   const [run, setRun] = useState<WorkflowRunDetail | null>(null);
+  const [attempts, setAttempts] = useState<WorkflowRunAttempt[] | null>(null);
+  const [artifacts, setArtifacts] = useState<WorkflowRunArtifact[]>([]);
   const [events, setEvents] = useState<WorkflowRunEvent[]>([]);
+  const [streamState, setStreamState] = useState<StreamState>('connecting');
   const [note, setNote] = useState('');
   const [loadError, setLoadError] = useState<ErrorState | null>(null);
+  const [historyError, setHistoryError] = useState<ErrorState | null>(null);
   const [actionError, setActionError] = useState<ErrorState | null>(null);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -38,6 +56,8 @@ function RunPageContent({ runId }: { runId: string }) {
   const refreshRequest = useRef(0);
   const actionRequest = useRef(0);
   const alive = useRef(true);
+  const runStatusRef = useRef<string | null>(null);
+  runStatusRef.current = run?.status ?? null;
 
   useEffect(() => {
     alive.current = true;
@@ -58,12 +78,14 @@ function RunPageContent({ runId }: { runId: string }) {
     };
   }, []);
 
-  const refresh = async () => {
+  const load = async (manual = false) => {
     if (!runId || !alive.current) {
       return;
     }
     const request = ++refreshRequest.current;
-    setRetrying(true);
+    if (manual) {
+      setRetrying(true);
+    }
     try {
       const next = await api.getRun(runId);
       if (!alive.current || request !== refreshRequest.current) {
@@ -71,9 +93,39 @@ function RunPageContent({ runId }: { runId: string }) {
       }
       setRun(next);
       setLoadError(null);
+
+      const [stepsResult, artifactsResult] = await Promise.allSettled([
+        api.getRunSteps(runId),
+        api.getRunArtifacts(runId),
+      ]);
+      if (!alive.current || request !== refreshRequest.current) {
+        return;
+      }
+      if (stepsResult.status === 'fulfilled') {
+        setAttempts(stepsResult.value.steps ?? []);
+      }
+      if (artifactsResult.status === 'fulfilled') {
+        setArtifacts(
+          Array.isArray(artifactsResult.value) ? artifactsResult.value : [],
+        );
+      }
+      if (
+        stepsResult.status === 'rejected' ||
+        artifactsResult.status === 'rejected'
+      ) {
+        const reason =
+          stepsResult.status === 'rejected'
+            ? stepsResult.reason
+            : artifactsResult.status === 'rejected'
+              ? artifactsResult.reason
+              : null;
+        setHistoryError(errorState(reason, () => void load(true)));
+      } else {
+        setHistoryError(null);
+      }
     } catch (cause) {
       if (alive.current && request === refreshRequest.current) {
-        setLoadError(errorState(cause, () => void refresh()));
+        setLoadError(errorState(cause, () => void load(true)));
       }
     } finally {
       if (alive.current && request === refreshRequest.current) {
@@ -86,43 +138,30 @@ function RunPageContent({ runId }: { runId: string }) {
     if (!runId) {
       return;
     }
-
-    let live = true;
-    const load = async () => {
-      try {
-        const next = await api.getRun(runId);
-        if (live) {
-          setRun(next);
-          setLoadError(null);
-        }
-      } catch (cause) {
-        if (live) {
-          setLoadError(errorState(cause, () => void refresh()));
-        }
-      }
-    };
-
-    void load();
+    void load(false);
     if (!run || isActive(run.status)) {
-      const timer = setInterval(() => void load(), 2000);
-      return () => {
-        live = false;
-        clearInterval(timer);
-      };
+      const timer = setInterval(() => void load(false), 2000);
+      return () => clearInterval(timer);
     }
-
-    return () => {
-      live = false;
-    };
+    return undefined;
   }, [runId, run?.status]);
 
   useEffect(() => {
     setEvents([]);
     if (!runId || typeof EventSource === 'undefined') {
+      setStreamState('unavailable');
       return;
     }
 
     const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
+    source.onopen = () => {
+      const status = runStatusRef.current;
+      if (status !== null && !isActive(status)) {
+        setStreamState('ended');
+        return;
+      }
+      setStreamState('live');
+    };
     source.onmessage = (message) => {
       try {
         const event = JSON.parse(message.data) as WorkflowRunEvent;
@@ -131,44 +170,61 @@ function RunPageContent({ runId }: { runId: string }) {
             if (current.some((item) => item.sequence === event.sequence)) {
               return current;
             }
-            return [...current, event]
-              .sort((left, right) => left.sequence - right.sequence)
-              .slice(-100);
+            return [...current, event].sort(
+              (left, right) => left.sequence - right.sequence,
+            );
           });
         }
       } catch {
         // The stream can carry a keep-alive frame that is not JSON.
       }
     };
-    // Let EventSource reconnect after a transient error; the browser sends
-    // Last-Event-ID with the last sequence it saw so the host can resume.
+    // EventSource reconnects with Last-Event-ID; the host resumes after the
+    // last sequence. Sequence deduplication keeps the list stable across that
+    // reconnect, and the list keeps every received event.
+    source.onerror = () => {
+      const status = runStatusRef.current;
+      if (status !== null && !isActive(status)) {
+        setStreamState('ended');
+        return;
+      }
+      setStreamState('reconnecting');
+    };
     return () => source.close();
   }, [runId]);
 
   const canApprove = scopes === null || hasScope(scopes, 'approve');
+  const canRun = scopes === null || hasScope(scopes, 'run');
+  const history = attempts ?? (run ? attemptsFromSteps(run.steps) : []);
+  const recovery = run ? recoveryFor(run, history) : null;
+  const streamDisplay: StreamState =
+    run && !isActive(run.status) ? 'ended' : streamState;
 
-  const decide = async (decision: 'approved' | 'rejected') => {
-    if (!runId || !run?.pendingStepId || !alive.current) {
+  const perform = async (
+    action: () => Promise<WorkflowRunDetail>,
+    after?: () => void,
+  ) => {
+    if (!runId || !alive.current) {
       return;
     }
-    const pendingStepId = run.pendingStepId;
     const request = ++actionRequest.current;
-
     setBusy(true);
     setActionError(null);
     try {
-      const next = await api.decide(runId, pendingStepId, {
-        decision,
-        note: note.trim() || undefined,
-      });
+      const next = await action();
       if (!alive.current || request !== actionRequest.current) {
         return;
       }
       setRun(next);
-      setNote('');
+      setConfirmCancel(false);
+      after?.();
+      void load(false);
     } catch (cause) {
       if (alive.current && request === actionRequest.current) {
         setActionError(errorState(cause));
+        setConfirmCancel(false);
+        // A refused state change can mean the run moved on; refresh it.
+        void load(false);
       }
     } finally {
       if (alive.current && request === actionRequest.current) {
@@ -177,31 +233,19 @@ function RunPageContent({ runId }: { runId: string }) {
     }
   };
 
-  const cancel = async () => {
-    if (!runId || !alive.current) {
+  const decide = async (decision: 'approved' | 'rejected') => {
+    if (!runId || !run?.pendingStepId) {
       return;
     }
-    const request = ++actionRequest.current;
-
-    setBusy(true);
-    setActionError(null);
-    try {
-      const next = await api.cancelRun(runId);
-      if (!alive.current || request !== actionRequest.current) {
-        return;
-      }
-      setRun(next);
-      setConfirmCancel(false);
-    } catch (cause) {
-      if (alive.current && request === actionRequest.current) {
-        setActionError(errorState(cause));
-        setConfirmCancel(false);
-      }
-    } finally {
-      if (alive.current && request === actionRequest.current) {
-        setBusy(false);
-      }
-    }
+    const pendingStepId = run.pendingStepId;
+    await perform(
+      () =>
+        api.decide(runId, pendingStepId, {
+          decision,
+          note: note.trim() || undefined,
+        }),
+      () => setNote(''),
+    );
   };
 
   if (!run && loadError === null) {
@@ -233,13 +277,14 @@ function RunPageContent({ runId }: { runId: string }) {
         title={<span className="mono">{run.runId}</span>}
         description={
           <>
-            {run.workflowId}@{run.workflowVersion} · started {when(run.createdAt)}
+            {run.workflowId}@{run.workflowVersion} · started {when(run.createdAt)}{' '}
+            · last changed {when(run.updatedAt)}
           </>
         }
         actions={
           <>
             <StatusBadge status={run.status} />
-            {isActive(run.status) && (
+            {isActive(run.status) && canRun && (
               <BusyButton
                 className="danger"
                 busy={busy}
@@ -260,7 +305,7 @@ function RunPageContent({ runId }: { runId: string }) {
           retryBusyLabel="Retrying…"
         />
       )}
-      {run.error && <ErrorNotice message={oneLine(run.error)} />}
+      {run.error && <ErrorNotice title="Run error" message={oneLine(run.error)} />}
 
       <ConfirmDialog
         open={confirmCancel}
@@ -269,11 +314,53 @@ function RunPageContent({ runId }: { runId: string }) {
         busyLabel="Cancelling…"
         danger
         busy={busy}
-        onConfirm={() => void cancel()}
+        onConfirm={() => void perform(() => api.cancelRun(runId))}
         onCancel={() => setConfirmCancel(false)}
       >
         The run will stop. Its current step may not finish.
       </ConfirmDialog>
+
+      <section className="card" aria-label="Run details">
+        <h2>Run details</h2>
+        <dl className="facts">
+          <dt>Status</dt>
+          <dd>
+            <StatusBadge status={run.status} />
+            {isActive(run.status) && <span className="tag active-tag">Active</span>}
+          </dd>
+          <dt>Workflow</dt>
+          <dd>
+            {run.workflowId}@{run.workflowVersion}
+          </dd>
+          <dt>Project</dt>
+          <dd>
+            {run.projectId ? (
+              <Link to={`/projects/${encodeURIComponent(run.projectId)}`}>
+                {run.projectId}
+              </Link>
+            ) : (
+              '—'
+            )}
+          </dd>
+          <dt>Started</dt>
+          <dd>{when(run.createdAt)}</dd>
+          <dt>Last changed</dt>
+          <dd>{when(run.updatedAt)}</dd>
+          <dt>Runtime</dt>
+          <dd>
+            {run.provider ?? '—'}
+            {run.model ? ` / ${run.model}` : ''}
+          </dd>
+          {run.packageHash && (
+            <>
+              <dt>Package hash</dt>
+              <dd>
+                <code>{run.packageHash}</code>
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
 
       {run.pendingStepId &&
         (canApprove ? (
@@ -318,75 +405,74 @@ function RunPageContent({ runId }: { runId: string }) {
           </PermissionDenied>
         ))}
 
-      <section className="card">
-        <h2>Steps</h2>
-        <p className="muted small">
-          Outputs are the names recorded by the run store. Artifact content is
-          not served by the app API yet.
-        </p>
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Step</th>
-                <th>Status</th>
-                <th>Attempt</th>
-                <th>Provider / model</th>
-                <th>Outputs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.steps.map((step) => (
-                <tr key={`${step.stepId}-${step.attempt}`} id={`step-${step.stepId}`}>
-                  <td className="mono">{step.stepId}</td>
-                  <td>
-                    <StatusBadge status={step.status} />
-                  </td>
-                  <td>{step.attempt}</td>
-                  <td className="muted">
-                    {step.provider ?? '—'}
-                    {step.model ? ` / ${step.model}` : ''}
-                  </td>
-                  <td>
-                    {step.outputs.length === 0 ? (
-                      <span className="muted">—</span>
-                    ) : (
-                      <span className="outputs">
-                        {step.outputs.map((output) => (
-                          <span className="tag" key={output}>
-                            {output}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                    {step.diagnostics.length > 0 && (
-                      <ul className="diagnostics">
-                        {step.diagnostics.map((diagnostic) => (
-                          <li key={diagnostic}>{oneLine(diagnostic)}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {run.steps.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted">
-                    No steps have run yet.
-                  </td>
-                </tr>
+      {recovery && (
+        <section className="card recovery" aria-label="Recovery" aria-busy={busy}>
+          <h2>Recovery</h2>
+          {!canRun ? (
+            <PermissionDenied>
+              Recovery actions need the run scope. This session has:{' '}
+              {scopes?.join(', ') ?? 'unknown scopes'}.
+            </PermissionDenied>
+          ) : (
+            <>
+              {recovery.kind === 'retry-run' && (
+                <div className="actions">
+                  <BusyButton
+                    className="primary"
+                    busy={busy}
+                    busyLabel="Retrying…"
+                    onClick={() => void perform(() => api.retryRun(runId))}
+                  >
+                    {recovery.label}
+                  </BusyButton>
+                </div>
               )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              {recovery.kind === 'retry-step' && (
+                <div className="actions">
+                  <BusyButton
+                    className="primary"
+                    busy={busy}
+                    busyLabel="Retrying…"
+                    onClick={() =>
+                      void perform(() => api.retryStep(runId, recovery.stepId))
+                    }
+                  >
+                    {recovery.label}
+                  </BusyButton>
+                </div>
+              )}
+              {recovery.kind === 'resume' && (
+                <div className="actions">
+                  <BusyButton
+                    busy={busy}
+                    busyLabel="Resuming…"
+                    onClick={() => void perform(() => api.resumeRun(runId))}
+                  >
+                    {recovery.label}
+                  </BusyButton>
+                </div>
+              )}
+              <p className="muted small">{recovery.explanation}</p>
+            </>
+          )}
+        </section>
+      )}
+
+      {historyError !== null && (
+        <ErrorNotice
+          error={historyError}
+          retryBusy={retrying}
+          retryBusyLabel="Retrying…"
+        />
+      )}
+      <RunHistory attempts={history} artifacts={artifacts} />
 
       {run.approvals.length > 0 && (
         <section className="card">
           <h2>Decisions</h2>
           <ul className="timeline">
             {run.approvals.map((approval) => (
-              <li key={`${approval.stepId}-${approval.decidedAt}`}>
+              <li key={`${approval.stepId}-${approval.decidedAt}-${approval.round}`}>
                 <StatusBadge status={approval.decision} />
                 <strong> {approval.stepId}</strong> by {approval.actor} ·{' '}
                 <span className="muted">{when(approval.decidedAt)}</span>
@@ -397,19 +483,30 @@ function RunPageContent({ runId }: { runId: string }) {
         </section>
       )}
 
-      {events.length > 0 && (
-        <section className="card">
-          <h2>Events</h2>
-          <ul className="events">
-            {events.map((event) => (
-              <li key={event.sequence}>
-                <span className="muted">{when(event.createdAt)}</span>{' '}
-                <code>{event.type}</code>
-              </li>
-            ))}
+      <section className="card" aria-label="Events">
+        <h2>Events</h2>
+        <p className="muted small" role="status">
+          Stream: {STREAM_LABELS[streamDisplay]}
+        </p>
+        {events.length === 0 ? (
+          <p className="muted small">No events recorded yet.</p>
+        ) : (
+          <ul className="events" aria-live="polite">
+            {events.map((event) => {
+              const detail = eventDetail(event.payload);
+              return (
+                <li key={event.sequence}>
+                  <span className="muted">{when(event.createdAt)}</span>{' '}
+                  <code>{event.type}</code>
+                  {detail && (
+                    <span className="muted small event-detail"> {detail}</span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
-        </section>
-      )}
+        )}
+      </section>
     </section>
   );
 }

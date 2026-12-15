@@ -460,6 +460,45 @@ code {
   gap: 0.5rem 1rem;
 }
 
+.runs-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+
+.runs-filters .field {
+  margin: 0;
+}
+
+.runs-filters .actions {
+  align-self: end;
+}
+
+.run-row.active {
+  background: var(--bg);
+}
+
+.active-tag {
+  border-color: var(--warning);
+  color: var(--warning);
+  margin-left: 0.35rem;
+}
+
+.recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.recovery h2 {
+  margin: 0;
+}
+
+.timing {
+  display: inline-block;
+}
+
 .pagination p {
   margin: 0;
 }
@@ -643,9 +682,16 @@ button.danger {
   color: var(--accent);
 }
 
-.badge-skipped {
+.badge-skipped,
+.badge-superseded,
+.badge-empty {
   border-color: #8a8f98;
   color: #6b7078;
+}
+
+.badge-partial {
+  border-color: #b58a2e;
+  color: var(--warning);
 }
 
 .badge-failed,

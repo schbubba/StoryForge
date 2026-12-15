@@ -14,6 +14,8 @@ const labels: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   changes_requested: 'Changes requested',
+  partial: 'Partial',
+  empty: 'Empty',
 };
 
 export function StatusBadge({ status }: StatusBadgeProps) {
