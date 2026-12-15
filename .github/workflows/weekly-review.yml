@@ -1,6 +1,6 @@
 name: Weekly review cycle
 
-# Opens the five review tracking issues once a week and checks their state the
+# Opens the six review tracking issues once a week and checks their state the
 # next day. The cycle starts on Thursday at 22:00 UTC, so the results are ready
 # by Friday morning. The Friday check reports the tracks that are still open
 # and any week with no tracking issues. See docs/design/weekly-review-cycle.md.
@@ -75,7 +75,7 @@ jobs:
       # The script has no third-party dependency, so the pinned CI set is not
       # installed here. In open mode it creates missing issues, reuses existing
       # ones for the same cycle, blocks a new cycle while an earlier one is
-      # open, and sends the dispatch only after all five issues exist. In check
+      # open, and sends the dispatch only after all six issues exist. In check
       # mode it writes the status and fails when this week's issues are missing.
       # In check mode a missing issue fails the run, so a week with no cycle is
       # a red run on Friday. The open run treats the same state as a warning,

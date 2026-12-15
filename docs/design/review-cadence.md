@@ -1,15 +1,15 @@
 # Review cadence and maintainability review
 
-Status: proposal for issue #634. The weekly review cycle already runs; the
-maintainability track and nightly report in this document are planned as
-separate implementation issues (#638, #636, #637). See
-[`weekly-review-cycle.md`](weekly-review-cycle.md) for the existing cycle.
+Status: implemented for the first phase (#634, #638, #636, #637). The weekly
+cycle opens the six tracks in §3 and the nightly workflow updates one rolling
+report issue. The deferred candidates in §5 remain recommendations. See
+[`weekly-review-cycle.md`](weekly-review-cycle.md) for the weekly workflow.
 
-The repository review process has five weekly tracks: code, security, Python
-package security, Node package review, and documentation. Those tracks use one
-snapshot commit, one tracking issue per track, and a recorded hand-off. CI also
-runs correctness, contract, build, and advisory gates on every pull request and
-on every merge to `main`.
+The repository review process has six weekly tracks: code, maintainability,
+security, Python package security, Node package review, and documentation.
+Those tracks use one snapshot commit, one tracking issue per track, and a
+recorded hand-off. CI also runs correctness, contract, build, and advisory gates
+on every pull request and on every merge to `main`.
 
 This document recommends a distinct maintainability review, adds a cheap
 nightly signal that feeds that review, and keeps the existing Friday cleanup
@@ -266,7 +266,7 @@ fingerprint.
 | `tests/unit/test_weekly_review.py` | Update counts, titles, hand-off payload, documentation gate, and issue body checks for six tracks. |
 | `tests/unit/test_nightly_review.py` | Cover checks, exclusions, fingerprints, baseline validation and expiry, report rendering, backend reuse/create/update, CLI input checks, and workflow contract. |
 | `docs/design/weekly-review-cycle.md` | Document six tracks, the maintainability track, and the link to the nightly report. |
-| `docs/design/review-cadence.md` | This recommendation; update the status when implementation lands. |
+| `docs/design/review-cadence.md` | The reviewed design and status for this implemented phase. |
 | `README.md`, `docs/design/architecture.md` | Link the review cadence and maintainability recommendation. |
 | Existing CI gates | No changes. Do not add nightly repeats of CI, and do not weaken existing checks. |
 
