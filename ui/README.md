@@ -3,6 +3,9 @@
 React 18, Vite and TypeScript. The UI uses only the application API served by
 the .NET host. It never calls Python and never reads project files.
 
+Use Node 24 or newer: Vite 8 requires Node 20.19+ or 22.12+, and Capacitor CLI 9
+requires Node 24.
+
 ## Commands
 
 ```bash

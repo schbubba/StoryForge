@@ -776,6 +776,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not CYCLE_PATTERN.fullmatch(cycle):
         print(f"::error::cycle {cycle!r} is not YYYY-Www", file=sys.stderr)
         return 2
+    try:
+        monday_of(cycle)
+    except ValueError:
+        print(f"::error::cycle {cycle!r} is not a valid ISO week", file=sys.stderr)
+        return 2
     if not SHA_PATTERN.fullmatch(args.sha):
         print("::error::sha is not a commit SHA", file=sys.stderr)
         return 2

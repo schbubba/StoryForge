@@ -84,15 +84,25 @@ jobs:
 
       - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
-      # A high advisory in a direct or transitive package fails the gate. The
-      # command and its severity threshold are the same ones a contributor runs
-      # locally; the script only turns the report into an exit status.
+      - name: Install the pinned audit dependency set
+        run: python -m pip install --require-hashes -r requirements-audit.txt
+
+      - name: Check the pinned audit set is internally consistent
+        run: python -m pip check
+
+      # A high or critical advisory in a direct or transitive package fails the
+      # gate. The command and its severity threshold are the same ones a
+      # contributor runs locally; the script only turns the report into an exit
+      # status.
       - name: Fail on a high or critical .NET advisory
         run: python scripts/check_vulnerable_dotnet.py
+
+      - name: Fail on a high or critical Python advisory
+        run: python scripts/check_vulnerable_python.py
 
       - name: Fail on a high npm advisory
         working-directory: ui
@@ -242,7 +252,7 @@ jobs:
 
       - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
@@ -333,7 +343,7 @@ jobs:
 
       - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
 

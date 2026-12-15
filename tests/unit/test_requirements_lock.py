@@ -23,9 +23,11 @@ from tests.unit._lockfile import lock_entries
 ROOT = Path(__file__).resolve().parents[2]
 CI_LOCK = ROOT / "requirements-ci.txt"
 RUNTIME_LOCK = ROOT / "requirements-runtime.txt"
+AUDIT_LOCK = ROOT / "requirements-audit.txt"
 
 # Extras the CI lock installs alongside the runtime requirements (``.[dev]``).
 CI_EXTRAS = ("dev",)
+AUDIT_EXTRAS = ("audit",)
 
 
 def _pins(lock: Path) -> dict[str, Version]:
@@ -44,14 +46,21 @@ def _pins(lock: Path) -> dict[str, Version]:
     return pins
 
 
-def _declared(extras: tuple[str, ...]) -> list[Requirement]:
-    return [Requirement(spec) for spec in declared_requirements(extras)]
+def _declared(
+    extras: tuple[str, ...], *, include_runtime: bool = True
+) -> list[Requirement]:
+    return [
+        Requirement(spec)
+        for spec in declared_requirements(extras, include_runtime=include_runtime)
+    ]
 
 
-def _problems(lock: Path, extras: tuple[str, ...]) -> list[str]:
+def _problems(
+    lock: Path, extras: tuple[str, ...], *, include_runtime: bool = True
+) -> list[str]:
     pins = _pins(lock)
     problems = []
-    for requirement in _declared(extras):
+    for requirement in _declared(extras, include_runtime=include_runtime):
         if requirement.marker is not None and not requirement.marker.evaluate():
             continue
         pinned = pins.get(canonicalize_name(requirement.name))
@@ -68,6 +77,21 @@ def test_ci_lock_satisfies_every_declared_requirement():
         "requirements-ci.txt is stale against pyproject.toml; regenerate it with "
         "`python scripts/lock_requirements.py` and commit the result: "
         + "; ".join(problems)
+    )
+
+
+def test_audit_lock_satisfies_every_audit_requirement():
+    problems = _problems(AUDIT_LOCK, AUDIT_EXTRAS, include_runtime=False)
+    assert problems == [], (
+        "requirements-audit.txt is stale against pyproject.toml; regenerate it "
+        "with `python scripts/lock_requirements.py` and commit the result: "
+        + "; ".join(problems)
+    )
+    pins = _pins(AUDIT_LOCK)
+    assert "pip-audit" in pins
+    assert "fastapi" not in pins, (
+        "the audit lock must be scanner-only and must not duplicate the runtime "
+        "dependency resolution"
     )
 
 
@@ -100,7 +124,7 @@ def test_the_runtime_install_declares_numpy_for_the_default_music_engine():
 
 
 def test_locks_pin_exactly_one_version_per_package():
-    for lock in (CI_LOCK, RUNTIME_LOCK):
+    for lock in (CI_LOCK, RUNTIME_LOCK, AUDIT_LOCK):
         pins = _pins(lock)
         assert pins, f"{lock.name} has no pins"
         assert "python-inference" not in pins, (

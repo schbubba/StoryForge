@@ -354,6 +354,33 @@ def test_main_refuses_invalid_input(
     assert message in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("cycle", ["2026-W00", "2026-W60"])
+@pytest.mark.parametrize("mode", ["open", "check"])
+def test_main_rejects_an_impossible_iso_week_before_github(
+    cycle: str,
+    mode: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+
+    def fail_backend(*args: Any, **kwargs: Any) -> weekly_review.GitHubBackend:
+        raise AssertionError("GitHub must not be called for an invalid week")
+
+    monkeypatch.setattr(weekly_review, "GitHubBackend", fail_backend)
+
+    code = weekly_review.main(
+        ["--repository", "o/r", "--sha", SHA, "--cycle", cycle, "--mode", mode]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err.splitlines() == [
+        f"::error::cycle {cycle!r} is not a valid ISO week"
+    ]
+
+
 def test_main_needs_a_token(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

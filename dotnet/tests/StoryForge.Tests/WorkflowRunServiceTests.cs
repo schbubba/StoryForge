@@ -1,5 +1,9 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Workflows;
@@ -82,6 +86,107 @@ public sealed class WorkflowRunServiceTests
             Assert.NotNull(draft.DiagnosticsJson);
             using var diagnostics = JsonDocument.Parse(draft.DiagnosticsJson!);
             Assert.Contains("Roboto", diagnostics.RootElement[0].GetString());
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Artifact_write_failure_leaves_the_step_recoverable()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var data = Path.Combine(root, "data");
+            var store = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+
+            var bytes = Encoding.UTF8.GetBytes("{\"text\":\"The switchboard hummed.\"}");
+            var artifactId = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            var artifactPath = Path.Combine(
+                data,
+                ProjectStorage.ArtifactRelativePath("project_test", artifactId + ".json")
+                    .Replace('/', Path.DirectorySeparatorChar));
+            var artifactsDirectory = Path.GetDirectoryName(artifactPath)!;
+            Directory.CreateDirectory(artifactsDirectory);
+            Directory.CreateDirectory(artifactPath);
+
+            var failure = await Record.ExceptionAsync(() => service.ExecuteAsync(runId));
+
+            Assert.True(
+                failure is IOException or UnauthorizedAccessException,
+                failure?.ToString());
+            Assert.NotEqual(
+                WorkflowRunStatuses.Succeeded,
+                store.GetStep(runId, "draft")!.Status);
+            Assert.Empty(store.ListArtifacts(runId));
+            Assert.Empty(Directory.GetFiles(artifactsDirectory, "*.tmp"));
+
+            Directory.Delete(artifactPath);
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(
+                WorkflowRunStatuses.Succeeded,
+                store.GetStep(runId, "draft")!.Status);
+            var artifact = Assert.Single(store.ListArtifacts(runId));
+            Assert.Equal("draft", artifact.StepId);
+            Assert.Equal(bytes, File.ReadAllBytes(artifactPath));
+            Assert.Empty(Directory.GetFiles(artifactsDirectory, "*.tmp"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Resume_repairs_a_succeeded_step_without_an_artifact()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var data = Path.Combine(root, "data");
+            var store = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            var service = new WorkflowRunService(store, Loader(), new FakeRuntime());
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+            await service.ExecuteAsync(runId);
+            var artifact = Assert.Single(store.ListArtifacts(runId));
+            var file = Path.Combine(
+                data,
+                artifact.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(file));
+
+            using (var connection = new SqliteConnection($"Data Source={store.DatabasePath}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    DELETE FROM run_artifacts
+                    WHERE run_id = $run AND step_id = 'draft';
+                    DELETE FROM project_artifacts
+                    WHERE project_id = 'project_test' AND step_id = 'draft';
+                    """;
+                command.Parameters.AddWithValue("$run", runId);
+                command.ExecuteNonQuery();
+            }
+
+            File.Delete(file);
+            service.Decide(runId, "approve", "approved", "tester", null);
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(WorkflowRunStatuses.Succeeded, store.GetRun(runId)!.Status);
+            var repaired = store.ListArtifacts(runId).Single(item => item.StepId == "draft");
+            Assert.Equal(artifact.ArtifactId, repaired.ArtifactId);
+            Assert.Equal(artifact.RelativePath, repaired.RelativePath);
+            Assert.True(File.Exists(file));
+            Assert.Equal(
+                "The switchboard hummed.",
+                JsonNode.Parse(File.ReadAllText(file))!["text"]!.GetValue<string>());
         }
         finally
         {

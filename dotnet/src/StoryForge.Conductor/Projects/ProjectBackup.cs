@@ -125,14 +125,15 @@ public static class ProjectBackup
             var (projectId, rows) = ReadFormat(archiveRoot);
             EnsureProjectIsReplaceable(databasePath, projectId, overwrite);
 
-            // Files first, rows second: a crash cannot leave rows that point at
-            // files this restore never copied.
+            var projectDirectory = ProjectStorage.ProjectDirectory(databasePath, projectId);
             var projectSource = Path.Combine(archiveRoot, "project");
+
+            // Copy first and rows second, keeping the old tree intact until the
+            // new files are complete. Stale files are pruned only after the row
+            // import commits, so an interruption cannot point rows at missing files.
             if (Directory.Exists(projectSource))
             {
-                ProjectStorage.CopyDirectory(
-                    projectSource,
-                    ProjectStorage.ProjectDirectory(databasePath, projectId));
+                ProjectStorage.CopyDirectory(projectSource, projectDirectory);
             }
 
             using (var connection = Connect(databasePath))
@@ -141,12 +142,49 @@ public static class ProjectBackup
             }
 
             RewriteRestoredPaths(databasePath, projectId);
+            PruneProjectFiles(projectSource, projectDirectory);
             ProjectStorage.WriteManifest(databasePath, projectId);
             return projectId;
         }
         finally
         {
             Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private static void PruneProjectFiles(string archiveProject, string projectDirectory)
+    {
+        if (!Directory.Exists(projectDirectory))
+        {
+            return;
+        }
+
+        if (!Directory.Exists(archiveProject))
+        {
+            Directory.Delete(projectDirectory, recursive: true);
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(
+            projectDirectory,
+            "*",
+            SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(projectDirectory, file);
+            if (!File.Exists(Path.Combine(archiveProject, relative)))
+            {
+                File.Delete(file);
+            }
+        }
+
+        foreach (var directory in Directory
+            .EnumerateDirectories(projectDirectory, "*", SearchOption.AllDirectories)
+            .OrderByDescending(path => path.Length))
+        {
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+            }
         }
     }
 

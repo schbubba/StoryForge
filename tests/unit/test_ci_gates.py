@@ -62,6 +62,14 @@ def test_ci_runs_the_suite_on_windows() -> None:
     assert "choco install ffmpeg" in job
 
 
+def test_ci_runs_the_python_advisory_gate() -> None:
+    job = _job("security")
+
+    assert "python scripts/check_vulnerable_python.py" in job
+    assert "--require-hashes" in job
+    assert "requirements-audit.txt" in job
+
+
 def test_ci_builds_and_smoke_installs_the_package() -> None:
     job = _job("package")
 
