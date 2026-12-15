@@ -27,6 +27,7 @@ from inference.workflow import (
     WorkflowStepRequest,
     WorkflowStepService,
 )
+from inference.workflow.contracts import MAX_CONFIGURATION_VALUE, MAX_INPUT_ITEMS
 from inference.workflow.handlers import HANDLERS
 from tests.support import LoopbackTestClient, make_app
 
@@ -109,6 +110,22 @@ def _request(type_id: str, **overrides) -> WorkflowStepRequest:
     }
     values.update(overrides)
     return WorkflowStepRequest(**values)
+
+
+def _execute_body(**overrides) -> dict:
+    body = {
+        "run_id": "run_1",
+        "workflow_id": "test",
+        "workflow_version": "1.0.0",
+        "step_id": "template",
+        "type_id": "template.render",
+        "type_version": "1.0.0",
+        "configuration": {"template": "Shot {{data.id}}"},
+        "inputs": {"data": {"id": "shot-01"}},
+        "output_name": "text",
+    }
+    body.update(overrides)
+    return body
 
 
 def _service(tmp_path, *, inference=None, media=None) -> WorkflowStepService:
@@ -1077,17 +1094,7 @@ def test_artifact_store_refuses_bad_ids(tmp_path):
 
 
 def test_the_execute_route_returns_step_outputs_and_failures():
-    body = {
-        "run_id": "run_1",
-        "workflow_id": "test",
-        "workflow_version": "1.0.0",
-        "step_id": "template",
-        "type_id": "template.render",
-        "type_version": "1.0.0",
-        "configuration": {"template": "Shot {{data.id}}"},
-        "inputs": {"data": {"id": "shot-01"}},
-        "output_name": "text",
-    }
+    body = _execute_body()
     with LoopbackTestClient(make_app([])) as client:
         response = client.post("/v1/workflow/steps/execute", json=body)
         unknown = client.post(
@@ -1101,6 +1108,48 @@ def test_the_execute_route_returns_step_outputs_and_failures():
     assert payload["outputs"]["text"] == "Shot shot-01"
     assert unknown.status_code == 200
     assert unknown.json()["status"] == "failed"
+
+
+def test_the_execute_route_rejects_requests_above_the_bounds():
+    with LoopbackTestClient(make_app([])) as client:
+        long_value = client.post(
+            "/v1/workflow/steps/execute",
+            json=_execute_body(
+                configuration={"template": "x" * (MAX_CONFIGURATION_VALUE + 1)}
+            ),
+        )
+        too_many = client.post(
+            "/v1/workflow/steps/execute",
+            json=_execute_body(
+                inputs={f"value{i}": i for i in range(MAX_INPUT_ITEMS + 1)}
+            ),
+        )
+
+    assert long_value.status_code == 422
+    long_error = long_value.json()["error"]
+    assert long_error["code"] == "invalid_request"
+    assert any(
+        str(MAX_CONFIGURATION_VALUE) in error["msg"]
+        for error in long_error["details"]["errors"]
+    )
+    assert too_many.status_code == 422
+    too_many_error = too_many.json()["error"]
+    assert too_many_error["code"] == "invalid_request"
+    assert any(
+        str(MAX_INPUT_ITEMS) in error["msg"]
+        for error in too_many_error["details"]["errors"]
+    )
+
+
+def test_step_request_allows_values_at_the_bounds():
+    request = _request(
+        "text.generate",
+        configuration={"template": "x" * MAX_CONFIGURATION_VALUE},
+        inputs={f"value{i}": i for i in range(MAX_INPUT_ITEMS)},
+    )
+
+    assert len(request.configuration["template"]) == MAX_CONFIGURATION_VALUE
+    assert len(request.inputs) == MAX_INPUT_ITEMS
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")

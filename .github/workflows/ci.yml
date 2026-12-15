@@ -95,18 +95,18 @@ jobs:
         run: python -m pip check
 
       # A high or critical advisory in a direct or transitive package fails the
-      # gate. The command and its severity threshold are the same ones a
-      # contributor runs locally; the script only turns the report into an exit
-      # status.
+      # gate for .NET, Python and all npm packages (production and dev). The
+      # Python and npm commands and severity threshold match the local commands
+      # in the README.
       - name: Fail on a high or critical .NET advisory
         run: python scripts/check_vulnerable_dotnet.py
 
       - name: Fail on a high or critical Python advisory
         run: python scripts/check_vulnerable_python.py
 
-      - name: Fail on a high npm advisory
+      - name: Fail on a high or critical npm advisory
         working-directory: ui
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --audit-level=high
 
   windows:
     name: Python tests (Windows)

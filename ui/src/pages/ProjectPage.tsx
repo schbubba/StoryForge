@@ -72,6 +72,7 @@ export function ProjectPage() {
     runIds: string[];
   } | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
+  const [canAdmin, setCanAdmin] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
@@ -113,6 +114,16 @@ export function ProjectPage() {
         if (active) {
           setError(errorMessage(cause));
         }
+      });
+    api
+      .me()
+      .then((identity) => {
+        if (active) {
+          setCanAdmin(identity.scopes.includes('admin'));
+        }
+      })
+      .catch(() => {
+        // Keep admin actions hidden when the session cannot be read.
       });
     return () => {
       active = false;
@@ -260,23 +271,24 @@ export function ProjectPage() {
 
       {project && (
         <section className="project-policy">
-          {project.status === 'active' ? (
-            <button
-              type="button"
-              disabled={projectBusy}
-              onClick={() => void changeStatus(true)}
-            >
-              Archive project
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={projectBusy}
-              onClick={() => void changeStatus(false)}
-            >
-              Restore project
-            </button>
-          )}
+          {canAdmin &&
+            (project.status === 'active' ? (
+              <button
+                type="button"
+                disabled={projectBusy}
+                onClick={() => void changeStatus(true)}
+              >
+                Archive project
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={projectBusy}
+                onClick={() => void changeStatus(false)}
+              >
+                Restore project
+              </button>
+            ))}
           <button
             type="button"
             disabled={exportBusy || project?.status !== 'active'}
