@@ -19,12 +19,18 @@ internal static class UploadEndpoints
                 async (HttpContext context, string projectId) =>
                 {
                     // The host's global body limit covers JSON. An upload needs
-                    // its own, larger limit for this request only.
+                    // its own, larger limit for this request only. Keep the
+                    // default 25 MiB parse ceiling when the saved limit is
+                    // smaller, so an oversized file reaches UploadService and
+                    // gets a normal 413 response instead of a dropped connection.
                     var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
                     if (limit is { IsReadOnly: false })
                     {
                         limit.MaxRequestBodySize =
-                            UploadService.MaxUploadBytes + UploadService.MultipartOverhead;
+                            Math.Max(
+                                uploads.MaxUploadBytes,
+                                UploadService.DefaultMaxUploadBytes)
+                            + UploadService.MultipartOverhead;
                     }
 
                     IFormCollection form;
@@ -35,7 +41,7 @@ internal static class UploadEndpoints
                     catch (BadHttpRequestException exception)
                         when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
                     {
-                        return TooLarge();
+                        return TooLarge(uploads.MaxUploadBytes);
                     }
                     catch (InvalidDataException)
                     {
@@ -87,10 +93,10 @@ internal static class UploadEndpoints
             .WithMetadata(new RequiredScope("read"));
     }
 
-    private static IResult TooLarge() =>
+    private static IResult TooLarge(int maxUploadBytes) =>
         Results.Json(
             new WorkflowErrorResponseDto(
-                $"The file is larger than {UploadService.MaxUploadBytes / (1024 * 1024)} MiB.",
+                $"The file is larger than {maxUploadBytes / (1024 * 1024)} MiB.",
                 []),
             statusCode: StatusCodes.Status413PayloadTooLarge);
 }

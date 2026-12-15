@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Uploads;
 
 namespace StoryForge.App.Web.Settings;
 
@@ -11,7 +12,7 @@ namespace StoryForge.App.Web.Settings;
 internal sealed class HostSettingsService
 {
     public const int MaxJsonBodyBytes = 1024 * 1024;
-    public const int MaxUploadBytes = 1024 * 1024;
+    public const int MaxUploadBytes = UploadService.DefaultMaxUploadBytes;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -30,6 +31,7 @@ internal sealed class HostSettingsService
 
     private readonly string _path;
     private readonly SecurityService _security;
+    private readonly object _gate = new();
     private HostSettingsFile _active;
     private HostSettingsFile _current;
 
@@ -104,51 +106,54 @@ internal sealed class HostSettingsService
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (request.Additional is { Count: > 0 } extra)
+        lock (_gate)
         {
-            throw new ArgumentException(
-                $"Unknown host setting '{extra.Keys.First()}'. Allowed settings: "
-                + "securityMode, host, port.");
-        }
+            if (request.Additional is { Count: > 0 } extra)
+            {
+                throw new ArgumentException(
+                    $"Unknown host setting '{extra.Keys.First()}'. Allowed settings: "
+                    + "securityMode, host, port.");
+            }
 
-        var mode = string.IsNullOrWhiteSpace(request.SecurityMode)
-            ? _current.SecurityMode
-            : ParseMode(request.SecurityMode);
-        var host = string.IsNullOrWhiteSpace(request.Host)
-            ? _current.Host
-            : request.Host.Trim();
-        var port = request.Port ?? _current.Port;
+            var mode = string.IsNullOrWhiteSpace(request.SecurityMode)
+                ? _current.SecurityMode
+                : ParseMode(request.SecurityMode);
+            var host = string.IsNullOrWhiteSpace(request.Host)
+                ? _current.Host
+                : request.Host.Trim();
+            var port = request.Port ?? _current.Port;
 
-        ValidateHost(host, mode);
-        if (port is < 0 or > 65535)
-        {
-            throw new ArgumentException("The port must be between 0 and 65535.");
-        }
+            ValidateHost(host, mode);
+            if (port is < 0 or > 65535)
+            {
+                throw new ArgumentException("The port must be between 0 and 65535.");
+            }
 
-        if (mode == NetworkMode
-            && (!_security.Store.HasOwner()
-                || (_security.Certificate is null
-                    && !File.Exists(
-                        DefaultCertificatePath(Path.GetDirectoryName(_path)!)))))
-        {
-            throw new InvalidOperationException(
-                "Network mode needs an owner account and a certificate.");
-        }
+            if (mode == NetworkMode
+                && (!_security.Store.HasOwner()
+                    || (_security.Certificate is null
+                        && !File.Exists(
+                            DefaultCertificatePath(Path.GetDirectoryName(_path)!)))))
+            {
+                throw new InvalidOperationException(
+                    "Network mode needs an owner account and a certificate.");
+            }
 
-        var changed = _current with
-        {
-            SecurityMode = mode,
-            Host = host,
-            Port = port,
-        };
-        if (changed == _current)
-        {
+            var changed = _current with
+            {
+                SecurityMode = mode,
+                Host = host,
+                Port = port,
+            };
+            if (changed == _current)
+            {
+                return Get();
+            }
+
+            Write(changed);
+            _current = changed;
             return Get();
         }
-
-        Write(changed);
-        _current = changed;
-        return Get();
     }
 
     private HostSettingsDto ToDto(HostSettingsFile value) => new(
@@ -164,10 +169,37 @@ internal sealed class HostSettingsService
     {
         var directory = Path.GetDirectoryName(_path)!;
         Directory.CreateDirectory(directory);
-        var temporary = _path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(value, Json));
-        File.Move(temporary, _path, overwrite: true);
+        // A unique temporary name lets overlapping writes finish without a
+        // shared file; cleanup removes it when the move fails.
+        var temporary = $"{_path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(value, Json));
+            File.Move(temporary, _path, overwrite: true);
+        }
+        finally
+        {
+            TryDelete(temporary);
+        }
+
         HostPermissions.RestrictFile(_path);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static bool IsValid(

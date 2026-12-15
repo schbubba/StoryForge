@@ -485,17 +485,33 @@ public sealed class WebCommand
         {
             if (context.Request.ContentType?.StartsWith(
                     "application/json",
-                    StringComparison.OrdinalIgnoreCase) == true
-                && context.Request.ContentLength > maxJsonBodyBytes)
+                    StringComparison.OrdinalIgnoreCase) == true)
             {
-                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                await context.Response
-                    .WriteAsJsonAsync(new
+                if (context.Request.ContentLength > maxJsonBodyBytes)
+                {
+                    await RejectJsonBodyAsync(context, maxJsonBodyBytes)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                // A chunked request has no Content-Length. Read it up to the
+                // limit and replay the bytes to the handler when they fit.
+                if (context.Request.ContentLength is null)
+                {
+                    var body = await ReadJsonBodyAsync(
+                            context.Request,
+                            maxJsonBodyBytes)
+                        .ConfigureAwait(false);
+                    if (body is null)
                     {
-                        error = $"A JSON body can have at most {maxJsonBodyBytes} bytes.",
-                    })
-                    .ConfigureAwait(false);
-                return;
+                        await RejectJsonBodyAsync(context, maxJsonBodyBytes)
+                            .ConfigureAwait(false);
+                        return;
+                    }
+
+                    context.Request.Body = new MemoryStream(body);
+                    context.Request.ContentLength = body.Length;
+                }
             }
 
             await next(context).ConfigureAwait(false);
@@ -566,7 +582,9 @@ public sealed class WebCommand
             app,
             new ProjectApi(projects, store.ListPendingApprovals));
         var uploads = new ProjectUploadStore(store.DatabasePath);
-        UploadEndpoints.Map(app, new UploadService(projects, store.DatabasePath, uploads));
+        UploadEndpoints.Map(
+            app,
+            new UploadService(projects, store.DatabasePath, uploads, maxUploadBytes));
         ExportEndpoints.Map(
             app,
             new ExportService(
@@ -739,6 +757,65 @@ public sealed class WebCommand
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         await context.Response
             .WriteAsJsonAsync(new { error })
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]?> ReadJsonBodyAsync(HttpRequest request, int limit)
+    {
+        using var buffered = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        while (true)
+        {
+            var read = await request.Body
+                .ReadAsync(buffer.AsMemory(), request.HttpContext.RequestAborted)
+                .ConfigureAwait(false);
+            if (read == 0)
+            {
+                return buffered.ToArray();
+            }
+
+            if (buffered.Length + read > limit)
+            {
+                await DrainAsync(request.Body, request.HttpContext.RequestAborted)
+                    .ConfigureAwait(false);
+                return null;
+            }
+
+            buffered.Write(buffer, 0, read);
+        }
+    }
+
+    private static async Task DrainAsync(Stream body, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[16 * 1024];
+        try
+        {
+            while (await body
+                .ReadAsync(buffer.AsMemory(), cancellationToken)
+                .ConfigureAwait(false) > 0)
+            {
+            }
+        }
+        catch (BadHttpRequestException)
+        {
+            // The host body limit ends the drain; the caller still answers 413.
+        }
+        catch (IOException)
+        {
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task RejectJsonBodyAsync(HttpContext context, int maxJsonBodyBytes)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        await context.Response
+            .WriteAsJsonAsync(new
+            {
+                error = $"A JSON body can have at most {maxJsonBodyBytes} bytes.",
+            })
             .ConfigureAwait(false);
     }
 

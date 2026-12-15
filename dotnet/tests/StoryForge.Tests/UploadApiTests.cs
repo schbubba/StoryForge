@@ -94,6 +94,118 @@ public sealed class UploadApiTests
     }
 
     [Fact]
+    public async Task Concurrent_uploads_of_the_same_bytes_both_succeed()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateProjectAsync(client);
+            var bytes = "# Same\n"u8.ToArray();
+
+            var responses = await Task.WhenAll(
+                client.PostAsync(
+                    $"/api/projects/{projectId}/uploads",
+                    Form("brief.md", "text/markdown", bytes)),
+                client.PostAsync(
+                    $"/api/projects/{projectId}/uploads",
+                    Form("brief.md", "text/markdown", bytes)));
+            using var first = responses[0];
+            using var second = responses[1];
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+            Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+            using var firstBody = JsonDocument.Parse(
+                await first.Content.ReadAsStringAsync());
+            using var secondBody = JsonDocument.Parse(
+                await second.Content.ReadAsStringAsync());
+            Assert.Equal(
+                firstBody.RootElement.GetProperty("artifactId").GetString(),
+                secondBody.RootElement.GetProperty("artifactId").GetString());
+            Assert.Empty(Directory.GetFiles(data, "*.tmp", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_reports_and_accepts_the_default_25_MiB_upload_limit()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            using var settings = JsonDocument.Parse(
+                await client.GetStringAsync("/api/settings"));
+            Assert.Equal(
+                25 * 1024 * 1024,
+                settings.RootElement.GetProperty("maxUploadBytes").GetInt32());
+            var projectId = await CreateProjectAsync(client);
+            var bytes = new byte[25 * 1024 * 1024];
+            Array.Fill(bytes, (byte)'a');
+
+            using var response = await client.PostAsync(
+                $"/api/projects/{projectId}/uploads",
+                Form("large.txt", "text/plain", bytes));
+
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_enforces_the_saved_max_upload_bytes_limit()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(data, "host-settings.json"),
+                """
+                {
+                  "version": 1,
+                  "securityMode": "local",
+                  "host": "127.0.0.1",
+                  "port": 0,
+                  "maxJsonBodyBytes": 1048576,
+                  "maxUploadBytes": 4194304
+                }
+                """);
+
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            using var settings = JsonDocument.Parse(
+                await client.GetStringAsync("/api/settings"));
+            Assert.Equal(
+                4194304,
+                settings.RootElement.GetProperty("maxUploadBytes").GetInt32());
+            var projectId = await CreateProjectAsync(client);
+            var bytes = new byte[5 * 1024 * 1024];
+            Array.Fill(bytes, (byte)'a');
+
+            using var response = await client.PostAsync(
+                $"/api/projects/{projectId}/uploads",
+                Form("big.txt", "text/plain", bytes));
+
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            Assert.Contains(
+                "4 MiB",
+                await response.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Host_refuses_a_file_over_25_MiB()
     {
         var data = TemporaryDirectory();

@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using StoryForge.App.Web;
 using StoryForge.App.Web.Logging;
 
 namespace StoryForge.Tests;
@@ -111,6 +113,127 @@ public sealed class HostLogFileProviderTests
         {
             Delete(directory);
         }
+    }
+
+    [Fact]
+    public void Secrets_are_redacted_before_a_line_is_written()
+    {
+        var directory = TemporaryDirectory();
+        var clock = new FixedTimeProvider(
+            new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using (var provider = new HostLogFileProvider(directory, clock))
+            {
+                var logger = provider.CreateLogger(
+                    "Microsoft.AspNetCore.Hosting.Diagnostics");
+                logger.LogInformation(
+                    "Request starting HTTP/1.1 GET "
+                    + "http://127.0.0.1:5123/pair?code=ABC123&token=TOKEN456&x=1");
+                logger.LogInformation("Authorization: Bearer bearer-secret-123");
+                logger.LogInformation(
+                    "Cookie: sf_session=session-secret; sf_csrf=csrf-secret");
+                logger.LogInformation(
+                    "provider sk-provider-secret-123 setup token: SetupSecret456");
+                logger.LogInformation("only sf_hosttoken1234567890 here");
+                logger.LogError(
+                    new InvalidOperationException(
+                        "failed with Bearer exception-secret-789"),
+                    "failure");
+            }
+
+            var text = File.ReadAllText(
+                Path.Combine(directory, "host-20261214.jsonl"));
+            Assert.DoesNotContain("ABC123", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("TOKEN456", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("bearer-secret-123", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("session-secret", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("csrf-secret", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "sk-provider-secret-123",
+                text,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("SetupSecret456", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "sf_hosttoken1234567890",
+                text,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "exception-secret-789",
+                text,
+                StringComparison.Ordinal);
+            Assert.Contains("?code=***", text, StringComparison.Ordinal);
+            Assert.Contains("token=***", text, StringComparison.Ordinal);
+            Assert.Contains("Bearer ***", text, StringComparison.Ordinal);
+            Assert.Contains("sk-***", text, StringComparison.Ordinal);
+            Assert.Contains("setup token: ***", text, StringComparison.Ordinal);
+            Assert.Contains("sf_***", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Host_request_log_redacts_a_pairing_code()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var logDirectory = Path.Combine(data, "logs");
+            await using (var server = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
+                }))
+            {
+                using var client = server.CreateClient();
+                using var response = await client.GetAsync("/pair?code=ABC123");
+            }
+
+            Assert.True(Directory.Exists(logDirectory));
+            var text = string.Join(
+                '\n',
+                Directory.GetFiles(logDirectory, "host-*.jsonl")
+                    .Select(ReadShared));
+            Assert.DoesNotContain("ABC123", text, StringComparison.Ordinal);
+            Assert.Contains("code=***", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Delete(data);
+        }
+    }
+
+    private static string WorkflowsDirectory() =>
+        Path.Combine(RepositoryRoot(), "workflows");
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("The repository root was not found.");
+    }
+
+    private static string ReadShared(string path)
+    {
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private static string TimeOf(string path)
