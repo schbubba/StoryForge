@@ -61,11 +61,15 @@ jobs:
       # the event's cron selects it. A manual run uses the input.
       - name: Choose open or check
         id: mode
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode || 'open' }}
         run: |
-          if [ "${{ github.event.schedule }}" = "0 12 * * 5" ]; then
+          if [ "$SCHEDULE" = "0 12 * * 5" ]; then
             echo "mode=check" >> "$GITHUB_OUTPUT"
           else
-            echo "mode=${{ inputs.mode || 'open' }}" >> "$GITHUB_OUTPUT"
+            mode="$INPUT_MODE"
+            echo "mode=$mode" >> "$GITHUB_OUTPUT"
           fi
 
       # The script has no third-party dependency, so the pinned CI set is not
@@ -79,10 +83,15 @@ jobs:
       - name: Open the cycle or check its status
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+          SHA: ${{ github.sha }}
+          CYCLE: ${{ inputs.cycle }}
+          MODE: ${{ steps.mode.outputs.mode }}
         run: |
           python scripts/weekly_review.py \
-            --repository "${{ github.repository }}" \
-            --api-url "${{ github.api_url }}" \
-            --sha "${{ github.sha }}" \
-            --cycle "${{ inputs.cycle }}" \
-            --mode "${{ steps.mode.outputs.mode }}"
+            --repository "$REPOSITORY" \
+            --api-url "$API_URL" \
+            --sha "$SHA" \
+            --cycle "$CYCLE" \
+            --mode "$MODE"

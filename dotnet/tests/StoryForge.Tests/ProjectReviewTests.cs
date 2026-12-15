@@ -293,20 +293,10 @@ public sealed class ProjectReviewTests
             string? name,
             string? description)
         {
-            var project = Get(projectId);
-            if (project is null)
-            {
-                return null;
-            }
-
-            var changed = project with
-            {
-                Name = name ?? project.Name,
-                Description = description ?? project.Description,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            };
-            _projects[projectId] = changed;
-            return changed;
+            var result = UpdateIfMatch(projectId, name, description, null, null);
+            return result.Outcome == ProjectConditionalOutcome.Success
+                ? result.Project
+                : null;
         }
 
         public ProjectRecord? SetStatus(string projectId, string status)
@@ -317,9 +307,73 @@ public sealed class ProjectReviewTests
                 return null;
             }
 
-            var changed = project with { Status = status };
+            var changed = project with
+            {
+                Status = status,
+                UpdatedAt = Next(project.UpdatedAt),
+            };
             _projects[projectId] = changed;
             return changed;
+        }
+
+        public ProjectConditionalResult UpdateIfMatch(
+            string projectId,
+            string? name,
+            string? description,
+            string? settingsJson,
+            string? ifMatchHeader)
+        {
+            var project = Get(projectId);
+            if (project is null)
+            {
+                return new(ProjectConditionalOutcome.NotFound, null);
+            }
+
+            if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(project)))
+            {
+                return new(ProjectConditionalOutcome.PreconditionFailed, null);
+            }
+
+            var changed = project with
+            {
+                Name = name ?? project.Name,
+                Description = description ?? project.Description,
+                SettingsJson = settingsJson ?? project.SettingsJson,
+                UpdatedAt = Next(project.UpdatedAt),
+            };
+            _projects[projectId] = changed;
+            return new(ProjectConditionalOutcome.Success, changed);
+        }
+
+        public ProjectConditionalResult SetStatusIfMatch(
+            string projectId,
+            string status,
+            string? ifMatchHeader)
+        {
+            var project = Get(projectId);
+            if (project is null)
+            {
+                return new(ProjectConditionalOutcome.NotFound, null);
+            }
+
+            if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(project)))
+            {
+                return new(ProjectConditionalOutcome.PreconditionFailed, null);
+            }
+
+            if (project.Status == status)
+            {
+                throw new InvalidOperationException(
+                    $"Project '{projectId}' is already {status}.");
+            }
+
+            var changed = project with
+            {
+                Status = status,
+                UpdatedAt = Next(project.UpdatedAt),
+            };
+            _projects[projectId] = changed;
+            return new(ProjectConditionalOutcome.Success, changed);
         }
 
         public ProjectRecord? UpdateSettings(string projectId, string settingsJson)
@@ -333,7 +387,7 @@ public sealed class ProjectReviewTests
             var changed = project with
             {
                 SettingsJson = settingsJson,
-                UpdatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = Next(project.UpdatedAt),
             };
             _projects[projectId] = changed;
             return changed;
@@ -394,5 +448,11 @@ public sealed class ProjectReviewTests
         public bool DeleteLocation(string projectId, string locationId) =>
             _locations.RemoveAll(location =>
                 location.ProjectId == projectId && location.LocationId == locationId) > 0;
+
+        private static DateTimeOffset Next(DateTimeOffset current)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return now > current ? now : current.AddTicks(1);
+        }
     }
 }

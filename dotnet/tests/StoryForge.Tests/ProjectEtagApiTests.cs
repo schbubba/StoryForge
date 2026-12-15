@@ -161,6 +161,82 @@ public sealed class ProjectEtagApiTests
         }
     }
 
+    [Fact]
+    public async Task Concurrent_restores_with_the_same_etag_have_one_winner()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateAsync(client);
+            using var read = await client.GetAsync($"/api/projects/{projectId}");
+            var activeEtag = Assert.Single(read.Headers.GetValues("ETag"));
+            using var archived = await PostAsync(
+                client,
+                $"/api/projects/{projectId}/archive",
+                activeEtag);
+            Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+            var archivedEtag = Assert.Single(archived.Headers.GetValues("ETag"));
+
+            var responses = await Task.WhenAll(
+                PostAsync(client, $"/api/projects/{projectId}/restore", archivedEtag),
+                PostAsync(client, $"/api/projects/{projectId}/restore", archivedEtag));
+            var accepted = Assert.Single(
+                responses,
+                response => response.StatusCode == HttpStatusCode.OK);
+            var refused = Assert.Single(
+                responses,
+                response => response.StatusCode == HttpStatusCode.PreconditionFailed);
+            using var acceptedScope = accepted;
+            using var refusedScope = refused;
+
+            using var final = await client.GetAsync($"/api/projects/{projectId}");
+            using var finalProject = JsonDocument.Parse(
+                await final.Content.ReadAsStringAsync());
+            Assert.Equal("active", finalProject.RootElement.GetProperty("status").GetString());
+            Assert.Equal(
+                Assert.Single(accepted.Headers.GetValues("ETag")),
+                Assert.Single(final.Headers.GetValues("ETag")));
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task A_location_change_makes_an_old_etag_stale()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var projectId = await CreateAsync(client);
+            using var read = await client.GetAsync($"/api/projects/{projectId}");
+            var etag = Assert.Single(read.Headers.GetValues("ETag"));
+
+            using var location = await client.PostAsJsonAsync(
+                $"/api/projects/{projectId}/locations",
+                new { name = "Radio room" });
+            Assert.Equal(HttpStatusCode.Created, location.StatusCode);
+
+            using var stale = await PatchAsync(client, projectId, "Changed", etag);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+
+            using var final = await client.GetAsync($"/api/projects/{projectId}");
+            Assert.NotEqual(etag, Assert.Single(final.Headers.GetValues("ETag")));
+            using var finalProject = JsonDocument.Parse(
+                await final.Content.ReadAsStringAsync());
+            Assert.Equal("One", finalProject.RootElement.GetProperty("name").GetString());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
     private static async Task<string> CreateAsync(HttpClient client)
     {
         using var created = await client.PostAsJsonAsync("/api/projects", new { name = "One" });

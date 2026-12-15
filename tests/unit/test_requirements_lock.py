@@ -11,6 +11,7 @@ are not installed here and are therefore not expected to be pinned.
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 from packaging.requirements import Requirement
@@ -115,12 +116,21 @@ def test_the_runtime_install_declares_numpy_for_the_default_music_engine():
     }
     assert "numpy" in declared, (
         "the default fake-music engine imports numpy at request time; it must be "
-        "a runtime dependency, not only a dev or speech extra"
+        "a runtime dependency, not only a dev extra"
     )
     assert "numpy" in _pins(RUNTIME_LOCK), (
         "requirements-runtime.txt must pin numpy; regenerate it with "
         "`python scripts/lock_requirements.py`"
     )
+
+
+def test_speech_engine_is_a_documented_manual_install_not_an_extra():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "speech" not in project["project"].get("optional-dependencies", {})
+    docs = (ROOT / "docs" / "inference-service.md").read_text(encoding="utf-8")
+    assert ".venv/Scripts/python -m pip install kokoro soundfile" in docs
+    assert "Python <3.13" in docs
+    assert "Python 3.11 or 3.12" in docs
 
 
 def test_locks_pin_exactly_one_version_per_package():

@@ -204,7 +204,16 @@ public sealed class ProjectStore : IProjectStore
         }
 
         using var connection = Open();
+        return FindProject(connection, null, projectId);
+    }
+
+    private static ProjectRecord? FindProject(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string projectId)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT * FROM projects WHERE project_id = $id;";
         command.Parameters.AddWithValue("$id", projectId);
         using var reader = command.ExecuteReader();
@@ -252,29 +261,74 @@ public sealed class ProjectStore : IProjectStore
     /// <summary>Updates the name and description. A null field stays unchanged.</summary>
     public ProjectRecord? Update(string projectId, string? name, string? description)
     {
-        var current = Get(projectId);
+        var result = UpdateIfMatch(projectId, name, description, null, null);
+        return result.Outcome == ProjectConditionalOutcome.Success
+            ? result.Project
+            : null;
+    }
+
+    /// <summary>
+    /// Updates a project when the If-Match precondition still names its current
+    /// state. The ETag check and write share one immediate transaction.
+    /// </summary>
+    public ProjectConditionalResult UpdateIfMatch(
+        string projectId,
+        string? name,
+        string? description,
+        string? settingsJson,
+        string? ifMatchHeader)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var current = FindProject(connection, transaction, projectId);
         if (current is null)
         {
-            return null;
+            return new(ProjectConditionalOutcome.NotFound, null);
+        }
+
+        if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(current)))
+        {
+            return new(ProjectConditionalOutcome.PreconditionFailed, null);
         }
 
         var cleanName = name is null ? current.Name : ProjectValidation.Name(name);
         var cleanDescription = description is null
             ? current.Description
             : ProjectValidation.Description(description);
+        var storedSettings = settingsJson ?? current.SettingsJson;
+        var updatedAt = NextUpdatedAt(current.UpdatedAt);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE projects
+                SET name = $name, description = $description,
+                    settings_json = $settings, updated_at = $now
+                WHERE project_id = $id;
+                """;
+            command.Parameters.AddWithValue("$name", cleanName);
+            command.Parameters.AddWithValue(
+                "$description",
+                (object?)cleanDescription ?? DBNull.Value);
+            command.Parameters.AddWithValue("$settings", storedSettings);
+            command.Parameters.AddWithValue("$now", Timestamp(updatedAt));
+            command.Parameters.AddWithValue("$id", projectId);
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return new(ProjectConditionalOutcome.NotFound, null);
+            }
+        }
 
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            UPDATE projects SET name = $name, description = $description, updated_at = $now
-            WHERE project_id = $id;
-            """;
-        command.Parameters.AddWithValue("$name", cleanName);
-        command.Parameters.AddWithValue("$description", (object?)cleanDescription ?? DBNull.Value);
-        command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
-        command.Parameters.AddWithValue("$id", projectId);
-        command.ExecuteNonQuery();
-        return Get(projectId);
+        transaction.Commit();
+        return new(
+            ProjectConditionalOutcome.Success,
+            current with
+            {
+                Name = cleanName,
+                Description = cleanDescription,
+                SettingsJson = storedSettings,
+                UpdatedAt = updatedAt,
+            });
     }
 
     /// <summary>Moves a project to a new status, or returns null when it is absent.</summary>
@@ -288,7 +342,13 @@ public sealed class ProjectStore : IProjectStore
         }
 
         using var connection = Open();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var current = FindProject(connection, transaction, projectId);
+        if (current is null)
+        {
+            return null;
+        }
+
         if (status == ProjectStatuses.Archived)
         {
             var blocking = ActiveRunIds(connection, transaction, projectId);
@@ -301,6 +361,7 @@ public sealed class ProjectStore : IProjectStore
             }
         }
 
+        var updatedAt = NextUpdatedAt(current.UpdatedAt);
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
@@ -309,7 +370,7 @@ public sealed class ProjectStore : IProjectStore
                 WHERE project_id = $id;
                 """;
             command.Parameters.AddWithValue("$status", status);
-            command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+            command.Parameters.AddWithValue("$now", Timestamp(updatedAt));
             command.Parameters.AddWithValue("$id", projectId);
             if (command.ExecuteNonQuery() == 0)
             {
@@ -318,7 +379,77 @@ public sealed class ProjectStore : IProjectStore
         }
 
         transaction.Commit();
-        return Get(projectId);
+        return current with { Status = status, UpdatedAt = updatedAt };
+    }
+
+    /// <summary>
+    /// Changes status when the If-Match precondition still names the current
+    /// state. The check, active-run guard and write share one transaction.
+    /// </summary>
+    public ProjectConditionalResult SetStatusIfMatch(
+        string projectId,
+        string status,
+        string? ifMatchHeader)
+    {
+        if (!ProjectStatuses.IsValid(status))
+        {
+            throw new ArgumentException(
+                $"Project status must be '{ProjectStatuses.Active}' or '{ProjectStatuses.Archived}'.",
+                nameof(status));
+        }
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var current = FindProject(connection, transaction, projectId);
+        if (current is null)
+        {
+            return new(ProjectConditionalOutcome.NotFound, null);
+        }
+
+        if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(current)))
+        {
+            return new(ProjectConditionalOutcome.PreconditionFailed, null);
+        }
+
+        if (current.Status == status)
+        {
+            throw new InvalidOperationException(
+                $"Project '{projectId}' is already {status}.");
+        }
+
+        if (status == ProjectStatuses.Archived)
+        {
+            var blocking = ActiveRunIds(connection, transaction, projectId);
+            if (blocking.Count > 0)
+            {
+                throw new ProjectArchiveBlockedException(
+                    $"Project '{projectId}' has active runs, so it cannot be archived. "
+                    + "Wait for these runs to finish, fail or be cancelled.",
+                    blocking);
+            }
+        }
+
+        var updatedAt = NextUpdatedAt(current.UpdatedAt);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE projects SET status = $status, updated_at = $now
+                WHERE project_id = $id;
+                """;
+            command.Parameters.AddWithValue("$status", status);
+            command.Parameters.AddWithValue("$now", Timestamp(updatedAt));
+            command.Parameters.AddWithValue("$id", projectId);
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return new(ProjectConditionalOutcome.NotFound, null);
+            }
+        }
+
+        transaction.Commit();
+        return new(
+            ProjectConditionalOutcome.Success,
+            current with { Status = status, UpdatedAt = updatedAt });
     }
 
     /// <summary>
@@ -543,10 +674,18 @@ public sealed class ProjectStore : IProjectStore
         SqliteTransaction transaction,
         string projectId)
     {
+        var current = FindProject(connection, transaction, projectId);
+        if (current is null)
+        {
+            return;
+        }
+
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE projects SET updated_at = $now WHERE project_id = $id;";
-        command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue(
+            "$now",
+            Timestamp(NextUpdatedAt(current.UpdatedAt)));
         command.Parameters.AddWithValue("$id", projectId);
         command.ExecuteNonQuery();
     }
@@ -571,15 +710,26 @@ public sealed class ProjectStore : IProjectStore
         ArgumentNullException.ThrowIfNull(settingsJson);
 
         using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var current = FindProject(connection, transaction, projectId);
+        if (current is null)
+        {
+            return null;
+        }
+
+        var updatedAt = NextUpdatedAt(current.UpdatedAt);
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             UPDATE projects SET settings_json = $settings, updated_at = $now
             WHERE project_id = $id;
             """;
         command.Parameters.AddWithValue("$settings", settingsJson);
-        command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$now", Timestamp(updatedAt));
         command.Parameters.AddWithValue("$id", projectId);
-        return command.ExecuteNonQuery() == 0 ? null : Get(projectId);
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return current with { SettingsJson = settingsJson, UpdatedAt = updatedAt };
     }
 
     /// <summary>
@@ -663,6 +813,12 @@ public sealed class ProjectStore : IProjectStore
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $name;";
         command.Parameters.AddWithValue("$name", table);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
+    }
+
+    private static DateTimeOffset NextUpdatedAt(DateTimeOffset current)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return now > current ? now : current.AddTicks(1);
     }
 
     private static string Timestamp(DateTimeOffset value) =>

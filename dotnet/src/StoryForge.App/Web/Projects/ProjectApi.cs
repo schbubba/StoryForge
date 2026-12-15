@@ -65,14 +65,19 @@ public sealed class ProjectApi
         lock (WriteLock(projectId))
         {
             var current = _projects.Get(projectId);
-            return current is null ? null : UpdateCore(projectId, current, request);
+            if (current is null)
+            {
+                return null;
+            }
+
+            var result = WriteUpdate(projectId, current, request, ifMatchHeader: null);
+            return result.Outcome == ProjectWriteOutcome.Success ? result.Project : null;
         }
     }
 
     /// <summary>
     /// Changes a project when the If-Match precondition still names its current
-    /// state. The check and the write share one per-project lock, so two
-    /// requests with the same tag cannot both pass.
+    /// state. The store checks the ETag and writes in one transaction.
     /// </summary>
     internal ProjectWriteResult UpdateIfMatch(
         string projectId,
@@ -94,9 +99,7 @@ public sealed class ProjectApi
                 return new(ProjectWriteOutcome.PreconditionFailed, null);
             }
 
-            return UpdateCore(projectId, current, request) is { } updated
-                ? new(ProjectWriteOutcome.Success, updated)
-                : new(ProjectWriteOutcome.NotFound, null);
+            return WriteUpdate(projectId, current, request, ifMatchHeader);
         }
     }
 
@@ -156,9 +159,12 @@ public sealed class ProjectApi
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return _projects.CreateLocation(projectId, request.Name, request.Description) is { } location
-            ? Location(location)
-            : null;
+        lock (WriteLock(projectId))
+        {
+            return _projects.CreateLocation(projectId, request.Name, request.Description) is { } location
+                ? Location(location)
+                : null;
+        }
     }
 
     /// <summary>Changes one location. Returns null when the project or location is absent.</summary>
@@ -169,18 +175,26 @@ public sealed class ProjectApi
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return _projects.UpdateLocation(
-                projectId,
-                locationId,
-                request.Name,
-                request.Description) is { } location
-            ? Location(location)
-            : null;
+        lock (WriteLock(projectId))
+        {
+            return _projects.UpdateLocation(
+                    projectId,
+                    locationId,
+                    request.Name,
+                    request.Description) is { } location
+                ? Location(location)
+                : null;
+        }
     }
 
     /// <summary>Deletes one location. False when the project or location is absent.</summary>
-    public bool DeleteLocation(string projectId, string locationId) =>
-        _projects.DeleteLocation(projectId, locationId);
+    public bool DeleteLocation(string projectId, string locationId)
+    {
+        lock (WriteLock(projectId))
+        {
+            return _projects.DeleteLocation(projectId, locationId);
+        }
+    }
 
     private static ProjectLocationDto Location(ProjectLocationRecord location) => new(
         location.LocationId,
@@ -189,29 +203,35 @@ public sealed class ProjectApi
         location.CreatedAt,
         location.UpdatedAt);
 
-    private ProjectDetailDto? UpdateCore(
+    private ProjectWriteResult WriteUpdate(
         string projectId,
         ProjectRecord current,
-        ProjectUpdateRequestDto request)
+        ProjectUpdateRequestDto request,
+        string? ifMatchHeader)
     {
         var settings = request.Settings is null
             ? null
             : MergeSettings(current.SettingsJson, request.Settings);
-        var project = _projects.Update(projectId, request.Name, request.Description);
-        if (settings is not null)
-        {
-            project = _projects.UpdateSettings(projectId, settings);
-        }
-
-        return project is null ? null : Detail(project);
+        var result = _projects.UpdateIfMatch(
+            projectId,
+            request.Name,
+            request.Description,
+            settings,
+            ifMatchHeader);
+        return new(
+            Outcome(result.Outcome),
+            result.Project is { } project ? Detail(project) : null);
     }
 
     private ProjectDetailDto? LockedTransition(string projectId, string status)
     {
         lock (WriteLock(projectId))
         {
-            var project = _projects.Get(projectId);
-            return project is null ? null : TransitionCore(projectId, project, status);
+            var result = _projects.SetStatusIfMatch(projectId, status, null);
+            return result.Outcome == ProjectConditionalOutcome.Success
+                && result.Project is { } project
+                ? Detail(project)
+                : null;
         }
     }
 
@@ -222,38 +242,20 @@ public sealed class ProjectApi
     {
         lock (WriteLock(projectId))
         {
-            var project = _projects.Get(projectId);
-            if (project is null)
-            {
-                return new(ProjectWriteOutcome.NotFound, null);
-            }
-
-            if (!ProjectEtags.MatchesIfMatch(ifMatchHeader, ProjectEtags.For(project)))
-            {
-                return new(ProjectWriteOutcome.PreconditionFailed, null);
-            }
-
-            return TransitionCore(projectId, project, status) is { } changed
-                ? new(ProjectWriteOutcome.Success, changed)
-                : new(ProjectWriteOutcome.NotFound, null);
+            var result = _projects.SetStatusIfMatch(projectId, status, ifMatchHeader);
+            return new(
+                Outcome(result.Outcome),
+                result.Project is { } project ? Detail(project) : null);
         }
     }
 
-    private ProjectDetailDto? TransitionCore(
-        string projectId,
-        ProjectRecord current,
-        string status)
-    {
-        if (current.Status == status)
+    private static ProjectWriteOutcome Outcome(ProjectConditionalOutcome outcome) =>
+        outcome switch
         {
-            throw new InvalidOperationException(
-                $"Project '{projectId}' is already {status}.");
-        }
-
-        return _projects.SetStatus(projectId, status) is { } project
-            ? Detail(project)
-            : null;
-    }
+            ProjectConditionalOutcome.Success => ProjectWriteOutcome.Success,
+            ProjectConditionalOutcome.NotFound => ProjectWriteOutcome.NotFound,
+            _ => ProjectWriteOutcome.PreconditionFailed,
+        };
 
     private object WriteLock(string projectId) =>
         _writeLocks[
@@ -338,33 +340,4 @@ public sealed class ProjectApi
             return new JsonObject();
         }
     }
-}
-
-/// <summary>Strong project validators used by reads and conditional writes.</summary>
-internal static class ProjectEtags
-{
-    public static string For(ProjectDetailDto project) =>
-        For(project.ProjectId, project.UpdatedAt);
-
-    public static string For(ProjectRecord project) =>
-        For(project.ProjectId, project.UpdatedAt);
-
-    /// <summary>
-    /// A missing If-Match is no precondition, so an older client keeps working.
-    /// A present value must name the current state.
-    /// </summary>
-    public static bool MatchesIfMatch(string? header, string etag)
-    {
-        if (string.IsNullOrWhiteSpace(header) || header.Trim() == "*")
-        {
-            return true;
-        }
-
-        return header
-            .Split(',')
-            .Any(value => string.Equals(value.Trim(), etag, StringComparison.Ordinal));
-    }
-
-    private static string For(string projectId, DateTimeOffset updatedAt) =>
-        $"\"{projectId}-{updatedAt.ToUniversalTime().Ticks:x}\"";
 }
