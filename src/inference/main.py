@@ -288,6 +288,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Validate the environment policy before opening SQLite or seeding
+        # defaults: a failed start must not write a runtime document.
+        check_environment()
         effective = settings
         resolved_config_store = config_store
         resolved_api_keys = api_keys
@@ -314,9 +317,8 @@ def create_app(
         # catalog error. Then validate the catalog once, before any provider is
         # built, so a bad definition stops startup instead of a request later.
         _require_authenticated_bind(effective)
-        # One policy gate for the environment: bootstrap values and credentials
-        # only. It runs even when providers are injected, so no path skips it.
-        check_environment()
+        # The environment policy gate ran before SQLite opened, even when
+        # providers are injected, so no path skips it or seeds on a bad start.
         catalog = _load_catalog(effective)
         app.state.catalog = catalog
         auth: AuthService | None = None

@@ -71,9 +71,10 @@ does not advertise is rejected.
 | `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: true. |
 | `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. Default: none. |
 
-`api_key` is the only secret. It comes from `INFERENCE_COLIBRI_API_KEY` in the
-service environment, or from `colibri.api_key` in `/v1/admin/config`. It is
-never written in this definition.
+`api_key` is the only secret. It comes only from `INFERENCE_COLIBRI_API_KEY` in
+the service environment and is never stored in runtime configuration or this
+definition. `/v1/admin/config` shows a placeholder when the environment key is
+set.
 
 ## Capabilities and limits
 

@@ -232,6 +232,18 @@ meaning, per-model gating and the model exclusions. A version 5 read drops a
 stored value that still equals the old seeded default, so the definition owns it
 again; a custom value stays. Stored nulls read as unset.
 
+A document written before version 6 could hold `colibri.api_key` or
+`openai.api_key` in clear text. A version 6 read removes every stored provider
+credential and saves the sanitized document only after validation. A current
+document that somehow contains a key is also sanitized on load, and a stored key
+never overrides the environment. Provider keys are never seeded into the
+database, the first document is validated before its first save, and the
+environment policy is checked before SQLite opens, so a failed start writes no
+runtime document. Removing a stored key is a logical change; old SQLite bytes
+can remain in free pages or WAL/sidecar files, so treat any previously stored
+key as exposed and rotate it. If validation fails, the sanitized document is
+not saved and the old document remains on disk.
+
 Infrastructure values stay in the environment and are never stored:
 
 | Variable | Default | Meaning |
@@ -268,7 +280,9 @@ constructed during startup.
 | `colibri.*` | definition defaults | Colibri adapter tuning: `base_url`, `display_name`, `locality`, timeouts, TLS, concurrency, capability model lists and wire settings. `enabled` is a fallback for the `providers` map |
 | `openai.*` | definition defaults | OpenAI adapter tuning: the same fields as `colibri.*`, with the hosted defaults |
 
-The only integration values the environment supplies are credentials:
+Provider API keys are not runtime settings. They are read only from the process
+environment; `/v1/admin/config` never stores a key and rejects a plaintext key
+value. The only integration values the environment supplies are credentials:
 `INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
 `INFERENCE_INTEGRATIONS_<ID>__API_KEY`. Anthropic has no settings group, so its
 key comes only from the last form.
@@ -357,13 +371,12 @@ with no provider, and startup does not contact, probe, discover models for, or
 validate credentials of a disabled provider. Disabling a provider keeps its
 definition and the operator's values; enabling it again uses them unchanged.
 
-A stored key is sent only to the origin the provider is configured for: a test
+A provider key is sent only to the origin the provider is configured for: a test
 of a different scheme, host or port receives no key. A move that keeps the key
-needs a pass that used it. To move a keyed provider, disable it first, then
-remove or replace the key in the same update as the move; an environment-only
-key must be unset and the service restarted instead. Then test the new endpoint,
-set the new key if needed, restart for an environment-only key, test again, and
-enable the provider.
+needs a pass that used it. Provider keys come only from the environment; the
+move and rotation order is in
+[provider-credentials.md](design/provider-credentials.md). A new key is never
+set through `/v1/admin/config`.
 
 Registration applies `required` to auth and config fields alike and refuses an
 enabled definition whose required field has no value, naming the definition, the
@@ -457,9 +470,10 @@ and on each open. The Windows directory keeps its existing ACL, because changing
 could affect unrelated files.
 
 The file stores one runtime-configuration document and API-key hashes, and no
-inference output. Provider API keys in that document are stored in clear text; the
-ACL or file mode is the access control. Copies and backups contain those keys, so
-protect them like the live database. A corrupt or invalid stored document fails
+inference output or provider key. Provider API keys live only in the process
+environment; stored documents are sanitized on load and the admin API rejects a
+key value. Protect the database like a credential store because it holds key
+hashes and runtime settings. A corrupt or invalid stored document fails
 startup with the offending setting named, and it must be fixed by editing the file or
 restoring a backup: startup happens before the admin API can serve a request. `data/`
 is ignored by Git.
@@ -514,8 +528,9 @@ The client accepts a plaintext `http` base address only for a loopback host
 remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 `http` to any other host at startup.
 
-`GET /v1/admin/config` redacts `colibri.api_key` and `openai.api_key` as
-`********`.
+`GET /v1/admin/config` shows `********` for a set `colibri.api_key` or
+`openai.api_key`, so a provider key is never returned. Provider keys come only
+from the environment; the stored document does not hold them.
 
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
@@ -531,18 +546,19 @@ process was started with explicit providers instead of the catalog, because no
 definition settings were resolved; an empty list is therefore never a stand-in for
 "not known here".
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
-every level, so sending one provider setting leaves its siblings and its stored secret
-alone. `null` clears an optional setting. An unknown key inside a provider section or a
-price entry is rejected instead of silently dropped. A list, the free-form
-`pricing.models` map or the `providers` map is replaced whole, so removing an
-entry means sending the map without it. The validated result is stored complete, so `GET` immediately
-returns exactly what took effect and the environment cannot put a cleared setting
-back; sending the placeholder back preserves the stored secret, while `null` clears
-it. Both operations require the `admin` scope; an update reports `restart_required`
-only when the persisted values differ from the running ones. Precedence stays: a
-stored value wins, and an absent API key comes from its credential variable at
-startup. Concurrent updates are last-write-wins: there is no revision check, so read,
-change and write from one place.
+every level, so sending one provider setting leaves its siblings alone. `null` clears
+an optional setting. An unknown key inside a provider section or a price entry is
+rejected instead of silently dropped. A list, the free-form `pricing.models` map or
+the `providers` map is replaced whole, so removing an entry means sending the map
+without it. Provider keys are environment-only: a plaintext key value is rejected
+with `invalid_request` and the setting path; the placeholder and `null` are accepted
+as no-ops and never written. The validated result is stored complete, so `GET`
+immediately returns exactly what took effect and the environment cannot put a
+cleared setting back. Both operations require the `admin` scope; an update reports
+`restart_required` only when the persisted values differ from the running ones.
+Precedence stays: a stored value wins for non-secret settings, and provider keys come
+from their credential variables at startup. Concurrent updates are last-write-wins:
+there is no revision check, so read, change and write from one place.
 
 ## Contracts and capabilities
 
@@ -787,7 +803,7 @@ off.
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route and verification |
-| PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification |
+| PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification and rejects plaintext provider keys |
 | POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
@@ -1180,8 +1196,8 @@ No contract, service or API change is required.
   any local process still shares the machine's quota. A limiter is deliberately not
   built: its identity (API key or client address) and limits are a product decision,
   and admission control already caps concurrent generations. Keep the service behind the
-  .NET application or a trusted network. The SQLite file contains provider secrets and
-  key hashes, so protect it like a credential store.
+  .NET application or a trusted network. The SQLite file contains runtime settings
+  and API-key hashes, not provider keys, so protect it like a credential store.
 - Runtime configuration is applied at startup. The admin API persists changes but
   reports `restart_required: true`.
 - The .NET client attaches a key only when `StoryForge:Inference:BearerToken` is set;

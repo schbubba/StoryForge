@@ -18,9 +18,9 @@ merge.
   the process environment. The database uses WAL, a versioned schema and
   owner-only file permissions where supported; on Windows an explicit owner-only
   DACL covers the database, WAL, SHM and rollback journal. Invalid stored values
-  fail startup with the failing setting named. Provider API keys in the database
-  are stored in clear text, so copies and backups must be protected like the
-  original.
+  fail startup with the failing setting named. Provider API keys are read only
+  from the process environment; stored keys are removed on load, and the
+  database carries runtime settings and API-key hashes, not provider keys.
 - **API-key authentication (#134).** Authentication is opt-in with
   `INFERENCE_AUTH_ENABLED`. Keys carry `read`, `inference` or `admin` scopes, are
   stored only as SHA-256 hashes, and are compared with `hmac.compare_digest`.
@@ -30,8 +30,8 @@ merge.
   insufficient scope returns `403 forbidden`. `GET /v1/auth/me` describes the
   calling key.
 - **Admin endpoints (#132).** `GET`/`PUT /v1/admin/config` read and update the
-  persisted configuration; configured provider secrets are redacted and round-trip
-  through a placeholder. `GET`/`POST /v1/admin/keys` and
+  persisted configuration; set provider secrets show as a placeholder and are
+  never returned, and a plaintext key update is rejected. `GET`/`POST /v1/admin/keys` and
   `DELETE /v1/admin/keys/{key_id}` list, create and revoke keys. The created token is
   returned exactly once. All five operations require the `admin` scope, and config
   updates report whether a restart is required.
@@ -53,8 +53,8 @@ merge.
   behind the .NET application or a trusted network.
 - Configuration changes are persisted but applied only on restart; providers are
   constructed during startup.
-- The SQLite file contains provider secrets and key hashes, so it is a credential
-  store even though only hashes are kept for API keys.
+- The SQLite file contains runtime settings and key hashes, not provider keys, so
+  it is still a credential store even though only hashes are kept for API keys.
 - No live inference engine was used for M8. This work changes configuration,
   persistence and request admission, not provider execution.
 - The reusable .NET client sends `StoryForge:Inference:BearerToken` when configured.
