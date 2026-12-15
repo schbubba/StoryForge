@@ -120,6 +120,16 @@ internal static class WorkflowStepValidator
         }
 
         ValidateConfiguration(step, type, diagnostics);
+        if (string.Equals(type.Id, "evaluate", StringComparison.Ordinal)
+            && string.Equals(type.Version, "1.0.0", StringComparison.Ordinal))
+        {
+            WorkflowEvaluationValidator.Validate(
+                step,
+                modelsByPath,
+                stepsById,
+                diagnostics);
+        }
+
         ValidateWhen(step, stepsById, modelsByPath, diagnostics);
         WorkflowValidatorSupport.ValidateMetadata(
             step.Metadata,
@@ -590,6 +600,9 @@ internal static class WorkflowStepValidator
             var names = new HashSet<string>(
                 step.Configuration.Keys.Concat(step.Inputs.Select(input => input.Name)),
                 StringComparer.Ordinal);
+            // Internal evaluation feedback is available to a retried step's
+            // template without becoming a package input or data-model field.
+            names.Add("feedback");
             foreach (var name in type.TemplateNames ?? [])
             {
                 names.Add(name);

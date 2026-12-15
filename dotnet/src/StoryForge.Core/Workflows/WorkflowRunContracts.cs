@@ -14,7 +14,8 @@ public sealed record WorkflowStepRequest(
     IReadOnlyDictionary<string, JsonNode?> Inputs,
     string OutputName,
     string? Provider = null,
-    string? Model = null);
+    string? Model = null,
+    WorkflowEvaluationFeedback? Feedback = null);
 
 /// <summary>One step result returned by a workflow runtime.</summary>
 public sealed record WorkflowStepResponse(
@@ -23,7 +24,8 @@ public sealed record WorkflowStepResponse(
     IReadOnlyList<string> Diagnostics,
     string? Provider = null,
     string? Model = null,
-    string? RequestId = null)
+    string? RequestId = null,
+    WorkflowEvaluationResult? Evaluation = null)
 {
     public bool Succeeded => string.Equals(Status, "succeeded", StringComparison.OrdinalIgnoreCase);
 }

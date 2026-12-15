@@ -1,0 +1,11 @@
+schema: storyforge.data-model/v1
+id: request
+name: Request
+version: 1.0.0
+kind: object
+description: A product note request.
+fields:
+  - name: prompt
+    type: string
+    required: true
+    description: What the note should describe.

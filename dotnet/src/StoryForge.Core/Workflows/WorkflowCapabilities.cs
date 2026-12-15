@@ -34,6 +34,10 @@ public static class WorkflowCapabilities
             "1.0.0",
             "Render a timeline to a video file with ffmpeg."),
         new(
+            "evaluation",
+            "1.0.0",
+            "Evaluate conditions against a workflow step output and route bounded retries."),
+        new(
             "approval",
             "1.0.0",
             "Pause a run for a person to approve or reject."),

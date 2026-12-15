@@ -1,0 +1,98 @@
+schema: storyforge.workflow/v2
+id: evaluate-retry-example
+name: Evaluation retry example
+version: 1.0.0
+description: >
+  Drafts a product note, evaluates its fields against deterministic conditions,
+  and routes back to the draft with structured feedback while retries remain.
+metadata:
+  domain: example
+  purpose: Show the generic evaluate step with bounded retry routing.
+  classification: example
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+    - evaluation@1.0.0
+inputs:
+  - name: request
+    model: models/request.yaml
+    required: true
+    description: The product note request.
+outputs:
+  - name: note
+    model: models/note.yaml
+    from: draft.plan
+models:
+  - path: models/request.yaml
+  - path: models/note.yaml
+steps:
+  - id: draft
+    uses: plan.generate@1.0.0
+    description: Write a short product note from the request.
+    metadata:
+      role: generation
+    config:
+      instruction: Write a concise product note with a title, body and readiness score.
+      format: json
+      system: You write product notes. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Request:
+        {{request}}
+
+        Revision feedback from an earlier evaluation (empty on the first attempt):
+        {{feedback}}
+
+        Return one JSON object with title, body and readinessScore. title and body
+        are non-empty strings. readinessScore is an integer from 1 to 5. Return
+        compact JSON only.
+    inputs:
+      - name: request
+        model: models/request.yaml
+        from: inputs.request
+    outputs:
+      - name: plan
+        model: models/note.yaml
+
+  - id: quality
+    uses: evaluate@1.0.0
+    description: Check the note fields and retry the draft once when they fail.
+    metadata:
+      role: evaluation
+    depends-on:
+      - draft
+    config:
+      method: deterministic
+      conditions: |
+        [
+          {
+            "id": "title-present",
+            "field": "title",
+            "operator": "!=",
+            "value": "",
+            "explanation": "The title must not be empty."
+          },
+          {
+            "id": "body-present",
+            "field": "body",
+            "operator": "!=",
+            "value": "",
+            "explanation": "The body must not be empty."
+          },
+          {
+            "id": "readiness",
+            "field": "readinessScore",
+            "operator": ">=",
+            "value": 4,
+            "explanation": "The readiness score must be at least 4."
+          }
+        ]
+      retryStep: draft
+      maxRetries: "1"
+    inputs:
+      - name: source
+        model: models/note.yaml
+        from: draft.plan

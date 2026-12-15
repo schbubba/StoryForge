@@ -58,6 +58,17 @@ def _render(template: str, request: WorkflowStepRequest) -> str:
         if name in request.configuration:
             return request.configuration[name]
         root, _, rest = name.partition(".")
+        if root == "feedback":
+            if request.feedback is None:
+                return ""
+            value = request.feedback.model_dump(mode="json")
+            if rest:
+                value = _path_get(value, rest)
+                if value is _MISSING:
+                    raise ValueError(f"Placeholder '{{{{{name}}}}}' names no value.")
+            if isinstance(value, str):
+                return value
+            return json.dumps(value, indent=2, ensure_ascii=False)
         if root not in request.inputs or request.inputs[root] is None:
             return ""
         value = request.inputs[root]

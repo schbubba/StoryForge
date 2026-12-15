@@ -13,6 +13,37 @@ MAX_CONFIGURATION_VALUE = 100_000
 MAX_INPUT_ITEMS = 256
 
 
+class WorkflowEvaluationConditionResult(InferenceBaseModel):
+    """One deterministic or model-assisted condition result."""
+
+    id: str = Field(min_length=1, max_length=64)
+    field: str = Field(min_length=1, max_length=256)
+    operator: str = Field(min_length=1, max_length=16)
+    expected: Any = None
+    actual: Any = None
+    passed: bool
+    explanation: str = Field(min_length=1, max_length=2000)
+
+
+class WorkflowEvaluationResult(InferenceBaseModel):
+    """Internal structured result of an evaluate step, not workflow output."""
+
+    method: str = Field(min_length=1, max_length=32, default="deterministic")
+    passed: bool
+    summary: str = Field(min_length=1, max_length=65536)
+    conditions: list[WorkflowEvaluationConditionResult] = Field(default_factory=list)
+
+
+class WorkflowEvaluationFeedback(InferenceBaseModel):
+    """Internal feedback passed to the step a failed evaluation reroutes to."""
+
+    evaluation_step_id: str = Field(min_length=1, max_length=64)
+    attempt: int = Field(ge=1)
+    passed: bool
+    summary: str = Field(min_length=1, max_length=65536)
+    conditions: list[WorkflowEvaluationConditionResult] = Field(default_factory=list)
+
+
 class WorkflowStepRequest(InferenceBaseModel):
     """One resolved step sent by the conductor."""
 
@@ -30,6 +61,7 @@ class WorkflowStepRequest(InferenceBaseModel):
     request_id: str | None = Field(
         default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"
     )
+    feedback: WorkflowEvaluationFeedback | None = None
 
     @model_validator(mode="after")
     def _within_loggable_bounds(self) -> WorkflowStepRequest:
@@ -55,6 +87,13 @@ class WorkflowStepResult(InferenceBaseModel):
     provider: str | None = None
     model: str | None = None
     request_id: str | None = None
+    evaluation: WorkflowEvaluationResult | None = None
 
 
-__all__ = ["WorkflowStepRequest", "WorkflowStepResult"]
+__all__ = [
+    "WorkflowEvaluationConditionResult",
+    "WorkflowEvaluationFeedback",
+    "WorkflowEvaluationResult",
+    "WorkflowStepRequest",
+    "WorkflowStepResult",
+]

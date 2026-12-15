@@ -29,9 +29,12 @@ versions. A package author or tool can use it instead of reading C# source.
 `workflow validate` also prints every diagnostic and exits 3 when any package is
 invalid or no package is found.
 
-The repository contains two example packages. `workflows/example-story` is the
+The repository contains five example packages. `workflows/example-story` is the
 minimal reference. `workflows/short-drama-episode` expresses one short-drama
 production sequence with general step types and package-local data models.
+`workflows/short-drama-production` adds the production stages,
+`workflows/freelancer-onboarding-kit` shows approvals and document bundling,
+and `workflows/evaluate-retry-example` shows the generic evaluate step.
 
 ## Removed short-drama path
 
@@ -69,6 +72,20 @@ workflows/
       episode-scene.yaml
       episode-draft.yaml
       qa-review.yaml
+    README.md
+  short-drama-production/
+    workflow.yaml
+    models/
+    README.md
+  freelancer-onboarding-kit/
+    workflow.yaml
+    models/
+    README.md
+  evaluate-retry-example/
+    workflow.yaml
+    models/
+      request.yaml
+      note.yaml
     README.md
 ```
 
@@ -373,6 +390,7 @@ The built-in types are:
 | `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
 | `export.package@1.0.0` | `video` binary | `video` binary, `manifest` binary | `fileName` |
 | `bundle.package@1.0.0` | `documents` object, optional `readme` text and `cover` text | `bundle` binary, `manifest` binary | none |
+| `evaluate@1.0.0` | `source` object | none | `conditions` |
 | `human.approval@1.0.0` | `subject` object; optional `cover` and `readme` text | `decision` object | `prompt` |
 
 `human.approval` also accepts optional `allowChanges` (default true) and
@@ -490,6 +508,82 @@ the story-context arrays use their own item models.
 its `brief` and `context` ports. Both are workflow inputs, because the outline
 step does not output its input context.
 
+## Evaluation and retry routing
+
+`evaluate@1.0.0` is a generic quality-control step. A package must declare the
+`evaluation@1.0.0` capability when it uses the step. It has one required object
+input, `source`, which must connect to an earlier step's object output. The step
+declares no package output port: its structured result is internal runtime
+metadata, so later steps and workflow outputs cannot bind to it as ordinary
+workflow data.
+
+The step configuration defines what is checked and what happens on failure:
+
+- `conditions` is a non-empty JSON array of at most 64 conditions. Each object
+  has an `id` (at most 64 characters), a declared source-model field path (at
+  most 256 characters), an `operator`, a scalar `value`, and an optional
+  `explanation` (at most 500 characters). Duplicate ids and unknown keys are
+  rejected. Supported operators are `==`, `!=`, `<`, `<=`, `>`, `>=` and
+  `contains`; operators are exact and are not trimmed. Field paths follow
+  object references and array indices; their declared types must match the
+  literal value. Null comparisons need `==` or `!=`; `contains` applies to text
+  or scalar arrays. Condition evaluation is deterministic and has no expression
+  language.
+- `method` is optional and defaults to `deterministic`. This platform version
+  supports only `deterministic`; the runtime result contract keeps a `method`
+  field so a future model-assisted evaluator can return the same structured
+  result.
+- `retryStep` optionally names an upstream step that the source step depends on.
+  The runtime rejects an unknown step, the evaluate step itself, or a step that
+  cannot affect the evaluated source output.
+- `maxRetries` is optional, defaults to `0`, and is bounded from `0` to `20`. It
+  must be at least `1` when `retryStep` is set, and `maxRetries` above zero needs
+  a `retryStep`.
+
+Each evaluation attempt stores an internal result with per-condition results
+and explanations:
+
+```json
+{
+  "method": "deterministic",
+  "passed": false,
+  "summary": "1 of 2 condition(s) failed: score: The score must be at least 4.",
+  "conditions": [
+    {
+      "id": "score",
+      "field": "score",
+      "operator": ">=",
+      "expected": 4,
+      "actual": 3,
+      "passed": false,
+      "explanation": "The score must be at least 4."
+    }
+  ]
+}
+```
+
+The runtime request has an internal optional `feedback` field and the response
+has an internal optional `evaluation` field. Neither is a package data-model
+field. On a failed evaluation with automatic retries remaining, the conductor
+records the evaluation attempt, marks the retry step and its dependents
+`superseded`, stores pending feedback for the retry step, re-opens any approval
+in that reset set for a new round, and runs the reset steps again in dependency
+order. The automatic retry budget counts retries already performed by that
+evaluate step (`evaluation.failed` events with `retrying: true`), so re-running
+it after a manual retry or an upstream change does not consume the configured
+`maxRetries` without an automatic retry. The retried step receives the feedback
+with the evaluation step id, attempt, summary and condition results; a template
+can render it with `{{feedback}}`. Only the configured retry step receives that
+pending feedback, and it is cleared when the step succeeds or skips. Evaluation
+attempts keep their own `run_steps` rows and internal `evaluation_json`, so
+earlier results and attempt numbers stay in history. A successful evaluation
+has no package output, so it writes no empty step artifact. When retries are
+exhausted, the evaluate step fails and the run fails with the failed condition
+explanations and the retry bound in the error.
+
+The example package `workflows/evaluate-retry-example` shows the complete
+configuration without any domain-specific step or conductor rule.
+
 ## Validation
 
 `WorkflowPackageLoader.Load` reports every problem it can find and returns a
@@ -507,7 +601,8 @@ Validation covers:
 - the declared input model and the source output model agree;
 - dependency existence, self-dependency and cycles;
 - required, unknown and wrongly typed configuration;
-- the `format` value and every `template` placeholder;
+- evaluate condition JSON, operators, declared field paths/types and retry targets;
+- the `format` value and every `template` placeholder, including the internal `{{feedback}}` value;
 - required capabilities, their support and exact versions;
 - metadata keys, values and entry counts;
 - field names, field types, constraints and model references.
@@ -643,6 +738,15 @@ tables in that store; the host is the only writer. Run statuses are `queued`,
 `running`, `waiting_for_approval`, `succeeded`, `failed` and `cancelled`. A step
 can also be `skipped`.
 
+An `evaluate` step can fail its conditions after the evaluate step itself ran
+successfully. If `retryStep` and `maxRetries` allow another retry, the engine
+records the failed evaluation, supersedes the configured upstream step and its
+dependents, stores structured feedback for that step, and reruns them in
+dependency order. Every evaluation attempt remains in the step history. With no
+retry left, the run becomes `failed` and reports each failed condition. This
+routing is driven by the internal evaluation result and configuration, not by a
+conductor rule for any workflow package.
+
 `human.approval` pauses the run before it writes a step result. Each decision
 is recorded once per round and never changes: `approved` releases the run, and
 `rejected` ends it as `cancelled` with `approval.rejected`. A change request is
@@ -709,4 +813,4 @@ copying, unsupported step types, unsupported capabilities and versions,
 metadata validation, port compatibility, required configuration, dependencies,
 cycles, connections, model constraints, model references and runtime
 compatibility. The short-drama package is copied and loaded from another
-directory, and the console host validates both example packages.
+directory, and the console host validates all example packages.

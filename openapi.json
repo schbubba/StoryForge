@@ -2834,6 +2834,133 @@
         "title": "Usage",
         "type": "object"
       },
+      "WorkflowEvaluationConditionResult": {
+        "additionalProperties": false,
+        "description": "One deterministic or model-assisted condition result.",
+        "properties": {
+          "actual": {
+            "title": "Actual"
+          },
+          "expected": {
+            "title": "Expected"
+          },
+          "explanation": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "field": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Field",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "operator": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Operator",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "operator",
+          "passed",
+          "explanation"
+        ],
+        "title": "WorkflowEvaluationConditionResult",
+        "type": "object"
+      },
+      "WorkflowEvaluationFeedback": {
+        "additionalProperties": false,
+        "description": "Internal feedback passed to the step a failed evaluation reroutes to.",
+        "properties": {
+          "attempt": {
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowEvaluationConditionResult"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "evaluation_step_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Evaluation Step Id",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "summary": {
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evaluation_step_id",
+          "attempt",
+          "passed",
+          "summary"
+        ],
+        "title": "WorkflowEvaluationFeedback",
+        "type": "object"
+      },
+      "WorkflowEvaluationResult": {
+        "additionalProperties": false,
+        "description": "Internal structured result of an evaluate step, not workflow output.",
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowEvaluationConditionResult"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "method": {
+            "default": "deterministic",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Method",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "summary": {
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passed",
+          "summary"
+        ],
+        "title": "WorkflowEvaluationResult",
+        "type": "object"
+      },
       "WorkflowStepRequest": {
         "additionalProperties": false,
         "description": "One resolved step sent by the conductor.",
@@ -2844,6 +2971,16 @@
             },
             "title": "Configuration",
             "type": "object"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowEvaluationFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "inputs": {
             "additionalProperties": true,
@@ -2937,6 +3074,16 @@
             },
             "title": "Diagnostics",
             "type": "array"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowEvaluationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "model": {
             "title": "Model",

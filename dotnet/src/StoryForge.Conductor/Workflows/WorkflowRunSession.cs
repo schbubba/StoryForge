@@ -62,7 +62,8 @@ public sealed class WorkflowRunSession
         WorkflowStepDefinition step,
         string runId,
         string? provider,
-        string? model)
+        string? model,
+        WorkflowEvaluationFeedback? feedback = null)
     {
         ArgumentNullException.ThrowIfNull(step);
         var resolved = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
@@ -102,8 +103,10 @@ public sealed class WorkflowRunSession
         var configuration = new Dictionary<string, string>(
             step.Configuration,
             StringComparer.Ordinal);
+        WorkflowStepTypeDefinition? contract = null;
         if (_stepTypes.TryGet(step.TypeId, step.TypeVersion, out var type))
         {
+            contract = type;
             foreach (var field in type.Configuration)
             {
                 if (!field.Required
@@ -115,6 +118,11 @@ public sealed class WorkflowRunSession
             }
         }
 
+        // A step type such as evaluate has no package output port. The runtime
+        // still needs a stable output name for its wire contract.
+        var outputName = step.Outputs.FirstOrDefault()?.Name
+            ?? contract?.Outputs.FirstOrDefault()?.Name
+            ?? "result";
         return new WorkflowStepRequest(
             runId,
             _package.Id,
@@ -124,9 +132,10 @@ public sealed class WorkflowRunSession
             step.TypeVersion,
             configuration,
             resolved,
-            step.Outputs.FirstOrDefault()?.Name ?? string.Empty,
+            outputName,
             provider,
-            model);
+            model,
+            feedback);
     }
 
     /// <summary>Reads a recorded output for a condition on a later step.</summary>

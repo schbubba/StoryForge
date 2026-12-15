@@ -153,6 +153,7 @@ def test_every_declared_step_type_has_a_handler():
         "data.select@1.0.0",
         "data.collect@1.0.0",
         "data.merge@1.0.0",
+        "evaluate@1.0.0",
         "media.generate@1.0.0",
         "timeline.build@1.0.0",
         "timeline.render@1.0.0",
