@@ -155,6 +155,18 @@ run page, artifact views and approval inbox show artifact IDs, safe base names
 and output names only, not filesystem paths or internal model names as workflow
 outputs.
 
+## Responsive layout and accessibility
+
+The shell has a skip link, a single `h1` per route, and moves focus to `main`
+after route changes. The main pages use labelled scrollable table regions
+(`role="region"`, `tabIndex={0}`), labelled audio/video previews and pairing QR
+code, a status banner when the browser goes offline, light/dark contrast tokens
+checked by `src/styles.test.ts`, and 44 px touch targets on coarse pointers.
+Keyboard order, route focus, offline notices and primary-route navigation are
+covered by `Layout.test.tsx`, `App.test.tsx` and the page tests while preserving
+reduced-motion and focus-visible styles. See `ui/AGENTS.md` for the verified
+browser pass and remaining unverified device/media items.
+
 ## Mobile shell
 
 `capacitor.config.ts` defines the shell. `npm run build:shell` builds only the

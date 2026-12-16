@@ -292,7 +292,12 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
                 .
               </EmptyState>
             ) : (
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                role="region"
+                aria-label="Project runs table"
+                tabIndex={0}
+              >
                 <table className="table">
                   <thead>
                     <tr>
@@ -448,7 +453,12 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
                   {family.versions[0]?.fileName ?? family.artifactId}{' '}
                   <span className="muted small">{family.artifactType}</span>
                 </h3>
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  aria-label="Project artifacts table"
+                  tabIndex={0}
+                >
                   <table className="table">
                     <thead>
                       <tr>

@@ -354,7 +354,12 @@ export function RunsPage() {
         )
       ) : (
         <>
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Runs table"
+            tabIndex={0}
+          >
             <table className="table">
               <thead>
                 <tr>

@@ -318,7 +318,12 @@ export function SettingsPage() {
           </BusyButton>
           {pairing && (
             <div className="pairing">
-              <QRCodeSVG value={pairing.url} size={180} />
+              <QRCodeSVG
+                value={pairing.url}
+                size={180}
+                title="Pairing QR code"
+                aria-label="Pairing QR code"
+              />
               <dl className="facts">
                 <dt>Code</dt>
                 <dd className="mono">{pairing.code}</dd>

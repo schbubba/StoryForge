@@ -237,7 +237,12 @@ export function ProjectsPage() {
         )
       ) : (
         <>
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Projects table"
+            tabIndex={0}
+          >
             <table className="table">
               <thead>
                 <tr>

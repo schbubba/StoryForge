@@ -175,6 +175,9 @@ describe('SettingsPage', () => {
         }),
       ),
     );
+    expect(
+      await screen.findByRole('img', { name: 'Pairing QR code' }),
+    ).toBeInTheDocument();
   });
 
   it('shows the granted scopes for a paired device', async () => {

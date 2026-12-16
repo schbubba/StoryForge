@@ -145,4 +145,42 @@ describe('LoginPage', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText('Ready')).toBeInTheDocument();
   });
+
+  it('supports keyboard traversal of the labeled sign-in controls', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/info') {
+          return Promise.resolve(
+            reply({
+              product: 'StoryForge',
+              version: '1.0.0',
+              securityMode: 'network',
+              capabilities: ['runs'],
+            }),
+          );
+        }
+        if (url === '/api/health/ready/summary') {
+          return Promise.resolve(reply({ status: 'ready' }));
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }),
+    );
+
+    render(<LoginPage />);
+    await screen.findByText('StoryForge 1.0.0 · network access');
+
+    const name = screen.getByLabelText('Owner name');
+    const password = screen.getByLabelText('Password');
+    const submit = screen.getByRole('button', { name: 'Sign in' });
+
+    await user.tab();
+    expect(name).toHaveFocus();
+    await user.tab();
+    expect(password).toHaveFocus();
+    await user.tab();
+    expect(submit).toHaveFocus();
+  });
 });
