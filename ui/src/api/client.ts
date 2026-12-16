@@ -64,6 +64,8 @@ export type HostSettingsUpdateRequest =
 export type ProviderSettings = components['schemas']['ProviderSettings'];
 export type ProviderSettingsList =
   components['schemas']['ProviderSettingsList'];
+export type ProviderCredentialStatus =
+  components['schemas']['ProviderCredentialStatus'];
 export type ProviderUpdateRequest =
   components['schemas']['ProviderUpdateRequest'];
 export type ProviderVerification =
@@ -342,6 +344,12 @@ export const api = {
     request<ProviderSettings>(
       `/api/settings/providers/${encodeURIComponent(providerId)}`,
       { method: 'PATCH', body: JSON.stringify(update) },
+    ),
+
+  updateProviderCredential: (providerId: string, apiKey: string | null) =>
+    request<ProviderCredentialStatus>(
+      `/api/settings/providers/${encodeURIComponent(providerId)}/credential`,
+      { method: 'PUT', body: JSON.stringify({ apiKey }) },
     ),
 
   listProviderModels: (providerId: string) =>

@@ -17,7 +17,7 @@ internal sealed class ProviderSettingsService : IDisposable
         _transport = transport;
     }
 
-    /// <summary>Every provider with its enabled and verified state and model count.</summary>
+    /// <summary>Every provider with its enabled, verified and credential state and model count.</summary>
     public async Task<IReadOnlyList<ProviderSettingsDto>> ListAsync(
         CancellationToken cancellationToken = default)
     {
@@ -28,7 +28,11 @@ internal sealed class ProviderSettingsService : IDisposable
                 entry.ProviderId,
                 entry.Enabled,
                 entry.Verified,
-                counts.GetValueOrDefault(entry.ProviderId)))
+                counts.GetValueOrDefault(entry.ProviderId),
+                entry.ApiKeySet,
+                entry.ApiKeySource,
+                entry.RestartRequired,
+                entry.Warning))
             .ToArray();
     }
 
@@ -155,7 +159,11 @@ internal sealed class ProviderSettingsService : IDisposable
                 providerId,
                 entry.Enabled,
                 entry.Verified,
-                counts.GetValueOrDefault(providerId));
+                counts.GetValueOrDefault(providerId),
+                entry.ApiKeySet,
+                entry.ApiKeySource,
+                entry.RestartRequired,
+                entry.Warning);
         }
         catch (ProviderSettingsException)
         {
@@ -166,7 +174,11 @@ internal sealed class ProviderSettingsService : IDisposable
                 providerId,
                 enabled.GetValueOrDefault(providerId, current.Enabled),
                 moved ? false : current.Verified,
-                counts.GetValueOrDefault(providerId));
+                counts.GetValueOrDefault(providerId),
+                current.ApiKeySet,
+                current.ApiKeySource,
+                current.RestartRequired,
+                current.Warning);
         }
     }
 
@@ -284,7 +296,11 @@ internal sealed class ProviderSettingsService : IDisposable
             .Select(entry => new ProviderEntry(
                 entry.DefinitionId!,
                 entry.Enabled ?? false,
-                entry.Verified ?? false))
+                entry.Verified ?? false,
+                entry.ApiKeySet ?? false,
+                SourceText(entry.ApiKeySource) ?? "unset",
+                entry.RestartRequired ?? false,
+                string.IsNullOrWhiteSpace(entry.Warning) ? null : entry.Warning))
             .ToArray();
     }
 
@@ -390,6 +406,15 @@ internal sealed class ProviderSettingsService : IDisposable
         _ => null,
     };
 
+    private static string? SourceText(
+        IntegrationConfigView_api_key_source? source) => source switch
+    {
+        IntegrationConfigView_api_key_source.Managed => "managed",
+        IntegrationConfigView_api_key_source.Environment => "environment",
+        IntegrationConfigView_api_key_source.Unset => "unset",
+        _ => null,
+    };
+
     private static void ValidateBaseUrl(string? baseUrl)
     {
         if (baseUrl is null)
@@ -405,5 +430,12 @@ internal sealed class ProviderSettingsService : IDisposable
         }
     }
 
-    private sealed record ProviderEntry(string ProviderId, bool Enabled, bool Verified);
+    private sealed record ProviderEntry(
+        string ProviderId,
+        bool Enabled,
+        bool Verified,
+        bool ApiKeySet,
+        string ApiKeySource,
+        bool RestartRequired,
+        string? Warning);
 }

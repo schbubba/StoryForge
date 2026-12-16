@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   api,
+  type ProviderCredentialStatus,
   type ProviderModel,
   type ProviderSettings,
   type ProviderVerification,
@@ -11,6 +12,7 @@ import {
   safeEndpointLabel,
 } from '../lib/hostOperations';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
+import { ConfirmDialog } from './ConfirmDialog';
 import {
   BusyButton,
   EmptyState,
@@ -23,6 +25,18 @@ import {
 
 function modelCanLoad(state: string) {
   return state !== 'loaded' && state !== 'loading' && state !== 'unloading';
+}
+
+function redactSecrets(message: string, secrets: string[]) {
+  return secrets
+    .filter((secret) => secret.length > 0)
+    .sort((left, right) => right.length - left.length)
+    .reduce((text, secret) => text.split(secret).join('[redacted]'), message);
+}
+
+function credentialError(cause: unknown, secrets: string[]) {
+  const state = errorState(cause);
+  return { ...state, message: redactSecrets(state.message, secrets) };
 }
 
 export function ProviderSettingsPanel({
@@ -39,6 +53,10 @@ export function ProviderSettingsPanel({
   const [actionError, setActionError] = useState<ErrorState | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [endpoints, setEndpoints] = useState<Record<string, string>>({});
+  const [credentials, setCredentials] = useState<Record<string, string>>({});
+  const [removeTarget, setRemoveTarget] = useState<ProviderSettings | null>(
+    null,
+  );
   const [verifications, setVerifications] = useState<
     Record<string, ProviderVerification>
   >({});
@@ -55,6 +73,38 @@ export function ProviderSettingsPanel({
         ? {
             providers: current.providers.map((provider) =>
               provider.providerId === updated.providerId ? updated : provider,
+            ),
+          }
+        : current,
+    );
+  };
+
+  const clearVerification = (providerId: string) => {
+    setVerifications((current) => {
+      const next = { ...current };
+      delete next[providerId];
+      return next;
+    });
+  };
+
+  const updateCredentialRow = (
+    providerId: string,
+    status: ProviderCredentialStatus,
+  ) => {
+    setData((current) =>
+      current
+        ? {
+            providers: current.providers.map((provider) =>
+              provider.providerId === providerId
+                ? {
+                    ...provider,
+                    verified: false,
+                    apiKeySet: status.apiKeySet,
+                    apiKeySource: status.apiKeySource,
+                    restartRequired: status.restartRequired,
+                    warning: status.warning,
+                  }
+                : provider,
             ),
           }
         : current,
@@ -144,6 +194,91 @@ export function ProviderSettingsPanel({
         setBusyKey(null);
       }
     }
+  };
+
+  const saveCredential = async (providerId: string) => {
+    if (busyRef.current || !alive.current) {
+      return;
+    }
+    const value = credentials[providerId] ?? '';
+    if (!value.trim()) {
+      setActionError(messageError(`Enter an API key for ${providerId} to save.`));
+      setActionSuccess(null);
+      return;
+    }
+    busyRef.current = true;
+    setBusyKey(`credential-save:${providerId}`);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const status = await api.updateProviderCredential(providerId, value);
+      if (!alive.current) {
+        return;
+      }
+      updateCredentialRow(providerId, status);
+      clearVerification(providerId);
+      setActionSuccess(
+        status.restartRequired
+          ? `API key saved for ${providerId}. Restart the runtime before you verify this provider.`
+          : `API key saved for ${providerId}. Use Verify to test the connection.`,
+      );
+    } catch (cause) {
+      if (alive.current) {
+        setActionError(credentialError(cause, [value, value.trim()]));
+      }
+    } finally {
+      if (alive.current) {
+        setCredentials((current) => ({ ...current, [providerId]: '' }));
+      }
+      busyRef.current = false;
+      if (alive.current) {
+        setBusyKey(null);
+      }
+    }
+  };
+
+  const removeCredential = async (providerId: string) => {
+    if (busyRef.current || !alive.current) {
+      return;
+    }
+    busyRef.current = true;
+    setBusyKey(`credential-remove:${providerId}`);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const status = await api.updateProviderCredential(providerId, null);
+      if (!alive.current) {
+        return;
+      }
+      updateCredentialRow(providerId, status);
+      clearVerification(providerId);
+      setRemoveTarget(null);
+      setActionSuccess(
+        status.restartRequired
+          ? `Managed API key removed for ${providerId}. Restart the runtime before you verify this provider.`
+          : `Managed API key removed for ${providerId}.${
+              status.apiKeySource === 'environment'
+                ? ' The environment credential is now in use.'
+                : ''
+            } Use Verify to test the connection.`,
+      );
+    } catch (cause) {
+      if (alive.current) {
+        setRemoveTarget(null);
+        setActionError(credentialError(cause, []));
+      }
+    } finally {
+      busyRef.current = false;
+      if (alive.current) {
+        setBusyKey(null);
+      }
+    }
+  };
+
+  const requestRemoveCredential = (provider: ProviderSettings) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setRemoveTarget(provider);
   };
 
   const saveEndpoint = async (providerId: string) => {
@@ -339,8 +474,36 @@ export function ProviderSettingsPanel({
                       {provider.modelCount} model
                       {provider.modelCount === 1 ? '' : 's'}
                     </span>
+                    <span
+                      className={`badge ${
+                        provider.apiKeySet
+                          ? 'badge-succeeded'
+                          : 'badge-skipped'
+                      }`}
+                    >
+                      {provider.apiKeySet ? 'API key set' : 'API key not set'}
+                    </span>
+                    <span className="badge">
+                      Source: {provider.apiKeySource}
+                    </span>
+                    {provider.restartRequired && (
+                      <span className="badge badge-waiting_for_approval">
+                        Restart pending
+                      </span>
+                    )}
                   </div>
                 </div>
+                {provider.warning && (
+                  <p className="notice notice-warning" role="status">
+                    {provider.warning}
+                  </p>
+                )}
+                {provider.restartRequired && (
+                  <p className="notice notice-warning" role="status">
+                    Restart required. The credential change is not active until
+                    the runtime restarts. Then use Verify.
+                  </p>
+                )}
                 {!provider.enabled && (
                   <p className="muted small">
                     Enable this provider before inspecting or managing its
@@ -349,6 +512,60 @@ export function ProviderSettingsPanel({
                 )}
                 {admin && (
                   <>
+                    <form
+                      className="provider-endpoint-row"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void saveCredential(provider.providerId);
+                      }}
+                    >
+                      <label className="field">
+                        <span>
+                          New API key for {provider.providerId}
+                        </span>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          spellCheck={false}
+                          value={credentials[provider.providerId] ?? ''}
+                          placeholder="Enter a new API key"
+                          onChange={(event) =>
+                            setCredentials((current) => ({
+                              ...current,
+                              [provider.providerId]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <div className="actions">
+                        <BusyButton
+                          type="submit"
+                          aria-label={`Save API key for ${provider.providerId}`}
+                          busy={
+                            busyKey === `credential-save:${provider.providerId}`
+                          }
+                          busyLabel="Saving…"
+                          disabled={busyKey !== null}
+                        >
+                          Save API key
+                        </BusyButton>
+                        <BusyButton
+                          aria-label={`Remove API key for ${provider.providerId}`}
+                          busy={
+                            busyKey ===
+                            `credential-remove:${provider.providerId}`
+                          }
+                          busyLabel="Removing…"
+                          disabled={
+                            busyKey !== null ||
+                            provider.apiKeySource !== 'managed'
+                          }
+                          onClick={() => requestRemoveCredential(provider)}
+                        >
+                          Remove API key
+                        </BusyButton>
+                      </div>
+                    </form>
                     <div className="provider-endpoint-row">
                       <label className="field">
                         <span>
@@ -504,6 +721,38 @@ export function ProviderSettingsPanel({
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Remove managed API key"
+        confirmLabel="Remove API key"
+        busyLabel="Removing…"
+        danger
+        busy={
+          removeTarget !== null &&
+          busyKey === `credential-remove:${removeTarget.providerId}`
+        }
+        onCancel={() => {
+          if (busyKey === null) {
+            setRemoveTarget(null);
+          }
+        }}
+        onConfirm={() => {
+          if (removeTarget) {
+            void removeCredential(removeTarget.providerId);
+          }
+        }}
+      >
+        {removeTarget && (
+          <p>
+            Remove the managed API key for{' '}
+            <strong>{removeTarget.providerId}</strong>?{' '}
+            {removeTarget.warning
+              ? 'An environment credential is also present. It will become active after you remove the managed key.'
+              : 'If an environment credential is also present, it will become active after you remove the managed key.'}{' '}
+            Use Verify after the change.
+          </p>
+        )}
+      </ConfirmDialog>
     </section>
   );
 }
