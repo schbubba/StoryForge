@@ -131,6 +131,9 @@ class IntegrationConfigView(InferenceBaseModel):
     #: group's base URL, or the definition's own endpoint.
     base_url: str | None = None
     api_key_set: bool = False
+    api_key_source: Literal["managed", "environment", "unset"] = "unset"
+    restart_required: bool = False
+    warning: str | None = None
     locality: Locality
     #: The declared health probe, as `<method> <path>`.
     health_route: str = ""
@@ -147,6 +150,9 @@ class IntegrationConfigView(InferenceBaseModel):
         *,
         enabled: bool | None = None,
         api_key_set: bool | None = None,
+        api_key_source: Literal["managed", "environment", "unset"] | None = None,
+        restart_required: bool = False,
+        warning: str | None = None,
         base_url: str | None = None,
         health_route: str = "",
         endpoint_configurable: bool = False,
@@ -168,6 +174,13 @@ class IntegrationConfigView(InferenceBaseModel):
                 if api_key_set is None
                 else api_key_set
             ),
+            api_key_source=(
+                ("managed" if definition.api_key is not None else "unset")
+                if api_key_source is None
+                else api_key_source
+            ),
+            restart_required=restart_required,
+            warning=warning,
             locality=definition.locality,
             health_route=health_route,
             endpoint_configurable=endpoint_configurable,
@@ -189,6 +202,33 @@ class MediaIntegrationConfigView(InferenceBaseModel):
     display_name: str
     api_key_set: bool = False
     api_key_source: Literal["managed", "environment", "unset"] = "unset"
+    restart_required: bool = False
+    warning: str | None = None
+
+
+class IntegrationCredentialUpdateRequest(InferenceBaseModel):
+    """Set or remove one definition credential. The value is write-only."""
+
+    api_key: str | None
+
+    @field_validator("api_key")
+    @classmethod
+    def _trim_api_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("api_key must not be blank")
+        return trimmed
+
+
+class IntegrationCredentialStatusResponse(InferenceBaseModel):
+    """Non-secret credential state after an update. It never carries a key."""
+
+    api_key_set: bool
+    api_key_source: Literal["managed", "environment", "unset"] = "unset"
+    restart_required: bool = False
+    warning: str | None = None
 
 
 class RuntimeConfigResponse(InferenceBaseModel):
@@ -276,6 +316,8 @@ __all__ = [
     "ApiKeyView",
     "CapabilityReport",
     "IntegrationConfigView",
+    "IntegrationCredentialStatusResponse",
+    "IntegrationCredentialUpdateRequest",
     "IntegrationVerificationRequest",
     "IntegrationVerificationResponse",
     "MediaIntegrationConfigView",

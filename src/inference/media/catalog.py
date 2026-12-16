@@ -53,9 +53,19 @@ class MediaEngineCatalog:
     def descriptors(self) -> list[MediaEngineDescriptor]:
         return [engine.descriptor() for engine in self.all()]
 
-    def resolve(self, request: MediaRequest) -> MediaEngine:
+    def resolve(
+        self,
+        request: MediaRequest,
+        *,
+        unavailable: frozenset[str] = frozenset(),
+    ) -> MediaEngine:
         """Choose the engine, or explain precisely why no choice is possible."""
         if request.engine is not None:
+            if request.engine in unavailable:
+                raise MediaEngineNotFoundError(
+                    f"Unknown media engine '{request.engine}'",
+                    details={"registered": sorted(set(self._engines) - unavailable)},
+                )
             engine = self.get(request.engine)
             if engine.modality is not request.modality:
                 raise InvalidRequestError(
@@ -68,7 +78,11 @@ class MediaEngineCatalog:
                 )
             return engine
 
-        candidates = self.for_modality(request.modality)
+        candidates = [
+            engine
+            for engine in self.for_modality(request.modality)
+            if engine.engine_id not in unavailable
+        ]
         if not candidates:
             raise MediaEngineNotFoundError(
                 f"No media engine generates '{request.modality.value}'",

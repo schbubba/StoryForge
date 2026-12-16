@@ -20,6 +20,7 @@ from ..integrations.routes import HEALTH, Routes
 from ..providers.registration import ADAPTER_REGISTRY, choose_endpoint
 from ..storage.credentials import (
     CredentialResolver,
+    ResolvedCredential,
     definition_environment_key,
 )
 from ..storage.vault import SecretStore
@@ -82,6 +83,23 @@ def health_route(definition: IntegrationDefinition) -> tuple[str, str]:
     return capability.method or "GET", capability.path or ""
 
 
+def provider_credential(
+    definition: IntegrationDefinition,
+    settings: ServiceSettings,
+    environ: Mapping[str, str] | None = None,
+    *,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
+) -> ResolvedCredential:
+    """The live credential and source the adapter would use."""
+    group = _settings_group(definition, settings)
+    environment_key = definition_environment_key(definition.id, environ=environ)
+    if environment_key is None and group is not None and group.api_key:
+        environment_key = group.api_key
+    resolver = credential_resolver or CredentialResolver(secret_store)
+    return resolver.resolve(definition.id, environment_key)
+
+
 def provider_api_key(
     definition: IntegrationDefinition,
     settings: ServiceSettings,
@@ -91,12 +109,13 @@ def provider_api_key(
     credential_resolver: CredentialResolver | None = None,
 ) -> str | None:
     """The key the adapter would send, from the same channels it reads."""
-    group = _settings_group(definition, settings)
-    environment_key = definition_environment_key(definition.id, environ=environ)
-    if environment_key is None and group is not None and group.api_key:
-        environment_key = group.api_key
-    resolver = credential_resolver or CredentialResolver(secret_store)
-    return resolver.resolve(definition.id, environment_key).api_key
+    return provider_credential(
+        definition,
+        settings,
+        environ,
+        secret_store=secret_store,
+        credential_resolver=credential_resolver,
+    ).api_key
 
 
 def probe_headers(
@@ -189,6 +208,7 @@ __all__ = [
     "probe_headers",
     "probe_timeouts",
     "provider_api_key",
+    "provider_credential",
     "routes_for",
     "same_origin",
 ]

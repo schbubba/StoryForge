@@ -32,7 +32,7 @@ import fnmatch
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 from ...configuration.settings import OpenAISettings
@@ -218,17 +218,20 @@ class OpenAICompatibleProvider(InferenceProvider):
         *,
         provider_id: str | None = None,
         routes: Routes,
+        api_key_provider: Callable[[], str | None] | None = None,
     ) -> None:
         self._settings = settings
+        self._api_key_provider = api_key_provider
         if provider_id:
             self.provider_id = provider_id
         # The definition supplies the name; a direct construction with no name
         # still needs one for descriptors and diagnostics.
         self.display_name = settings.display_name or self.provider_id
-        if client is None and settings.base_url and settings.configured:
+        if client is None and settings.base_url:
             client = OpenAIHTTPClient(
                 base_url=settings.base_url,
                 api_key=settings.api_key,
+                api_key_provider=api_key_provider,
                 chat_path=routes.chat,
                 models_path=routes.models,
                 health_path=routes.health,
@@ -303,9 +306,16 @@ class OpenAICompatibleProvider(InferenceProvider):
             )
         return notes
 
+    def _current_settings(self) -> OpenAISettings:
+        if self._api_key_provider is None:
+            return self._settings
+        return self._settings.model_copy(
+            update={"api_key": self._api_key_provider()}
+        )
+
     def _configuration_problem(self) -> tuple[str, dict[str, str]] | None:
         """The unconfigured message and details, rendered once."""
-        problem = self._settings.configuration_problem()
+        problem = self._current_settings().configuration_problem()
         if problem is None:
             return None
         text, variable = problem
@@ -519,6 +529,15 @@ class OpenAICompatibleProvider(InferenceProvider):
     # -- inference ---------------------------------------------------------
     async def infer(self, request: InferenceRequest, model: ModelInfo) -> InferenceResponse:
         self._check_request_supported(model, request, streaming=False)
+        problem = self._configuration_problem()
+        if problem is not None:
+            message, details = problem
+            raise ProviderUnavailableError(
+                message,
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details=details,
+            )
         payload = self._payload(request, model, stream=False)
         if self._client is None:
             raise ProviderUnavailableError(
@@ -540,6 +559,15 @@ class OpenAICompatibleProvider(InferenceProvider):
                 model_id=model.model_id,
             )
         self._check_request_supported(model, request, streaming=True)
+        problem = self._configuration_problem()
+        if problem is not None:
+            message, details = problem
+            raise ProviderUnavailableError(
+                message,
+                provider_id=self.provider_id,
+                model_id=model.model_id,
+                details=details,
+            )
         payload = self._payload(request, model, stream=True)
         if self._client is None:
             raise ProviderUnavailableError(

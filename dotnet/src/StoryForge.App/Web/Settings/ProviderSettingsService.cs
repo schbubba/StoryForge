@@ -51,6 +51,40 @@ internal sealed class ProviderSettingsService : IDisposable
         return ToDto(response);
     }
 
+    /// <summary>Sets or removes one credential without returning or logging it.</summary>
+    public async Task<ProviderCredentialStatusDto> UpdateCredentialAsync(
+        string providerId,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        if (apiKey is not null && string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new ProviderSettingsException(400, "apiKey must not be blank.");
+        }
+
+        var config = await _transport.ReadConfigAsync(cancellationToken).ConfigureAwait(false);
+        EnsureKnown(providerId, config);
+
+        var response = await _transport
+            .UpdateCredentialAsync(providerId, apiKey, cancellationToken)
+            .ConfigureAwait(false);
+        if (response.ApiKeySet is not bool apiKeySet
+            || response.RestartRequired is not bool restartRequired
+            || response.ApiKeySource is not { } source
+            || SourceText(source) is not { } sourceText)
+        {
+            throw ProviderSettingsException.BadPayload();
+        }
+
+        return new ProviderCredentialStatusDto(
+            providerId,
+            apiKeySet,
+            sourceText,
+            restartRequired,
+            string.IsNullOrWhiteSpace(response.Warning) ? null : response.Warning);
+    }
+
     /// <summary>Enables a provider or moves its endpoint, then reports its new state.</summary>
     /// <remarks>
     /// The runtime replaces the free-form <c>providers</c> and
@@ -345,6 +379,15 @@ internal sealed class ProviderSettingsService : IDisposable
         ModelState.Unmanaged => "unmanaged",
         ModelState.Error => "error",
         _ => "unknown",
+    };
+
+    private static string? SourceText(
+        IntegrationCredentialStatusResponse_api_key_source source) => source switch
+    {
+        IntegrationCredentialStatusResponse_api_key_source.Managed => "managed",
+        IntegrationCredentialStatusResponse_api_key_source.Environment => "environment",
+        IntegrationCredentialStatusResponse_api_key_source.Unset => "unset",
+        _ => null,
     };
 
     private static void ValidateBaseUrl(string? baseUrl)

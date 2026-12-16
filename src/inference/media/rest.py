@@ -21,7 +21,7 @@ import json
 import os
 import re
 import socket
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -126,6 +126,8 @@ class RestMediaEngine(MediaEngine):
         transport: httpx.AsyncBaseTransport | None = None,
         secret_store: SecretStore | None = None,
         credential_resolver: CredentialResolver | None = None,
+        environ: Mapping[str, str] | None = None,
+        api_key_provider: Callable[[], str | None] | None = None,
     ) -> None:
         # Guards for direct construction; the loader owns these rules.
         if definition.kind != "media" or definition.adapter != "rest":
@@ -144,15 +146,12 @@ class RestMediaEngine(MediaEngine):
 
         self._definition = definition
         self._capability = definition.capabilities[0]
-        self._api_key = (
-            api_key
-            if api_key is not None
-            else rest_api_key(
-                definition,
-                secret_store=secret_store,
-                credential_resolver=credential_resolver,
-            )
+        self._api_key = api_key
+        self._api_key_provider = api_key_provider
+        self._credential_resolver = credential_resolver or CredentialResolver(
+            secret_store
         )
+        self._environ = environ
         self._transport = transport
         self._config = _config_values(definition)
         self._timeout = float(self._config.get("request_timeout_seconds", 60.0))
@@ -165,10 +164,22 @@ class RestMediaEngine(MediaEngine):
                 f"Integration '{definition.id}' has an unfilled path placeholder"
             )
 
+    def _current_api_key(self) -> str | None:
+        if self._api_key_provider is not None:
+            return self._api_key_provider()
+        if self._api_key is not None:
+            return self._api_key
+        return rest_credential(
+            self._definition,
+            environ=self._environ,
+            credential_resolver=self._credential_resolver,
+        ).api_key
+
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
+        api_key = self._current_api_key()
         if (
             needs_api_key(self._definition)
-            and not self._api_key
+            and not api_key
             and "none" not in self._definition.auth.schemes
         ):
             raise MediaGenerationFailedError(
@@ -180,7 +191,7 @@ class RestMediaEngine(MediaEngine):
             )
 
         body = _request_body(self._definition, request)
-        headers = self._headers()
+        headers = self._headers(api_key)
         url = f"{self._url_base}/{self._path.lstrip('/')}"
         async with httpx.AsyncClient(
             transport=self._transport,
@@ -244,22 +255,22 @@ class RestMediaEngine(MediaEngine):
             body.extend(chunk)
         return bytes(body)
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, api_key: str | None) -> dict[str, str]:
         response = self._capability.response
         accept = "application/json"
         if response is not None and response.encoding == "bytes":
             accept = "*/*"
         headers = {"Content-Type": "application/json", "Accept": accept}
         schemes = set(self._definition.auth.schemes)
-        if self._api_key and "bearer" in schemes:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-        elif self._api_key and "api-key-header" in schemes:
+        if api_key and "bearer" in schemes:
+            headers["Authorization"] = f"Bearer {api_key}"
+        elif api_key and "api-key-header" in schemes:
             header = self._definition.auth.header
             if not header:
                 raise ConfigurationError(
                     f"Integration '{self._definition.id}' needs auth.header"
                 )
-            headers[header] = self._api_key
+            headers[header] = api_key
         return headers
 
     async def _artifacts(

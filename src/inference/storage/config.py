@@ -170,9 +170,10 @@ def redact_runtime_view(
 def clean_runtime_secret_update(incoming: dict) -> tuple[dict, list[str]]:
     """Remove secret fields from an update and list any plaintext values.
 
-    Provider credentials come only from the process environment. A placeholder
-    or null for a secret field is accepted as a no-op; any other value is
-    rejected by the caller and never reaches the stored document.
+    Provider credentials resolve from the managed vault or the process
+    environment, not this document. A placeholder or null for a secret field is
+    accepted as a no-op; any other value is rejected by the caller and never
+    reaches the stored document.
     """
     cleaned = copy.deepcopy(incoming)
     rejected: list[str] = []

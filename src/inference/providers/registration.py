@@ -46,7 +46,11 @@ from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from ..integrations.settings_groups import SETTINGS_GROUPS
 from ..monitoring.logging import get_logger
-from ..storage.credentials import CredentialResolver, override_api_key
+from ..storage.credentials import (
+    CredentialResolver,
+    definition_environment_key,
+    override_api_key,
+)
 from ..storage.vault import SecretStore
 from .anthropic import AnthropicProvider
 from .anthropic.client import probe_headers as anthropic_probe_headers
@@ -73,6 +77,10 @@ class ProviderConfig:
     #: The merged adapter settings, built once. The factory copies it and sets
     #: the resolved identity, so the check and the provider cannot drift.
     tuning: BaseModel | None = field(default=None, repr=False)
+    #: Reads the current managed or environment credential for each request.
+    credential_provider: Callable[[], str | None] | None = field(
+        default=None, repr=False
+    )
 
 
 AdapterFactory = Callable[[ProviderConfig, ServiceSettings], InferenceProvider | None]
@@ -286,6 +294,23 @@ def resolve_provider_configs(
             group.api_key.get_secret_value() if group and group.api_key else None,
         )
         credential = resolver.resolve(definition.id, environment_key)
+        group_key = (
+            group.api_key.get_secret_value() if group and group.api_key else None
+        )
+
+        def live_credential(
+            definition=definition,
+            source=source,
+            resolver=resolver,
+            group_key=group_key,
+        ) -> str | None:
+            environment_now = definition_environment_key(
+                definition.id, environ=source
+            )
+            if environment_now is None:
+                environment_now = group_key
+            return resolver.resolve(definition.id, environment_now).api_key
+
         endpoint = settings.integration_endpoints.get(definition.id)
         base_url = choose_endpoint(
             endpoint,
@@ -333,6 +358,7 @@ def resolve_provider_configs(
             api_key=_secret(credential.api_key),
             locality=derived_locality,
             resolved=resolved,
+            credential_provider=live_credential,
         )
         _reject_versioned_endpoint(definition, config)
         _check_required_fields(definition, config)
@@ -696,6 +722,7 @@ def build_openai_compatible(
         settings_values,
         provider_id=config.definition_id,
         routes=_routes(config),
+        api_key_provider=config.credential_provider,
     )
 
 
@@ -725,6 +752,7 @@ def build_anthropic(
         values,
         provider_id=config.definition_id,
         routes=_routes(config),
+        api_key_provider=config.credential_provider,
     )
 
 

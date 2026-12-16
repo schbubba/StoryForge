@@ -56,12 +56,17 @@ def _create_deepgram(
     resolver: CredentialResolver,
     environ: Environ,
 ) -> MediaEngine:
-    from .hosted import DeepgramSpeechEngine, deepgram_credential  # noqa: PLC0415
-
-    credential = deepgram_credential(
-        environ=environ, warn_legacy=True, credential_resolver=resolver
+    from .hosted import (  # noqa: PLC0415
+        DeepgramSpeechEngine,
+        deepgram_credential,
     )
-    return DeepgramSpeechEngine(credential.api_key or "", facts=facts)
+
+    def current_key() -> str | None:
+        return deepgram_credential(
+            environ=environ, warn_legacy=True, credential_resolver=resolver
+        ).api_key
+
+    return DeepgramSpeechEngine(facts=facts, api_key_provider=current_key)
 
 
 def _hosted_reason(resolver: CredentialResolver, environ: Environ) -> str | None:
@@ -115,6 +120,7 @@ def media_catalog_and_availability(
     secret_store: SecretStore | None = None,
     credential_resolver: CredentialResolver | None = None,
     environ: Mapping[str, str] | None = None,
+    live_credentials: bool = False,
 ) -> tuple[list[MediaEngine], list[MediaEngineAvailability]]:
     """Every engine this build ships, plus one availability row for each.
 
@@ -187,6 +193,37 @@ def media_catalog_and_availability(
         include = includes[spec.engine_id]
         if include is False:
             continue
+        if spec.engine_id == "deepgram-aura-2" and live_credentials:
+            reason = None if include is True else spec.reason(resolver, environ)
+            row = facts.get(spec.engine_id)
+            if row is None:
+                availability.append(
+                    MediaEngineAvailability(
+                        engine_id=spec.engine_id,
+                        available=False,
+                        reason="no media definition names this engine",
+                    )
+                )
+                continue
+            try:
+                engines.append(spec.create(row, resolver, environ))
+                availability.append(
+                    MediaEngineAvailability(
+                        engine_id=spec.engine_id,
+                        available=reason is None,
+                        reason=reason,
+                    )
+                )
+            except ConfigurationError as exc:
+                availability.append(
+                    MediaEngineAvailability(
+                        engine_id=spec.engine_id, available=False, reason=str(exc)
+                    )
+                )
+            continue
+        if spec.engine_id == "deepgram-aura-2" and include is True:
+            join(spec)
+            continue
         if include is True:
             join(spec)
             continue
@@ -206,11 +243,12 @@ def media_catalog_and_availability(
             environ=environ,
             credential_resolver=resolver,
         )
-        if (
+        missing_key = (
             needs_api_key(definition)
             and credential.api_key is None
             and "none" not in definition.auth.schemes
-        ):
+        )
+        if missing_key and not live_credentials:
             availability.append(
                 MediaEngineAvailability(
                     engine_id=row.engine_id,
@@ -224,11 +262,20 @@ def media_catalog_and_availability(
                 RestMediaEngine(
                     row,
                     definition,
-                    api_key=credential.api_key,
+                    credential_resolver=resolver,
+                    environ=environ,
                 )
             )
             availability.append(
-                MediaEngineAvailability(engine_id=row.engine_id, available=True)
+                MediaEngineAvailability(
+                    engine_id=row.engine_id,
+                    available=not missing_key,
+                    reason=(
+                        f"{api_key_variable(definition)} is not set"
+                        if missing_key
+                        else None
+                    ),
+                )
             )
         except ConfigurationError as exc:
             availability.append(
@@ -240,6 +287,63 @@ def media_catalog_and_availability(
     return engines, sorted(availability, key=lambda row: row.engine_id)
 
 
+def media_engine_availability(
+    engines: list[MediaEngine],
+    *,
+    catalog=None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
+    environ: Mapping[str, str] | None = None,
+    base: list[MediaEngineAvailability] | None = None,
+) -> list[MediaEngineAvailability]:
+    """Refresh credential-backed availability rows for the live store."""
+    from .hosted import (  # noqa: PLC0415
+        DEEPGRAM_DEFINITION_ID,
+        deepgram_credential,
+        deepgram_unavailable_reason,
+    )
+
+    resolver = credential_resolver or CredentialResolver(secret_store)
+    source = catalog if catalog is not None else shipped_media_catalog()
+    rows = {row.engine_id: row for row in (base or [])}
+    by_id = {engine.engine_id: engine for engine in engines}
+
+    if DEEPGRAM_DEFINITION_ID in by_id:
+        credential = deepgram_credential(
+            environ=environ,
+            warn_legacy=False,
+            credential_resolver=resolver,
+        )
+        rows[DEEPGRAM_DEFINITION_ID] = MediaEngineAvailability(
+            engine_id=DEEPGRAM_DEFINITION_ID,
+            available=credential.api_key is not None,
+            reason=None if credential.api_key else deepgram_unavailable_reason(),
+        )
+
+    for definition, row in rest_media_definitions(source):
+        if row.engine_id not in by_id:
+            continue
+        credential = rest_credential(
+            definition,
+            environ=environ,
+            credential_resolver=resolver,
+        )
+        missing_key = (
+            needs_api_key(definition)
+            and credential.api_key is None
+            and "none" not in definition.auth.schemes
+        )
+        rows[row.engine_id] = MediaEngineAvailability(
+            engine_id=row.engine_id,
+            available=not missing_key,
+            reason=(
+                f"{api_key_variable(definition)} is not set" if missing_key else None
+            ),
+        )
+
+    return sorted(rows.values(), key=lambda row: row.engine_id)
+
+
 def default_media_engines(
     *,
     catalog=None,
@@ -249,6 +353,7 @@ def default_media_engines(
     secret_store: SecretStore | None = None,
     credential_resolver: CredentialResolver | None = None,
     environ: Mapping[str, str] | None = None,
+    live_credentials: bool = False,
 ) -> list[MediaEngine]:
     """Every engine this build can run; see ``media_catalog_and_availability``."""
     engines, _ = media_catalog_and_availability(
@@ -259,8 +364,13 @@ def default_media_engines(
         secret_store=secret_store,
         credential_resolver=credential_resolver,
         environ=environ,
+        live_credentials=live_credentials,
     )
     return engines
 
 
-__all__ = ["default_media_engines", "media_catalog_and_availability"]
+__all__ = [
+    "default_media_engines",
+    "media_catalog_and_availability",
+    "media_engine_availability",
+]

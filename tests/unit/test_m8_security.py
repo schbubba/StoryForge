@@ -1798,6 +1798,8 @@ def test_the_admin_config_reports_media_credentials_without_a_key(
         "display_name": "Deepgram Aura-2 (hosted)",
         "api_key_set": True,
         "api_key_source": "environment",
+        "restart_required": False,
+        "warning": None,
     }
     assert media["openai-images"]["api_key_set"] is True
     assert media["openai-images"]["api_key_source"] == "environment"

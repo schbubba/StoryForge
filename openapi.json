@@ -900,6 +900,16 @@
             "title": "Api Key Set",
             "type": "boolean"
           },
+          "api_key_source": {
+            "default": "unset",
+            "enum": [
+              "managed",
+              "environment",
+              "unset"
+            ],
+            "title": "Api Key Source",
+            "type": "string"
+          },
           "base_url": {
             "title": "Base Url",
             "type": [
@@ -932,6 +942,11 @@
           "locality": {
             "$ref": "#/components/schemas/Locality"
           },
+          "restart_required": {
+            "default": false,
+            "title": "Restart Required",
+            "type": "boolean"
+          },
           "verified": {
             "default": false,
             "title": "Verified",
@@ -940,6 +955,13 @@
           "verified_at": {
             "format": "date-time",
             "title": "Verified At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warning": {
+            "title": "Warning",
             "type": [
               "string",
               "null"
@@ -954,6 +976,61 @@
           "locality"
         ],
         "title": "IntegrationConfigView",
+        "type": "object"
+      },
+      "IntegrationCredentialStatusResponse": {
+        "additionalProperties": false,
+        "description": "Non-secret credential state after an update. It never carries a key.",
+        "properties": {
+          "api_key_set": {
+            "title": "Api Key Set",
+            "type": "boolean"
+          },
+          "api_key_source": {
+            "default": "unset",
+            "enum": [
+              "managed",
+              "environment",
+              "unset"
+            ],
+            "title": "Api Key Source",
+            "type": "string"
+          },
+          "restart_required": {
+            "default": false,
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "api_key_set"
+        ],
+        "title": "IntegrationCredentialStatusResponse",
+        "type": "object"
+      },
+      "IntegrationCredentialUpdateRequest": {
+        "additionalProperties": false,
+        "description": "Set or remove one definition credential. The value is write-only.",
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "api_key"
+        ],
+        "title": "IntegrationCredentialUpdateRequest",
         "type": "object"
       },
       "IntegrationVerificationRequest": {
@@ -1245,6 +1322,18 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "restart_required": {
+            "default": false,
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3391,6 +3480,121 @@
           }
         ],
         "summary": "Update the persisted runtime configuration"
+      }
+    },
+    "/v1/admin/integrations/{integration_id}/credential": {
+      "put": {
+        "description": "Write or remove one credential; the response never carries its value.",
+        "operationId": "put_integration_credential_v1_admin_integrations__integration_id__credential_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "title": "Integration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationCredentialUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationCredentialStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Set or remove one integration credential"
       }
     },
     "/v1/admin/integrations/{integration_id}/verify": {

@@ -58,11 +58,11 @@ A catalog entry passes through five states. Each one is decided by a different p
 ## 5. Credentials and endpoint configuration
 
 - Credentials are user-supplied. A definition names the field and marks it secret; it never holds the value.
-- An inference definition reads its key only from `INFERENCE_INTEGRATIONS_<ID>__API_KEY` or the environment variable of the legacy settings group the definition names. `/v1/admin/config` never stores or returns a provider key.
+- A definition reads its key from the managed credential vault first, then from `INFERENCE_INTEGRATIONS_<ID>__API_KEY` or the environment variable of the legacy settings group the definition names. A managed key wins and a warning reports that the environment key is ignored; removing it falls back to the environment with a warning, and an unreadable vault fails closed. `/v1/admin/config` never stores or returns a provider key; `PUT /v1/admin/integrations/{integration_id}/credential` writes or removes the managed key and applies live without a restart.
 - The endpoint is an operator value, in order of precedence: `integration_endpoints.<id>` in `/v1/admin/config`, then a legacy group's `base_url`, then the definition's `endpoint.default`.
 - A remote endpoint must use HTTPS. The operator endpoint in `integration_endpoints` and the settings groups enforce this: plain HTTP is accepted only for a loopback host.
 - A connection test uses the adapter, the configured credentials and the declared route. The configured key is sent only to the origin (scheme, host and port) the definition is configured for, so a test of a different origin cannot carry the credential away.
-- A move that keeps the key needs a pass that used that key. The environment-only move, rotation and SQLite residue notes are in [provider-credentials.md](design/provider-credentials.md).
+- A move that keeps the key needs a pass that used that key. The managed-vault and environment precedence, live rotation and SQLite residue notes are in [provider-credentials.md](design/provider-credentials.md).
 
 ## 6. Scope and extensibility
 

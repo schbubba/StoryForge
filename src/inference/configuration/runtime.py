@@ -4,8 +4,9 @@ The environment supplies bootstrap values and credentials only. On an empty
 database the runtime defaults are written once; the environment does not seed
 them. Afterwards the stored document wins, while infrastructure-only values
 (bind address, logging, database path and authentication bootstrap) always come
-from the process environment. Provider credentials come only from the process
-environment and are never written to the stored document.
+from the process environment. Provider credentials resolve from the managed
+vault and then the process environment; they are never written to the stored
+document.
 """
 
 from __future__ import annotations
@@ -39,8 +40,8 @@ RUNTIME_FIELDS: tuple[str, ...] = tuple(
 #: stops storing seeded provider identity values, so the integration definition
 #: supplies them unless the operator chose a value. Version 5 does the same for
 #: the five tuning values that moved into the definition's ``config`` section.
-#: Version 6 removes stored provider credentials: keys come only from the
-#: process environment and are never written to SQLite.
+#: Version 6 removes stored provider credentials: keys come from the managed
+#: vault or the environment instead, and are never written to SQLite.
 CONFIG_DOCUMENT_VERSION = 6
 CONFIG_VERSION_FIELD = "config_version"
 
@@ -134,7 +135,7 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
         without_secrets = remove_runtime_secrets(document)
         if without_secrets != document:
             logger.warning(
-                "Removed stored provider credentials; keys come from the environment only",
+                "Removed stored provider credentials; use the managed vault or environment",
                 extra={"setting": "provider_keys", "document_version": version},
             )
         return without_secrets
@@ -198,11 +199,12 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
                     extra={"setting": section, "document_version": version},
                 )
     # Version 6 removes stored provider credentials. A key that sat on disk is
-    # treated as exposed; the environment is the only credential source now.
+    # treated as exposed; the managed vault and the environment are the
+    # credential sources now.
     without_secrets = remove_runtime_secrets(migrated)
     if without_secrets != migrated:
         logger.info(
-            "Removed stored provider credentials; keys come from the environment only",
+            "Removed stored provider credentials; use the managed vault or environment",
             extra={"setting": "provider_keys", "document_version": version},
         )
         migrated = without_secrets
@@ -381,8 +383,8 @@ def load_runtime_settings(
     document = store.load()
     if document is None:
         # The environment supplies credentials, not stored runtime values;
-        # keep environment-only secrets out of the seeded document and validate
-        # the document before the first save, so a failed start writes nothing.
+        # keep secrets out of the seeded document and validate the document
+        # before the first save, so a failed start writes nothing.
         document = with_config_version(remove_runtime_secrets(runtime_document(base)))
         settings = runtime_settings_from_document(base, document)
         store.save(document)
