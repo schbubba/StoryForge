@@ -7,6 +7,7 @@ from .connections import (
     ConnectionSecretService,
     ConnectionSecretStatus,
     ConnectionSecretUnavailableError,
+    ConnectionVerificationUnsupportedError,
     connection_secret_ref,
 )
 from .credentials import CredentialResolver, CredentialStatus, ResolvedCredential
@@ -29,6 +30,7 @@ __all__ = [
     "ConnectionSecretService",
     "ConnectionSecretStatus",
     "ConnectionSecretUnavailableError",
+    "ConnectionVerificationUnsupportedError",
     "CredentialResolver",
     "CredentialStatus",
     "Database",

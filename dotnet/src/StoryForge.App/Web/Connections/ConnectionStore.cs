@@ -44,7 +44,8 @@ internal sealed class ConnectionStore
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    verified_at TEXT NULL
+                    verified_at TEXT NULL,
+                    verification_json TEXT NULL
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS service_connections_secret_ref
                     ON service_connections (secret_ref);
@@ -65,6 +66,7 @@ internal sealed class ConnectionStore
                     ON project_connection_grants (project_id);
                 """;
             command.ExecuteNonQuery();
+            EnsureColumn(connection, "service_connections", "verification_json", "TEXT NULL");
         }
     }
 
@@ -77,7 +79,7 @@ internal sealed class ConnectionStore
             command.CommandText = """
                 SELECT connection_id, owner_user_id, service_kind, label,
                     account_label, auth_scheme, public_config_json, secret_ref,
-                    status, created_at, updated_at, verified_at
+                    status, created_at, updated_at, verified_at, verification_json
                 FROM service_connections
                 ORDER BY CASE WHEN owner_user_id IS NULL THEN 0 ELSE 1 END,
                     created_at, connection_id
@@ -102,7 +104,7 @@ internal sealed class ConnectionStore
             command.CommandText = """
                 SELECT connection_id, owner_user_id, service_kind, label,
                     account_label, auth_scheme, public_config_json, secret_ref,
-                    status, created_at, updated_at, verified_at
+                    status, created_at, updated_at, verified_at, verification_json
                 FROM service_connections WHERE connection_id = $id
                 """;
             Add(command, "$id", connectionId);
@@ -121,9 +123,10 @@ internal sealed class ConnectionStore
                 INSERT INTO service_connections (
                     connection_id, owner_user_id, service_kind, label,
                     account_label, auth_scheme, public_config_json, secret_ref,
-                    status, created_at, updated_at, verified_at)
+                    status, created_at, updated_at, verified_at, verification_json)
                 VALUES ($id, $owner, $kind, $label, $account, $auth, $config,
-                    $secret_ref, $status, $created, $updated, $verified)
+                    $secret_ref, $status, $created, $updated, $verified,
+                    $verification)
                 """;
             AddConnection(command, record);
             command.ExecuteNonQuery();
@@ -146,9 +149,9 @@ internal sealed class ConnectionStore
                 INSERT INTO service_connections (
                     connection_id, owner_user_id, service_kind, label,
                     account_label, auth_scheme, public_config_json, secret_ref,
-                    status, created_at, updated_at, verified_at)
+                    status, created_at, updated_at, verified_at, verification_json)
                 VALUES ($id, NULL, $kind, $label, $account, $auth, $config,
-                    $secret_ref, $status, $created, $updated, $verified)
+                    $secret_ref, $status, $created, $updated, $verified, NULL)
                 ON CONFLICT(connection_id) DO UPDATE SET
                     service_kind = excluded.service_kind,
                     label = excluded.label,
@@ -158,7 +161,8 @@ internal sealed class ConnectionStore
                     secret_ref = excluded.secret_ref,
                     status = excluded.status,
                     updated_at = excluded.updated_at,
-                    verified_at = excluded.verified_at
+                    verified_at = excluded.verified_at,
+                    verification_json = excluded.verification_json
                 WHERE service_connections.owner_user_id IS NULL
                 """;
             Add(command, "$id", record.ConnectionId);
@@ -253,6 +257,33 @@ internal sealed class ConnectionStore
 
             transaction.Commit();
             return FindConnection(connectionId);
+        }
+    }
+
+    public ConnectionRecord? RecordVerification(
+        string connectionId,
+        bool passed,
+        DateTimeOffset checkedAt,
+        string verificationJson,
+        DateTimeOffset updatedAt)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var update = connection.CreateCommand();
+            update.CommandText = """
+                UPDATE service_connections
+                SET verification_json = $verification,
+                    verified_at = CASE WHEN $passed = 1 THEN $checked ELSE verified_at END,
+                    updated_at = $updated
+                WHERE connection_id = $id AND owner_user_id IS NOT NULL
+                """;
+            Add(update, "$verification", verificationJson);
+            Add(update, "$passed", passed ? 1 : 0);
+            Add(update, "$checked", checkedAt);
+            Add(update, "$updated", updatedAt);
+            Add(update, "$id", connectionId);
+            return update.ExecuteNonQuery() > 0 ? FindConnection(connectionId) : null;
         }
     }
 
@@ -468,6 +499,38 @@ internal sealed class ConnectionStore
         Add(command, "$created", record.CreatedAt);
         Add(command, "$updated", record.UpdatedAt);
         Add(command, "$verified", record.VerifiedAt);
+        Add(command, "$verification", record.VerificationJson);
+    }
+
+    private static void EnsureColumn(
+        SqliteConnection connection,
+        string table,
+        string column,
+        string definition)
+    {
+        var exists = false;
+        using (var info = connection.CreateCommand())
+        {
+            info.CommandText = $"PRAGMA table_info({table})";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.Ordinal))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+
+        if (exists)
+        {
+            return;
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+        alter.ExecuteNonQuery();
     }
 
     private static ConnectionRecord ReadConnection(SqliteDataReader reader) =>
@@ -483,7 +546,8 @@ internal sealed class ConnectionStore
             reader.GetString(8),
             Parse(reader.GetString(9)),
             Parse(reader.GetString(10)),
-            reader.IsDBNull(11) ? null : Parse(reader.GetString(11)));
+            reader.IsDBNull(11) ? null : Parse(reader.GetString(11)),
+            reader.IsDBNull(12) ? null : reader.GetString(12));
 
     private static ConnectionGrantRecord ReadGrant(SqliteDataReader reader) =>
         new(

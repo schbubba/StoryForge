@@ -301,6 +301,57 @@
       "title": "MediaFacts",
       "type": "object"
     },
+    "PublicConfigField": {
+      "additionalProperties": false,
+      "description": "One allowed non-secret connection metadata field.",
+      "properties": {
+        "allowed": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The closed set of string values the field may hold. Use 'type' alone for non-string scalar fields.",
+          "title": "Allowed"
+        },
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "string",
+                "integer",
+                "number",
+                "boolean"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The scalar JSON type the value must have. A field needs a type or at least one allowed value.",
+          "title": "Type"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "PublicConfigField",
+      "type": "object"
+    },
     "ResponseMapping": {
       "additionalProperties": false,
       "description": "Where one result sits in the provider reply, and how to read it.\n\nA media definition names one closed result kind. ``result`` is one dot\npath with an optional ``[n]`` or ``[*]``, and no other grammar.",
@@ -498,6 +549,14 @@
       ],
       "title": "Protocol",
       "type": "string"
+    },
+    "publicConfig": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PublicConfigField"
+      },
+      "title": "Publicconfig",
+      "type": "array"
     },
     "schemaVersion": {
       "const": 2,

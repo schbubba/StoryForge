@@ -16,7 +16,8 @@ internal sealed record ConnectionRecord(
     string Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? VerifiedAt);
+    DateTimeOffset? VerifiedAt,
+    string? VerificationJson = null);
 
 internal sealed record ConnectionGrantRecord(
     string GrantId,
@@ -39,7 +40,16 @@ public sealed record ConnectionDto(
     bool SecretSet,
     DateTimeOffset? VerifiedAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    ConnectionVerificationSummaryDto? Verification);
+
+/// <summary>Non-secret summary of the latest connection verification attempt.</summary>
+public sealed record ConnectionVerificationSummaryDto(
+    bool Passed,
+    int StatusCode,
+    double LatencyMs,
+    DateTimeOffset CheckedAt,
+    string Detail);
 
 /// <summary>Every visible connection.</summary>
 public sealed record ConnectionListDto(IReadOnlyList<ConnectionDto> Connections);

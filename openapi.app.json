@@ -290,6 +290,98 @@
         }
       }
     },
+    "/api/connections/{connectionId}/verify": {
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "verifyConnection",
+        "summary": "Verify one user connection",
+        "description": "Sends the definition's declared health route through the runtime with the vault credential. Returns a non-secret pass/fail summary and records it on the user connection. Installation defaults use provider settings instead.",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user connection with its updated verification summary and verifiedAt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The connection id is invalid or the runtime cannot verify this service kind.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The connection was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Installation defaults use provider settings, the connection has no available credential, or the runtime no longer knows the service kind.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider rejected the request or the runtime answered an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The runtime credential vault is not available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The provider health request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{projectId}/connections": {
       "get": {
         "tags": [
@@ -6715,7 +6807,8 @@
           "secretSet",
           "verifiedAt",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "verification"
         ],
         "properties": {
           "connectionId": { "type": "string" },
@@ -6727,7 +6820,24 @@
           "secretSet": { "type": "boolean" },
           "verifiedAt": { "type": "string", "format": "date-time", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" },
-          "updatedAt": { "type": "string", "format": "date-time" }
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "verification": {
+            "nullable": true,
+            "allOf": [
+              { "$ref": "#/components/schemas/ConnectionVerificationSummary" }
+            ]
+          }
+        }
+      },
+      "ConnectionVerificationSummary": {
+        "type": "object",
+        "required": ["passed", "statusCode", "latencyMs", "checkedAt", "detail"],
+        "properties": {
+          "passed": { "type": "boolean" },
+          "statusCode": { "type": "integer" },
+          "latencyMs": { "type": "number" },
+          "checkedAt": { "type": "string", "format": "date-time" },
+          "detail": { "type": "string" }
         }
       },
       "ConnectionList": {
@@ -6751,7 +6861,8 @@
           "publicConfig": {
             "type": "object",
             "nullable": true,
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "Non-secret scalar metadata. Only fields declared by the service kind's integration definition are accepted; secret-like and endpoint keys are refused."
           }
         }
       },
@@ -6765,7 +6876,8 @@
           "publicConfig": {
             "type": "object",
             "nullable": true,
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "Non-secret scalar metadata. Only fields declared by the service kind's integration definition are accepted; secret-like and endpoint keys are refused."
           }
         }
       },

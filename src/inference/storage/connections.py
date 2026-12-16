@@ -43,6 +43,14 @@ class ConnectionSecretUnavailableError(ConnectionSecretError):
     public_message = "The credential vault is not available"
 
 
+class ConnectionVerificationUnsupportedError(ConfigurationError):
+    """The connection service kind declares no route to verify."""
+
+    code = "connection_verification_unsupported"
+    http_status = 400
+    public_message = "This connection service kind has no declared health route to verify"
+
+
 def validate_connection_id(connection_id: str) -> str:
     """Validate a connection id and return it unchanged.
 
@@ -140,6 +148,9 @@ class ConnectionSecretService:
                 "The credential vault is not available",
                 details={"connection_id": connection_id},
             )
+        # Validate the persisted vault before using the in-memory entry, so a
+        # corrupt or unreadable vault fails closed instead of resolving stale state.
+        self._store.stored_revision()
         secret = self._store.read(secret_ref)
         if not secret:
             raise ConnectionSecretMissingError(
@@ -156,6 +167,7 @@ __all__ = [
     "ConnectionSecretService",
     "ConnectionSecretStatus",
     "ConnectionSecretUnavailableError",
+    "ConnectionVerificationUnsupportedError",
     "connection_secret_ref",
     "validate_connection_id",
 ]

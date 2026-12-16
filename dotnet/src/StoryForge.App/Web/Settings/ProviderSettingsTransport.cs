@@ -115,6 +115,26 @@ internal sealed class ProviderSettingsTransport : IDisposable
             cancellationToken);
     }
 
+    /// <summary>Sends one user connection's declared health route through the vault secret.</summary>
+    public Task<ConnectionVerificationResponse> VerifyConnectionAsync(
+        string connectionId,
+        string serviceKind,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(serviceKind);
+        var request = new ConnectionVerificationRequest
+        {
+            ServiceKind = serviceKind,
+        };
+        return SendAsync(
+            HttpMethod.Post,
+            $"/v1/admin/connections/{Uri.EscapeDataString(connectionId)}/verify",
+            request,
+            ConnectionVerificationResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
     /// <summary>Reads whether one user connection has a managed vault secret.</summary>
     public Task<IntegrationCredentialStatusResponse> ReadConnectionCredentialAsync(
         string connectionId,

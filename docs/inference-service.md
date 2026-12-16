@@ -315,6 +315,15 @@ have no environment fallback: the environment policy refuses
 vault fails closed. The host proxies only the write-only update at
 `PUT /api/connections/{connectionId}/credential`. Installation defaults keep
 the provider credential route and environment fallback documented above.
+`POST /v1/admin/connections/{connection_id}/verify` takes
+`{"service_kind": "inference:openai"}` and asks the runtime to resolve the
+vault secret and send the definition's declared health route. It returns a
+non-secret summary (`service_kind`, `passed`, `status_code`, `latency_ms`,
+`checked_at`, `detail`); HTTP 200 means the request was checked, and `passed`
+reports the provider result. The runtime rejects an invalid connection id,
+unknown definition, missing secret or unavailable vault with safe errors;
+definitions without a declared health route, such as REST media definitions,
+return a 400 error. It never returns or logs the secret or account header.
 `ConnectionSecretService.resolve` is the vault-only resolver for connection
 ids; run start and step dispatch do not yet select user connections or issue
 capability tokens (future #632 phase 3).
@@ -880,9 +889,10 @@ off.
 | GET | `/v1/workflow/artifacts/{artifact_id}` | Return one stored workflow artifact's bytes with its media type and an ETag; 404 when missing, 400 when the id is malformed, 500 when stored bytes are corrupt; requires the `inference` scope |
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
-| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route and verification |
+| GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route, verification state and declared `public_config` fields |
 | PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification and rejects plaintext provider keys |
 | POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
+| POST | `/v1/admin/connections/{connection_id}/verify` | Resolve the user connection's vault secret and send the definition's declared health route; returns a non-secret pass/fail summary and never returns or logs the secret |
 | PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status and applies live without a restart |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |

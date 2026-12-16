@@ -333,6 +333,7 @@ def _check_rules(
     _check_settings_group(definition, source)
     _check_auth(definition, source)
     _check_fields(definition, source)
+    _check_public_config(definition, source)
     _check_required(definition, source=source, adapters=adapters)
     _check_secret_names(definition, source)
     _check_references(definition, source)
@@ -578,6 +579,118 @@ def _check_required(
                         "it"
                     ),
                 )
+
+
+def _check_public_config(definition: IntegrationDefinition, source: str) -> None:
+    """Every public-config field has a type or allowed values, and stays safe."""
+    declared = {
+        field.name for field in definition.auth.fields
+    } | {field.name for field in definition.config}
+    seen: set[str] = set()
+    for index, field in enumerate(definition.publicConfig):
+        location = f"publicConfig[{index}]"
+        if field.name in seen:
+            raise IntegrationLoadError(
+                source,
+                f"{location}.name",
+                f"public-config field '{field.name}' is declared twice",
+            )
+        if field.name in declared:
+            raise IntegrationLoadError(
+                source,
+                f"{location}.name",
+                (
+                    f"field '{field.name}' is already declared under auth.fields "
+                    "or config; choose name-specific publicConfig fields"
+                ),
+            )
+        seen.add(field.name)
+        normalized = _normalize_key(field.name)
+        if _is_sensitive_public_name(normalized):
+            raise IntegrationLoadError(
+                source,
+                f"{location}.name",
+                (
+                    f"'{field.name}' looks like a secret; publicConfig cannot "
+                    "allow a credential field"
+                ),
+            )
+        if _is_endpoint_public_name(normalized):
+            raise IntegrationLoadError(
+                source,
+                f"{location}.name",
+                (
+                    f"'{field.name}' looks like an endpoint; publicConfig "
+                    "cannot allow an address field"
+                ),
+            )
+        if field.type is None and field.allowed is None:
+            raise IntegrationLoadError(
+                source,
+                location,
+                "public-config field needs a type or at least one allowed value",
+            )
+        if field.allowed is None:
+            continue
+        if not field.allowed:
+            raise IntegrationLoadError(
+                source,
+                f"{location}.allowed",
+                "allowed values must not be empty; omit 'allowed' to allow any value of the type",
+            )
+        if field.type not in (None, "string"):
+            raise IntegrationLoadError(
+                source,
+                f"{location}.allowed",
+                (
+                    "allowed values are strings; use 'type' alone for "
+                    f"'{field.type}' fields"
+                ),
+            )
+        seen_values: set[str] = set()
+        for value in field.allowed:
+            if not value:
+                raise IntegrationLoadError(
+                    source,
+                    f"{location}.allowed",
+                    "an allowed value must not be empty",
+                )
+            if value in seen_values:
+                raise IntegrationLoadError(
+                    source,
+                    f"{location}.allowed",
+                    f"allowed value {value!r} is repeated",
+                )
+            seen_values.add(value)
+
+
+def _normalize_key(key: str) -> str:
+    return key.replace("_", "").replace("-", "").lower()
+
+
+def _is_sensitive_public_name(normalized: str) -> bool:
+    return (
+        "secret" in normalized
+        or "token" in normalized
+        or "password" in normalized
+        or "passphrase" in normalized
+        or "apikey" in normalized
+        or "credential" in normalized
+        or "authorization" in normalized
+        or "privatekey" in normalized
+        or normalized == "key"
+    )
+
+
+def _is_endpoint_public_name(normalized: str) -> bool:
+    return "endpoint" in normalized or normalized in {
+        "baseurl",
+        "url",
+        "host",
+        "origin",
+        "path",
+        "uri",
+    }
 
 
 def _check_capabilities(definition: IntegrationDefinition, source: str) -> None:

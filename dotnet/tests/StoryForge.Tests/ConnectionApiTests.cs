@@ -54,7 +54,7 @@ public sealed class ConnectionApiTests
                     serviceKind = "inference:openai",
                     label = "Work account",
                     accountLabel = "acme",
-                    publicConfig = new { organization = "acme", region = "eu" },
+                    publicConfig = new { organization = "acme", service_tier = "flex" },
                 });
             Assert.Equal(HttpStatusCode.Created, secretResponse.StatusCode);
             var createdBody = await secretResponse.Content.ReadAsStringAsync();
@@ -84,6 +84,7 @@ public sealed class ConnectionApiTests
                 Assert.True(reader.Read());
                 Assert.Equal("connection-" + connectionId, reader.GetString(0));
                 Assert.Contains("\"organization\":\"acme\"", reader.GetString(1), StringComparison.Ordinal);
+                Assert.Contains("\"service_tier\":\"flex\"", reader.GetString(1), StringComparison.Ordinal);
                 reader.Close();
                 using var defaults = check.CreateCommand();
                 defaults.CommandText =
@@ -125,6 +126,24 @@ public sealed class ConnectionApiTests
                              label = "Bad",
                              publicConfig = new { baseUrl = "http://127.0.0.1:9999" },
                          },
+                         new
+                         {
+                             serviceKind = "inference:openai",
+                             label = "Bad",
+                             publicConfig = new { region = "eu" },
+                         },
+                         new
+                         {
+                             serviceKind = "inference:openai",
+                             label = "Bad",
+                             publicConfig = new { organization = 42 },
+                         },
+                         new
+                         {
+                             serviceKind = "inference:openai",
+                             label = "Bad",
+                             publicConfig = new { service_tier = "turbo" },
+                         },
                      })
             {
                 using var rejected = await client.PostAsJsonAsync("/api/connections", body);
@@ -150,6 +169,15 @@ public sealed class ConnectionApiTests
                 await updated.Content.ReadAsStringAsync());
             Assert.Equal("Renamed", updatedDocument.RootElement.GetProperty("label").GetString());
             Assert.Equal("new-account", updatedDocument.RootElement.GetProperty("accountLabel").GetString());
+
+            using var badConfigPatch = await client.PatchAsJsonAsync(
+                $"/api/connections/{connectionId}",
+                new { publicConfig = new { endpoint = "https://example.invalid" } });
+            Assert.Equal(HttpStatusCode.BadRequest, badConfigPatch.StatusCode);
+            using var unknownConfigPatch = await client.PatchAsJsonAsync(
+                $"/api/connections/{connectionId}",
+                new { publicConfig = new { region = "eu" } });
+            Assert.Equal(HttpStatusCode.BadRequest, unknownConfigPatch.StatusCode);
 
             using var secretPatch = await client.PatchAsJsonAsync(
                 $"/api/connections/{connectionId}",
@@ -487,6 +515,73 @@ public sealed class ConnectionApiTests
     }
 
     [Fact]
+    public void Store_adds_verification_json_to_a_legacy_connection_table()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var databasePath = Path.Combine(data, "app.db");
+            using (var connection = new SqliteConnection(
+                       new SqliteConnectionStringBuilder
+                       {
+                           DataSource = databasePath,
+                           Pooling = false,
+                       }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE service_connections (
+                        connection_id TEXT PRIMARY KEY,
+                        owner_user_id TEXT NULL,
+                        service_kind TEXT NOT NULL,
+                        label TEXT NOT NULL,
+                        account_label TEXT NULL,
+                        auth_scheme TEXT NOT NULL,
+                        public_config_json TEXT NOT NULL,
+                        secret_ref TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        verified_at TEXT NULL
+                    );
+                    INSERT INTO service_connections (
+                        connection_id, owner_user_id, service_kind, label,
+                        account_label, auth_scheme, public_config_json, secret_ref,
+                        status, created_at, updated_at, verified_at)
+                    VALUES (
+                        'conn-legacy', 'user_local_owner', 'inference:openai',
+                        'Legacy', NULL, 'bearer', '{}', 'connection-conn-legacy',
+                        'active', '2026-12-16T18:00:00.0000000+00:00',
+                        '2026-12-16T18:00:00.0000000+00:00', NULL)
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var store = new ConnectionStore(databasePath);
+            var legacy = store.FindConnection("conn-legacy");
+            Assert.NotNull(legacy);
+            Assert.Null(legacy!.VerificationJson);
+            Assert.Null(legacy.VerifiedAt);
+
+            var checkedAt = DateTimeOffset.Parse("2026-12-16T19:00:00+00:00");
+            var updated = store.RecordVerification(
+                "conn-legacy",
+                true,
+                checkedAt,
+                "{\"passed\":true}",
+                DateTimeOffset.Parse("2026-12-16T19:00:01+00:00"));
+            Assert.NotNull(updated);
+            Assert.Equal("{\"passed\":true}", updated!.VerificationJson);
+            Assert.Equal(checkedAt, updated.VerifiedAt);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Host_backup_omits_connection_metadata_and_project_grants()
     {
         var data = TemporaryDirectory();
@@ -537,6 +632,166 @@ public sealed class ConnectionApiTests
         finally
         {
             runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Verify_checks_user_connections_records_summary_and_keeps_verified_time()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime
+        {
+            VerifyErrorStatus = HttpStatusCode.NotFound,
+            VerifyErrorMessage = "The connection credential is missing from the managed vault",
+        };
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var defaultVerify = await client.PostAsync(
+                "/api/connections/default-inference-openai/verify",
+                null);
+            Assert.Equal(HttpStatusCode.Conflict, defaultVerify.StatusCode);
+            Assert.Equal(0, runtime.VerifyCalls);
+
+            using var unknownVerify = await client.PostAsync(
+                "/api/connections/conn-missing/verify",
+                null);
+            Assert.Equal(HttpStatusCode.NotFound, unknownVerify.StatusCode);
+            Assert.Equal(0, runtime.VerifyCalls);
+
+            var connectionId = await CreateConnectionAsync(client, "inference:openai");
+            using var missing = await client.PostAsync(
+                $"/api/connections/{connectionId}/verify",
+                null);
+            Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+            Assert.Contains(
+                "managed vault",
+                await missing.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+            using (var before = JsonDocument.Parse(
+                       await client.GetStringAsync("/api/connections")))
+            {
+                var item = before.RootElement
+                    .GetProperty("connections")
+                    .EnumerateArray()
+                    .Single(entry =>
+                        entry.GetProperty("connectionId").GetString() == connectionId);
+                Assert.Equal(JsonValueKind.Null, item.GetProperty("verifiedAt").ValueKind);
+                Assert.Equal(JsonValueKind.Null, item.GetProperty("verification").ValueKind);
+            }
+
+            var secret = "sk-verify-secret-value";
+            using var credential = await client.PutAsJsonAsync(
+                $"/api/connections/{connectionId}/credential",
+                new { apiKey = secret });
+            Assert.Equal(HttpStatusCode.OK, credential.StatusCode);
+
+            runtime.VerifyErrorStatus = null;
+            runtime.VerifyStatusCode = 401;
+            using var firstFailed = await client.PostAsync(
+                $"/api/connections/{connectionId}/verify",
+                null);
+            Assert.Equal(HttpStatusCode.OK, firstFailed.StatusCode);
+            using (var firstFailedDocument = JsonDocument.Parse(
+                       await firstFailed.Content.ReadAsStringAsync()))
+            {
+                var firstFailedRoot = firstFailedDocument.RootElement;
+                Assert.Equal(
+                    JsonValueKind.Null,
+                    firstFailedRoot.GetProperty("verifiedAt").ValueKind);
+                Assert.False(
+                    firstFailedRoot.GetProperty("verification").GetProperty("passed").GetBoolean());
+            }
+
+            runtime.VerifyStatusCode = 200;
+            using var verified = await client.PostAsync(
+                $"/api/connections/{connectionId}/verify",
+                null);
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+            var verifiedBody = await verified.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(secret, verifiedBody, StringComparison.Ordinal);
+            using var verifiedDocument = JsonDocument.Parse(verifiedBody);
+            var root = verifiedDocument.RootElement;
+            Assert.Equal("inference:openai", root.GetProperty("serviceKind").GetString());
+            var verifiedAt = root.GetProperty("verifiedAt").GetDateTimeOffset();
+            var verification = root.GetProperty("verification");
+            Assert.True(verification.GetProperty("passed").GetBoolean());
+            Assert.Equal(200, verification.GetProperty("statusCode").GetInt32());
+            Assert.Equal(12.5, verification.GetProperty("latencyMs").GetDouble());
+            Assert.Equal(
+                "Health route answered HTTP 200.",
+                verification.GetProperty("detail").GetString());
+            var verifyRequest = runtime.Requests.Last(request =>
+                request.Method == HttpMethod.Post
+                && request.Path == $"/v1/admin/connections/{connectionId}/verify");
+            Assert.Contains("inference:openai", verifyRequest.Body, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, verifyRequest.Body, StringComparison.Ordinal);
+
+            runtime.VerifyStatusCode = 401;
+            using var failed = await client.PostAsync(
+                $"/api/connections/{connectionId}/verify",
+                null);
+            Assert.Equal(HttpStatusCode.OK, failed.StatusCode);
+            var failedBody = await failed.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(secret, failedBody, StringComparison.Ordinal);
+            using var failedDocument = JsonDocument.Parse(failedBody);
+            var failedRoot = failedDocument.RootElement;
+            Assert.Equal(verifiedAt, failedRoot.GetProperty("verifiedAt").GetDateTimeOffset());
+            var failedSummary = failedRoot.GetProperty("verification");
+            Assert.False(failedSummary.GetProperty("passed").GetBoolean());
+            Assert.Equal(401, failedSummary.GetProperty("statusCode").GetInt32());
+
+            using (var listed = JsonDocument.Parse(
+                       await client.GetStringAsync("/api/connections")))
+            {
+                var item = listed.RootElement
+                    .GetProperty("connections")
+                    .EnumerateArray()
+                    .Single(entry =>
+                        entry.GetProperty("connectionId").GetString() == connectionId);
+                Assert.Equal(
+                    verifiedAt,
+                    item.GetProperty("verifiedAt").GetDateTimeOffset());
+                Assert.False(
+                    item.GetProperty("verification").GetProperty("passed").GetBoolean());
+                Assert.Equal(
+                    401,
+                    item.GetProperty("verification").GetProperty("statusCode").GetInt32());
+            }
+
+            runtime.VerifyErrorStatus = HttpStatusCode.InternalServerError;
+            runtime.VerifyErrorMessage = "runtime-internal-vault-error";
+            using var unavailable = await client.PostAsync(
+                $"/api/connections/{connectionId}/verify",
+                null);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+            var unavailableBody = await unavailable.Content.ReadAsStringAsync();
+            Assert.Contains("vault is unavailable", unavailableBody, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "runtime-internal-vault-error",
+                unavailableBody,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, unavailableBody, StringComparison.Ordinal);
+
+            runtime.VerifyErrorStatus = HttpStatusCode.GatewayTimeout;
+            runtime.VerifyErrorMessage = "The inference provider timed out";
+            using var timedOut = await client.PostAsync(
+                $"/api/connections/{connectionId}/verify",
+                null);
+            Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
+            var timedOutBody = await timedOut.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(secret, timedOutBody, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, ReadHostLogs(data), StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                secret,
+                await ReadFileSharedAsync(Path.Combine(data, "app.db")),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
             Delete(data);
         }
     }
@@ -660,6 +915,14 @@ public sealed class ConnectionApiTests
 
         public bool FailCredentialWith500 { get; set; }
 
+        public HttpStatusCode? VerifyErrorStatus { get; set; }
+
+        public string VerifyErrorMessage { get; set; } = "safe runtime verification error";
+
+        public int VerifyStatusCode { get; set; } = 200;
+
+        public int VerifyCalls { get; private set; }
+
         public List<(HttpMethod Method, string Path, string Body)> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -691,6 +954,17 @@ public sealed class ConnectionApiTests
                             warning = (string?)null,
                             verified = true,
                             verified_at = "2026-12-16T18:00:00Z",
+                            public_config = new object[]
+                            {
+                                new { name = "organization", type = "string" },
+                                new { name = "project", type = "string" },
+                                new
+                                {
+                                    name = "service_tier",
+                                    type = "string",
+                                    allowed = new[] { "auto", "default", "flex", "priority" },
+                                },
+                            },
                         },
                         new
                         {
@@ -722,6 +996,47 @@ public sealed class ConnectionApiTests
             }
 
             var parts = request.RequestUri.AbsolutePath.Split('/');
+            if (parts.Length == 6
+                && parts[1] == "v1"
+                && parts[2] == "admin"
+                && parts[3] == "connections"
+                && parts[5] == "verify"
+                && request.Method == HttpMethod.Post)
+            {
+                VerifyCalls++;
+                if (VerifyErrorStatus is { } errorStatus)
+                {
+                    return new HttpResponseMessage(errorStatus)
+                    {
+                        Content = new StringContent(
+                            JsonSerializer.Serialize(new
+                            {
+                                error = new
+                                {
+                                    code = "verification_error",
+                                    message = VerifyErrorMessage,
+                                },
+                            }),
+                            Encoding.UTF8,
+                            "application/json"),
+                    };
+                }
+
+                using var document = JsonDocument.Parse(body);
+                var serviceKind = document.RootElement
+                    .GetProperty("service_kind")
+                    .GetString();
+                return Json(JsonSerializer.Serialize(new
+                {
+                    service_kind = serviceKind,
+                    passed = VerifyStatusCode == 200,
+                    status_code = VerifyStatusCode,
+                    latency_ms = 12.5,
+                    checked_at = "2026-12-16T19:00:00Z",
+                    detail = $"Health route answered HTTP {VerifyStatusCode}.",
+                }));
+            }
+
             if (parts.Length == 6
                 && parts[1] == "v1"
                 && parts[2] == "admin"

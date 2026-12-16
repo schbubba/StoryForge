@@ -335,6 +335,91 @@ def test_a_config_field_takes_a_list_of_literal_strings() -> None:
     assert loaded.definition.config[0].default == ["*embedding*", "*tts*"]
 
 
+def test_public_config_fields_declare_types_and_allowed_values() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["publicConfig"] = [
+        {"name": "organization", "type": "string"},
+        {"name": "service_tier", "allowed": ["auto", "flex"]},
+        {"name": "max_concurrency", "type": "integer"},
+    ]
+
+    loaded = _load(document)
+
+    fields = loaded.definition.publicConfig
+    assert [field.name for field in fields] == [
+        "organization",
+        "service_tier",
+        "max_concurrency",
+    ]
+    assert fields[0].type == "string"
+    assert fields[1].allowed == ("auto", "flex")
+    assert fields[2].type == "integer"
+
+
+def test_public_config_field_needs_a_type_or_allowed_values() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["publicConfig"] = [{"name": "organization"}]
+
+    _rejects(
+        document,
+        "publicConfig[0]",
+        "needs a type or at least one allowed value",
+    )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"name": "access_token", "type": "string"},
+        {"name": "client_secret", "type": "string"},
+        {"name": "web_endpoint", "type": "string"},
+        {"name": "host", "type": "string"},
+        {"name": "key", "type": "string"},
+    ],
+)
+def test_public_config_refuses_secret_and_endpoint_names(field: dict) -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["publicConfig"] = [field]
+
+    message = _rejects(document, "publicConfig[0].name")
+
+    assert "publicConfig" in message
+    assert "secret" in message or "endpoint" in message
+
+
+def test_public_config_allowed_values_need_a_string_type() -> None:
+    document = copy.deepcopy(INFERENCE)
+    document["publicConfig"] = [
+        {"name": "retries", "type": "integer", "allowed": ["1", "2"]}
+    ]
+
+    _rejects(document, "publicConfig[0].allowed", "allowed values are strings")
+
+
+def test_public_config_allowed_values_are_non_empty_and_unique() -> None:
+    empty = copy.deepcopy(INFERENCE)
+    empty["publicConfig"] = [{"name": "region", "allowed": []}]
+    _rejects(empty, "publicConfig[0].allowed", "must not be empty")
+
+    repeated = copy.deepcopy(INFERENCE)
+    repeated["publicConfig"] = [{"name": "region", "allowed": ["eu", "eu"]}]
+    _rejects(repeated, "publicConfig[0].allowed", "is repeated")
+
+
+def test_public_config_refuses_duplicate_and_declared_names() -> None:
+    duplicate = copy.deepcopy(INFERENCE)
+    duplicate["publicConfig"] = [
+        {"name": "organization", "type": "string"},
+        {"name": "organization", "type": "string"},
+    ]
+    _rejects(duplicate, "publicConfig[1].name", "declared twice")
+
+    declared = copy.deepcopy(INFERENCE)
+    declared["config"] = [{"name": "region", "default": "eu"}]
+    declared["publicConfig"] = [{"name": "region", "type": "string"}]
+    _rejects(declared, "publicConfig[0].name", "already declared")
+
+
 def test_a_config_list_default_holds_no_placeholders() -> None:
     document = copy.deepcopy(INFERENCE)
     document["config"] = [
@@ -1099,6 +1184,24 @@ def test_the_published_endpoint_rule_agrees_with_the_loader(
             schema_accepts = False
 
     assert schema_accepts is loader_accepts
+
+
+def test_shipped_definitions_declare_public_config_fields() -> None:
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+
+    openai = catalog.get("inference", "openai")
+    assert openai is not None
+    fields = {field.name: field for field in openai.definition.publicConfig}
+    assert set(fields) == {"organization", "project", "service_tier"}
+    assert fields["organization"].type == "string"
+    assert fields["service_tier"].allowed == ("auto", "default", "flex", "priority")
+
+    images = catalog.get("media", "openai-images")
+    assert images is not None
+    assert [field.name for field in images.definition.publicConfig] == [
+        "organization",
+        "project",
+    ]
 
 
 def test_the_committed_json_schema_matches_the_models() -> None:

@@ -9,8 +9,13 @@ import pytest
 
 from inference.configuration.runtime import runtime_document, with_config_version
 from inference.configuration.settings import check_environment
-from inference.contracts.exceptions import ConfigurationError
+from inference.contracts.exceptions import (
+    ConfigurationError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+)
 from inference.main import create_app
+from inference.providers.openai_compatible.verification import EndpointCheck
 from inference.storage.config import RuntimeConfigStore, remove_runtime_secrets
 from inference.storage.connections import (
     ConnectionSecretMissingError,
@@ -270,11 +275,191 @@ def test_connection_credential_api_fails_closed_when_vault_is_corrupt(
                 headers=_auth(admin),
                 json={"api_key": "managed-new-secret"},
             ),
+            client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            ),
         ):
             assert response.status_code == 500
             assert "managed-before-corrupt" not in response.text
             assert "managed-new-secret" not in response.text
             assert response.json()["error"]["code"] == "secret_vault_error"
+
+
+def test_connection_verify_uses_vault_secret_and_returns_a_safe_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    app, admin, reader, vault, _ = _app(tmp_path)
+    assert vault is not None
+    secret = "connection-verify-secret-value"
+    vault.set("connection-conn-one", secret)
+    calls: list[dict] = []
+
+    async def fake_check_endpoint(**kwargs):
+        calls.append(kwargs)
+        return EndpointCheck(status_code=200, latency_ms=12.5)
+
+    monkeypatch.setattr("inference.api.routes.check_endpoint", fake_check_endpoint)
+    with caplog.at_level(logging.INFO, logger="inference.api.routes"):
+        with TestClient(app) as client:
+            anonymous = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                json={"service_kind": "inference:openai"},
+            )
+            assert anonymous.status_code == 401
+            read_only = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(reader),
+                json={"service_kind": "inference:openai"},
+            )
+            assert read_only.status_code == 403
+            assert calls == []
+
+            bad_id = client.post(
+                "/v1/admin/connections/bad_id/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            )
+            assert bad_id.status_code == 400
+            bad_kind = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "other:openai"},
+            )
+            assert bad_kind.status_code == 422
+            unknown = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:missing"},
+            )
+            assert unknown.status_code == 404
+            assert secret not in unknown.text
+            unsupported = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "media:deepgram-aura-2"},
+            )
+            assert unsupported.status_code == 400
+            assert unsupported.json()["error"]["message"] == (
+                "This connection service kind has no declared health route to verify"
+            )
+            assert calls == []
+
+            passed = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            )
+            assert passed.status_code == 200
+            assert secret not in passed.text
+            assert passed.json()["service_kind"] == "inference:openai"
+            assert passed.json()["passed"] is True
+            assert passed.json()["status_code"] == 200
+            assert passed.json()["latency_ms"] == 12.5
+            assert passed.json()["detail"] == "Health route answered HTTP 200."
+            assert passed.json()["checked_at"]
+            assert len(calls) == 1
+            assert calls[0]["headers"] == {"Authorization": f"Bearer {secret}"}
+            assert calls[0]["routes"].health == "models"
+            assert calls[0]["base_url"] == "https://api.openai.com/v1"
+            assert calls[0]["provider_id"] == "openai"
+
+            async def failing_check_endpoint(**kwargs):
+                calls.append(kwargs)
+                return EndpointCheck(status_code=401, latency_ms=3.5)
+
+            monkeypatch.setattr(
+                "inference.api.routes.check_endpoint", failing_check_endpoint
+            )
+            failed = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            )
+            assert failed.status_code == 200
+            assert secret not in failed.text
+            assert failed.json()["passed"] is False
+            assert failed.json()["status_code"] == 401
+            assert failed.json()["detail"] == "Health route answered HTTP 401."
+
+            async def timing_out_check_endpoint(**kwargs):
+                raise ProviderTimeoutError("provider health timed out")
+
+            monkeypatch.setattr(
+                "inference.api.routes.check_endpoint", timing_out_check_endpoint
+            )
+            timed_out = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            )
+            assert timed_out.status_code == 504
+            assert timed_out.json()["error"]["code"] == "provider_timeout"
+            assert secret not in timed_out.text
+
+            async def unreachable_check_endpoint(**kwargs):
+                raise ProviderUnavailableError("provider health unreachable")
+
+            monkeypatch.setattr(
+                "inference.api.routes.check_endpoint", unreachable_check_endpoint
+            )
+            unreachable = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            )
+            assert unreachable.status_code == 503
+            assert unreachable.json()["error"]["code"] == "provider_unavailable"
+            assert secret not in unreachable.text
+
+    assert secret not in caplog.text
+    assert "Bearer " not in caplog.text
+    audit = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "Connection verified through the admin API"
+    ]
+    assert len(audit) == 2
+    assert audit[0].connection_id == "conn-one"
+    assert audit[0].service_kind == "inference:openai"
+    assert audit[0].passed is True
+    assert audit[1].passed is False
+    assert audit[1].status_code == 401
+    assert all(secret not in repr(record.__dict__) for record in caplog.records)
+
+
+def test_connection_verify_missing_secret_and_unavailable_vault_are_safe(
+    tmp_path: Path,
+) -> None:
+    app, admin, _, _, _ = _app(tmp_path)
+    with TestClient(app) as client:
+        missing = client.post(
+            "/v1/admin/connections/conn-one/verify",
+            headers=_auth(admin),
+            json={"service_kind": "inference:openai"},
+        )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "connection_secret_missing"
+    assert missing.json()["error"]["message"] == (
+        "The connection credential is missing from the managed vault"
+    )
+    assert "connection-conn-one" not in missing.text
+
+    no_vault = tmp_path / "no-vault"
+    no_vault.mkdir()
+    app, admin, _, _, _ = _app(no_vault, with_vault=False)
+    with TestClient(app) as client:
+        unavailable = client.post(
+            "/v1/admin/connections/conn-one/verify",
+            headers=_auth(admin),
+            json={"service_kind": "inference:openai"},
+        )
+    assert unavailable.status_code == 503
+    assert unavailable.json()["error"]["code"] == "connection_secret_unavailable"
+    assert unavailable.json()["error"]["message"] == (
+        "The credential vault is not available"
+    )
 
 
 def test_config_reports_whether_an_inference_definition_accepts_a_key(
@@ -288,5 +473,22 @@ def test_config_reports_whether_an_inference_definition_accepts_a_key(
         entry["definition_id"]: entry for entry in response.json()["integrations"]
     }
     assert integrations["openai"]["accepts_api_key"] is True
+    assert integrations["openai"]["public_config"] == [
+        {"name": "organization", "type": "string", "allowed": None},
+        {"name": "project", "type": "string", "allowed": None},
+        {
+            "name": "service_tier",
+            "type": "string",
+            "allowed": ["auto", "default", "flex", "priority"],
+        },
+    ]
     assert integrations["ollama"]["accepts_api_key"] is False
+    media = {
+        entry["definition_id"]: entry
+        for entry in response.json()["media_integrations"]
+    }
+    assert [field["name"] for field in media["openai-images"]["public_config"]] == [
+        "organization",
+        "project",
+    ]
     assert "sk-" not in response.text

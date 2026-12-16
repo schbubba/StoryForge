@@ -3,9 +3,10 @@
 Status: accepted design. Phase 1 is implemented in issue #716: `users`,
 `user_preferences`, the `user_local_owner` record, credential links and
 `projects.owner_user_id`. Issue #708 implements a minimal connection and grant
-subset. Membership, project connection defaults, capability tokens and
-multi-user authentication remain future phases. The original design answers
-issue #632.
+subset. Issue #717 adds definition-declared connection `publicConfig`
+validation and explicit user connection verification. Membership, project
+connection defaults, capability tokens and multi-user authentication remain
+future phases. The original design answers issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -394,10 +395,11 @@ connections.
 | `label` | Human label shown in the UI and grant list. |
 | `accountLabel` | Optional non-secret account hint, such as organization or account email. Never a secret or token. |
 | `authScheme` | Scheme declared by the definition: `none`, `bearer`, `api-key-header` or a future OAuth scheme. |
-| `publicConfig` | Scalar non-secret fields, normalized; secret-like and endpoint keys are refused. Definition-declared field validation remains a future refinement. |
+| `publicConfig` | Scalar non-secret fields, normalized; secret-like and endpoint keys are refused. The service kind's integration definition must declare each field with a scalar `type` or `allowed` string values. |
 | `secretRef` | Opaque name in the runtime secret source, not the value. |
 | `status` | Active, disabled or missing-secret. |
-| `verifiedAt` | Last verification time and result summary. |
+| `verifiedAt` | Last successful verification time. A failed verification updates the summary and leaves this time unchanged. |
+| `verification` | Latest non-secret verification summary: `passed`, `statusCode`, `latencyMs`, `checkedAt` and `detail`. |
 
 ### 5.2 Secret storage
 
@@ -416,8 +418,9 @@ logs and API responses never contain the secret value.
 
 User connections have no environment fallback. The runtime reads and writes the
 vault entry through `GET` and `PUT
-/v1/admin/connections/{connectionId}/credential`; the host proxies only the
-write-only `PUT /api/connections/{connectionId}/credential`. The environment
+/v1/admin/connections/{connectionId}/credential`; the host proxies the
+write-only `PUT /api/connections/{connectionId}/credential` and the verification
+call `POST /api/connections/{connectionId}/verify`. The environment
 policy does not accept an `INFERENCE_CONNECTIONS_*` variable. A missing vault
 entry refuses use with a missing-credential error, and an unavailable or corrupt
 vault fails closed. Managed connection changes apply live; a vault revision
@@ -457,9 +460,16 @@ Lifecycle:
 2. **Set secret.** The operator sets the secret through the write-only host or
    runtime credential route. The vault entry applies live and the runtime
    reports `secretSet` without returning the value.
-3. **Verify.** The runtime credential status confirms whether the vault entry is
-   present. The network health/model-list verify route remains a later #632
-   phase; a missing secret refuses use instead of crashing.
+3. **Verify.** `POST /api/connections/{connectionId}/verify` asks the runtime to
+   resolve the vault secret by connection id and send the service definition's
+   declared health route. Inference definitions reuse the existing health or
+   model-list route. The runtime returns a non-secret summary; the host stores
+   it with `verifiedAt` updated only on a pass. Installation defaults are
+   refused because provider settings own their verification. Unsupported
+   definitions, missing secrets, unavailable vaults and provider failures
+   return safe errors without secrets or headers; a failed verification keeps
+   the previous `verifiedAt`. A missing secret still refuses use instead of
+   crashing.
 4. **Grant.** The connection owner grants a chosen operation list to a project.
 5. **Rotate.** Replace the vault entry through the credential route; grants keep
    working because they name the connection id. Treat any possibly exposed
@@ -561,12 +571,13 @@ CREATE TABLE service_connections (
     label TEXT NOT NULL,
     account_label TEXT NULL,
     auth_scheme TEXT NOT NULL,
-    public_config_json TEXT NOT NULL,  -- allowlisted, no secret or endpoint
+    public_config_json TEXT NOT NULL,  -- definition-declared, no secret or endpoint
     secret_ref TEXT NOT NULL,          -- name in runtime source, not a value
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    verified_at TEXT NULL
+    verified_at TEXT NULL,             -- last successful verification time
+    verification_json TEXT NULL        -- latest non-secret pass/fail summary
 );
 
 CREATE TABLE project_connection_grants (
@@ -614,8 +625,13 @@ grant covers a requested operation is checked at run resolution (section 4.5).
 preferences use a versioned allowlist and refuse unknown, host-setting or
 credential-like keys and values. Issue #708 requires a user connection's
 service kind to name a keyed runtime catalog definition and normalizes
-`publicConfig` with scalar keys while refusing secret-like and endpoint fields;
-a definition-declared public-field allowlist remains a future refinement.
+`publicConfig` with scalar keys while refusing secret-like and endpoint fields.
+Issue #717 adds the definition-declared public-field allowlist: every field
+must be declared by the service kind's integration definition with a scalar
+type and, when declared, a matching allowed string value. Existing connection
+rows remain readable; a `publicConfig` patch validates against the current
+declarations. `verification_json` stores the latest non-secret verification
+summary; additive migration adds the nullable column to older `app.db` files.
 Grants validate operations against the service kind's current operation
 allowlist.
 
@@ -680,20 +696,24 @@ issues to finalize against the app OpenAPI document.
 - `PUT /api/connections/{connectionId}/credential` is the write-only host proxy
   for a user connection's vault secret. It never stores or returns the value.
 - `POST /api/connections/{connectionId}/verify` asks the runtime to test the
-  declared route and records the result summary. This route remains a future
-  #632 phase; #708 reports live credential status and missing-secret refusal.
+  declared health route through the vault credential and records the result
+  summary. It requires `admin` in phase 1, refuses installation defaults, and
+  returns the updated connection with `verifiedAt` and `verification`; a failed
+  verification keeps the previous `verifiedAt`. Issue #717 implements this
+  route.
 
 Issue #708 implements the connection metadata routes, the credential route and
-the additive installation-default mapping. Installation defaults are
-synchronized from runtime provider configuration before any default lookup
-(list, grant, use, patch, delete or credential), so a fresh host can grant or
-use a default immediately and a runtime-disabled default refuses use. A default
-missing from the runtime catalog is disabled and its active grants are revoked;
-patch, delete and credential routes refuse installation defaults because
-provider settings own them. User connection creation requires a keyed runtime
-catalog definition; `publicConfig` accepts scalar keys and refuses secret-like
-and endpoint fields. Definition-specific public-field validation remains a
-future refinement.
+the additive installation-default mapping. Issue #717 implements connection
+verification and definition-declared `publicConfig` validation. Installation
+defaults are synchronized from runtime provider configuration before any
+default lookup (list, grant, use, patch, delete, credential or verify), so a
+fresh host can grant or use a default immediately and a runtime-disabled
+default refuses use. A default missing from the runtime catalog is disabled and
+its active grants are revoked; patch, delete, credential and verify routes
+refuse installation defaults because provider settings own them. User
+connection creation requires a keyed runtime catalog definition and validates
+`publicConfig` fields, types and allowed values against the current definition
+declarations while refusing secret-like and endpoint fields.
 
 ### 8.3 Project grants
 
@@ -800,9 +820,11 @@ separate backlog issues; each preserves existing data and API behavior. Issue
 #716 delivered phase 1: the local user record, credential links, project
 ownership, identity fields and safe preferences API. Issue #708 delivered a
 minimal subset of phase 2: connection metadata and project grant
-persistence/routes, additive installation-default mappings and vault-only
-connection secret references. Membership, project defaults, verification, a
-preferences UI and phase 3 runtime capabilities remain future.
+   persistence/routes, additive installation-default mappings and vault-only
+   connection secret references. Issue #717 adds connection verification and
+   definition-declared public-config validation. Membership, project defaults,
+   automatic background verification, a preferences UI and phase 3 runtime
+   capabilities remain future.
 
 ### Phase 0: Accept the design
 
@@ -826,7 +848,7 @@ request resolves one user.
   installation defaults without storing secrets; map user connection `secretRef`s
   to vault entries with `secretSet`/verify reporting. Issue #708 implements
   connections, grants and additive defaults; project defaults, preference UI
-  and network verification remain future.
+  and automatic/background verification remain future.
 - Add connection and grant routes with refusals, allowlists and audit; prove no
   secret enters host/project databases, project files or backups, logs or API
   responses and backups exclude grants and connections; update docs. User

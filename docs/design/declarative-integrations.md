@@ -133,6 +133,7 @@ Top level:
 | `auth` | yes | `schemes` (closed list), `fields`, and optional `header` for `api-key-header`. |
 | `capabilities` | yes | List of capability objects. |
 | `config` | no | Extra configuration fields. |
+| `publicConfig` | no | Non-secret connection metadata fields accepted from user connections. Each field declares a `name` and either a scalar `type` (`string`, `integer`, `number` or `boolean`) or a non-empty `allowed` list of strings. Names must be unique and must not collide with auth or config fields, secret-like names or endpoint fields. The host validates connection `publicConfig` against these declarations in addition to its existing secret and endpoint refusals. |
 | `unsupported` | no | List of `{feature, reason}` objects. |
 
 Capability object:
@@ -159,6 +160,16 @@ default, so the definition is the one owner of the shipped tuning. A definition
 that the service registers must supply `max_tokens_field`,
 `json_schema_supported`, `degraded_on_503`, `per_model_capabilities` and
 `excluded_model_patterns` when its adapter reads them.
+
+`publicConfig` field: `name`, optional `type`, and optional `allowed`. At
+least one of `type` or `allowed` is required. `allowed` holds unique non-empty
+literal strings and requires `type` to be absent or `string`. A field with
+type other than `string` cannot name allowed values. The loader refuses
+duplicate names, names already declared under `auth` or `config`, and
+secret-like or endpoint-like names. Shipped OpenAI definitions declare the
+supported non-secret fields (for example `organization`, `project` and
+`service_tier` with allowed values); connection validation uses the current
+definition declarations and keeps the existing secret and endpoint denylist.
 
 `required` means the same in both lists: the definition needs the field to start.
 Registration refuses an enabled definition whose required field has no value, with
@@ -962,6 +973,8 @@ only; a version 1 file fails with `must be the integer 2`.
   between sections, quoted `version`, and long prose folded.
 - The chat adapters gain no field. Their definitions change only in version and
   style.
+- Definitions may declare `publicConfig` fields for non-secret connection
+  metadata. This is additive and does not change the version 2 wire schema.
 
 Why `result` and not `from`: `from` is a Python keyword, and the schema exporter
 publishes `model_json_schema()` without aliases, so the editor schema would show
