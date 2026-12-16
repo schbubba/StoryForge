@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
 const links = [
   { to: '/', label: 'Workflows', end: true },
@@ -11,9 +12,42 @@ const links = [
 ];
 
 export function Layout() {
+  const location = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+  const previousPath = useRef(location.pathname);
+  const [online, setOnline] = useState(
+    () => typeof navigator === 'undefined' || navigator.onLine !== false,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (previousPath.current === location.pathname) {
+      return;
+    }
+    previousPath.current = location.pathname;
+    mainRef.current?.focus();
+  }, [location.pathname]);
+
   return (
     <div className="app">
-      <a className="skip-link" href="#main-content">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
         Skip to main content
       </a>
       <header className="topbar">
@@ -33,7 +67,13 @@ export function Layout() {
           ))}
         </nav>
       </header>
-      <main className="content" id="main-content" tabIndex={-1}>
+      {!online && (
+        <div className="notice notice-warning offline-notice" role="status">
+          You are offline. Check your connection; actions will fail until it
+          returns.
+        </div>
+      )}
+      <main className="content" id="main-content" tabIndex={-1} ref={mainRef}>
         <Outlet />
       </main>
     </div>

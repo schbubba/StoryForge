@@ -19,7 +19,12 @@ export function RunHistory({ attempts, artifacts }: RunHistoryProps) {
         Each row is one recorded attempt. Diagnostics and runtime names are
         history details, not workflow outputs.
       </p>
-      <div className="table-wrap">
+      <div
+        className="table-wrap"
+        role="region"
+        aria-label="Step attempts table"
+        tabIndex={0}
+      >
         <table className="table">
           <thead>
             <tr>
@@ -105,7 +110,12 @@ export function RunHistory({ attempts, artifacts }: RunHistoryProps) {
       {artifacts.length === 0 ? (
         <p className="muted small">No step output artifacts are recorded yet.</p>
       ) : (
-        <div className="table-wrap">
+        <div
+          className="table-wrap"
+          role="region"
+          aria-label="Step output references table"
+          tabIndex={0}
+        >
           <table className="table">
             <thead>
               <tr>

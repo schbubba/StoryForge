@@ -47,6 +47,7 @@ describe('ArtifactPreview', () => {
     expect(audio).not.toBeNull();
     expect(audio?.controls).toBe(true);
     expect(audio).toHaveAttribute('src', baseDetail.contentLink);
+    expect(audio).toHaveAttribute('aria-label', 'Preview of voice.mp3');
   });
 
   it('parses JSON before limiting a long formatted preview', async () => {
@@ -94,5 +95,6 @@ describe('ArtifactPreview', () => {
     expect(video).not.toBeNull();
     expect(video?.controls).toBe(true);
     expect(video).toHaveAttribute('src', baseDetail.contentLink);
+    expect(video).toHaveAttribute('aria-label', 'Preview of clip.mp4');
   });
 });

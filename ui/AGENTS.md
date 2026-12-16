@@ -416,7 +416,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `Layout` provides a skip link (`#main-content`), a labeled primary `<nav>`
   with active `NavLink` state, and `<main id="main-content" tabIndex={-1}>`.
   The skip link is off-screen with `translateY` and becomes visible on focus.
-  Preserve the target id and tabIndex when changing the shell.
+  Preserve the target id and tabIndex when changing the shell. Route path
+  changes focus `<main>` after the first render; the offline/online window
+  events drive a `role="status"` `.offline-notice` in the shell.
 - Focus-visible styling is a 3 px outline with 2 px offset on links, buttons,
   inputs, textareas, selects, and `[tabindex]`. Do not remove it; the main
   content's non-visible focus outline is intentional for skip-link focus.
@@ -437,12 +439,25 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   vertical margin below 600 px.
 - Tables must be wrapped in `.table-wrap` (`overflow-x: auto`, max-width 100%).
   `.table` has `min-width: 36rem`, so un-wrapped tables can overflow narrow
-  pages. Artifact previews use `<pre>` with internal horizontal scrolling.
+  pages. Every scrollable `.table-wrap` is a focusable `role="region"` with a
+  descriptive `aria-label` and `tabIndex={0}` so keyboard users can scroll wide
+  tables. Artifact previews use `<pre>` with internal horizontal scrolling.
   Headings, paragraphs, code, and facts use `overflow-wrap: anywhere`; inputs
   and media are capped at 100% width.
+- Light/dark variables own text and control contrast: `--control-line` for
+  inputs, selects and package cards (3:1 minimum) and `--neutral`,
+  `--waiting-bg`/`--waiting-text`/`--waiting-border` for badges. Do not add
+  hard-coded badge colors. `src/styles.test.ts` checks the contrast tokens and
+  the focus/reduced-motion/table/coarse-pointer CSS contract.
+- `@media (pointer: coarse), (any-pointer: coarse)` gives buttons, nav links,
+  inputs, selects, check/radio fields, skip link, brand, table links and facts
+  links a 44 px minimum target; checkboxes/radios are at least 24 px and their
+  label rows are 44 px. Keep touch targets when changing control markup.
+- Audio/video previews carry `aria-label="Preview of <name>"` and the pairing
+  QR SVG carries `aria-label="Pairing QR code"` plus a title. Label every new
+  media/icon control the same way.
 - `ConfirmDialog` and `ErrorNotice` provide dialog/alert semantics;
-  `LoadingState` provides status semantics. `QRCodeSVG` renders the pairing QR
-  code.
+  `LoadingState` provides status semantics.
 
 ## Capacitor shell
 
@@ -557,19 +572,31 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   test cleanup.
 - CI's `UI` job runs `npm ci`, `npm run generate` with a generated-files drift
   check, `npm test`, `npm run build`, and `npm run build:shell`. There is no UI
-  lint script or browser/layout test in the repo. The root `AGENTS.md` owns
-  PR/CI merge rules.
+  lint script or automated layout browser test in the repo. `styles.test.ts`
+  checks CSS tokens/contrast and the responsive contract, `Layout.test.tsx`
+  covers skip/nav Tab order, route focus and online/offline notices, and
+  `App.test.tsx` navigates all primary routes with one `h1` each. The root
+  `AGENTS.md` owns PR/CI merge rules.
 - Browser verification procedure:
   1. Build with `npm run build`.
   2. Stop the dev server and start the host with `dotnet run --project
      dotnet/src/StoryForge.App -- web --workflows workflows --data <temp-data> --ui ui/dist`.
      Use a temporary data directory outside the repo and delete it when done.
-  3. Visit `/`, `/projects`, `/projects/{id}`, `/runs`, `/runs/{id}`, `/batches`,
-     `/batches/{id}`, `/settings`, and a missing route at about 375 px and 1280 px. Check no page horizontal
-     overflow, wide tables scroll inside `.table-wrap`, and the skip link
-     becomes visible on focus and moves focus to `main`.
+     For a layout-only pass, a temporary same-origin Node server can serve
+     `ui/dist` and mock `/api/*` responses in the system temp folder; delete
+     the script when done.
+  3. Visit `/`, `/projects`, `/projects/{id}`, `/runs`, `/runs/{id}`,
+     `/approvals`, `/artifacts`, `/batches`, `/batches/{id}`, `/settings`, and a
+     missing route at about 375 px and 1280 px. Check no page horizontal
+     overflow, wide tables scroll only inside `.table-wrap`, no visible control
+     is unlabeled, and every route has one `h1`.
   4. Check keyboard order and focus visibility in the real browser, including
-     route transitions and dialogs.
+     the first Tab landing on the skip link, route transitions and dialogs.
+     Emulate offline/online, dark mode, reduced motion and coarse touch where
+     the browser supports CDP `Network.emulateNetworkConditions`,
+     `Emulation.setEmulatedMedia`, and `Emulation.setTouchEmulationEnabled`.
+  5. Record what was viewed in a browser and what remains unverified in
+     "Unverified and open items".
 
 ## Edge cases and lessons from #656
 
@@ -818,17 +845,40 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 ## Unverified and open items
 
-- **Unverified browser check:** the pre-extraction #646 pass found no page
-  overflow at 375/1280 px on core routes and verified `.table-wrap` scrolling
-  and skip-link focus/activation. The extracted build and real Chromium
-  Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages,
-  the #651 approval inbox, the #653 artifact browser, the #652 artifact review
-  and QA panels, the #655 host settings panels, and the #656 deliverables and
-  export panels were checked with jsdom tests and a build only, not viewed in a
-  browser. Media playback and range seeking were not exercised in a real
-  browser.
-  jsdom covers dialog Escape/focus trap/restoration and skip-link
-  markup/existence, not full tab order or layout overflow.
+- **Browser verification (#654):** Two headless Chrome passes were run at
+  375x812 and 1280x900.
+  - **Real .NET host, local mode (temporary data):** completed first-run setup
+    through `/setup` with a one-time setup token, then used the local-mode
+    owner session. The catalog showed 5 workflow packages and expanded a
+    package, `/projects` created `Verification project` and loaded its project
+    page, and `/settings` loaded the host panels. Setup, catalog, projects and
+    settings had no page horizontal overflow, render/console exceptions,
+    unlabeled visible controls, or missing first-Tab skip link on shell routes;
+    mobile `/`, `/projects` and `/settings` also passed. Local mode
+    auto-authenticated, so the Network-mode sign-in page was not visually
+    exercised in this pass.
+  - **Built `ui/dist` with a temporary same-origin mock API:** checked `/`,
+    expanded workflow detail, `/projects`, `/projects/project_1`, `/runs`,
+    `/runs/run_1`, `/approvals`,
+    `/artifacts?project=project_1&artifact=outline&version=1`, `/batches`, and
+    `/settings`. No route had page horizontal overflow, render or console
+    exceptions, unlabeled visible form controls, or more than one `h1`. The
+    only controls outside the viewport were links inside keyboard-focusable
+    `.table-wrap` regions (the wrapper scrolled, not the page). First Tab
+    focused the visible skip link with its 3 px outline on every route.
+    Offline emulation showed and then cleared the `role="status"` notice;
+    dark-mode colors used the new tokens; reduced-motion computed
+    transitions/animations to `0s`; coarse touch emulation made all targeted
+    controls at least 44 px high.
+  - **Not visually verified:** Network-mode sign-in, connect/pairing, workflow
+    start with typed inputs, live SSE monitoring/recovery, approval decisions,
+    artifact review/rating/revision/diff/compare, export/download, confirmation
+    dialogs, and real media playback/range seeking with real files. Those flows
+    remain covered by jsdom tests and CI, not viewed in a browser here.
+    Route-transition focus and skip link activation are jsdom-tested rather
+    than manually traversed across every screen. Remaining platform and
+    verification gaps are tracked in #674 (native Android/iOS devices) and #675
+    (real-host full loop and media playback).
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,
   device camera permissions, and certificate pinning, mismatch recovery and
   rotation; iOS Swift compilation; and native CI builds (native projects are

@@ -8,6 +8,12 @@
   --accent: #2f6f5e;
   --accent-text: #ffffff;
   --focus: #2f6f5e;
+  --control-line: #85857c;
+  --neutral: #5b6068;
+  --neutral-border: #8a8f98;
+  --waiting-bg: #f4e6c8;
+  --waiting-text: #6b4a12;
+  --waiting-border: #9a6b1f;
   --danger: #a33a32;
   --warning: #8a5b14;
   --radius: 10px;
@@ -24,6 +30,12 @@
     --accent: #6fb8a1;
     --accent-text: #12211c;
     --focus: #8ad1b9;
+    --control-line: #6f7368;
+    --neutral: #c2c8cf;
+    --neutral-border: #8a8f98;
+    --waiting-bg: #3b2f18;
+    --waiting-text: #f1d18a;
+    --waiting-border: #d6a64a;
     --danger: #e07b6f;
     --warning: #e2b463;
   }
@@ -247,7 +259,7 @@ code {
   text-align: left;
   background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius);
   padding: 0.8rem;
   display: flex;
@@ -544,7 +556,7 @@ select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 8px;
   padding: 0.55rem;
   width: 100%;
@@ -575,7 +587,7 @@ button {
   font: inherit;
   min-height: 2.5rem;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--panel);
   color: var(--text);
   padding: 0.5rem 0.9rem;
@@ -671,9 +683,9 @@ button.danger {
 }
 
 .badge-waiting_for_approval {
-  border-color: #9a6b1f;
-  background: #f4e6c8;
-  color: #6b4a12;
+  border-color: var(--waiting-border);
+  background: var(--waiting-bg);
+  color: var(--waiting-text);
 }
 
 .badge-succeeded,
@@ -685,8 +697,8 @@ button.danger {
 .badge-skipped,
 .badge-superseded,
 .badge-empty {
-  border-color: #8a8f98;
-  color: #6b7078;
+  border-color: var(--neutral-border);
+  color: var(--neutral);
 }
 
 .badge-partial {
@@ -712,8 +724,8 @@ button.danger {
 }
 
 .badge-rolled_back {
-  border-color: #8a8f98;
-  color: #6b7078;
+  border-color: var(--neutral-border);
+  color: var(--neutral);
 }
 
 .notice {
@@ -1652,9 +1664,20 @@ ul.outputs {
   margin-top: 20vh;
 }
 
+.offline-notice {
+  max-width: 1100px;
+  width: calc(100% - 2.5rem);
+  margin: 0.75rem auto 0;
+}
+
 @media (max-width: 600px) {
   .content {
     padding: 1rem;
+  }
+
+  .offline-notice {
+    width: calc(100% - 2rem);
+    margin-top: 0.5rem;
   }
 
   .connect {
@@ -1669,6 +1692,39 @@ ul.outputs {
 
   .facts dt {
     margin-top: 0.5rem;
+  }
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  button,
+  .nav-link,
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  .approval-select,
+  .artifact-version-select,
+  .decision-choice,
+  .checkbox-field {
+    min-height: 2.75rem;
+  }
+
+  .skip-link,
+  .brand,
+  .table a,
+  .facts a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .scopes label,
+  .field.inline {
+    min-height: 2.75rem;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
   }
 }
 

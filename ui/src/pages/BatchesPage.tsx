@@ -255,7 +255,12 @@ export function BatchesPage() {
         )
       ) : (
         <>
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Batches table"
+            tabIndex={0}
+          >
             <table className="table">
               <thead>
                 <tr>

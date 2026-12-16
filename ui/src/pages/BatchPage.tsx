@@ -243,7 +243,12 @@ function BatchPageContent({ batchId }: { batchId: string }) {
         {batch.runs.length === 0 ? (
           <p className="muted">This batch has no child runs.</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Child runs table"
+            tabIndex={0}
+          >
             <table className="table">
               <thead>
                 <tr>

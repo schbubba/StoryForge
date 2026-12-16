@@ -112,7 +112,12 @@ export function ArtifactPreview({ detail, loadContent }: ArtifactPreviewProps) {
   if (kind === 'audio') {
     return (
       <div className="artifact-media">
-        <audio controls preload="metadata" src={link}>
+        <audio
+          controls
+          preload="metadata"
+          src={link}
+          aria-label={`Preview of ${safeName}`}
+        >
           Your browser cannot play this audio file.
         </audio>
         <p className="muted small">
@@ -126,7 +131,12 @@ export function ArtifactPreview({ detail, loadContent }: ArtifactPreviewProps) {
   if (kind === 'video') {
     return (
       <div className="artifact-media">
-        <video controls preload="metadata" src={link}>
+        <video
+          controls
+          preload="metadata"
+          src={link}
+          aria-label={`Preview of ${safeName}`}
+        >
           Your browser cannot play this video file.
         </video>
         <p className="muted small">
