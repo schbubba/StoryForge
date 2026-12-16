@@ -102,6 +102,26 @@ class ConfigField(_Strict):
         return value
 
 
+class PublicConfigField(_Strict):
+    """One allowed non-secret connection metadata field."""
+
+    name: Annotated[str, Field(pattern=FIELD_NAME)]
+    type: Literal["string", "integer", "number", "boolean"] | None = Field(
+        default=None,
+        description=(
+            "The scalar JSON type the value must have. A field needs a type "
+            "or at least one allowed value."
+        ),
+    )
+    allowed: tuple[str, ...] | None = Field(
+        default=None,
+        description=(
+            "The closed set of string values the field may hold. Use 'type' "
+            "alone for non-string scalar fields."
+        ),
+    )
+
+
 class Endpoint(_Strict):
     """The base address, and whether the user may replace it."""
 
@@ -201,6 +221,10 @@ class IntegrationDefinition(_Strict):
     auth: Auth
     capabilities: tuple[Capability, ...] = Field(min_length=1)
     config: tuple[ConfigField, ...] = ()
+    #: Allowed non-secret connection metadata fields. The host validates a
+    #: connection's publicConfig against this list; secret and endpoint names
+    #: stay refused.
+    publicConfig: tuple[PublicConfigField, ...] = ()
     unsupported: tuple[UnsupportedFeature, ...] = ()
     #: Present on a ``kind: media`` definition and refused on inference.
     media: MediaFacts | None = None

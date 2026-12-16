@@ -27,6 +27,8 @@ internal sealed class ConnectionService
     private static readonly Regex PublicConfigKeyPattern = new(
         "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
         RegexOptions.CultureInvariant);
+    private static readonly JsonSerializerOptions VerificationJsonOptions =
+        new(JsonSerializerDefaults.Web);
 
     private readonly ConnectionStore _store;
     private readonly ProviderSettingsTransport _transport;
@@ -82,7 +84,10 @@ internal sealed class ConnectionService
 
         var label = ValidateLabel(request.Label, "label", 120);
         var accountLabel = ValidateOptionalText(request.AccountLabel, "accountLabel", 200);
-        var publicConfig = NormalizePublicConfig(request.PublicConfig);
+        var publicConfig = NormalizePublicConfig(
+            request.PublicConfig,
+            serviceKind,
+            catalog.PublicConfigFor(serviceKind));
         var now = DateTimeOffset.UtcNow;
         var connectionId = "conn-" + Guid.NewGuid().ToString("N");
         var record = new ConnectionRecord(
@@ -129,9 +134,19 @@ internal sealed class ConnectionService
         var status = request.Status is null
             ? current.Status
             : ValidateStatus(request.Status);
-        var publicConfig = request.PublicConfig is null
-            ? current.PublicConfigJson
-            : NormalizePublicConfig(request.PublicConfig);
+        string publicConfig;
+        if (request.PublicConfig is null)
+        {
+            publicConfig = current.PublicConfigJson;
+        }
+        else
+        {
+            var catalog = await _defaults.SyncAsync(cancellationToken).ConfigureAwait(false);
+            publicConfig = NormalizePublicConfig(
+                request.PublicConfig,
+                current.ServiceKind,
+                catalog.PublicConfigFor(current.ServiceKind));
+        }
         var updated = _store.UpdateUserConnection(
                 connectionId,
                 label,
@@ -156,6 +171,60 @@ internal sealed class ConnectionService
         {
             throw NotFound(connectionId);
         }
+    }
+
+    public async Task<ConnectionDto> VerifyAsync(
+        string connectionId,
+        CancellationToken cancellationToken = default)
+    {
+        var current = await RequireUserConnectionAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        ConnectionVerificationResponse response;
+        try
+        {
+            response = await _transport
+                .VerifyConnectionAsync(
+                    connectionId,
+                    current.ServiceKind,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ProviderSettingsException exception)
+        {
+            throw RuntimeVerificationFailure(exception);
+        }
+
+        if (!string.Equals(response.ServiceKind, current.ServiceKind, StringComparison.Ordinal)
+            || response.Passed is not bool passed
+            || response.StatusCode is not int statusCode
+            || statusCode is < 100 or > 599
+            || response.LatencyMs is not double latency
+            || !double.IsFinite(latency)
+            || latency < 0
+            || response.CheckedAt is not DateTimeOffset checkedAt
+            || response.Detail is not { Length: > 0 and <= 500 } detail
+            || detail.Any(char.IsControl))
+        {
+            throw ConnectionException.BadPayload();
+        }
+
+        var summary = new ConnectionVerificationSummaryDto(
+            passed,
+            statusCode,
+            latency,
+            checkedAt,
+            detail);
+        var summaryJson = JsonSerializer.Serialize(summary, VerificationJsonOptions);
+        var updated = _store.RecordVerification(
+                connectionId,
+                passed,
+                checkedAt,
+                summaryJson,
+                DateTimeOffset.UtcNow)
+            ?? throw NotFound(connectionId);
+        var secretSet = await TryReadSecretSetAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        return ToDto(updated, secretSet);
     }
 
     public async Task<ConnectionCredentialStatusDto> UpdateCredentialAsync(
@@ -417,6 +486,17 @@ internal sealed class ConnectionService
             ? new ConnectionException(503, "The connection credential vault is unavailable.")
             : new ConnectionException(exception.StatusCode, exception.Message);
 
+    private static ConnectionException RuntimeVerificationFailure(
+        ProviderSettingsException exception) =>
+        exception.StatusCode switch
+        {
+            404 => new ConnectionException(409, exception.Message),
+            500 => new ConnectionException(
+                503,
+                "The connection credential vault is unavailable."),
+            _ => new ConnectionException(exception.StatusCode, exception.Message),
+        };
+
     private void RequireProject(string projectId)
     {
         if (string.IsNullOrWhiteSpace(projectId) || _projects.Get(projectId) is null)
@@ -450,7 +530,27 @@ internal sealed class ConnectionService
             secretSet,
             record.VerifiedAt,
             record.CreatedAt,
-            record.UpdatedAt);
+            record.UpdatedAt,
+            ParseVerification(record.VerificationJson));
+
+    private static ConnectionVerificationSummaryDto? ParseVerification(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ConnectionVerificationSummaryDto>(
+                json,
+                VerificationJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static ProjectConnectionGrantDto ToGrantDto(
         ConnectionGrantRecord grant,
@@ -564,7 +664,10 @@ internal sealed class ConnectionService
         return status;
     }
 
-    private static string NormalizePublicConfig(JsonElement? config)
+    private static string NormalizePublicConfig(
+        JsonElement? config,
+        string serviceKind,
+        IReadOnlyList<PublicConfigFieldSpec> declaredFields)
     {
         if (config is null || config.Value.ValueKind == JsonValueKind.Null)
         {
@@ -574,6 +677,12 @@ internal sealed class ConnectionService
         if (config.Value.ValueKind != JsonValueKind.Object)
         {
             throw new ConnectionException(400, "publicConfig must be a JSON object.");
+        }
+
+        var declared = new Dictionary<string, PublicConfigFieldSpec>(StringComparer.Ordinal);
+        foreach (var field in declaredFields)
+        {
+            declared[field.Name] = field;
         }
 
         var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -610,6 +719,22 @@ internal sealed class ConnectionService
                     $"publicConfig field '{key}' must be a scalar value.");
             }
 
+            if (property.Value.ValueKind == JsonValueKind.Null)
+            {
+                throw new ConnectionException(
+                    400,
+                    $"publicConfig field '{key}' must be a non-null scalar value.");
+            }
+
+            if (!declared.TryGetValue(key, out var spec))
+            {
+                throw new ConnectionException(
+                    400,
+                    $"publicConfig field '{key}' is not allowed for service kind '{serviceKind}'.");
+            }
+
+            ValidatePublicConfigValue(key, property.Value, spec);
+
             if (property.Value.ValueKind == JsonValueKind.String
                 && (property.Value.GetString()!.Length > 500
                     || property.Value.GetString()!.Any(char.IsControl)))
@@ -623,6 +748,43 @@ internal sealed class ConnectionService
         }
 
         return normalized.ToJsonString();
+    }
+
+    private static void ValidatePublicConfigValue(
+        string key,
+        JsonElement value,
+        PublicConfigFieldSpec spec)
+    {
+        if (spec.Type is not null)
+        {
+            var matches = spec.Type switch
+            {
+                "string" => value.ValueKind == JsonValueKind.String,
+                "integer" => value.ValueKind == JsonValueKind.Number
+                    && value.TryGetInt64(out _)
+                    && !value.GetRawText().Contains('.')
+                    && !value.GetRawText().Contains('e')
+                    && !value.GetRawText().Contains('E'),
+                "number" => value.ValueKind == JsonValueKind.Number,
+                "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                _ => false,
+            };
+            if (!matches)
+            {
+                throw new ConnectionException(
+                    400,
+                    $"publicConfig field '{key}' must be of type '{spec.Type}'.");
+            }
+        }
+
+        if (spec.Allowed.Count > 0
+            && (value.ValueKind != JsonValueKind.String
+                || !spec.Allowed.Contains(value.GetString()!, StringComparer.Ordinal)))
+        {
+            throw new ConnectionException(
+                400,
+                $"publicConfig field '{key}' is not one of the allowed values.");
+        }
     }
 
     private static bool IsSensitiveKey(string key)

@@ -115,6 +115,14 @@ class RuntimeConfig(InferenceBaseModel):
         )
 
 
+class PublicConfigFieldView(InferenceBaseModel):
+    """One allowed non-secret connection metadata field declared by a definition."""
+
+    name: str
+    type: Literal["string", "integer", "number", "boolean"] | None = None
+    allowed: list[str] | None = None
+
+
 class IntegrationConfigView(InferenceBaseModel):
     """One definition's settings as a restart will read them.
 
@@ -143,6 +151,8 @@ class IntegrationConfigView(InferenceBaseModel):
     #: True when a successful test describes this endpoint and health route.
     verified: bool = False
     verified_at: datetime | None = None
+    #: Allowed non-secret connection metadata fields for this definition.
+    public_config: list[PublicConfigFieldView] = Field(default_factory=list)
 
     @classmethod
     def from_config(
@@ -159,6 +169,7 @@ class IntegrationConfigView(InferenceBaseModel):
         health_route: str = "",
         endpoint_configurable: bool = False,
         verification=None,
+        public_config: list[PublicConfigFieldView] | None = None,
     ) -> IntegrationConfigView:
         """The wire view of one resolved definition. The key value never leaves.
 
@@ -189,6 +200,7 @@ class IntegrationConfigView(InferenceBaseModel):
             endpoint_configurable=endpoint_configurable,
             verified=verification is not None,
             verified_at=None if verification is None else verification.verified_at,
+            public_config=public_config or [],
         )
 
 
@@ -207,6 +219,8 @@ class MediaIntegrationConfigView(InferenceBaseModel):
     api_key_source: Literal["managed", "environment", "unset"] = "unset"
     restart_required: bool = False
     warning: str | None = None
+    #: Allowed non-secret connection metadata fields for this definition.
+    public_config: list[PublicConfigFieldView] = Field(default_factory=list)
 
 
 class IntegrationCredentialUpdateRequest(InferenceBaseModel):
@@ -271,6 +285,26 @@ class IntegrationVerificationResponse(InferenceBaseModel):
     verified_at: datetime
 
 
+class ConnectionVerificationRequest(InferenceBaseModel):
+    """Verify one user connection through its definition's health route."""
+
+    service_kind: str = Field(
+        pattern=r"^(inference|media):[a-z0-9][a-z0-9-]*$",
+        max_length=100,
+    )
+
+
+class ConnectionVerificationResponse(InferenceBaseModel):
+    """Non-secret pass/fail summary of one connection health request."""
+
+    service_kind: str
+    passed: bool
+    status_code: int
+    latency_ms: float
+    checked_at: datetime
+    detail: str
+
+
 class ApiKeyView(InferenceBaseModel):
     key_id: str
     name: str
@@ -318,6 +352,8 @@ __all__ = [
     "ApiKeyListResponse",
     "ApiKeyView",
     "CapabilityReport",
+    "ConnectionVerificationRequest",
+    "ConnectionVerificationResponse",
     "IntegrationConfigView",
     "IntegrationCredentialStatusResponse",
     "IntegrationCredentialUpdateRequest",
@@ -327,6 +363,7 @@ __all__ = [
     "ModelListResponse",
     "PrincipalResponse",
     "ProviderHealthEntry",
+    "PublicConfigFieldView",
     "ProviderListResponse",
     "RuntimeConfig",
     "RuntimeConfigResponse",

@@ -6,11 +6,20 @@ namespace StoryForge.App.Web.Connections;
 /// <summary>
 /// One synchronized view of the runtime catalog and its installation defaults.
 /// </summary>
+internal sealed record PublicConfigFieldSpec(
+    string Name,
+    string? Type,
+    IReadOnlyList<string> Allowed);
+
 internal sealed record ConnectionCatalogSnapshot(
     IReadOnlyDictionary<string, bool> SecretSet,
     IReadOnlySet<string> KeyedInferenceDefinitions,
-    IReadOnlySet<string> KeyedMediaDefinitions)
+    IReadOnlySet<string> KeyedMediaDefinitions,
+    IReadOnlyDictionary<string, IReadOnlyList<PublicConfigFieldSpec>> PublicConfigFields)
 {
+    public IReadOnlyList<PublicConfigFieldSpec> PublicConfigFor(string serviceKind) =>
+        PublicConfigFields.TryGetValue(serviceKind, out var fields) ? fields : [];
+
     public bool IsKnownServiceKind(string serviceKind)
     {
         const string inferencePrefix = "inference:";
@@ -82,6 +91,8 @@ internal sealed class ConnectionDefaults
         var inferenceDefinitions = new HashSet<string>(StringComparer.Ordinal);
         var mediaDefinitions = new HashSet<string>(StringComparer.Ordinal);
         var currentDefaultIds = new HashSet<string>(StringComparer.Ordinal);
+        var publicConfigFields =
+            new Dictionary<string, IReadOnlyList<PublicConfigFieldSpec>>(StringComparer.Ordinal);
 
         foreach (var entry in config.Integrations)
         {
@@ -92,13 +103,15 @@ internal sealed class ConnectionDefaults
             }
 
             var definitionId = entry.DefinitionId!;
+            var serviceKind = "inference:" + definitionId;
             var connectionId = InferencePrefix + definitionId;
             inferenceDefinitions.Add(definitionId);
+            publicConfigFields[serviceKind] = ToPublicConfigFields(entry.PublicConfig);
             currentDefaultIds.Add(connectionId);
             _store.UpsertInstallationDefault(new ConnectionRecord(
                 connectionId,
                 null,
-                "inference:" + definitionId,
+                serviceKind,
                 string.IsNullOrWhiteSpace(entry.DisplayName)
                     ? definitionId
                     : entry.DisplayName!,
@@ -121,13 +134,15 @@ internal sealed class ConnectionDefaults
             }
 
             var definitionId = entry.DefinitionId!;
+            var serviceKind = "media:" + definitionId;
             var connectionId = MediaPrefix + definitionId;
             mediaDefinitions.Add(definitionId);
+            publicConfigFields[serviceKind] = ToPublicConfigFields(entry.PublicConfig);
             currentDefaultIds.Add(connectionId);
             _store.UpsertInstallationDefault(new ConnectionRecord(
                 connectionId,
                 null,
-                "media:" + definitionId,
+                serviceKind,
                 string.IsNullOrWhiteSpace(entry.DisplayName)
                     ? definitionId
                     : entry.DisplayName!,
@@ -155,6 +170,31 @@ internal sealed class ConnectionDefaults
         return new ConnectionCatalogSnapshot(
             secretSet,
             inferenceDefinitions,
-            mediaDefinitions);
+            mediaDefinitions,
+            publicConfigFields);
+    }
+
+    private static IReadOnlyList<PublicConfigFieldSpec> ToPublicConfigFields(
+        IReadOnlyList<PublicConfigFieldView>? fields)
+    {
+        if (fields is null)
+        {
+            return [];
+        }
+
+        return fields
+            .Where(field => !string.IsNullOrWhiteSpace(field.Name))
+            .Select(field => new PublicConfigFieldSpec(
+                field.Name!,
+                field.Type switch
+                {
+                    PublicConfigFieldView_type.String => "string",
+                    PublicConfigFieldView_type.Integer => "integer",
+                    PublicConfigFieldView_type.Number => "number",
+                    PublicConfigFieldView_type.Boolean => "boolean",
+                    _ => null,
+                },
+                field.Allowed?.ToArray() ?? []))
+            .ToArray();
     }
 }

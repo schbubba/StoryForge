@@ -72,6 +72,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connections/{connectionId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify one user connection
+         * @description Sends the definition's declared health route through the runtime with the vault credential. Returns a non-secret pass/fail summary and records it on the user connection. Installation defaults use provider settings instead.
+         */
+        post: operations["verifyConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{projectId}/connections": {
         parameters: {
             query?: never;
@@ -2210,6 +2230,15 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            verification: components["schemas"]["ConnectionVerificationSummary"] | null;
+        };
+        ConnectionVerificationSummary: {
+            passed: boolean;
+            statusCode: number;
+            latencyMs: number;
+            /** Format: date-time */
+            checkedAt: string;
+            detail: string;
         };
         ConnectionList: {
             connections: components["schemas"]["Connection"][];
@@ -2218,6 +2247,7 @@ export interface components {
             serviceKind: string;
             label: string;
             accountLabel?: string | null;
+            /** @description Non-secret scalar metadata. Only fields declared by the service kind's integration definition are accepted; secret-like and endpoint keys are refused. */
             publicConfig?: {
                 [key: string]: unknown;
             } | null;
@@ -2227,6 +2257,7 @@ export interface components {
             accountLabel?: string | null;
             /** @enum {string} */
             status?: "active" | "disabled";
+            /** @description Non-secret scalar metadata. Only fields declared by the service kind's integration definition are accepted; secret-like and endpoint keys are refused. */
             publicConfig?: {
                 [key: string]: unknown;
             } | null;
@@ -2667,6 +2698,82 @@ export interface operations {
             };
             /** @description The runtime credential vault is not available. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user connection with its updated verification summary and verifiedAt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description The connection id is invalid or the runtime cannot verify this service kind. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The connection was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description Installation defaults use provider settings, the connection has no available credential, or the runtime no longer knows the service kind. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The provider rejected the request or the runtime answered an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The runtime credential vault is not available. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The provider health request timed out. */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

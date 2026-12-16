@@ -498,7 +498,11 @@ and write-only `PUT` at `/v1/admin/connections/{connectionId}/credential`, and
 the host proxies the write-only update at
 `PUT /api/connections/{connectionId}/credential`. User connections have no
 environment fallback, and the environment policy refuses an
-`INFERENCE_CONNECTIONS_*` variable.
+`INFERENCE_CONNECTIONS_*` variable. Connection `publicConfig` fields must be
+declared by the service kind's integration definition, and
+`POST /api/connections/{connectionId}/verify` asks the runtime to verify the
+declared health route without returning or logging the secret; the host stores
+only a non-secret summary and keeps `verifiedAt` on a failed check.
 
 Installation defaults are additive `owner_user_id = NULL` connection rows whose
 `secretRef` is the existing integration or media definition id. They keep the
@@ -514,11 +518,13 @@ Installation defaults are implicitly usable by the local owner's projects with
 no grant; user connections require an active project grant. The host guard
 refuses unknown operations, disabled connections, missing grants or secrets,
 and an unavailable vault. Issue #708 implements the minimal connection and grant
-tables, routes and guard/resolver contracts for this model. Run start and step
-dispatch do not yet select named connections or issue capability tokens; user
-membership, project connection defaults, the network verification route and
-runtime capability tokens remain future #632 phases. Issue #716 implements the
-user record, credential links and safe preferences API.
+tables, routes and guard/resolver contracts for this model. Issue #717
+implements connection verification and definition-declared `publicConfig`
+validation. Run start and step dispatch do not yet select named connections or
+issue capability tokens; user membership, project connection defaults,
+automatic background verification and runtime capability tokens remain future
+#632 phases. Issue #716 implements the user record, credential links and safe
+preferences API.
 
 ### 6.3 Why not just use the OS key store only?
 

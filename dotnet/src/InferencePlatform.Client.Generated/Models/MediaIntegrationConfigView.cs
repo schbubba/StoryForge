@@ -41,6 +41,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public string DisplayName { get; set; }
 #endif
+        /// <summary>The public_config property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.PublicConfigFieldView>? PublicConfig { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.PublicConfigFieldView> PublicConfig { get; set; }
+#endif
         /// <summary>The restart_required property</summary>
         public bool? RestartRequired { get; set; }
         /// <summary>The warning property</summary>
@@ -83,6 +91,7 @@ namespace InferencePlatform.Generated.Models
                 { "api_key_source", n => { ApiKeySource = n.GetEnumValue<global::InferencePlatform.Generated.Models.MediaIntegrationConfigView_api_key_source>(); } },
                 { "definition_id", n => { DefinitionId = n.GetStringValue(); } },
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
+                { "public_config", n => { PublicConfig = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.PublicConfigFieldView>(global::InferencePlatform.Generated.Models.PublicConfigFieldView.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "restart_required", n => { RestartRequired = n.GetBoolValue(); } },
                 { "warning", n => { Warning = n.GetStringValue(); } },
             };
@@ -99,6 +108,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.MediaIntegrationConfigView_api_key_source>("api_key_source", ApiKeySource);
             writer.WriteStringValue("definition_id", DefinitionId);
             writer.WriteStringValue("display_name", DisplayName);
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.PublicConfigFieldView>("public_config", PublicConfig);
             writer.WriteBoolValue("restart_required", RestartRequired);
             writer.WriteStringValue("warning", Warning);
         }

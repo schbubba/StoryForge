@@ -28,6 +28,12 @@ config:
   - name: verify_tls
     default: true
 
+publicConfig:
+  - name: organization
+    type: string
+  - name: project
+    type: string
+
 capabilities:
   - id: generate
     method: POST

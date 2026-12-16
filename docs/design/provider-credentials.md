@@ -60,7 +60,12 @@ route reports or writes the vault entry and returns only non-secret status
 the value. A managed connection change applies live. User connections have no
 environment fallback: the environment policy refuses `INFERENCE_CONNECTIONS_*`,
 a missing vault entry refuses use, and an unavailable or corrupt vault fails
-closed.
+closed. `POST /api/connections/{connectionId}/verify` asks the runtime to
+resolve the vault secret only inside the runtime and send the definition's
+declared health route; the host stores only a non-secret pass/fail summary and
+updates `verifiedAt` only on a pass. The runtime never returns or logs the key
+or account header, and connection `publicConfig` accepts only fields declared
+by the service kind's integration definition.
 
 Installation defaults map additively to one `owner_user_id = NULL` connection
 row per keyed integration whose `secretRef` is the existing definition id. They

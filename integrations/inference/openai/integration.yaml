@@ -49,6 +49,15 @@ config:
       - "davinci*"
       - "babbage*"
 
+publicConfig:
+  - name: organization
+    type: string
+  - name: project
+    type: string
+  - name: service_tier
+    type: string
+    allowed: [auto, default, flex, priority]
+
 capabilities:
   - id: chat
     method: POST

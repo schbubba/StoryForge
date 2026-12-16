@@ -65,6 +65,14 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>Where a provider runs. Never inferred from a URL.</summary>
         public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
+        /// <summary>The public_config property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.PublicConfigFieldView>? PublicConfig { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.PublicConfigFieldView> PublicConfig { get; set; }
+#endif
         /// <summary>The restart_required property</summary>
         public bool? RestartRequired { get; set; }
         /// <summary>The verified property</summary>
@@ -120,6 +128,7 @@ namespace InferencePlatform.Generated.Models
                 { "endpoint_configurable", n => { EndpointConfigurable = n.GetBoolValue(); } },
                 { "health_route", n => { HealthRoute = n.GetStringValue(); } },
                 { "locality", n => { Locality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
+                { "public_config", n => { PublicConfig = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.PublicConfigFieldView>(global::InferencePlatform.Generated.Models.PublicConfigFieldView.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "restart_required", n => { RestartRequired = n.GetBoolValue(); } },
                 { "verified", n => { Verified = n.GetBoolValue(); } },
                 { "verified_at", n => { VerifiedAt = n.GetDateTimeOffsetValue(); } },
@@ -144,6 +153,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteBoolValue("endpoint_configurable", EndpointConfigurable);
             writer.WriteStringValue("health_route", HealthRoute);
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("locality", Locality);
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.PublicConfigFieldView>("public_config", PublicConfig);
             writer.WriteBoolValue("restart_required", RestartRequired);
             writer.WriteBoolValue("verified", Verified);
             writer.WriteDateTimeOffsetValue("verified_at", VerifiedAt);

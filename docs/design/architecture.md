@@ -100,7 +100,7 @@ these route families today:
 | Artifacts and review | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff`; `/decision`; `/ratings`; `/revisions`; `GET /api/projects/{projectId}/revisions`; `POST /api/revisions/{revisionId}/accept`, `/reject` and `/rollback` |
 | QA | `GET /api/projects/{projectId}/qa` and `/qa/status`; `POST /api/projects/{projectId}/qa/reports`, `/qa/judgments`, `/qa/gate`, `/qa/calibration` and `/qa/reviews` |
 | Settings | `GET` and `PATCH /api/settings`; provider list, verify and change; models and model load and unload; `GET /api/settings/tls`, `/tls/ca`; `POST /api/settings/tls/generate` and `/tls/import`; backup list and create; diagnostics create and download |
-| Connections | `GET` and `POST /api/connections`; `PATCH` and `DELETE /api/connections/{connectionId}`; `PUT /api/connections/{connectionId}/credential`; `GET /api/projects/{projectId}/connections`; `PUT` and `DELETE /api/projects/{projectId}/connections/{connectionId}` |
+| Connections | `GET` and `POST /api/connections`; `PATCH` and `DELETE /api/connections/{connectionId}`; `PUT /api/connections/{connectionId}/credential`; `POST /api/connections/{connectionId}/verify`; `GET /api/projects/{projectId}/connections`; `PUT` and `DELETE /api/projects/{projectId}/connections/{connectionId}` |
 
 The target routes still missing are the project hierarchy, context, story bible,
 characters and canon routes, `GET /api/projects/{projectId}/reviews` and

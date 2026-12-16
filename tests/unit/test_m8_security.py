@@ -1800,6 +1800,7 @@ def test_the_admin_config_reports_media_credentials_without_a_key(
         "api_key_source": "environment",
         "restart_required": False,
         "warning": None,
+        "public_config": [],
     }
     assert media["openai-images"]["api_key_set"] is True
     assert media["openai-images"]["api_key_source"] == "environment"

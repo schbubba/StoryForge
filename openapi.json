@@ -493,6 +493,64 @@
         "title": "ColibriSettings",
         "type": "object"
       },
+      "ConnectionVerificationRequest": {
+        "additionalProperties": false,
+        "description": "Verify one user connection through its definition's health route.",
+        "properties": {
+          "service_kind": {
+            "maxLength": 100,
+            "pattern": "^(inference|media):[a-z0-9][a-z0-9-]*$",
+            "title": "Service Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_kind"
+        ],
+        "title": "ConnectionVerificationRequest",
+        "type": "object"
+      },
+      "ConnectionVerificationResponse": {
+        "additionalProperties": false,
+        "description": "Non-secret pass/fail summary of one connection health request.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "service_kind": {
+            "title": "Service Kind",
+            "type": "string"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "service_kind",
+          "passed",
+          "status_code",
+          "latency_ms",
+          "checked_at",
+          "detail"
+        ],
+        "title": "ConnectionVerificationResponse",
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "description": "Normalised error envelope. Provider diagnostics stay in logs.",
@@ -947,6 +1005,13 @@
           "locality": {
             "$ref": "#/components/schemas/Locality"
           },
+          "public_config": {
+            "items": {
+              "$ref": "#/components/schemas/PublicConfigFieldView"
+            },
+            "title": "Public Config",
+            "type": "array"
+          },
           "restart_required": {
             "default": false,
             "title": "Restart Required",
@@ -1327,6 +1392,13 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "public_config": {
+            "items": {
+              "$ref": "#/components/schemas/PublicConfigFieldView"
+            },
+            "title": "Public Config",
+            "type": "array"
           },
           "restart_required": {
             "default": false,
@@ -2408,6 +2480,44 @@
         ],
         "title": "ProviderStatus",
         "type": "string"
+      },
+      "PublicConfigFieldView": {
+        "additionalProperties": false,
+        "description": "One allowed non-secret connection metadata field declared by a definition.",
+        "properties": {
+          "allowed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed",
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean"
+            ],
+            "title": "Type",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PublicConfigFieldView",
+        "type": "object"
       },
       "RequestExtensions": {
         "additionalProperties": false,
@@ -3693,6 +3803,141 @@
           }
         ],
         "summary": "Set or remove one user connection credential"
+      }
+    },
+    "/v1/admin/connections/{connection_id}/verify": {
+      "post": {
+        "description": "Send the declared health route with the vault credential; never return it.",
+        "operationId": "verify_connection_v1_admin_connections__connection_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionVerificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionVerificationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider rejected the request or failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider timed out"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Verify one user connection through its definition health route"
       }
     },
     "/v1/admin/integrations/{integration_id}/credential": {

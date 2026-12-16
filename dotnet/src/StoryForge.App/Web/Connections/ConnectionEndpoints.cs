@@ -159,6 +159,28 @@ internal static class ConnectionEndpoints
                 })
             .WithMetadata(new RequiredScope("admin"));
 
+        app.MapPost(
+                "/api/connections/{connectionId}/verify",
+                async (string connectionId, CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(connectionId))
+                    {
+                        return BadId();
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await service.VerifyAsync(
+                            connectionId,
+                            cancellationToken));
+                    }
+                    catch (ConnectionException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("admin"));
+
         app.MapGet(
                 "/api/projects/{projectId}/connections",
                 (string projectId) =>

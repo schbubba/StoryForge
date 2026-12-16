@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -30,6 +31,7 @@ from ..contracts.exceptions import (
     InvalidRequestError,
     ProviderAuthenticationError,
     ProviderExecutionError,
+    ProviderNotFoundError,
 )
 from ..contracts.media import MediaRequest, MediaResponse
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
@@ -72,6 +74,7 @@ from ..storage.config import (
 from ..storage.connections import (
     ConnectionSecretService,
     ConnectionSecretStatus,
+    ConnectionVerificationUnsupportedError,
     connection_secret_ref,
 )
 from ..storage.credentials import (
@@ -97,6 +100,8 @@ from .schemas import (
     ApiKeyCreateResponse,
     ApiKeyListResponse,
     ApiKeyView,
+    ConnectionVerificationRequest,
+    ConnectionVerificationResponse,
     IntegrationConfigView,
     IntegrationCredentialStatusResponse,
     IntegrationCredentialUpdateRequest,
@@ -107,6 +112,7 @@ from .schemas import (
     PrincipalResponse,
     ProviderHealthEntry,
     ProviderListResponse,
+    PublicConfigFieldView,
     RuntimeConfig,
     RuntimeConfigResponse,
     RuntimeConfigUpdateResponse,
@@ -762,9 +768,21 @@ def _integration_views(
                     definition.endpoint and definition.endpoint.configurable
                 ),
                 verification=None if state is None else state.verification,
+                public_config=_public_config_view(definition),
             )
         )
     return views
+
+
+def _public_config_view(definition) -> list[PublicConfigFieldView]:
+    return [
+        PublicConfigFieldView(
+            name=field.name,
+            type=field.type,
+            allowed=list(field.allowed) if field.allowed is not None else None,
+        )
+        for field in definition.publicConfig
+    ]
 
 
 def _credential_settings(container: ServiceContainer) -> ServiceSettings:
@@ -840,6 +858,7 @@ def _media_integration_views(
                 api_key_source=status.api_key_source,
                 restart_required=restart_required,
                 warning=status.warning,
+                public_config=_public_config_view(definition),
             )
         )
     return views
@@ -1330,6 +1349,91 @@ async def put_connection_credential(
         },
     )
     return _connection_credential_status(status)
+
+
+@router.post(
+    "/admin/connections/{connection_id}/verify",
+    response_model=ConnectionVerificationResponse,
+    summary="Verify one user connection through its definition health route",
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 502, 503, 504),
+)
+async def verify_connection(
+    connection_id: str,
+    request: ConnectionVerificationRequest,
+    container: ServiceContainer = Depends(get_container),
+    catalog: IntegrationCatalog = Depends(get_catalog),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> ConnectionVerificationResponse:
+    """Send the declared health route with the vault credential; never return it."""
+    connection_id = _connection_id(connection_id)
+    kind, _, integration_id = request.service_kind.partition(":")
+    loaded = catalog.get(kind, integration_id)
+    if loaded is None:
+        raise ProviderNotFoundError(
+            f"Integration '{integration_id}' was not found",
+            provider_id=integration_id,
+        )
+    definition = loaded.definition
+    if definition.endpoint is None or definition.protocol == "none":
+        raise ConnectionVerificationUnsupportedError(
+            f"Integration '{integration_id}' has no endpoint to verify",
+            details={"service_kind": request.service_kind},
+        )
+    if not any(
+        capability.id == "health" and capability.path
+        for capability in definition.capabilities
+    ):
+        raise ConnectionVerificationUnsupportedError(
+            f"Integration '{integration_id}' declares no health route",
+            details={"service_kind": request.service_kind},
+        )
+    try:
+        routes = routes_for(definition)
+        method, path = health_route(definition)
+    except ConfigurationError as error:
+        raise ConnectionVerificationUnsupportedError(
+            f"Integration '{integration_id}' declares no usable health route",
+            details={"service_kind": request.service_kind},
+        ) from error
+
+    secret = ConnectionSecretService(container.secret_store).resolve(connection_id)
+    settings_now = _credential_settings(container)
+    base_url = effective_endpoint(loaded, settings_now, os.environ)
+    if base_url is None:
+        raise ConnectionVerificationUnsupportedError(
+            f"Integration '{integration_id}' has no endpoint to verify",
+            details={"service_kind": request.service_kind},
+        )
+    check = await check_endpoint(
+        base_url=base_url,
+        headers=probe_headers(definition, secret),
+        routes=routes,
+        provider_id=definition.id,
+        provider_name=definition.name,
+        **probe_timeouts(loaded, settings_now, os.environ),
+    )
+    passed = check.status_code == 200
+    checked_at = datetime.now(UTC)
+    logger.info(
+        "Connection verified through the admin API",
+        extra={
+            **_actor(principal),
+            "connection_id": connection_id,
+            "service_kind": request.service_kind,
+            "health_route": f"{method} {path}",
+            "passed": passed,
+            "status_code": check.status_code,
+            "latency_ms": check.latency_ms,
+        },
+    )
+    return ConnectionVerificationResponse(
+        service_kind=request.service_kind,
+        passed=passed,
+        status_code=check.status_code,
+        latency_ms=check.latency_ms,
+        checked_at=checked_at,
+        detail=f"Health route answered HTTP {check.status_code}.",
+    )
 
 
 @router.get(
