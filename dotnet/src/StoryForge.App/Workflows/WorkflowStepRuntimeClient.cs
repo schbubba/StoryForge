@@ -14,7 +14,7 @@ namespace StoryForge.App.Workflows;
 /// request and maps the result.
 /// </summary>
 public sealed class WorkflowStepRuntimeClient
-    : IWorkflowStepRuntime, IWorkflowArtifactStager, IDisposable
+    : IWorkflowStepRuntime, IWorkflowArtifactStager, IWorkflowArtifactReader, IDisposable
 {
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
@@ -284,6 +284,74 @@ public sealed class WorkflowStepRuntimeClient
         }
     }
 
+    public async Task<WorkflowArtifactContent> ReadAsync(
+        string artifactId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(artifactId)
+            || artifactId.Length != 64
+            || !artifactId.All(IsLowerHex))
+        {
+            throw new WorkflowArtifactReadException(
+                "The workflow artifact id is invalid.");
+        }
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http
+                .GetAsync(
+                    $"/v1/workflow/artifacts/{artifactId}",
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            throw new WorkflowArtifactReadException(
+                "The workflow runtime could not be reached to read the artifact.");
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new WorkflowArtifactReadException(
+                    "The workflow runtime could not provide the artifact.");
+            }
+
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (string.IsNullOrWhiteSpace(mediaType))
+            {
+                throw new WorkflowArtifactReadException(
+                    "The workflow runtime returned an invalid artifact.");
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = await response.Content
+                    .ReadAsByteArrayAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                throw new WorkflowArtifactReadException(
+                    "The workflow runtime did not return the artifact.");
+            }
+
+            return new WorkflowArtifactContent(bytes, mediaType.Trim().ToLowerInvariant());
+        }
+    }
+
     public void Dispose()
     {
         if (_ownsClient)
@@ -291,6 +359,9 @@ public sealed class WorkflowStepRuntimeClient
             _http.Dispose();
         }
     }
+
+    private static bool IsLowerHex(char character) =>
+        character is >= '0' and <= '9' or >= 'a' and <= 'f';
 
     private static string? StringProperty(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value)

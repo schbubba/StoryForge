@@ -87,15 +87,14 @@ public sealed record WorkflowRunDetailDto(
 
 /// <summary>
 /// One content-addressed step result. Outputs names the declared workflow
-/// outputs whose source step produced it; a step has one artifact, so several
-/// declared outputs can share it.
+/// outputs whose source step produced it. Binary outputs are separate artifacts
+/// of the same step; no storage path is exposed.
 /// </summary>
 public sealed record WorkflowRunArtifactDto(
     string StepId,
     int Attempt,
     string ArtifactId,
     string MediaType,
-    string Path,
     long ByteLength,
     string Source,
     DateTimeOffset CreatedAt,

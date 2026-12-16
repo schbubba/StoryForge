@@ -5511,7 +5511,6 @@
           "attempt",
           "artifactId",
           "mediaType",
-          "path",
           "byteLength",
           "source",
           "createdAt",
@@ -5522,7 +5521,6 @@
           "attempt": { "type": "integer", "minimum": 1 },
           "artifactId": { "type": "string" },
           "mediaType": { "type": "string" },
-          "path": { "type": "string" },
           "byteLength": { "type": "integer", "format": "int64" },
           "source": { "type": "string" },
           "createdAt": {

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
 
 namespace StoryForge.Conductor.Projects;
@@ -74,6 +75,7 @@ public sealed class ProjectStore : IProjectStore
             command.ExecuteNonQuery();
         }
 
+        ArtifactSchema.EnsureSlotColumns(connection);
         BackfillLegacyProject(connection);
         BackfillArtifacts(connection);
         MigrateLegacySettings(connection);
@@ -93,36 +95,105 @@ public sealed class ProjectStore : IProjectStore
             return;
         }
 
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT OR IGNORE INTO project_artifacts (
-                project_id, artifact_id, version, artifact_type, status,
-                episode_id, content_hash, record_id, run_id, step_id, attempt,
-                created_at)
-            SELECT r.project_id, r.workflow_id || ':' || a.step_id,
-                COALESCE((
-                    SELECT MAX(p.version) FROM project_artifacts p
-                    WHERE p.project_id = r.project_id
-                      AND p.artifact_id = r.workflow_id || ':' || a.step_id
-                ), 0) + ROW_NUMBER() OVER (
-                    PARTITION BY r.project_id, r.workflow_id, a.step_id
-                    ORDER BY a.created_at, a.run_id, a.attempt),
-                'step-output', 'draft', NULL, a.artifact_id, NULL,
-                a.run_id, a.step_id, a.attempt, a.created_at
-            FROM run_artifacts a
-            JOIN runs r ON r.run_id = a.run_id
-            WHERE r.project_id IS NOT NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM project_artifacts p
-                  WHERE p.run_id = a.run_id AND p.step_id = a.step_id
-                    AND p.attempt = a.attempt);
+        using var transaction = connection.BeginTransaction();
+        var missing = new List<(
+            string ProjectId,
+            string WorkflowId,
+            string RunId,
+            string StepId,
+            int Attempt,
+            string Slot,
+            string ArtifactId,
+            string CreatedAt)>();
+        using (var query = connection.CreateCommand())
+        {
+            query.Transaction = transaction;
+            query.CommandText = """
+                SELECT r.project_id, r.workflow_id, a.run_id, a.step_id, a.attempt,
+                       a.slot, a.artifact_id, a.created_at
+                FROM run_artifacts a
+                JOIN runs r ON r.run_id = a.run_id
+                WHERE r.project_id IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM project_artifacts p
+                      WHERE p.run_id = a.run_id AND p.step_id = a.step_id
+                        AND p.attempt = a.attempt AND p.slot = a.slot)
+                ORDER BY r.project_id, r.workflow_id, a.step_id, a.slot,
+                         a.created_at, a.run_id, a.attempt;
+                """;
+            using var reader = query.ExecuteReader();
+            while (reader.Read())
+            {
+                missing.Add((
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetString(3),
+                    reader.GetInt32(4),
+                    reader.GetString(5),
+                    reader.GetString(6),
+                    reader.GetString(7)));
+            }
+        }
 
+        var nextVersion = new Dictionary<(string ProjectId, string FamilyId), int>();
+        foreach (var row in missing)
+        {
+            var familyId = ArtifactSchema.FamilyId(
+                row.WorkflowId,
+                row.StepId,
+                row.Slot);
+            var key = (row.ProjectId, familyId);
+            if (!nextVersion.TryGetValue(key, out var version))
+            {
+                using var max = connection.CreateCommand();
+                max.Transaction = transaction;
+                max.CommandText = """
+                    SELECT COALESCE(MAX(version), 0) FROM project_artifacts
+                    WHERE project_id = $project AND artifact_id = $family;
+                    """;
+                max.Parameters.AddWithValue("$project", row.ProjectId);
+                max.Parameters.AddWithValue("$family", familyId);
+                version = Convert.ToInt32(
+                    max.ExecuteScalar(),
+                    System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            version++;
+            nextVersion[key] = version;
+            using var insert = connection.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = """
+                INSERT OR IGNORE INTO project_artifacts (
+                    project_id, artifact_id, version, artifact_type, status,
+                    episode_id, content_hash, record_id, run_id, step_id, attempt,
+                    created_at, slot)
+                VALUES (
+                    $project, $family, $version, 'step-output', 'draft',
+                    NULL, $hash, NULL, $run, $step, $attempt, $createdAt, $slot);
+                """;
+            insert.Parameters.AddWithValue("$project", row.ProjectId);
+            insert.Parameters.AddWithValue("$family", familyId);
+            insert.Parameters.AddWithValue("$version", version);
+            insert.Parameters.AddWithValue("$hash", row.ArtifactId);
+            insert.Parameters.AddWithValue("$run", row.RunId);
+            insert.Parameters.AddWithValue("$step", row.StepId);
+            insert.Parameters.AddWithValue("$attempt", row.Attempt);
+            insert.Parameters.AddWithValue("$createdAt", row.CreatedAt);
+            insert.Parameters.AddWithValue("$slot", row.Slot);
+            insert.ExecuteNonQuery();
+        }
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = """
             UPDATE run_artifacts
             SET project_id = (
                 SELECT project_id FROM runs WHERE runs.run_id = run_artifacts.run_id)
             WHERE project_id IS NULL;
             """;
-        command.ExecuteNonQuery();
+        update.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     /// <summary>Creates an active project and returns it.</summary>

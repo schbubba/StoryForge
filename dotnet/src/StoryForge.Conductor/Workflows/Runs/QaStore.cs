@@ -68,6 +68,7 @@ public sealed class QaStore
             );
             """;
         command.ExecuteNonQuery();
+        ArtifactSchema.EnsureSlotColumns(connection);
     }
 
     /// <summary>
@@ -86,7 +87,8 @@ public sealed class QaStore
                    d.decision, d.comment, d.actor, d.decided_at
             FROM project_artifacts a
             LEFT JOIN run_artifacts r
-              ON r.run_id = a.run_id AND r.step_id = a.step_id AND r.attempt = a.attempt
+              ON r.run_id = a.run_id AND r.step_id = a.step_id
+             AND r.attempt = a.attempt AND r.slot = a.slot
             LEFT JOIN artifact_decisions d
               ON d.project_id = a.project_id AND d.artifact_id = a.artifact_id
                  AND d.version = a.version

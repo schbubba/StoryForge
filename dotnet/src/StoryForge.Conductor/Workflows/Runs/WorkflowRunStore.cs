@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.Core.Artifacts;
@@ -135,7 +137,8 @@ public partial class WorkflowRunStore
                 source TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 project_id TEXT NULL,
-                PRIMARY KEY (run_id, step_id, attempt)
+                slot TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (run_id, step_id, attempt, slot)
             );
             CREATE TABLE IF NOT EXISTS project_artifacts (
                 project_id TEXT NOT NULL,
@@ -150,8 +153,9 @@ public partial class WorkflowRunStore
                 step_id TEXT NOT NULL,
                 attempt INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
+                slot TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (project_id, artifact_id, version),
-                UNIQUE (run_id, step_id, attempt)
+                UNIQUE (run_id, step_id, attempt, slot)
             );
             CREATE TABLE IF NOT EXISTS project_artifact_edges (
                 project_id TEXT NOT NULL,
@@ -202,6 +206,7 @@ public partial class WorkflowRunStore
         AddColumn(connection, "runs", "package_snapshot_path", "TEXT NULL");
         AddColumn(connection, "run_artifacts", "project_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "evaluation_json", "TEXT NULL");
+        ArtifactSchema.EnsureSlotColumns(connection);
     }
 
     /// <summary>Adds one nullable column when it is absent.</summary>
@@ -926,7 +931,8 @@ public partial class WorkflowRunStore
         string? model,
         string? requestId,
         WorkflowArtifactRecord artifact,
-        WorkflowEvaluationResult? evaluation = null)
+        WorkflowEvaluationResult? evaluation = null,
+        IReadOnlyList<WorkflowArtifactRecord>? additionalArtifacts = null)
     {
         ArgumentNullException.ThrowIfNull(artifact);
         var now = Timestamp(DateTimeOffset.UtcNow);
@@ -958,6 +964,15 @@ public partial class WorkflowRunStore
         }
 
         AddArtifactRow(connection, transaction, artifact);
+        if (additionalArtifacts is not null)
+        {
+            foreach (var additional in additionalArtifacts)
+            {
+                ArgumentNullException.ThrowIfNull(additional);
+                AddArtifactRow(connection, transaction, additional);
+            }
+        }
+
         if (status == WorkflowRunStatuses.Succeeded)
         {
             ClearFeedbackRow(connection, transaction, runId, stepId);
@@ -1710,9 +1725,9 @@ public partial class WorkflowRunStore
             command.CommandText = """
                 INSERT OR IGNORE INTO run_artifacts (
                     run_id, step_id, attempt, artifact_id, media_type, relative_path,
-                    byte_length, source, created_at, project_id)
+                    byte_length, source, created_at, project_id, slot)
                 VALUES ($run, $step, $attempt, $artifact, $media, $path, $bytes,
-                    $source, $now, $project);
+                    $source, $now, $project, $slot);
                 """;
             command.Parameters.AddWithValue("$run", artifact.RunId);
             command.Parameters.AddWithValue("$step", artifact.StepId);
@@ -1724,6 +1739,7 @@ public partial class WorkflowRunStore
             command.Parameters.AddWithValue("$source", artifact.Source);
             command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
             command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$slot", artifact.Slot ?? string.Empty);
             command.ExecuteNonQuery();
         }
 
@@ -1739,26 +1755,38 @@ public partial class WorkflowRunStore
     }
 
     /// <summary>True when one step attempt already has an artifact row.</summary>
-    public bool HasArtifact(string runId, string stepId, int attempt)
+    public bool HasArtifact(string runId, string stepId, int attempt, string? slot = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT COUNT(*) FROM run_artifacts
-            WHERE run_id = $run AND step_id = $step AND attempt = $attempt;
-            """;
+        command.CommandText = slot is null
+            ? """
+                SELECT COUNT(*) FROM run_artifacts
+                WHERE run_id = $run AND step_id = $step AND attempt = $attempt;
+                """
+            : """
+                SELECT COUNT(*) FROM run_artifacts
+                WHERE run_id = $run AND step_id = $step AND attempt = $attempt
+                  AND slot = $slot;
+                """;
         command.Parameters.AddWithValue("$run", runId);
         command.Parameters.AddWithValue("$step", stepId);
         command.Parameters.AddWithValue("$attempt", attempt);
+        if (slot is not null)
+        {
+            command.Parameters.AddWithValue("$slot", slot);
+        }
+
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
     }
 
     /// <summary>
     /// The family id of one step output. The package id scopes it, so two
-    /// packages that both have an `outline` step do not share a family.
+    /// packages that both have an `outline` step do not share a family. A binary
+    /// output adds its output slot, so one step can own several media families.
     /// </summary>
-    public static string FamilyId(string workflowId, string stepId) =>
-        ArtifactIds.Validate($"{workflowId}:{stepId}", nameof(stepId));
+    public static string FamilyId(string workflowId, string stepId, string? slot = null) =>
+        ArtifactSchema.FamilyId(workflowId, stepId, slot);
 
     private static void AddProjectArtifactVersion(
         SqliteConnection connection,
@@ -1767,8 +1795,9 @@ public partial class WorkflowRunStore
         string workflowId,
         WorkflowArtifactRecord artifact)
     {
-        var artifactId = FamilyId(workflowId, artifact.StepId);
+        var artifactId = FamilyId(workflowId, artifact.StepId, artifact.Slot);
         var version = NextArtifactVersion(connection, transaction, projectId, artifactId);
+        int inserted;
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
@@ -1776,9 +1805,9 @@ public partial class WorkflowRunStore
                 INSERT OR IGNORE INTO project_artifacts (
                     project_id, artifact_id, version, artifact_type, status,
                     episode_id, content_hash, record_id, run_id, step_id, attempt,
-                    created_at)
+                    created_at, slot)
                 VALUES ($project, $artifact, $version, $type, $status, NULL, $hash,
-                    NULL, $run, $step, $attempt, $now);
+                    NULL, $run, $step, $attempt, $now, $slot);
                 """;
             command.Parameters.AddWithValue("$project", projectId);
             command.Parameters.AddWithValue("$artifact", artifactId);
@@ -1790,10 +1819,11 @@ public partial class WorkflowRunStore
             command.Parameters.AddWithValue("$step", artifact.StepId);
             command.Parameters.AddWithValue("$attempt", artifact.Attempt);
             command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
-            command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("$slot", artifact.Slot ?? string.Empty);
+            inserted = command.ExecuteNonQuery();
         }
 
-        if (version > 1)
+        if (inserted > 0 && version > 1)
         {
             using var edge = connection.CreateCommand();
             edge.Transaction = transaction;
@@ -2054,7 +2084,8 @@ public partial class WorkflowRunStore
                a.created_at, r.media_type, r.byte_length, r.relative_path
         FROM project_artifacts a
         LEFT JOIN run_artifacts r
-          ON r.run_id = a.run_id AND r.step_id = a.step_id AND r.attempt = a.attempt
+          ON r.run_id = a.run_id AND r.step_id = a.step_id
+         AND r.attempt = a.attempt AND r.slot = a.slot
         """;
 
     private static (string? ProjectId, string? WorkflowId) RunScope(
@@ -2098,7 +2129,7 @@ public partial class WorkflowRunStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT run_id, step_id, attempt, artifact_id, media_type, relative_path,
-                   byte_length, source, created_at
+                   byte_length, source, created_at, slot
             FROM run_artifacts WHERE run_id = $run ORDER BY rowid;
             """;
         command.Parameters.AddWithValue("$run", runId);
@@ -2115,7 +2146,8 @@ public partial class WorkflowRunStore
                 reader.GetString(5),
                 reader.GetInt64(6),
                 reader.GetString(7),
-                ParseTimestamp(reader.GetString(8))));
+                ParseTimestamp(reader.GetString(8)),
+                reader.GetString(9)));
         }
 
         return artifacts;

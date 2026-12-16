@@ -368,7 +368,8 @@ outputs:
 `from` names a step output. The step output must use the same model; a mismatch
 is `step.connection-model`. The workflow detail lists the outputs, and a
 run artifact carries the names of the declared outputs whose source step
-produced it. A v1 package cannot declare outputs.
+produced it. A v1 package cannot declare outputs. Run artifact responses list
+media types, byte lengths and hashes without storage paths.
 
 The built-in types are:
 
@@ -416,7 +417,15 @@ Every text step type also accepts an optional `system` prompt.
 
 A `binary` value is an artifact reference, not bytes in the run record. It has
 `artifactId`, `sha256`, `mediaType`, `path` and `byteLength`; the path is
-relative to the runtime artifact root.
+relative to the runtime artifact root. On a successful step in a project, the
+host reads each valid non-JSON, non-text binary reference from the runtime,
+verifies its hash, media type and byte length, and stores its bytes as a
+project artifact version with lineage to the producing run, step and attempt.
+The step's JSON result keeps its existing family, while each binary output uses
+its own family with the output slot. A runtime read, hash or media-type failure
+becomes a step diagnostic and does not discard the JSON result; unsupported
+binary media types are stored so the artifact browser can offer a download and
+explain that preview is unsupported.
 
 ### Upload references in run inputs
 
@@ -691,6 +700,9 @@ details.
 
 This request and response are the implemented boundary. The endpoint is
 `POST /v1/workflow/steps/execute`. The existing inference API is unchanged.
+`GET /v1/workflow/artifacts/{artifact_id}` returns stored artifact bytes and
+their media type so the host can import successful binary outputs; it requires
+the `inference` scope and hides storage paths.
 
 ## Using discovery
 

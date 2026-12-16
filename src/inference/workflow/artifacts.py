@@ -15,7 +15,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 #: Generated ids are content hashes; a caller-supplied id must be a safe name.
 _ID_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -39,6 +39,18 @@ _EXTENSIONS = {
 
 class ArtifactError(Exception):
     """A stored artifact is missing or cannot be read."""
+
+
+class ArtifactInvalidIdError(ArtifactError):
+    """An artifact id is not a 64-character lowercase hex hash."""
+
+
+class ArtifactNotFoundError(ArtifactError):
+    """A stored artifact has no manifest or no content file."""
+
+
+class ArtifactCorruptError(ArtifactError):
+    """A stored manifest or content file is unreadable or inconsistent."""
 
 
 class ArtifactReference(BaseModel):
@@ -153,36 +165,74 @@ class WorkflowArtifactStore:
     def get(self, artifact_id: str) -> ArtifactReference:
         """Read one manifest, refusing anything that is not a generated id."""
         if not _ID_PATTERN.fullmatch(artifact_id):
-            raise ArtifactError("An artifact id must be a 64-character hex hash")
+            raise ArtifactInvalidIdError(
+                "An artifact id must be a 64-character hex hash"
+            )
         manifest_path = self.root / f"{artifact_id}.json"
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except FileNotFoundError as exc:
-            raise ArtifactError(f"Artifact '{artifact_id}' was not found") from exc
+            raise ArtifactNotFoundError(
+                f"Artifact '{artifact_id}' was not found"
+            ) from exc
         except (OSError, ValueError) as exc:
-            raise ArtifactError(f"Artifact '{artifact_id}' cannot be read") from exc
-        return ArtifactReference(
-            artifact_id=manifest["artifactId"],
-            sha256=manifest["sha256"],
-            media_type=manifest["mediaType"],
-            path=manifest["fileName"],
-            byte_length=manifest["byteLength"],
-        )
+            raise ArtifactCorruptError(
+                f"Artifact '{artifact_id}' cannot be read"
+            ) from exc
+        try:
+            return ArtifactReference(
+                artifact_id=manifest["artifactId"],
+                sha256=manifest["sha256"],
+                media_type=manifest["mediaType"],
+                path=manifest["fileName"],
+                byte_length=manifest["byteLength"],
+            )
+        except (KeyError, TypeError, ValidationError) as exc:
+            raise ArtifactCorruptError(
+                f"Artifact '{artifact_id}' cannot be read"
+            ) from exc
+
+    def _path_for_reference(
+        self, artifact_id: str, reference: ArtifactReference
+    ) -> Path:
+        path = (self.root / reference.path).resolve()
+        root = self.root.resolve()
+        if not path.is_relative_to(root):
+            raise ArtifactCorruptError(
+                f"Artifact '{artifact_id}' resolves outside the store"
+            )
+        if not path.is_file():
+            raise ArtifactNotFoundError(f"Artifact '{artifact_id}' file is missing")
+        return path
 
     def path_for(self, artifact_id: str) -> Path:
         """The absolute file path, proven to stay inside the store root."""
         reference = self.get(artifact_id)
-        path = (self.root / reference.path).resolve()
-        root = self.root.resolve()
-        if not path.is_relative_to(root):
-            raise ArtifactError(f"Artifact '{artifact_id}' resolves outside the store")
-        if not path.is_file():
-            raise ArtifactError(f"Artifact '{artifact_id}' file is missing")
-        return path
+        return self._path_for_reference(artifact_id, reference)
+
+    def read_bytes(self, artifact_id: str) -> tuple[bytes, str]:
+        """Return the stored bytes and media type of one artifact."""
+        reference = self.get(artifact_id)
+        path = self._path_for_reference(artifact_id, reference)
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise ArtifactCorruptError(
+                f"Artifact '{artifact_id}' cannot be read"
+            ) from exc
+        if (
+            len(data) != reference.byte_length
+            or hashlib.sha256(data).hexdigest() != reference.sha256
+        ):
+            raise ArtifactCorruptError(f"Artifact '{artifact_id}' cannot be read")
+        return data, reference.media_type
 
 
 __all__ = [
+    "ArtifactCorruptError",
     "ArtifactError",
+    "ArtifactInvalidIdError",
+    "ArtifactNotFoundError",
     "ArtifactReference",
     "WorkflowArtifactStore",
 ]

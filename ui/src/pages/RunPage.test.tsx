@@ -363,7 +363,6 @@ describe('RunPage', () => {
         attempt: 1,
         artifactId: 'sha256:abc',
         mediaType: 'application/json',
-        path: 'artifacts/draft.json',
         byteLength: 1234,
         source: 'result',
         createdAt: '2026-12-12T00:00:01Z',

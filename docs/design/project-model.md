@@ -376,13 +376,18 @@ The list is paged by version row. A page returns `families`, `offset`, `limit`,
 `total` and `hasMore`; a family can continue on the next page, so a client that
 shows every version appends pages.
 
-Artifact family ids are `packageId:stepId`, so two packages with an `outline`
-step keep separate families. The same id can exist in two projects. The
-version, content and diff routes therefore take a required `projectId` query
-value; a version in another project returns 404. The diff returns 409 when the
-version has no recorded parent, and 404 when either stored content file is
-missing. A stored file that exists but cannot be read is a deliberate 500 on
-both the content and diff routes.
+Artifact family ids are `packageId:stepId` for a step's JSON result, so two
+packages with an `outline` step keep separate families. A binary output adds
+its output slot: `packageId:stepId:<slot>`. The slot starts at the output name,
+adds nested field names and array item ids or indexes, and omits a redundant
+root object key that repeats the output name. One step can therefore own both
+its JSON family and several media families. The same id can exist in two
+projects. The version, content and diff routes therefore take a required
+`projectId` query value; a version in another project returns 404. The diff
+returns 409 when the version has no recorded parent or when either version is
+not readable JSON, and 404 when either stored content file is missing. A stored
+file that exists but cannot be read is a deliberate 500 on both the content and
+diff routes.
 
 ## 8. Persistence and migration
 

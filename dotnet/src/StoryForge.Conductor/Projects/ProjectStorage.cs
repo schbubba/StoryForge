@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using StoryForge.Conductor.Workflows.Runs;
 
 namespace StoryForge.Conductor.Projects;
 
@@ -99,6 +100,7 @@ public static class ProjectStorage
     /// </summary>
     public static void MigrateArtifacts(SqliteConnection connection, string dataDirectory)
     {
+        ArtifactSchema.EnsureSlotColumns(connection);
         if (!TableExists(connection, "run_artifacts") || !TableExists(connection, "runs"))
         {
             return;
@@ -108,13 +110,14 @@ public static class ProjectStorage
             string RunId,
             string StepId,
             int Attempt,
+            string Slot,
             string ArtifactId,
             string From,
             string To)>();
         using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT a.run_id, a.step_id, a.attempt, a.artifact_id,
+                SELECT a.run_id, a.step_id, a.attempt, a.slot, a.artifact_id,
                        a.relative_path, r.project_id
                 FROM run_artifacts a
                 JOIN runs r ON r.run_id = a.run_id
@@ -125,20 +128,21 @@ public static class ProjectStorage
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                var from = reader.GetString(4);
+                var from = reader.GetString(5);
                 var fileName = Path.GetFileName(from.Replace('\\', '/'));
-                var to = ArtifactRelativePath(reader.GetString(5), fileName);
+                var to = ArtifactRelativePath(reader.GetString(6), fileName);
                 moves.Add((
                     reader.GetString(0),
                     reader.GetString(1),
                     reader.GetInt32(2),
                     reader.GetString(3),
+                    reader.GetString(4),
                     from,
                     to));
             }
         }
 
-        foreach (var (runId, stepId, attempt, artifactId, from, to) in moves)
+        foreach (var (runId, stepId, attempt, slot, artifactId, from, to) in moves)
         {
             var source = Path.Combine(
                 dataDirectory,
@@ -175,12 +179,14 @@ public static class ProjectStorage
             using var update = connection.CreateCommand();
             update.CommandText = """
                 UPDATE run_artifacts SET relative_path = $path
-                WHERE run_id = $run AND step_id = $step AND attempt = $attempt;
+                WHERE run_id = $run AND step_id = $step AND attempt = $attempt
+                  AND slot = $slot;
                 """;
             update.Parameters.AddWithValue("$path", to);
             update.Parameters.AddWithValue("$run", runId);
             update.Parameters.AddWithValue("$step", stepId);
             update.Parameters.AddWithValue("$attempt", attempt);
+            update.Parameters.AddWithValue("$slot", slot);
             update.ExecuteNonQuery();
         }
     }
@@ -214,6 +220,7 @@ public static class ProjectStorage
             new SqliteConnectionStringBuilder { DataSource = databasePath }.ToString()))
         {
             connection.Open();
+            ArtifactSchema.EnsureSlotColumns(connection);
             if (TableExists(connection, "project_artifacts"))
             {
                 using var command = connection.CreateCommand();
@@ -224,7 +231,7 @@ public static class ProjectStorage
                     FROM project_artifacts a
                     LEFT JOIN run_artifacts r
                       ON r.run_id = a.run_id AND r.step_id = a.step_id
-                     AND r.attempt = a.attempt
+                     AND r.attempt = a.attempt AND r.slot = a.slot
                     WHERE a.project_id = $project
                     ORDER BY a.artifact_id, a.version;
                     """;
