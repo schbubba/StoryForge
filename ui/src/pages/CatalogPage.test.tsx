@@ -105,6 +105,68 @@ describe('CatalogPage', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('focuses and scrolls the opened package detail without moving on initial load', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detail));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true })),
+    );
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<CatalogPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const packageButton = await screen.findByRole('button', {
+        name: /short-drama episode/i,
+      });
+      expect(document.activeElement).toBe(document.body);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      await userEvent.click(packageButton);
+      const heading = await screen.findByRole('heading', {
+        name: 'Short-drama episode',
+      });
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(heading).toHaveAttribute('tabindex', '-1');
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'start',
+        behavior: 'auto',
+      });
+
+      await userEvent.tab();
+      expect(document.activeElement).not.toBe(heading);
+      expect(heading.closest('.package-detail')).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
+  });
+
   it('uses the latest inputs when retrying a failed run start', async () => {
     let failStart = true;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {

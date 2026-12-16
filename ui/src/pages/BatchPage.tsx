@@ -157,6 +157,7 @@ function BatchPageContent({ batchId }: { batchId: string }) {
         }
         actions={
           <>
+            {canRun && <Link to="/batches?create=1">Start batch</Link>}
             <StatusBadge status={batch.status} />
             {canCancel && canRun && (
               <BusyButton

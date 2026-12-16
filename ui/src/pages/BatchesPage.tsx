@@ -5,6 +5,7 @@ import {
   type BatchSummary,
   type ProjectSummary,
 } from '../api/client';
+import { BatchCreateForm } from '../components/BatchCreateForm';
 import {
   BusyButton,
   EmptyState,
@@ -40,7 +41,6 @@ function pageOf(list: BatchSummary[]) {
 
 export function BatchesPage() {
   const [search, setSearchParams] = useSearchParams();
-  const queryString = search.toString();
   const projectId = search.get('project') ?? '';
   const status = search.get('status') ?? '';
   const [batches, setBatches] = useState<BatchSummary[]>([]);
@@ -50,6 +50,8 @@ export function BatchesPage() {
   const [loadMoreError, setLoadMoreError] = useState<ErrorState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const createOpen = search.get('create') === '1';
   const alive = useRef(true);
   const listRequest = useRef(0);
   const loadMoreBusy = useRef(false);
@@ -75,6 +77,11 @@ export function BatchesPage() {
       })
       .catch(() => {
         // Keep the filter usable with a free-form project id in the URL.
+      })
+      .finally(() => {
+        if (alive.current) {
+          setProjectsLoading(false);
+        }
       });
   }, []);
 
@@ -114,7 +121,7 @@ export function BatchesPage() {
 
   useEffect(() => {
     void load();
-  }, [queryString]);
+  }, [projectId, status]);
 
   const loadMore = async () => {
     if (!alive.current || loadMoreBusy.current || loading || !hasMore) {
@@ -173,6 +180,18 @@ export function BatchesPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const openCreate = () => {
+    const next = new URLSearchParams(search);
+    next.set('create', '1');
+    setSearchParams(next, { replace: true });
+  };
+
+  const closeCreate = () => {
+    const next = new URLSearchParams(search);
+    next.delete('create');
+    setSearchParams(next, { replace: true });
+  };
+
   const hasFilters = Boolean(projectId || status);
   const activeCount = batches.filter((batch) => batchIsActive(batch.status)).length;
   const projectInList = projects.some((item) => item.projectId === projectId);
@@ -182,9 +201,22 @@ export function BatchesPage() {
       <PageHeader
         title="Batches"
         description="Groups of child runs started together from one workflow."
+        actions={
+          !createOpen ? (
+            <BusyButton onClick={openCreate}>Start batch</BusyButton>
+          ) : undefined
+        }
       />
 
       {error !== null && <ErrorNotice error={error} />}
+
+      {createOpen && (
+        <BatchCreateForm
+          projects={projects}
+          projectsLoading={projectsLoading}
+          onClose={closeCreate}
+        />
+      )}
 
       <form
         className="card runs-filters"
@@ -246,13 +278,21 @@ export function BatchesPage() {
       {loading && batches.length === 0 ? (
         <LoadingState label="Loading batches…" />
       ) : batches.length === 0 ? (
-        error === null && (
-          <EmptyState>
-            {hasFilters
-              ? 'No batches match these filters.'
-              : 'No batches yet.'}
-          </EmptyState>
-        )
+        error === null &&
+        (hasFilters ? (
+          <EmptyState>No batches match these filters.</EmptyState>
+        ) : (
+          <div className="empty-state">
+            <p className="muted">No batches yet.</p>
+            {!createOpen && (
+              <div className="actions">
+                <button type="button" onClick={openCreate}>
+                  Start a batch
+                </button>
+              </div>
+            )}
+          </div>
+        ))
       ) : (
         <>
           <div

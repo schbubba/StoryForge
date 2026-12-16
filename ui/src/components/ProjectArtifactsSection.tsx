@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import type { ArtifactFamily } from '../api/client';
+import { focusDetailElement } from '../lib/detailFocus';
 import { when } from '../lib/format';
 import { ArtifactDetail, type ArtifactSelection } from './ArtifactDetail';
 import {
@@ -47,6 +49,19 @@ export function ProjectArtifactsSection({
   onLoadOlder,
   onReviewChanged,
 }: ProjectArtifactsSectionProps) {
+  const detailRef = useRef<HTMLElement>(null);
+  const selectedKey = selected
+    ? `${selected.projectId}:${selected.artifactId}:${selected.version}`
+    : null;
+  const previousSelectedKey = useRef<string | null>(selectedKey);
+
+  useEffect(() => {
+    if (selectedKey && selectedKey !== previousSelectedKey.current) {
+      focusDetailElement(detailRef.current);
+    }
+    previousSelectedKey.current = selectedKey;
+  }, [selectedKey]);
+
   return (
     <section className="card project-section" aria-labelledby="project-artifacts">
       <h2 id="project-artifacts">Artifacts</h2>
@@ -148,19 +163,27 @@ export function ProjectArtifactsSection({
       ))}
 
       {selected && (
-        <ArtifactDetail
-          key={`${projectId}:${selected.artifactId}:${selected.version}`}
-          projectId={projectId}
-          selected={selected}
-          onSelect={onSelect}
-          versions={
-            families.find((family) => family.artifactId === selected.artifactId)
-              ?.versions ?? []
-          }
-          actor={actor}
-          scopes={scopes}
-          onReviewChanged={onReviewChanged}
-        />
+        <section
+          ref={detailRef}
+          className="project-artifact-detail"
+          role="region"
+          aria-label="Artifact detail"
+          tabIndex={-1}
+        >
+          <ArtifactDetail
+            key={`${projectId}:${selected.artifactId}:${selected.version}`}
+            projectId={projectId}
+            selected={selected}
+            onSelect={onSelect}
+            versions={
+              families.find((family) => family.artifactId === selected.artifactId)
+                ?.versions ?? []
+            }
+            actor={actor}
+            scopes={scopes}
+            onReviewChanged={onReviewChanged}
+          />
+        </section>
       )}
     </section>
   );
