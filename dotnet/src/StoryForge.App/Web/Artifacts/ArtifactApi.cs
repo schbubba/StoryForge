@@ -144,7 +144,7 @@ public sealed class ArtifactApi
             return new ArtifactContent(
                 File.ReadAllBytes(path),
                 artifact.MediaType,
-                Path.GetFileName(path));
+                StoredFileName(artifact.RelativePath));
         }
         catch (Exception exception) when (
             exception is FileNotFoundException or DirectoryNotFoundException)
@@ -228,6 +228,27 @@ public sealed class ArtifactApi
         return normalized.Equals("application/json", StringComparison.OrdinalIgnoreCase)
             || normalized.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsBinaryContent(string mediaType)
+    {
+        var normalized = mediaType.Split(';')[0].Trim();
+        return !IsJsonContent(mediaType)
+            && !normalized.StartsWith("text/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? FileName(ProjectArtifactRecord artifact)
+    {
+        if (!IsBinaryContent(artifact.MediaType))
+        {
+            return null;
+        }
+
+        var fileName = StoredFileName(artifact.RelativePath);
+        return string.IsNullOrWhiteSpace(fileName) ? null : fileName;
+    }
+
+    private static string StoredFileName(string relativePath) =>
+        Path.GetFileName(relativePath.Replace('\\', '/'));
 
     private static ArtifactFamilyDto UploadFamily(ProjectUploadRecord upload) => new(
         upload.ArtifactId,
@@ -368,7 +389,8 @@ public sealed class ArtifactApi
             basePath.Replace("?", "/content?", StringComparison.Ordinal),
             parents.Length > 0
                 ? basePath.Replace("?", "/diff?", StringComparison.Ordinal)
-                : null);
+                : null,
+            FileName(artifact));
     }
 
     private static IReadOnlyList<ArtifactChangeDto> Compare(JsonNode before, JsonNode after)
