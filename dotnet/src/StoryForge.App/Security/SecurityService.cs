@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Http;
+using StoryForge.Core.Users;
 
 namespace StoryForge.App.Security;
 
@@ -16,7 +17,9 @@ internal sealed record AuthIdentity(
     string[] Scopes,
     string Kind,
     string? SessionId,
-    string? CsrfHash)
+    string? CsrfHash,
+    string UserId = UserIds.LocalOwner,
+    string DisplayName = "Local owner")
 {
     public bool Has(string scope) => Scopes.Contains(scope, StringComparer.Ordinal);
 }
@@ -108,6 +111,16 @@ internal sealed class SecurityService
 
     public AuthEventLog Events { get; }
 
+    /// <summary>The implicit local identity for the one local owner user.</summary>
+    public AuthIdentity LocalIdentity() => new(
+        "local",
+        ["read", "run", "admin"],
+        "local",
+        null,
+        null,
+        UserIds.LocalOwner,
+        DisplayNameFor(UserIds.LocalOwner, "Local owner"));
+
     /// <summary>
     /// Write the setup token to an owner-only file when stdout is redirected into
     /// a log, and return its path. A terminal gets the token directly, so the
@@ -177,6 +190,7 @@ internal sealed class SecurityService
 
         var owner = _store.GetOwner();
         if (owner is null
+            || !IsActive(owner.UserId)
             || !string.Equals(owner.Name, name.Trim(), StringComparison.Ordinal)
             || !PasswordHash.Verify(password, owner.Salt, owner.Hash))
         {
@@ -185,7 +199,12 @@ internal sealed class SecurityService
         }
 
         _limiter.Succeed(remoteAddress);
-        return (CreateSession(owner.Name, AllScopes, "owner", TimeSpan.FromHours(12)), null);
+        return (CreateSession(
+            owner.Name,
+            AllScopes,
+            "owner",
+            TimeSpan.FromHours(12),
+            owner.UserId), null);
     }
 
     /// <summary>
@@ -234,7 +253,8 @@ internal sealed class SecurityService
         string actor,
         string[] scopes,
         string kind,
-        TimeSpan lifetime)
+        TimeSpan lifetime,
+        string? userId = null)
     {
         var token = NewSecret();
         var csrf = NewSecret();
@@ -247,7 +267,8 @@ internal sealed class SecurityService
             kind,
             now,
             now.Add(lifetime),
-            null));
+            null,
+            userId ?? UserIds.LocalOwner));
         return new SessionGrant(token, csrf, now.Add(lifetime));
     }
 
@@ -263,11 +284,19 @@ internal sealed class SecurityService
                 var record = _store.FindToken(PasswordHash.Hash(token));
                 if (record is not null
                     && record.RevokedAt is null
-                    && (record.ExpiresAt is null || record.ExpiresAt > now))
+                    && (record.ExpiresAt is null || record.ExpiresAt > now)
+                    && IsActive(record.UserId))
                 {
                     // The list needs to tell a live token from an unused one.
                     _store.MarkTokenUsed(record.TokenId, now);
-                    return new AuthIdentity(record.Name, record.Scopes, "token", null, null);
+                    return new AuthIdentity(
+                        record.Name,
+                        record.Scopes,
+                        "token",
+                        null,
+                        null,
+                        record.UserId,
+                        DisplayNameFor(record.UserId, record.Name));
                 }
             }
 
@@ -281,14 +310,16 @@ internal sealed class SecurityService
         }
 
         var session = _store.FindSession(PasswordHash.Hash(cookie), DateTimeOffset.UtcNow);
-        return session is null
+        return session is null || !IsActive(session.UserId)
             ? null
             : new AuthIdentity(
                 session.Actor,
                 session.Scopes,
                 session.Kind,
                 session.IdHash,
-                session.CsrfHash);
+                session.CsrfHash,
+                session.UserId,
+                DisplayNameFor(session.UserId, session.Actor));
     }
 
     public bool ValidateCsrf(AuthIdentity identity, HttpContext context)
@@ -358,7 +389,8 @@ internal sealed class SecurityService
         string[] requestedScopes,
         string deviceName,
         string host,
-        string? fingerprint)
+        string? fingerprint,
+        string? userId = null)
     {
         var scopes = requestedScopes.Length == 0 ? ["read", "run"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
@@ -376,7 +408,8 @@ internal sealed class SecurityService
             deviceName,
             now,
             expires,
-            null));
+            null,
+            userId ?? UserIds.LocalOwner));
 
         var query = $"code={Uri.EscapeDataString(code)}";
         if (!string.IsNullOrWhiteSpace(fingerprint))
@@ -412,13 +445,19 @@ internal sealed class SecurityService
         }
 
         var name = string.IsNullOrWhiteSpace(deviceName) ? record.DeviceName : deviceName.Trim();
-        return (CreateSession(name, record.Scopes, "device", TimeSpan.FromDays(30)), null);
+        return (CreateSession(
+            name,
+            record.Scopes,
+            "device",
+            TimeSpan.FromDays(30),
+            record.UserId), null);
     }
 
     public CreatedToken CreateToken(
         string name,
         string[] requestedScopes,
-        TimeSpan? lifetime = null)
+        TimeSpan? lifetime = null,
+        string? userId = null)
     {
         var scopes = requestedScopes.Length == 0 ? ["read"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
@@ -440,10 +479,25 @@ internal sealed class SecurityService
             now,
             expiresAt,
             null,
-            null);
+            null,
+            userId ?? UserIds.LocalOwner);
         _store.CreateToken(record, PasswordHash.Hash(token));
         return new CreatedToken(id, record.Name, prefix, token, scopes, expiresAt);
     }
+
+    private string DisplayNameFor(string userId, string fallback)
+    {
+        var user = _store.GetUser(userId);
+        return string.IsNullOrWhiteSpace(user?.DisplayName)
+            ? fallback
+            : user.DisplayName;
+    }
+
+    private bool IsActive(string userId) =>
+        string.Equals(
+            _store.GetUser(userId)?.Status,
+            "active",
+            StringComparison.Ordinal);
 
     /// <summary>An admin credential satisfies every narrower scope.</summary>
     private static bool HasScope(AuthIdentity identity, string scope) =>

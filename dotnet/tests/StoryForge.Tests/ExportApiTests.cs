@@ -3,6 +3,9 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Artifacts;
+using StoryForge.App.Web.Exports;
+using StoryForge.App.Web.Uploads;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
@@ -120,6 +123,56 @@ public sealed class ExportApiTests
             Assert.Contains("### brief.md", text, StringComparison.Ordinal);
             Assert.Contains("# Brief", text, StringComparison.Ordinal);
             Assert.DoesNotContain(data, text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_does_not_serve_another_users_export()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var (store, projects, project) = Seed(data);
+            RevisionFixture.Seed(
+                store,
+                project.ProjectId,
+                "run_a",
+                "outline",
+                "{\"title\":\"A\"}");
+            store.RecordArtifactDecision(
+                project.ProjectId,
+                WorkflowRunStore.FamilyId("artifact-test", "outline"),
+                1,
+                "approved",
+                null,
+                "tester");
+            using (var connection = new SqliteConnection($"Data Source={store.DatabasePath}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE projects SET owner_user_id = 'user_other' WHERE project_id = $id;";
+                command.Parameters.AddWithValue("$id", project.ProjectId);
+                command.ExecuteNonQuery();
+            }
+
+            var exports = new ExportService(
+                projects,
+                new ArtifactApi(store, projects),
+                new QaStore(store.DatabasePath),
+                new ProjectUploadStore(store.DatabasePath),
+                data);
+            var export = exports.Create(project.ProjectId);
+            Assert.NotNull(export);
+
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            using var download = await client.GetAsync($"/api/exports/{export!.ExportId}");
+            Assert.Equal(HttpStatusCode.NotFound, download.StatusCode);
         }
         finally
         {

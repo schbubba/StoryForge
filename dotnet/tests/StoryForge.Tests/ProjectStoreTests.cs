@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Users;
 
 namespace StoryForge.Tests;
 
@@ -182,6 +183,7 @@ public sealed class ProjectStoreTests
             Assert.NotNull(legacy);
             Assert.Equal("Unfiled runs", legacy.Name);
             Assert.Equal(ProjectStatuses.Active, legacy.Status);
+            Assert.Equal(UserIds.LocalOwner, legacy.OwnerUserId);
             var summary = Assert.Single(store.List(includeArchived: true));
             Assert.Equal(1, summary.RunCount);
 
@@ -191,6 +193,55 @@ public sealed class ProjectStoreTests
             Assert.Equal(
                 ProjectStore.LegacyProjectId,
                 new WorkflowRunStore(path).GetRun("run_old")!.ProjectId);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Store_adds_owner_to_projects_from_an_older_database()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var path = Path.Combine(root, "data", "runs.db");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var connection = new SqliteConnection($"Data Source={path}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE projects (
+                        project_id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NULL,
+                        status TEXT NOT NULL,
+                        settings_json TEXT NOT NULL,
+                        root_directory TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    INSERT INTO projects (
+                        project_id, name, description, status, settings_json,
+                        root_directory, created_at, updated_at)
+                    VALUES (
+                        'project_old', 'Old project', NULL, 'active',
+                        '{"version":1}', '/tmp/old',
+                        '2026-12-01T00:00:00.0000000+00:00',
+                        '2026-12-01T00:00:00.0000000+00:00');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var store = new ProjectStore(path);
+
+            var existing = store.Get("project_old");
+            Assert.NotNull(existing);
+            Assert.Equal(UserIds.LocalOwner, existing.OwnerUserId);
+            var created = store.Create("New project", null);
+            Assert.Equal(UserIds.LocalOwner, created.OwnerUserId);
         }
         finally
         {

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
@@ -52,7 +53,8 @@ internal sealed class BatchService
     /// <exception cref="InvalidOperationException">The project is archived.</exception>
     public async Task<BatchDetailDto> CreateAsync(
         BatchCreateRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ProjectId))
@@ -88,7 +90,7 @@ internal sealed class BatchService
         }
 
         var projectId = request.ProjectId.Trim();
-        var project = _projects.Get(projectId)
+        var project = OwnedProject(projectId, ownerUserId)
             ?? throw new KeyNotFoundException($"Project '{projectId}' was not found.");
         if (project.Status != ProjectStatuses.Active)
         {
@@ -137,10 +139,19 @@ internal sealed class BatchService
         int limit = 50,
         int offset = 0,
         string? projectId = null,
-        string? status = null)
+        string? status = null,
+        string? ownerUserId = null)
     {
-        var summaries = _store
-            .List(string.IsNullOrWhiteSpace(projectId) ? null : projectId.Trim())
+        var records = _store
+            .List(string.IsNullOrWhiteSpace(projectId) ? null : projectId.Trim());
+        if (ownerUserId is not null)
+        {
+            records = records
+                .Where(record => OwnedProject(record.ProjectId, ownerUserId) is not null)
+                .ToArray();
+        }
+
+        var summaries = records
             .Select(record =>
             {
                 var detail = Detail(record);
@@ -166,21 +177,29 @@ internal sealed class BatchService
     }
 
     /// <summary>One batch with its children, or null.</summary>
-    public BatchDetailDto? Get(string batchId)
+    public BatchDetailDto? Get(string batchId, string? ownerUserId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
         var batch = _store.Get(batchId);
-        return batch is null ? null : Detail(batch);
+        if (batch is null || OwnedProject(batch.ProjectId, ownerUserId) is null)
+        {
+            return null;
+        }
+
+        return Detail(batch);
     }
 
     /// <summary>Cancels every child that still waits. A finished batch is refused.</summary>
     /// <exception cref="KeyNotFoundException">The batch is unknown.</exception>
     /// <exception cref="InvalidOperationException">The batch has finished.</exception>
-    public BatchDetailDto Cancel(string batchId)
+    public BatchDetailDto Cancel(string batchId, string? ownerUserId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
-        var batch = _store.Get(batchId)
-            ?? throw new KeyNotFoundException($"Batch '{batchId}' was not found.");
+        var batch = _store.Get(batchId);
+        if (batch is null || OwnedProject(batch.ProjectId, ownerUserId) is null)
+        {
+            throw new KeyNotFoundException($"Batch '{batchId}' was not found.");
+        }
         var detail = Detail(batch);
         if (IsFinished(detail.Status))
         {
@@ -198,6 +217,9 @@ internal sealed class BatchService
 
         return Detail(batch);
     }
+
+    private ProjectRecord? OwnedProject(string? projectId, string? ownerUserId) =>
+        ProjectAccess.FindOwned(_projects, projectId, ownerUserId);
 
     private BatchDetailDto Detail(BatchRecord batch)
     {

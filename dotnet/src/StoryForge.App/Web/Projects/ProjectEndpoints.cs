@@ -16,16 +16,22 @@ internal static class ProjectEndpoints
 
         app.MapGet(
             "/api/projects",
-            (bool? includeArchived, int? limit, int? offset) =>
-                Results.Ok(projects.List(includeArchived ?? false, limit ?? 50, offset ?? 0)));
+            (bool? includeArchived, int? limit, int? offset, HttpContext context) =>
+                Results.Ok(projects.List(
+                    includeArchived ?? false,
+                    limit ?? 50,
+                    offset ?? 0,
+                    ProjectAccess.UserId(context))));
 
         app.MapPost(
             "/api/projects",
-            (ProjectCreateRequestDto request) =>
+            (ProjectCreateRequestDto request, HttpContext context) =>
             {
                 try
                 {
-                    var created = projects.Create(request);
+                    var created = projects.Create(
+                        request,
+                        ProjectAccess.UserId(context));
                     return Results.Created($"/api/projects/{created.ProjectId}", created);
                 }
                 catch (ArgumentException exception)

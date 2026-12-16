@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using InferencePlatform.Generated.Models;
 using StoryForge.App.Web.Settings;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Users;
 
 namespace StoryForge.App.Web.Connections;
 
@@ -14,7 +15,7 @@ namespace StoryForge.App.Web.Connections;
 /// </summary>
 internal sealed class ConnectionService
 {
-    public const string LocalOwnerUserId = "user_local_owner";
+    public const string LocalOwnerUserId = UserIds.LocalOwner;
     private static readonly string[] InferenceOperations = ["chat", "list_models", "health"];
     private static readonly string[] MediaOperations = ["generate"];
     private static readonly Regex ConnectionIdPattern = new(

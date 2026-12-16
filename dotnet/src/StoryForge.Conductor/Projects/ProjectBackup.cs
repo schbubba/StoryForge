@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using StoryForge.Core.Users;
 
 namespace StoryForge.Conductor.Projects;
 
@@ -427,6 +428,22 @@ public static class ProjectBackup
     private static string SelectList(IReadOnlyList<string> columns) =>
         string.Join(", ", columns.Select(column => $"\"{column}\""));
 
+    private static bool HasColumn(SqliteConnection connection, string table, string column)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info(\"{table}\");";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// A restored row keeps paths of the host that wrote the backup. Point the
     /// project root and each snapshot at this host's copy.
@@ -436,11 +453,19 @@ public static class ProjectBackup
         var projectDirectory = ProjectStorage.ProjectDirectory(databasePath, projectId);
         var packages = ProjectStorage.PackagesDirectory(databasePath, projectId);
         using var connection = Connect(databasePath);
+        var hasOwner = HasColumn(connection, "projects", "owner_user_id");
         using (var root = connection.CreateCommand())
         {
-            root.CommandText =
-                "UPDATE projects SET root_directory = $root WHERE project_id = $id;";
+            root.CommandText = hasOwner
+                ? "UPDATE projects SET root_directory = $root, owner_user_id = $owner "
+                    + "WHERE project_id = $id;"
+                : "UPDATE projects SET root_directory = $root WHERE project_id = $id;";
             root.Parameters.AddWithValue("$root", projectDirectory);
+            if (hasOwner)
+            {
+                root.Parameters.AddWithValue("$owner", UserIds.LocalOwner);
+            }
+
             root.Parameters.AddWithValue("$id", projectId);
             root.ExecuteNonQuery();
         }

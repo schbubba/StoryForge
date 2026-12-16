@@ -260,7 +260,8 @@ public sealed class ProjectReviewTests
         public ProjectRecord Create(
             string name,
             string? description,
-            string? settingsJson = null)
+            string? settingsJson = null,
+            string? ownerUserId = null)
         {
             var project = new ProjectRecord(
                 $"project_{_next++}",
@@ -270,7 +271,10 @@ public sealed class ProjectReviewTests
                 settingsJson ?? ProjectSettings.Empty.ToJson(),
                 "/tmp/project",
                 DateTimeOffset.UtcNow,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                string.IsNullOrWhiteSpace(ownerUserId)
+                    ? StoryForge.Core.Users.UserIds.LocalOwner
+                    : ownerUserId);
             _projects.Add(project.ProjectId, project);
             return project;
         }

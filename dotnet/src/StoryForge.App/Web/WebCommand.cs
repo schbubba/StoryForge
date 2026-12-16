@@ -563,6 +563,7 @@ public sealed class WebCommand
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
         HostPermissions.RestrictFile(store.DatabasePath);
         var projects = new ProjectStore(store.DatabasePath);
+        ProjectAccess.UseOwnership(app, projects, store);
         var runtime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
@@ -639,7 +640,7 @@ public sealed class WebCommand
         ArtifactEndpoints.Map(
             app,
             new ArtifactApi(store, projects, uploads),
-            new ArtifactReviewApi(store),
+            new ArtifactReviewApi(store, projects),
             new ArtifactRevisionApi(
                 store,
                 projects,
@@ -676,6 +677,7 @@ public sealed class WebCommand
         app.Lifetime.ApplicationStopped.Register(system.Dispose);
         SystemEndpoints.Map(app, system);
         AuthEndpoints.Map(app, security);
+        UserPreferenceEndpoints.Map(app, security);
         _ = Task.Run(
             () => runs.ResumeLoopAsync(
                 TimeSpan.FromMinutes(1),

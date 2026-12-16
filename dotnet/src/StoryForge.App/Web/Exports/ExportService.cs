@@ -1,12 +1,15 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Users;
 
 namespace StoryForge.App.Web.Exports;
 
@@ -36,6 +39,8 @@ public sealed class ExportService
     private readonly QaStore _qa;
     private readonly QaSummary _summary;
     private readonly ProjectUploadStore _uploads;
+    private readonly ConcurrentDictionary<string, string> _exportProjects =
+        new(StringComparer.Ordinal);
     private readonly string _directory;
 
     public ExportService(
@@ -113,6 +118,10 @@ public sealed class ExportService
         var path = Path.Combine(_directory, exportId + ".md");
         File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         HostPermissions.RestrictFile(path);
+        var metadataPath = Path.Combine(_directory, exportId + ".project.json");
+        File.WriteAllText(metadataPath, JsonSerializer.Serialize(new { projectId }));
+        HostPermissions.RestrictFile(metadataPath);
+        _exportProjects[exportId] = projectId;
 
         return new ExportDto(
             exportId,
@@ -125,7 +134,7 @@ public sealed class ExportService
     }
 
     /// <summary>The stored bytes of one export, or null when the id is unknown.</summary>
-    public ExportFile? Get(string exportId)
+    public ExportFile? Get(string exportId, string? ownerUserId = null)
     {
         if (!IsValidId(exportId))
         {
@@ -134,6 +143,11 @@ public sealed class ExportService
 
         var path = Path.Combine(_directory, exportId + ".md");
         if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        if (ownerUserId is not null && !CanRead(exportId, ownerUserId))
         {
             return null;
         }
@@ -153,6 +167,54 @@ public sealed class ExportService
         {
             return null;
         }
+    }
+
+    private bool CanRead(string exportId, string ownerUserId)
+    {
+        var projectId = ExportProjectId(exportId);
+        if (projectId is null)
+        {
+            // Exports from older builds have no sidecar. Only the implicit
+            // local owner can open those, never another user.
+            return string.Equals(ownerUserId, UserIds.LocalOwner, StringComparison.Ordinal);
+        }
+
+        return ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is not null;
+    }
+
+    private string? ExportProjectId(string exportId)
+    {
+        if (_exportProjects.TryGetValue(exportId, out var cached))
+        {
+            return cached;
+        }
+
+        var metadataPath = Path.Combine(_directory, exportId + ".project.json");
+        if (!File.Exists(metadataPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(metadataPath));
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("projectId", out var value)
+                && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 } projectId)
+            {
+                _exportProjects[exportId] = projectId;
+                return projectId;
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
     }
 
     private string Render(

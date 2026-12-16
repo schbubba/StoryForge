@@ -249,7 +249,10 @@ Network mode every route needs a session or token except the public routes
 | `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
 | `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
 | `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
-| `GET` | `/api/projects` | List projects, with run counts. |
+| `GET` | `/api/auth/me` | Current identity, including `userId` and `displayName`. |
+| `GET` | `/api/user/preferences` | Read the current user's safe preferences (`read`). |
+| `PATCH` | `/api/user/preferences` | Merge safe user preferences; refuses unknown, host-setting or secret-like keys and values (`admin`). |
+| `GET` | `/api/projects` | List the current user's projects, with run counts. |
 | `POST` | `/api/projects` | Create a project. |
 | `GET` | `/api/projects/{projectId}` | Inspect one project. |
 | `PATCH` | `/api/projects/{projectId}` | Change a project name, description or safe settings. |
@@ -277,6 +280,13 @@ A new run needs a `projectId` and is refused when the project is missing or
 archived. Runs that predate projects are filed into one `Unfiled runs` project
 when the host starts, so they stay visible without inventing one project per
 run. Project responses never carry the host storage path.
+
+Every request resolves one user id (`user_local_owner` in local mode; the user
+linked to the session or token in Network mode). Projects carry an owner and a
+project owned by another user returns 404. Existing projects and credentials are
+backfilled to `user_local_owner` on startup. `--reset-owner` removes login
+credentials, sessions, devices, tokens and pairings but keeps the user record,
+preferences and projects.
 
 ## Configuration
 

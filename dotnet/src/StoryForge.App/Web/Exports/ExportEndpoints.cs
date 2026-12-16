@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.App.Web.Exports;
@@ -34,8 +35,8 @@ internal static class ExportEndpoints
 
         app.MapGet(
                 "/api/exports/{exportId}",
-                (string exportId) =>
-                    exports.Get(exportId) is { } file
+                (string exportId, HttpContext context) =>
+                    exports.Get(exportId, ProjectAccess.UserId(context)) is { } file
                         ? Results.File(file.Bytes, file.MediaType, file.FileName)
                         : Results.NotFound(new WorkflowErrorResponseDto(
                             $"Export '{exportId}' was not found.",

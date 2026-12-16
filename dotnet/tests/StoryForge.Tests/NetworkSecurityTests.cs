@@ -10,6 +10,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
 using StoryForge.App.Web;
+using StoryForge.Conductor.Projects;
+using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Users;
 
 namespace StoryForge.Tests;
 
@@ -1401,6 +1404,390 @@ public sealed class NetworkSecurityTests
 
         Assert.Equal(0, code);
         Assert.Contains("owner reset", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_older_security_database_gains_the_local_user_and_links_credentials()
+    {
+        using var data = new TempDirectory();
+        var path = System.IO.Path.Combine(data.Path, "app.db");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE owners (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    name TEXT NOT NULL,
+                    salt TEXT NOT NULL,
+                    hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                INSERT INTO owners (id, name, salt, hash, created_at)
+                VALUES (1, 'old owner', 'salt', 'hash', '2026-01-01T00:00:00.0000000+00:00');
+                CREATE TABLE sessions (
+                    id_hash TEXT PRIMARY KEY,
+                    actor TEXT NOT NULL,
+                    scopes TEXT NOT NULL,
+                    csrf_hash TEXT NULL,
+                    kind TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT NULL
+                );
+                INSERT INTO sessions (
+                    id_hash, actor, scopes, csrf_hash, kind, created_at,
+                    expires_at, revoked_at)
+                VALUES ('session_hash', 'tablet', 'read', NULL, 'device',
+                    '2026-01-01T00:00:00.0000000+00:00',
+                    '2099-01-01T00:00:00.0000000+00:00', NULL);
+                CREATE TABLE api_tokens (
+                    token_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    prefix TEXT NOT NULL,
+                    hash TEXT NOT NULL UNIQUE,
+                    scopes TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    revoked_at TEXT NULL
+                );
+                INSERT INTO api_tokens (
+                    token_id, name, prefix, hash, scopes, created_at)
+                VALUES ('old-token', 'old', 'sf_old', 'token_hash', 'read',
+                    '2026-01-01T00:00:00.0000000+00:00');
+                CREATE TABLE pairing_codes (
+                    code_hash TEXT PRIMARY KEY,
+                    scopes TEXT NOT NULL,
+                    device_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    used_at TEXT NULL
+                );
+                INSERT INTO pairing_codes (
+                    code_hash, scopes, device_name, created_at, expires_at, used_at)
+                VALUES ('code_hash', 'read', 'tablet',
+                    '2026-01-01T00:00:00.0000000+00:00',
+                    '2099-01-01T00:00:00.0000000+00:00', NULL);
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var store = new SecurityStore(path);
+
+        var owner = store.GetOwner();
+        Assert.NotNull(owner);
+        Assert.Equal(UserIds.LocalOwner, owner!.UserId);
+        var user = store.GetUser(UserIds.LocalOwner);
+        Assert.NotNull(user);
+        Assert.Equal("old owner", user.DisplayName);
+        Assert.Equal("active", user.Status);
+        var token = store.FindToken("token_hash");
+        Assert.NotNull(token);
+        Assert.Equal(UserIds.LocalOwner, token!.UserId);
+        Assert.Null(token.ExpiresAt);
+        var session = store.FindSession("session_hash", DateTimeOffset.UtcNow);
+        Assert.NotNull(session);
+        Assert.Equal(UserIds.LocalOwner, session!.UserId);
+        var pairing = store.FindPairingCode("code_hash", DateTimeOffset.UtcNow, use: false);
+        Assert.NotNull(pairing);
+        Assert.Equal(UserIds.LocalOwner, pairing!.UserId);
+    }
+
+    [Fact]
+    public async Task Auth_me_reports_user_id_and_display_name()
+    {
+        using var data = new TempDirectory();
+        await using (var local = await StartLocalAsync(data.Path))
+        {
+            using var client = local.CreateClient();
+            using var me = JsonDocument.Parse(await client.GetStringAsync("/api/auth/me"));
+            Assert.Equal(
+                UserIds.LocalOwner,
+                me.RootElement.GetProperty("userId").GetString());
+            Assert.Equal(
+                "Local owner",
+                me.RootElement.GetProperty("displayName").GetString());
+        }
+
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        using var sessionMe = JsonDocument.Parse(await owner.GetStringAsync("/api/auth/me"));
+        Assert.Equal(
+            UserIds.LocalOwner,
+            sessionMe.RootElement.GetProperty("userId").GetString());
+        Assert.Equal(
+            "owner",
+            sessionMe.RootElement.GetProperty("displayName").GetString());
+
+        var token = await CreateTokenAsync(owner, csrf, ["read"]);
+        using var tokenClient = Client(server);
+        tokenClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        using var tokenMe = JsonDocument.Parse(await tokenClient.GetStringAsync("/api/auth/me"));
+        Assert.Equal(
+            UserIds.LocalOwner,
+            tokenMe.RootElement.GetProperty("userId").GetString());
+        Assert.Equal(
+            "owner",
+            tokenMe.RootElement.GetProperty("displayName").GetString());
+        Assert.Equal("token", tokenMe.RootElement.GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task Preferences_are_versioned_safe_and_need_admin_to_change()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        var readToken = await CreateTokenAsync(owner, csrf, ["read"]);
+        using var readClient = Client(server);
+        readClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", readToken);
+
+        using (var empty = JsonDocument.Parse(await readClient.GetStringAsync("/api/user/preferences")))
+        {
+            Assert.Equal(1, empty.RootElement.GetProperty("version").GetInt32());
+        }
+
+        using (var update = new HttpRequestMessage(HttpMethod.Patch, "/api/user/preferences")
+        {
+            Content = JsonContent.Create(new { version = 1, theme = "dark", locale = "en-US" }),
+        })
+        {
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await readClient.SendAsync(update)).StatusCode);
+        }
+
+        using (var update = new HttpRequestMessage(HttpMethod.Patch, "/api/user/preferences")
+        {
+            Content = JsonContent.Create(new { theme = "dark", locale = "en-US" }),
+        })
+        {
+            update.Headers.Add("X-CSRF-Token", csrf);
+            Assert.Equal(HttpStatusCode.OK, (await owner.SendAsync(update)).StatusCode);
+        }
+
+        using (var current = JsonDocument.Parse(await owner.GetStringAsync("/api/user/preferences")))
+        {
+            Assert.Equal("dark", current.RootElement.GetProperty("theme").GetString());
+            Assert.Equal("en-US", current.RootElement.GetProperty("locale").GetString());
+        }
+
+        using var wrapped = new HttpRequestMessage(HttpMethod.Patch, "/api/user/preferences")
+        {
+            Content = JsonContent.Create(new
+            {
+                preferences = new { theme = (string?)null, timezone = "UTC" },
+            }),
+        };
+        wrapped.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(HttpStatusCode.OK, (await owner.SendAsync(wrapped)).StatusCode);
+        using (var current = JsonDocument.Parse(await owner.GetStringAsync("/api/user/preferences")))
+        {
+            Assert.False(current.RootElement.TryGetProperty("theme", out _));
+            Assert.Equal("UTC", current.RootElement.GetProperty("timezone").GetString());
+        }
+
+        foreach (var bad in new object[]
+                 {
+                     new { mystery = "value" },
+                     new { apiKey = "value" },
+                     new { host = "0.0.0.0" },
+                     new { theme = "sk-1234567890abcdefghijklmnopqrstuvwxyz" },
+                     new { version = 2 },
+                     new { theme = "dark\nlight" },
+                 })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, "/api/user/preferences")
+            {
+                Content = JsonContent.Create(bad),
+            };
+            request.Headers.Add("X-CSRF-Token", csrf);
+            Assert.Equal(
+                HttpStatusCode.BadRequest,
+                (await owner.SendAsync(request)).StatusCode);
+        }
+
+        var adminToken = await CreateTokenAsync(owner, csrf, ["admin"]);
+        using var admin = Client(server);
+        admin.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", adminToken);
+        using var adminUpdate = new HttpRequestMessage(HttpMethod.Patch, "/api/user/preferences")
+        {
+            Content = JsonContent.Create(new { theme = "light" }),
+        };
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(adminUpdate)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_owner_keeps_user_preferences_and_projects()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using (var local = await StartLocalAsync(data.Path))
+        {
+            using var client = local.CreateClient();
+            var project = await client.PostAsJsonAsync(
+                "/api/projects",
+                new { name = "Kept project" });
+            Assert.Equal(HttpStatusCode.Created, project.StatusCode);
+            var preferences = await client.PatchAsJsonAsync(
+                "/api/user/preferences",
+                new { theme = "dark" });
+            Assert.Equal(HttpStatusCode.OK, preferences.StatusCode);
+        }
+
+        using var output = new StringWriter();
+        var code = await WebCommand.ResetOwnerAsync(
+            new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                DataDirectory = data.Path,
+                ResetOwner = true,
+            },
+            output,
+            outputRedirected: false);
+        Assert.Equal(0, code);
+
+        await using (var local = await StartLocalAsync(data.Path))
+        {
+            using var client = local.CreateClient();
+            using var projects = JsonDocument.Parse(await client.GetStringAsync("/api/projects"));
+            Assert.Contains(
+                projects.RootElement.EnumerateArray(),
+                project => project.GetProperty("name").GetString() == "Kept project");
+            using var preferences = JsonDocument.Parse(
+                await client.GetStringAsync("/api/user/preferences"));
+            Assert.Equal(
+                "dark",
+                preferences.RootElement.GetProperty("theme").GetString());
+        }
+
+        var store = new SecurityStore(System.IO.Path.Combine(data.Path, "app.db"));
+        Assert.NotNull(store.GetUser(UserIds.LocalOwner));
+    }
+
+    [Fact]
+    public async Task Projects_owned_by_another_user_are_hidden_and_return_not_found()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        var projects = new ProjectStore(System.IO.Path.Combine(data.Path, "runs.db"));
+        var runs = new WorkflowRunStore(projects.DatabasePath);
+        var foreign = projects.Create("Other user's project", null, null, "user_other");
+        using var client = server.CreateClient();
+
+        using (var list = JsonDocument.Parse(await client.GetStringAsync("/api/projects")))
+        {
+            Assert.Equal(0, list.RootElement.GetArrayLength());
+        }
+
+        var created = await client.PostAsJsonAsync(
+            "/api/projects",
+            new { name = "My project" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var createdJson = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var mine = createdJson.RootElement.GetProperty("projectId").GetString();
+        Assert.Equal(
+            UserIds.LocalOwner,
+            projects.Get(mine!)!.OwnerUserId);
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/projects/{foreign.ProjectId}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PatchAsJsonAsync(
+                $"/api/projects/{foreign.ProjectId}",
+                new { name = "Taken" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsync(
+                $"/api/projects/{foreign.ProjectId}/archive",
+                null)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/runs?projectId={foreign.ProjectId}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/projects/{foreign.ProjectId}/runs")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                "/api/runs",
+                new
+                {
+                    workflowId = "example-story",
+                    version = "1.0.0",
+                    projectId = foreign.ProjectId,
+                    inputs = new { },
+                })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                "/api/batches",
+                new
+                {
+                    projectId = foreign.ProjectId,
+                    workflowId = "example-story",
+                    version = "1.0.0",
+                    items = new[] { new { inputs = new { } } },
+                })).StatusCode);
+
+        RevisionFixture.Seed(
+            runs,
+            foreign.ProjectId,
+            "run_foreign",
+            "outline",
+            "{\"title\":\"Foreign\"}");
+        var artifactId = WorkflowRunStore.FamilyId("artifact-test", "outline");
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                $"/api/artifacts/{artifactId}/versions/1/decision",
+                new { decision = "approved", actor = "tester" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync(
+                $"/api/artifacts/{artifactId}/versions/1/ratings")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                $"/api/artifacts/{artifactId}/versions/1/ratings",
+                new { score = 5, actor = "tester" })).StatusCode);
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes("{\"title\":\"Changed\"}");
+        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        runs.AddArtifactRevision(
+            "qrev_foreign",
+            foreign.ProjectId,
+            artifactId,
+            1,
+            "Change it.",
+            "tester",
+            "application/json",
+            ProjectStorage.ArtifactRelativePath(foreign.ProjectId, hash + ".json"),
+            bytes.LongLength,
+            hash);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                "/api/revisions/qrev_foreign/accept",
+                new { actor = "tester" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                "/api/revisions/qrev_foreign/reject",
+                new { actor = "tester" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(
+                "/api/revisions/qrev_foreign/rollback",
+                new { actor = "tester" })).StatusCode);
     }
 
     private static WebCommandOptions NetworkOptions(string data) => new()

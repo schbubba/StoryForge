@@ -1750,10 +1750,81 @@
         "summary": "Read the current identity",
         "responses": {
           "200": {
-            "description": "The mode, actor, scopes and credential kind."
+            "description": "The mode, actor, scopes, credential kind, user id and display name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMe"
+                }
+              }
+            }
           },
           "401": {
             "description": "Network mode has no valid session or token."
+          }
+        }
+      }
+    },
+    "/api/user/preferences": {
+      "get": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "getUserPreferences",
+        "summary": "Read the current user's safe preferences",
+        "description": "Needs the read scope. The response is the versioned safe preferences object.",
+        "responses": {
+          "200": {
+            "description": "The current user's safe preferences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required."
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "updateUserPreferences",
+        "summary": "Change the current user's safe preferences",
+        "description": "Needs the admin scope and, for a cookie session, a CSRF token. Unknown, host-setting and secret-like keys or values are refused. A null value clears one key.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPreferencesUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved safe preferences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a safe preferences object or has an unknown, host-setting or secret-like key or value."
+          },
+          "401": {
+            "description": "Authentication is required."
+          },
+          "403": {
+            "description": "The credential lacks the admin scope or CSRF token."
           }
         }
       }
@@ -6551,6 +6622,52 @@
           "path": { "type": "string" },
           "before": { "type": "string", "nullable": true },
           "after": { "type": "string", "nullable": true }
+        }
+      },
+      "AuthMe": {
+        "type": "object",
+        "required": [
+          "mode",
+          "actor",
+          "scopes",
+          "kind",
+          "userId",
+          "displayName"
+        ],
+        "properties": {
+          "mode": { "type": "string", "enum": ["LocalOwner", "Network"] },
+          "actor": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "kind": { "type": "string" },
+          "userId": { "type": "string" },
+          "displayName": { "type": "string" }
+        }
+      },
+      "UserPreferences": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version"],
+        "properties": {
+          "version": { "type": "integer", "enum": [1] },
+          "locale": { "type": "string", "nullable": true },
+          "timezone": { "type": "string", "nullable": true },
+          "theme": { "type": "string", "nullable": true },
+          "defaultProvider": { "type": "string", "nullable": true },
+          "defaultModel": { "type": "string", "nullable": true },
+          "defaultReviewer": { "type": "string", "nullable": true }
+        }
+      },
+      "UserPreferencesUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": { "type": "integer", "enum": [1] },
+          "locale": { "type": "string", "nullable": true },
+          "timezone": { "type": "string", "nullable": true },
+          "theme": { "type": "string", "nullable": true },
+          "defaultProvider": { "type": "string", "nullable": true },
+          "defaultModel": { "type": "string", "nullable": true },
+          "defaultReviewer": { "type": "string", "nullable": true }
         }
       },
       "HostSettings": {

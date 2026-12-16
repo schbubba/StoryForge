@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Users;
 
 namespace StoryForge.Conductor.Projects;
 
@@ -60,14 +61,17 @@ public sealed class ProjectStore : IProjectStore
                     settings_json TEXT NOT NULL,
                     root_directory TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    owner_user_id TEXT NULL
                 );
                 """;
             command.ExecuteNonQuery();
         }
 
+        EnsureOwnerColumn(connection);
         ArtifactSchema.EnsureSlotColumns(connection);
         BackfillLegacyProject(connection);
+        BackfillProjectOwners(connection);
         BackfillArtifacts(connection);
         MigrateLegacySettings(connection);
         ProjectStorage.MigrateArtifacts(connection, DataDirectory);
@@ -192,13 +196,20 @@ public sealed class ProjectStore : IProjectStore
     }
 
     /// <summary>Creates an active project and returns it.</summary>
-    public ProjectRecord Create(string name, string? description, string? settingsJson = null)
+    public ProjectRecord Create(
+        string name,
+        string? description,
+        string? settingsJson = null,
+        string? ownerUserId = null)
     {
         var cleanName = ProjectValidation.Name(name);
         var cleanDescription = ProjectValidation.Description(description);
         var cleanSettings = string.IsNullOrWhiteSpace(settingsJson)
             ? ProjectSettings.Empty.ToJson()
             : settingsJson;
+        var owner = string.IsNullOrWhiteSpace(ownerUserId)
+            ? UserIds.LocalOwner
+            : ownerUserId.Trim();
         var nowValue = DateTimeOffset.UtcNow;
         var now = Timestamp(nowValue);
         var projectId = ProjectIds.New();
@@ -208,8 +219,8 @@ public sealed class ProjectStore : IProjectStore
         command.CommandText = """
             INSERT INTO projects (
                 project_id, name, description, status, settings_json,
-                root_directory, created_at, updated_at)
-            VALUES ($id, $name, $description, $status, $settings, $root, $now, $now);
+                root_directory, created_at, updated_at, owner_user_id)
+            VALUES ($id, $name, $description, $status, $settings, $root, $now, $now, $owner);
             """;
         command.Parameters.AddWithValue("$id", projectId);
         command.Parameters.AddWithValue("$name", cleanName);
@@ -218,6 +229,7 @@ public sealed class ProjectStore : IProjectStore
         command.Parameters.AddWithValue("$settings", cleanSettings);
         command.Parameters.AddWithValue("$root", Path.Combine(ProjectsDirectory, projectId));
         command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$owner", owner);
         command.ExecuteNonQuery();
 
         return new ProjectRecord(
@@ -228,7 +240,41 @@ public sealed class ProjectStore : IProjectStore
             cleanSettings,
             Path.Combine(ProjectsDirectory, projectId),
             nowValue,
-            nowValue);
+            nowValue,
+            owner);
+    }
+
+    /// <summary>Adds the owner column an older project database does not have.</summary>
+    private static void EnsureOwnerColumn(SqliteConnection connection)
+    {
+        using (var info = connection.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(projects);";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "owner_user_id", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = "ALTER TABLE projects ADD COLUMN owner_user_id TEXT NULL;";
+        alter.ExecuteNonQuery();
+    }
+
+    /// <summary>Gives every existing project the local owner, including legacy rows.</summary>
+    private static void BackfillProjectOwners(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE projects SET owner_user_id = $owner
+            WHERE owner_user_id IS NULL OR trim(owner_user_id) = '';
+            """;
+        command.Parameters.AddWithValue("$owner", UserIds.LocalOwner);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Every project id, for a manifest pass after migration.</summary>
@@ -322,7 +368,9 @@ public sealed class ProjectStore : IProjectStore
         {
             projects.Add(new(
                 ReadProject(reader),
-                Convert.ToInt32(reader.GetInt64(8), CultureInfo.InvariantCulture)));
+                Convert.ToInt32(
+                    reader.GetInt64(reader.GetOrdinal("run_count")),
+                    CultureInfo.InvariantCulture)));
         }
 
         return projects;
@@ -616,8 +664,8 @@ public sealed class ProjectStore : IProjectStore
             insert.CommandText = """
                 INSERT OR IGNORE INTO projects (
                     project_id, name, description, status, settings_json,
-                    root_directory, created_at, updated_at)
-                VALUES ($id, $name, $description, $status, $settings, $root, $now, $now);
+                    root_directory, created_at, updated_at, owner_user_id)
+                VALUES ($id, $name, $description, $status, $settings, $root, $now, $now, $owner);
                 """;
             insert.Parameters.AddWithValue("$id", LegacyProjectId);
             insert.Parameters.AddWithValue("$name", LegacyProjectName);
@@ -628,6 +676,7 @@ public sealed class ProjectStore : IProjectStore
                 "$root",
                 Path.Combine(ProjectsDirectory, LegacyProjectId));
             insert.Parameters.AddWithValue("$now", now);
+            insert.Parameters.AddWithValue("$owner", UserIds.LocalOwner);
             insert.ExecuteNonQuery();
         }
 
@@ -642,21 +691,26 @@ public sealed class ProjectStore : IProjectStore
         transaction.Commit();
     }
 
-    private static ProjectRecord ReadProject(SqliteDataReader reader) => new(
-        reader.GetString(0),
-        reader.GetString(1),
-        reader.IsDBNull(2) ? null : reader.GetString(2),
-        reader.GetString(3),
-        reader.GetString(4),
-        reader.GetString(5),
-        DateTimeOffset.Parse(
-            reader.GetString(6),
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind),
-        DateTimeOffset.Parse(
-            reader.GetString(7),
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind));
+    private static ProjectRecord ReadProject(SqliteDataReader reader)
+    {
+        var ownerOrdinal = reader.GetOrdinal("owner_user_id");
+        return new ProjectRecord(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.IsDBNull(2) ? null : reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            DateTimeOffset.Parse(
+                reader.GetString(6),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind),
+            DateTimeOffset.Parse(
+                reader.GetString(7),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(ownerOrdinal) ? null : reader.GetString(ownerOrdinal));
+    }
 
     private static bool TableExists(SqliteConnection connection, string table)
     {

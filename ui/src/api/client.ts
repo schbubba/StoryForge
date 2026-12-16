@@ -258,6 +258,8 @@ export type Me = {
   actor: string;
   scopes: string[];
   kind: string;
+  userId: string;
+  displayName: string;
 };
 
 export type Device = {

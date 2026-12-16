@@ -1,4 +1,6 @@
+using StoryForge.App.Web.Projects;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Artifacts;
 
@@ -56,12 +58,14 @@ public sealed class ArtifactReviewApi
     private const int MaxCommentLength = 1000;
 
     private readonly WorkflowRunStore _store;
+    private readonly IProjectStore? _projects;
 
-    public ArtifactReviewApi(WorkflowRunStore store)
+    public ArtifactReviewApi(WorkflowRunStore store, IProjectStore? projects = null)
     {
         ArgumentNullException.ThrowIfNull(store);
 
         _store = store;
+        _projects = projects;
     }
 
     /// <summary>Stores a decision, or reports a conflict with an earlier one.</summary>
@@ -69,7 +73,8 @@ public sealed class ArtifactReviewApi
         string artifactId,
         int version,
         string? projectId,
-        ArtifactDecisionRequestDto request)
+        ArtifactDecisionRequestDto request,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -81,7 +86,7 @@ public sealed class ArtifactReviewApi
 
         var actor = RequiredActor(request.Actor);
         var comment = OptionalText(request.Comment, "comment");
-        var artifact = Resolve(artifactId, version, projectId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
         if (artifact is null)
         {
             return null;
@@ -110,9 +115,13 @@ public sealed class ArtifactReviewApi
     }
 
     /// <summary>Ratings for one version, or null when the artifact is absent.</summary>
-    public ArtifactRatingListDto? Ratings(string artifactId, int version, string? projectId)
+    public ArtifactRatingListDto? Ratings(
+        string artifactId,
+        int version,
+        string? projectId,
+        string? ownerUserId = null)
     {
-        var artifact = Resolve(artifactId, version, projectId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
         if (artifact is null)
         {
             return null;
@@ -140,7 +149,8 @@ public sealed class ArtifactReviewApi
         string artifactId,
         int version,
         string? projectId,
-        ArtifactRatingRequestDto request)
+        ArtifactRatingRequestDto request,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -151,7 +161,7 @@ public sealed class ArtifactReviewApi
 
         var actor = RequiredActor(request.Actor);
         var note = OptionalText(request.Note, "note");
-        var artifact = Resolve(artifactId, version, projectId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
         if (artifact is null)
         {
             return null;
@@ -180,13 +190,21 @@ public sealed class ArtifactReviewApi
     private ProjectArtifactRecord? Resolve(
         string artifactId,
         int version,
-        string? projectId)
+        string? projectId,
+        string? ownerUserId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactId);
         var artifacts = _store.FindArtifacts(
             artifactId,
             version,
             string.IsNullOrWhiteSpace(projectId) ? null : projectId);
+        if (ownerUserId is not null)
+        {
+            artifacts = artifacts
+                .Where(artifact => Owns(artifact.ProjectId, ownerUserId))
+                .ToArray();
+        }
+
         if (artifacts.Count > 1)
         {
             throw new ArtifactReviewConflictException(
@@ -196,6 +214,10 @@ public sealed class ArtifactReviewApi
 
         return artifacts.Count == 0 ? null : artifacts[0];
     }
+
+    private bool Owns(string projectId, string ownerUserId) =>
+        _projects is not null
+        && ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is not null;
 
     private static string RequiredActor(string? actor)
     {

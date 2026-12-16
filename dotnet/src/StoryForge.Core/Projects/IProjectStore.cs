@@ -7,7 +7,11 @@ namespace StoryForge.Core.Projects;
 public interface IProjectStore
 {
     /// <summary>Creates an active project with optional safe settings JSON.</summary>
-    ProjectRecord Create(string name, string? description, string? settingsJson = null);
+    ProjectRecord Create(
+        string name,
+        string? description,
+        string? settingsJson = null,
+        string? ownerUserId = null);
 
     /// <summary>Reads one project, or null.</summary>
     ProjectRecord? Get(string projectId);

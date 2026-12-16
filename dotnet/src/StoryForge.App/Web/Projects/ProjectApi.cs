@@ -35,8 +35,17 @@ public sealed class ProjectApi
     public IReadOnlyList<ProjectSummaryDto> List(
         bool includeArchived = false,
         int limit = 50,
-        int offset = 0) =>
-        _projects.List(includeArchived, limit, offset)
+        int offset = 0,
+        string? ownerUserId = null)
+    {
+        var summaries = ownerUserId is null
+            ? _projects.List(includeArchived, limit, offset)
+            : _projects.List(includeArchived, 200, 0)
+                .Where(summary => ProjectAccess.Owns(summary.Project, ownerUserId))
+                .Skip(Math.Max(0, offset))
+                .Take(Math.Clamp(limit, 1, 200))
+                .ToArray();
+        return summaries
             .Select(summary => new ProjectSummaryDto(
                 summary.Project.ProjectId,
                 summary.Project.Name,
@@ -46,14 +55,21 @@ public sealed class ProjectApi
                 summary.Project.CreatedAt,
                 summary.Project.UpdatedAt))
             .ToArray();
+    }
 
     /// <summary>Creates one active project with validated safe settings.</summary>
-    public ProjectDetailDto Create(ProjectCreateRequestDto request)
+    public ProjectDetailDto Create(
+        ProjectCreateRequestDto request,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var settings = SettingsJson(request.Settings);
-        return Detail(_projects.Create(request.Name, request.Description, settings));
+        return Detail(_projects.Create(
+            request.Name,
+            request.Description,
+            settings,
+            ownerUserId));
     }
 
     /// <summary>One project, or null.</summary>
