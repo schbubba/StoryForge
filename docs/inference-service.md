@@ -285,19 +285,50 @@ key and rejects a plaintext key value. A credential resolves from the managed
 vault first, then from the process environment; the managed credential wins and
 a warning reports that the environment credential is ignored. Removing a managed
 credential falls back to the environment, with a warning when that happens; an
-unreadable vault fails closed. The environment supplies
+unreadable vault fails closed. Environment credentials are deprecated after
+migration: using one logs one non-secret deprecation warning per definition, the
+service never copies environment values into the vault, and a future release
+may remove the fallback. The environment supplies
 `INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY`. Anthropic has no settings group, so its
-key comes from the last form. Catalog media definitions, including
-`deepgram-aura-2` and the REST media engines, use the same precedence.
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY`; `INFERENCE_INTEGRATIONS_<ID>__TOKEN` is
+an alias at runtime. Anthropic has no settings group, so its key comes from the
+last form. Catalog media definitions, including `deepgram-aura-2` and the REST
+media engines, use the same precedence.
 
 A write-only `PUT /v1/admin/integrations/{integration_id}/credential` sets
 `{"api_key": "..."}` in the managed vault or removes it with
 `{"api_key": null}`. It requires the `admin` scope, returns only non-secret
 status (`api_key_set`, `api_key_source`, `restart_required`, `warning`), and
-takes effect on the next provider or media request without a restart. The host
-exposes the same operation as `PUT /api/settings/providers/{providerId}/credential`
-with `{"apiKey": "..."}` or `null`.
+takes effect on the next provider or media request without a restart. For
+inference providers, the host exposes the same operation as
+`PUT /api/settings/providers/{providerId}/credential` with `{"apiKey": "..."}`
+or `null`; media definitions have no host-proxy or Settings → Providers
+credential route.
+
+To migrate an environment credential, use manual re-entry only:
+
+1. Store the key in the managed vault. For an inference provider, use
+   Settings → Providers or the host proxy. For any definition, including media
+   definitions (`deepgram-aura-2`, `openai-images`, `together-images`), use the
+   runtime admin credential endpoint above; media definitions have no
+   Settings → Providers or host-proxy credential route. The write is write-only
+   and applies live; `api_key_source` becomes `managed` while any old
+   environment value is ignored with a warning.
+2. Verify the live key with `POST /v1/admin/integrations/{integration_id}/verify`
+   or Settings → Providers Verify for an inference provider. Media definitions
+   have no network verification route; check `api_key_set` and
+   `api_key_source`, then use `/v1/capabilities` availability or a test media
+   request.
+3. Unset the old environment variable and restart when convenient so the
+   process no longer receives it. The managed key stays active; a restart is
+   needed only for runtime configuration changes, environment-only key changes
+   or when status reports `restart_required`.
+
+No startup or migration action copies environment values into the vault. The
+vault and its key material under `data/secrets/` are excluded from host and
+project backups, exports and diagnostics. A future explicit encrypted vault
+export/restore is a documented follow-up only; it is not implemented and is not
+an existing backup path.
 
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
@@ -386,8 +417,8 @@ definition and the operator's values; enabling it again uses them unchanged.
 A provider key is sent only to the origin the provider is configured for: a test
 of a different scheme, host or port receives no key. A move that keeps the key
 needs a pass that used it. Provider keys resolve from the managed vault and then
-the environment; a vault credential rotates live without a restart, and the
-move order and SQLite residue notes are in
+the deprecated environment fallback; a vault credential rotates live without a
+restart, and the move order and SQLite residue notes are in
 [provider-credentials.md](design/provider-credentials.md). A new key is never
 set through `/v1/admin/config`.
 
@@ -425,7 +456,8 @@ definition and its README live in `integrations/inference/llamacpp/`.
 The shipped `anthropic` definition is ready to enable once its key is set. Run a
 connection test, then set `"providers": {"anthropic": true}` in
 `/v1/admin/config`. Its endpoint defaults to `https://api.anthropic.com`; use
-`integration_endpoints.anthropic` to point it elsewhere. The key comes from
+`integration_endpoints.anthropic` to point it elsewhere. The key resolves from
+the managed vault first, then the deprecated environment fallback
 `INFERENCE_INTEGRATIONS_ANTHROPIC__API_KEY`, and the adapter sends it in
 `x-api-key` with the `anthropic-version` header. The definition and its README
 live in `integrations/inference/anthropic/`. The adapter maps the system prompt
@@ -483,8 +515,9 @@ and on each open. The Windows directory keeps its existing ACL, because changing
 could affect unrelated files.
 
 The file stores one runtime-configuration document and API-key hashes, and no
-inference output or provider key. Provider API keys live only in the process
-environment; stored documents are sanitized on load and the admin API rejects a
+inference output or provider key. Managed provider API keys live in the
+encrypted vault under `data/secrets/`; the process environment is a deprecated
+fallback. Stored documents are sanitized on load and the admin API rejects a
 key value. Protect the database like a credential store because it holds key
 hashes and runtime settings. A corrupt or invalid stored document fails
 startup with the offending setting named, and it must be fixed by editing the file or
@@ -543,8 +576,8 @@ remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 
 `GET /v1/admin/config` shows `********` for a set `colibri.api_key` or
 `openai.api_key`, so a provider key is never returned. Provider keys resolve from
-the managed vault and then the environment; the stored document does not hold
-them.
+the managed vault and then the deprecated environment fallback; the stored
+document does not hold them.
 
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
@@ -556,6 +589,8 @@ the key itself. Each entry also reports `restart_required` and a non-secret
 `warning` when a managed credential hides an environment credential. A vault
 credential change applies live and reports `restart_required: false`; a vault
 change made by another process reports `restart_required: true` until restart.
+Resolving a credential from the environment logs one non-secret deprecation
+warning per definition; it never logs the value.
 
 Endpoint and other runtime settings resolve at startup. A changed runtime setting
 needs a restart, and the entries do not notice the change before then.
@@ -866,16 +901,18 @@ parameters, so the orchestrator never performs audio processing. One pipeline
 stays loaded per language code for the life of the engine, so a dialogue pays the
 model load once per language, not once per line.
 
-Deepgram Aura-2 is available as an explicit hosted quality pass only when
-`INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` is set, or when the temporary
-legacy `DEEPGRAM_API_KEY` fallback is set. The definition credential wins when
-both are set. Using the legacy name logs one deprecation warning without the
-key value; remove it after the #706 migration. Deepgram joins the catalog as
-`deepgram-aura-2`, declares `execution: hosted` and records Deepgram's terms as
-the output licence; an unnamed speech request stays ambiguous rather than
-falling back to a paid service. It needs an explicit `voice_id` such as
-`aura-2-thalia-en`. The orchestrator must name the engine to use it. The
-hosted adapter sends `Authorization: Token <key>`.
+Deepgram Aura-2 is available as an explicit hosted quality pass only when its
+credential is set in the managed vault or through
+`INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (or its `__TOKEN` alias). The
+old `DEEPGRAM_API_KEY` fallback was removed in issue #706 and is ignored. The
+environment variable is a deprecated fallback after managed migration; store
+the key in the vault, check the media status or make a test request, then unset
+the old variable. Deepgram joins the catalog as `deepgram-aura-2`, declares
+`execution: hosted` and records Deepgram's terms as the output licence; an
+unnamed speech request stays ambiguous rather than falling back to a paid
+service. It needs an explicit `voice_id` such as `aura-2-thalia-en`. The
+orchestrator must name the engine to use it. The hosted adapter sends
+`Authorization: Token <key>`.
 
 A hosted media provider can join the catalog from a definition alone. The
 `rest` adapter sends one synchronous POST, builds the body from a closed
@@ -1121,9 +1158,10 @@ Messages API), add a definition only:
    (`max_tokens_field`, `json_schema_supported`, `degraded_on_503`,
    `per_model_capabilities`, `excluded_model_patterns`).
 2. Add the README in the shape `scripts/check_integration_docs.py` expects.
-3. Set a credential with `INFERENCE_INTEGRATIONS_<ID>__API_KEY` if it needs one,
-   test the endpoint with `POST /v1/admin/integrations/<id>/verify`, and enable
-   it with a `providers` entry in `/v1/admin/config`.
+3. Set a credential in the managed vault (or the deprecated
+   `INFERENCE_INTEGRATIONS_<ID>__API_KEY` fallback) if it needs one, test the
+   endpoint with `POST /v1/admin/integrations/<id>/verify`, and enable it with a
+   `providers` entry in `/v1/admin/config`.
 
 No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an
@@ -1159,8 +1197,9 @@ reference may appear in `endpoint.default`, a `config[].default` or a non-secret
 `auth.fields[].default`, and nowhere else.
 
 A reference with no value stops startup and names the definition, the field and
-the reference. A reference may not read a secret setting - keys keep their
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY` or legacy settings path.
+the reference. A reference may not read a secret setting - keys resolve from
+the managed vault or the deprecated `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
+environment path (or the legacy settings path).
 
 A definition's literal default, or the value its reference supplied, is applied
 over the adapter's settings group only where the operator did not set that

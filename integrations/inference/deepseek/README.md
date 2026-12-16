@@ -3,7 +3,11 @@
 Hosted DeepSeek chat through its OpenAI-compatible endpoint at
 `https://api.deepseek.com`.
 
-The key comes from `INFERENCE_INTEGRATIONS_DEEPSEEK__API_KEY`.
+Manage the key in the managed vault (Settings → Providers or
+`PUT /v1/admin/integrations/deepseek/credential`); a managed key wins over the
+environment. The environment variable `INFERENCE_INTEGRATIONS_DEEPSEEK__API_KEY`
+is a deprecated fallback; after moving the key, verify it and unset the old
+variable. The service never copies environment values into the vault.
 
 ## Settings
 

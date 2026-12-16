@@ -5,8 +5,14 @@ returns base64 image data, which the service stores as an artifact.
 
 The endpoint is `https://api.openai.com/v1` and is fixed by the definition:
 media has no runtime endpoint override. To use another OpenAI-compatible
-image server, copy the definition and change its endpoint. The key comes from
-`INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY`.
+image server, copy the definition and change its endpoint. Manage the key with
+the runtime admin credential endpoint
+`PUT /v1/admin/integrations/openai-images/credential`; media definitions have
+no Settings → Providers or host-proxy credential route. A managed key wins over
+the environment. `INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY` is a deprecated
+fallback; after moving the key, make a test request or check availability,
+then unset the old variable. The service never copies environment values into
+the vault.
 
 ## Settings
 
@@ -18,7 +24,8 @@ image server, copy the definition and change its endpoint. The key comes from
 | `request_timeout_seconds` | no | no | HTTP timeout in seconds. Default: 120. |
 | `verify_tls` | no | no | Verify the server certificate. Default: true. |
 
-`api_key` is the only secret. It is never written in this definition.
+`api_key` is the only secret. It is never written in this definition or runtime
+configuration.
 
 ## Capabilities
 
@@ -37,7 +44,7 @@ Capabilities: `generate`.
 ## Example
 
 ```bash
-export INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY=sk-...
+# Set the key with PUT /v1/admin/integrations/openai-images/credential first.
 
 curl -s -X POST http://127.0.0.1:8080/v1/media/generate \
   -H 'Content-Type: application/json' \

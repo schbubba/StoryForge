@@ -3,7 +3,11 @@
 Hosted Groq chat through its OpenAI-compatible endpoint at
 `https://api.groq.com/openai/v1`.
 
-The key comes from `INFERENCE_INTEGRATIONS_GROQ__API_KEY`.
+Manage the key in the managed vault (Settings → Providers or
+`PUT /v1/admin/integrations/groq/credential`); a managed key wins over the
+environment. The environment variable `INFERENCE_INTEGRATIONS_GROQ__API_KEY` is
+a deprecated fallback; after moving the key, verify it and unset the old
+variable. The service never copies environment values into the vault.
 
 ## Settings
 

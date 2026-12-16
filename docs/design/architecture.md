@@ -463,18 +463,29 @@ import one; in Network mode a change needs a host restart.
 - On first start, the host uses the runtime bootstrap token to create one
   `admin` key and one `inference` key. It stores their raw values in `app.db`
   with owner-only permissions, then discards the bootstrap value.
-- The runtime never receives a provider key from the UI or the host proxy. A
-  provider key is supplied only to the Python runtime process environment at
-  start, and the host does not log it. See `provider-credentials.md`.
+- The runtime owns provider and media credentials in a managed encrypted vault;
+  they are never stored in SQLite or returned by a read route. The host and UI
+  may forward a write-only credential update in memory through the runtime admin
+  API, but never persist, log or echo the value. See
+  [provider-credentials.md](provider-credentials.md).
+- Credentials resolve from the managed vault first, then from the process
+  environment. The environment fallback is deprecated after managed migration:
+  an operator re-enters each key in the vault, verifies it, then unsets the old
+  variable. Startup never copies environment keys into the vault, and an
+  unreadable vault fails closed.
 - The host holds one `admin` runtime token for the provider settings proxy and
   one `inference` token for step execution. Both are per install.
 - The runtime has no route that lists or returns a provider secret.
 
 ### 5.9 Secrets and files
 
-- Runtime settings stay in `data/inference.db`. Provider keys live only in the
-  Python runtime process environment and are never stored in `data/inference.db`
-  (see [provider-credentials.md](provider-credentials.md)).
+- Runtime settings stay in `data/inference.db`. Provider keys never do. Managed
+  provider keys live in the encrypted vault under `data/secrets/` anchored to
+  `data/inference.db`; environment fallback is deprecated after migration. Vault
+  files and key material are excluded from host and project backups, exports and
+  diagnostics. No automatic vault backup/restore exists; a future explicit
+  encrypted export/restore is a design follow-up only (see
+  [provider-credentials.md](provider-credentials.md)).
 - The host session key, API token hashes and owner hash stay in
   `data/app.db`.
 - Raw API tokens are shown once and never stored in clear text. Create the
@@ -1337,8 +1348,9 @@ committed version.
 - No automatic deletion of artifacts. A project can be archived and restored;
   artifact deletion is not in v1.
 - `data/inference.db` holds runtime settings and API-key hashes, not provider
-  keys. It is still a credential store: protect it and its backups. Provider
-  keys live only in the Python runtime process environment.
+  keys. It is still a credential store: protect it and its backups. Managed
+  provider keys live in `data/secrets/`, and environment fallback is deprecated
+  after migration.
 
 ## 10. UI architecture
 
@@ -1495,14 +1507,14 @@ store. A request scope is not held during a step call.
 | Owner, session and device hashes | `app.db` | No. |
 | Scheduler limits and UI preferences | `app.db` | No. |
 | Provider configuration | `inference.db` | Runtime restart. |
-| Provider keys | Python runtime process environment | Yes. |
+| Provider keys | Runtime encrypted vault (`data/secrets/`) or deprecated process environment | Managed changes apply live; environment changes need restart. |
 | Log level | Bootstrap | No. |
 
 Bootstrap values describe process topology only. They do not change workflow or
-provider behaviour. Provider keys live only in the Python runtime process
-environment; none goes in `app.db`, `inference.db`, logs, artifacts or exported
-configuration. The host reads the security mode after it opens `app.db` and
-before it binds the listener.
+provider behaviour. Provider keys resolve from the runtime managed vault first,
+then the deprecated process environment fallback; none goes in `app.db`,
+`inference.db`, logs, artifacts or exported configuration. The host reads the
+security mode after it opens `app.db` and before it binds the listener.
 
 ### 11.4 Desktop startup
 
@@ -1646,7 +1658,7 @@ These are decided here. A later change needs a new decision record.
 | D12 | No multi-user, cloud or plugin marketplace in v1. | They change the trust model and the data model. |
 | D13 | The Capacitor shell loads the host-served UI; browser and mobile are one-origin. | It follows issue #403's one-origin rule and needs no CORS. The shell bundles only a connect screen. |
 | D14 | The mobile shell pins the host leaf certificate in a native TLS delegate; there is no user CA install. | A WebView does not expose certificate pinning to web code. The QR carries the fingerprint, and rotation forces a new pairing. |
-| D15 | Provider credentials live only in the Python runtime process environment. | A plaintext key in SQLite or backups is exposed at rest; the environment keeps one credential source and redacted views. See `provider-credentials.md`. |
+| D15 | Provider credentials resolve from the Python runtime managed encrypted vault, then the deprecated process environment fallback. | A plaintext key in SQLite or backups is exposed at rest; the vault keeps keys out of SQLite and gives live rotation while redacted views remain. See `provider-credentials.md`. |
 
 ### Alternatives considered
 

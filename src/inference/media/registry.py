@@ -63,7 +63,7 @@ def _create_deepgram(
 
     def current_key() -> str | None:
         return deepgram_credential(
-            environ=environ, warn_legacy=True, credential_resolver=resolver
+            environ=environ, credential_resolver=resolver
         ).api_key
 
     return DeepgramSpeechEngine(facts=facts, api_key_provider=current_key)
@@ -311,7 +311,6 @@ def media_engine_availability(
     if DEEPGRAM_DEFINITION_ID in by_id:
         credential = deepgram_credential(
             environ=environ,
-            warn_legacy=False,
             credential_resolver=resolver,
         )
         rows[DEEPGRAM_DEFINITION_ID] = MediaEngineAvailability(

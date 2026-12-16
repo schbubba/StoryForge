@@ -1,9 +1,10 @@
 """Credential precedence for provider and media definition ids.
 
-Managed vault entries win over environment values. Removing a managed entry
-exposes a remaining environment value; a present environment value is never
-copied into the vault. When both exist, the environment value is ignored with a
-warning that names only the definition id.
+Managed vault entries win over environment values. Environment fallback is
+deprecated after managed migration; using one logs a non-secret warning once per
+definition. Removing a managed entry exposes a remaining environment value; a
+present environment value is never copied into the vault. When both exist, the
+environment value is ignored with a warning that names only the definition id.
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ class CredentialResolver:
     def __init__(self, secret_store: SecretStore | None = None) -> None:
         self._store = secret_store
         self._warned_ignored: set[str] = set()
+        self._warned_environment: set[str] = set()
 
     @property
     def secret_store(self) -> SecretStore | None:
@@ -103,6 +105,17 @@ class CredentialResolver:
                 ignored_environment=ignored,
             )
         if environment is not None:
+            if definition_id not in self._warned_environment:
+                self._warned_environment.add(definition_id)
+                logger.warning(
+                    "Environment credential for '%s' is deprecated; store it in "
+                    "the managed vault and unset its environment variable",
+                    definition_id,
+                    extra={
+                        "definition": definition_id,
+                        "credential_source": "environment",
+                    },
+                )
             return ResolvedCredential(api_key=environment, source="environment")
         return ResolvedCredential()
 

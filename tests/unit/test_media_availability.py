@@ -8,12 +8,13 @@ import types
 
 import pytest
 
-from inference.contracts.exceptions import ConfigurationError
+from inference.contracts.exceptions import ConfigurationError, InvalidRequestError
 from inference.contracts.responses import MediaEngineAvailability
 from inference.main import create_app
 from inference.media import (
     acestep_available,
     default_media_engines,
+    hosted,
     kokoro_available,
     media_catalog_and_availability,
 )
@@ -241,45 +242,37 @@ def test_the_hosted_engine_reads_the_definition_credential(monkeypatch):
     assert "dg-secret" not in str(report)
 
 
-def test_the_old_hosted_variable_warns_once_without_the_value(monkeypatch, caplog):
-    from inference.media import hosted
-
-    monkeypatch.setattr(hosted, "_legacy_warning_emitted", False)
+def test_the_old_hosted_variable_is_ignored(monkeypatch):
     monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
     monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
     monkeypatch.setenv(LEGACY_DEEPGRAM_VARIABLE, "old-deepgram-secret")
+    client = TestClient(create_app(make_settings(), []))
 
-    with caplog.at_level(logging.WARNING, logger="inference.media.hosted"):
-        client = TestClient(create_app(make_settings(), []))
-        with client:
-            report = client.get("/v1/capabilities").json()
-        # Repeated probes and direct engine construction must not warn again.
-        assert hosted.deepgram_available() is True
-        assert hosted.deepgram_available() is True
-        DeepgramSpeechEngine()
+    with client:
+        report = client.get("/v1/capabilities").json()
 
     entries = {entry["engine_id"]: entry for entry in report["media_engines"]}
-    assert entries["deepgram-aura-2"]["available"] is True
-    warnings = [
-        record.getMessage()
-        for record in caplog.records
-        if "DEEPGRAM_API_KEY is deprecated" in record.getMessage()
-    ]
-    assert len(warnings) == 1
-    assert all("old-deepgram-secret" not in record.getMessage() for record in caplog.records)
+    assert entries["deepgram-aura-2"]["available"] is False
+    assert DEEPGRAM_VARIABLE in entries["deepgram-aura-2"]["reason"]
+    assert hosted.deepgram_available() is False
+    credential = hosted.deepgram_credential()
+    assert credential.api_key is None
+    assert credential.source == "unset"
+    with pytest.raises(InvalidRequestError, match=DEEPGRAM_VARIABLE):
+        DeepgramSpeechEngine()
     assert "old-deepgram-secret" not in str(report)
 
 
-def test_the_new_hosted_variable_wins_and_status_reports_the_source():
+def test_the_hosted_variable_is_the_only_environment_name():
     loaded = shipped_media_catalog().get("media", "deepgram-aura-2")
     assert loaded is not None
 
-    both = media_credential_status(
+    canonical = media_credential_status(
         loaded.definition,
         environ={DEEPGRAM_VARIABLE: "new-key", LEGACY_DEEPGRAM_VARIABLE: "old-key"},
     )
-    assert both.api_key_set is True
-    assert both.api_key_source == "environment"
+    assert canonical.api_key_set is True
+    assert canonical.api_key_source == "environment"
     credential = deepgram_credential(
         environ={DEEPGRAM_VARIABLE: "new-key", LEGACY_DEEPGRAM_VARIABLE: "old-key"}
     )
@@ -289,8 +282,9 @@ def test_the_new_hosted_variable_wins_and_status_reports_the_source():
     legacy = media_credential_status(
         loaded.definition, environ={LEGACY_DEEPGRAM_VARIABLE: "old-key"}
     )
-    assert legacy.api_key_set is True
-    assert legacy.api_key_source == "environment"
+    assert legacy.api_key_set is False
+    assert legacy.api_key_source == "unset"
+    assert deepgram_credential(environ={LEGACY_DEEPGRAM_VARIABLE: "old-key"}).api_key is None
 
     missing = media_credential_status(loaded.definition, environ={})
     assert missing.api_key_set is False

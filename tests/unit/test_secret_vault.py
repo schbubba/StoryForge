@@ -700,46 +700,65 @@ def test_media_resolution_uses_the_vault_for_deepgram_and_rest(
     assert "managed-deepgram-secret" not in str(availability)
 
 
-def test_deepgram_vault_wins_and_legacy_warning_waits_for_environment_fallback(
+def test_environment_credential_warns_once_per_definition_without_value(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resolver = CredentialResolver()
+    with caplog.at_level(logging.WARNING, logger="inference.storage.credentials"):
+        first = resolver.resolve("openai", "env-secret")
+        second = resolver.resolve("openai", "env-secret")
+        other = resolver.resolve("anthropic", "other-secret")
+        resolver.resolve("openai", None)
+
+    assert first.source == "environment"
+    assert second.source == "environment"
+    assert other.source == "environment"
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if "is deprecated" in record.getMessage()
+    ]
+    assert len(warnings) == 2
+    assert any("openai" in message for message in warnings)
+    assert any("anthropic" in message for message in warnings)
+    assert all("env-secret" not in message for message in warnings)
+    assert all("other-secret" not in message for message in warnings)
+
+
+def test_deepgram_vault_wins_and_old_legacy_name_is_ignored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from inference.media import hosted
-
-    monkeypatch.setattr(hosted, "_legacy_warning_emitted", False)
     vault = _vault(tmp_path)
     vault.set("deepgram-aura-2", "managed-deepgram")
     environ = {
         "INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY": "environment-deepgram",
         "DEEPGRAM_API_KEY": "legacy-deepgram",
     }
-    with caplog.at_level(logging.WARNING, logger="inference.media.hosted"):
-        managed = deepgram_credential(
-            environ=environ, warn_legacy=True, secret_store=vault
-        )
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__TOKEN", raising=False)
+    with caplog.at_level(logging.WARNING, logger="inference.storage.credentials"):
+        managed = deepgram_credential(environ=environ, secret_store=vault)
         assert managed.api_key == "managed-deepgram"
         assert managed.source == "managed"
-        assert not any(
-            "DEEPGRAM_API_KEY is deprecated" in record.getMessage()
-            for record in caplog.records
-        )
+        assert managed.ignored_environment is True
 
         vault.delete("deepgram-aura-2")
         fallback = deepgram_credential(
-            environ={"DEEPGRAM_API_KEY": "legacy-deepgram"},
-            warn_legacy=True,
-            secret_store=vault,
+            environ=environ, secret_store=vault
         )
-        assert fallback.api_key == "legacy-deepgram"
+        assert fallback.api_key == "environment-deepgram"
         assert fallback.source == "environment"
-        assert hosted.deepgram_available(
+        assert not deepgram_available(
             environ={"DEEPGRAM_API_KEY": "legacy-deepgram"}, secret_store=vault
         )
-    warnings = [
-        record.getMessage()
-        for record in caplog.records
-        if "DEEPGRAM_API_KEY is deprecated" in record.getMessage()
-    ]
-    assert len(warnings) == 1
+        assert (
+            deepgram_credential(
+                environ={"DEEPGRAM_API_KEY": "legacy-deepgram"}, secret_store=vault
+            ).api_key
+            is None
+        )
+    assert all("managed-deepgram" not in record.getMessage() for record in caplog.records)
     assert all("legacy-deepgram" not in record.getMessage() for record in caplog.records)
 
 

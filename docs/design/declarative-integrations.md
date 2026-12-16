@@ -211,9 +211,10 @@ Terms, used only this way:
   it has a name.
 - **Secret value**: the value of an `auth.fields` entry whose `secret` is true.
   It is never stored in the definition or runtime configuration. Registration
-  reads it from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the `api_key` of
-  the settings group the definition names, which is itself supplied only by its
-  environment variable.
+  resolves it from the managed runtime vault first, then the deprecated
+  environment fallback `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the
+  `api_key` of the settings group the definition names, which is itself supplied
+  only by its environment variable.
 
 Substitution rules:
 
@@ -372,12 +373,13 @@ Each enabled `kind: inference` definition registers one provider at startup:
 - its `endpoint.default` and `name` supply the default address and display
   name. Locality follows the effective endpoint; an in-process definition with
   no endpoint defaults to `local`;
-- the environment supplies one credential, `INFERENCE_INTEGRATIONS_<ID>__API_KEY`,
-  where the id is upper-cased and its hyphens become underscores. Two
-  underscores separate the id from the field, so the ids `a` and `a-b` cannot
-  share a prefix. Endpoint, display name, enablement and tuning come from the
-  definition or the runtime configuration; locality follows the endpoint. An unknown id, or any other
-  field under the prefix, is a startup error.
+- the runtime resolves the credential from the managed vault first, then the
+  deprecated environment fallback `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, where
+  the id is upper-cased and its hyphens become underscores. Two underscores
+  separate the id from the field, so the ids `a` and `a-b` cannot share a prefix.
+  Endpoint, display name, enablement and tuning come from the definition or the
+  runtime configuration; locality follows the endpoint. An unknown id, or any
+  other field under the prefix, is a startup error.
 
 A shipped definition that names a legacy settings group (`legacySettings:
 colibri`) keeps that group, so existing deployments and adapter tuning behave as
@@ -480,9 +482,10 @@ Errors name the file, the field and the rule. For example:
 
 - Definitions describe auth needs. They never hold credentials.
 - A secret field value is never stored in a definition or runtime configuration.
-  Registration reads it from `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or from the
-  `api_key` of the settings group the definition names, when the process starts;
-  the group's key comes only from its environment variable.
+  Registration resolves it from the managed runtime vault first, then the
+  deprecated environment fallback `INFERENCE_INTEGRATIONS_<ID>__API_KEY`, or
+  from the `api_key` of the settings group the definition names; the group's key
+  comes only from its environment variable.
 - The app shows the field name and whether it is set. It never prints the value.
 - Logs, error messages and the catalog listing redact secret values. A test
   feeds a known value through each path and asserts it does not appear.
@@ -881,8 +884,9 @@ mechanism with a different lifetime.
 A secret auth field may not carry any default, reference or literal; the
 loader already refuses one. A reference may not name a secret setting either,
 so `settings.openai.api_key` is refused: a resolved value is never a secret.
-Secrets keep their existing path, the `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
-block or the definition's named settings group.
+Secrets resolve from the runtime managed vault first, then the deprecated
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY` environment fallback or the definition's
+named settings group.
 
 ### 13.3 Precedence
 
