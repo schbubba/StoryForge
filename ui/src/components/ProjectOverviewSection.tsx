@@ -1,0 +1,47 @@
+import type { ProjectDetail } from '../api/client';
+import { when } from '../lib/format';
+import { ProjectActions } from './ProjectActions';
+import { ProjectEditForm } from './ProjectEditForm';
+
+interface ProjectOverviewSectionProps {
+  projectId: string;
+  project: ProjectDetail;
+  etag: string | null;
+  scopes: string[] | null;
+  onProjectChange: (project: ProjectDetail, etag: string | null) => void;
+  onReload: () => void;
+}
+
+export function ProjectOverviewSection({
+  projectId,
+  project,
+  etag,
+  scopes,
+  onProjectChange,
+  onReload,
+}: ProjectOverviewSectionProps) {
+  return (
+    <section className="card project-section" aria-labelledby="project-overview">
+      <h2 id="project-overview">Overview</h2>
+      <p className="muted small">
+        Created {when(project.createdAt)} · Updated {when(project.updatedAt)}
+      </p>
+      <ProjectEditForm
+        projectId={projectId}
+        project={project}
+        etag={etag}
+        scopes={scopes}
+        onProjectChange={onProjectChange}
+        onReload={onReload}
+      />
+      <ProjectActions
+        projectId={projectId}
+        project={project}
+        etag={etag}
+        scopes={scopes}
+        onProjectChange={onProjectChange}
+        onReload={onReload}
+      />
+    </section>
+  );
+}
