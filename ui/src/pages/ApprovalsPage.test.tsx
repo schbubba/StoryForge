@@ -186,7 +186,6 @@ const versionSummary = (
   version,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'a'.repeat(64),
   runId,
   stepId,
@@ -230,19 +229,16 @@ const families: ArtifactFamily[] = [
   {
     artifactId: 'freelancer-onboarding-kit:collect',
     artifactType: 'step-output',
-    episodeId: null,
     versions: [subjectVersion, newerOtherRun],
   },
   {
     artifactId: 'freelancer-onboarding-kit:sanitize',
     artifactType: 'step-output',
-    episodeId: null,
     versions: [coverVersion],
   },
   {
     artifactId: 'freelancer-onboarding-kit:readme',
     artifactType: 'step-output',
-    episodeId: null,
     versions: [readmeVersion],
   },
 ];

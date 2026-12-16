@@ -88,10 +88,9 @@ public partial class WorkflowRunStore
             command.CommandText = """
                 INSERT INTO project_artifacts (
                     project_id, artifact_id, version, artifact_type, status,
-                    episode_id, content_hash, record_id, run_id, step_id, attempt,
-                    created_at)
-                VALUES ($project, $artifact, $version, 'revision', $status, NULL,
-                    $hash, NULL, $run, 'revision', 1, $now);
+                    content_hash, run_id, step_id, attempt, created_at)
+                VALUES ($project, $artifact, $version, 'revision', $status,
+                    $hash, $run, 'revision', 1, $now);
                 """;
             command.Parameters.AddWithValue("$project", projectId);
             command.Parameters.AddWithValue("$artifact", artifactId);

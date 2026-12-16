@@ -146,9 +146,7 @@ public partial class WorkflowRunStore
                 version INTEGER NOT NULL,
                 artifact_type TEXT NOT NULL,
                 status TEXT NOT NULL,
-                episode_id TEXT NULL,
                 content_hash TEXT NULL,
-                record_id TEXT NULL,
                 run_id TEXT NOT NULL,
                 step_id TEXT NOT NULL,
                 attempt INTEGER NOT NULL,
@@ -1804,10 +1802,9 @@ public partial class WorkflowRunStore
             command.CommandText = """
                 INSERT OR IGNORE INTO project_artifacts (
                     project_id, artifact_id, version, artifact_type, status,
-                    episode_id, content_hash, record_id, run_id, step_id, attempt,
-                    created_at, slot)
-                VALUES ($project, $artifact, $version, $type, $status, NULL, $hash,
-                    NULL, $run, $step, $attempt, $now, $slot);
+                    content_hash, run_id, step_id, attempt, created_at, slot)
+                VALUES ($project, $artifact, $version, $type, $status, $hash,
+                    $run, $step, $attempt, $now, $slot);
                 """;
             command.Parameters.AddWithValue("$project", projectId);
             command.Parameters.AddWithValue("$artifact", artifactId);
@@ -2014,7 +2011,6 @@ public partial class WorkflowRunStore
                 artifact.ArtifactType,
                 artifact.Status,
                 artifact.CreatedAt,
-                artifact.EpisodeId,
                 contentHash: artifact.ContentHash));
         }
 
@@ -2080,7 +2076,7 @@ public partial class WorkflowRunStore
 
     private const string ProjectArtifactSelect = """
         SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
-               a.episode_id, a.content_hash, a.run_id, a.step_id, a.attempt,
+               a.content_hash, a.run_id, a.step_id, a.attempt,
                a.created_at, r.media_type, r.byte_length, r.relative_path
         FROM project_artifacts a
         LEFT JOIN run_artifacts r

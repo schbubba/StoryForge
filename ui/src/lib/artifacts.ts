@@ -129,9 +129,7 @@ export function filterArtifactFamilies(
   }
   const matches: ArtifactFamily[] = [];
   for (const family of families) {
-    const familyText = `${family.artifactId} ${family.artifactType} ${
-      family.episodeId ?? ''
-    }`;
+    const familyText = `${family.artifactId} ${family.artifactType}`;
     const versions = family.versions.filter((version) => {
       const text = [
         familyText,

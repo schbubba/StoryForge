@@ -15,7 +15,6 @@ const version = (
   version: number,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'a'.repeat(64),
   runId: 'run_1',
   stepId: 'collect',
@@ -29,14 +28,12 @@ const version = (
 const upload: ArtifactFamily = {
   artifactId: 'upload_1',
   artifactType: 'upload',
-  episodeId: null,
   versions: [{ ...version('upload_1', 1), artifactType: 'upload', runId: '' }],
 };
 
 const collect: ArtifactFamily = {
   artifactId: 'workflow:collect',
   artifactType: 'step-output',
-  episodeId: null,
   versions: [version('workflow:collect', 1)],
 };
 

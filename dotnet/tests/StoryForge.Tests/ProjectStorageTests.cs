@@ -298,6 +298,65 @@ public sealed class ProjectStorageTests
     }
 
     [Fact]
+    public void Restore_ignores_removed_artifact_columns_in_a_legacy_archive()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var (_, database, store, _, project, bytes) = SeedLegacyArtifact(root);
+            _ = new ProjectStore(database);
+            Assert.Equal(1, store.CountProjectArtifacts(project.ProjectId));
+
+            var archive = Path.Combine(root, "legacy.zip");
+            ProjectBackup.Create(database, project.ProjectId, archive);
+            RewriteArchiveProjectDb(archive, """
+                CREATE TABLE project_artifacts_legacy (
+                    project_id TEXT NOT NULL,
+                    artifact_id TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    artifact_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    content_hash TEXT NULL,
+                    record_id TEXT NULL,
+                    episode_id TEXT NULL,
+                    run_id TEXT NOT NULL,
+                    step_id TEXT NOT NULL,
+                    attempt INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (project_id, artifact_id, version)
+                );
+                INSERT INTO project_artifacts_legacy (
+                    project_id, artifact_id, version, artifact_type, status,
+                    content_hash, record_id, episode_id, run_id, step_id,
+                    attempt, created_at)
+                SELECT project_id, artifact_id, version, artifact_type, status,
+                    content_hash, 'record_legacy', 'episode_legacy', run_id,
+                    step_id, attempt, created_at
+                FROM project_artifacts;
+                DROP TABLE project_artifacts;
+                ALTER TABLE project_artifacts_legacy RENAME TO project_artifacts;
+                """);
+
+            var restoredDatabase = Path.Combine(root, "restored", "runs.db");
+            var restoredStore = new WorkflowRunStore(restoredDatabase);
+            var restoredProjects = new ProjectStore(restoredDatabase);
+            var restoredId = ProjectBackup.Restore(restoredDatabase, archive);
+
+            Assert.Equal(project.ProjectId, restoredId);
+            Assert.NotNull(restoredProjects.Get(project.ProjectId));
+            Assert.Equal(1, restoredStore.CountProjectArtifacts(project.ProjectId));
+            var content = new ArtifactApi(restoredStore, restoredProjects)
+                .Content(project.ProjectId, "pkg:outline", 1);
+            Assert.NotNull(content);
+            Assert.Equal(bytes, content!.Bytes);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Restore_with_overwrite_removes_files_not_in_the_archive()
     {
         var root = TemporaryDirectory();
@@ -452,6 +511,34 @@ public sealed class ProjectStorageTests
         command.Parameters.AddWithValue("$project", project.ProjectId);
         command.ExecuteNonQuery();
         return (data, database, store, projects, project, bytes);
+    }
+
+    private static void RewriteArchiveProjectDb(string archive, string sql)
+    {
+        var staging = TemporaryDirectory();
+        try
+        {
+            ZipFile.ExtractToDirectory(archive, staging);
+            using (var connection = new SqliteConnection(
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = Path.Combine(staging, "project.db"),
+                    Pooling = false,
+                }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+            }
+
+            File.Delete(archive);
+            ZipFile.CreateFromDirectory(staging, archive);
+        }
+        finally
+        {
+            Delete(staging);
+        }
     }
 
     private static void CopyDirectory(string source, string target)

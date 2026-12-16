@@ -37,9 +37,10 @@ public static class ArtifactSchema
 
     /// <summary>
     /// Gives older artifact tables a slot key so one step attempt can hold both
-    /// its JSON result and several binary outputs. The tables are rebuilt
-    /// because the primary and unique keys change; old rows get the empty slot.
-    /// Safe to call when either table is absent or already migrated.
+    /// its JSON result and several binary outputs. The project table is also
+    /// rebuilt without the legacy episode and record columns. The tables are
+    /// rebuilt because their keys or column sets change; pre-slot rows get the
+    /// empty slot. Safe to call when either table is absent or already migrated.
     /// </summary>
     public static void EnsureSlotColumns(SqliteConnection connection)
     {
@@ -50,7 +51,7 @@ public static class ArtifactSchema
         }
 
         if (TableExists(connection, "project_artifacts")
-            && !HasColumn(connection, "project_artifacts", "slot"))
+            && ProjectArtifactsNeedRebuild(connection))
         {
             RebuildProjectArtifacts(connection);
         }
@@ -104,10 +105,13 @@ public static class ArtifactSchema
 
     private static void RebuildProjectArtifacts(SqliteConnection connection)
     {
+        var slotValue = HasColumn(connection, "project_artifacts", "slot")
+            ? "slot"
+            : "''";
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
+        command.CommandText = $"""
             DROP TABLE IF EXISTS project_artifacts_slots;
             CREATE TABLE project_artifacts_slots (
                 project_id TEXT NOT NULL,
@@ -115,9 +119,7 @@ public static class ArtifactSchema
                 version INTEGER NOT NULL,
                 artifact_type TEXT NOT NULL,
                 status TEXT NOT NULL,
-                episode_id TEXT NULL,
                 content_hash TEXT NULL,
-                record_id TEXT NULL,
                 run_id TEXT NOT NULL,
                 step_id TEXT NOT NULL,
                 attempt INTEGER NOT NULL,
@@ -128,11 +130,9 @@ public static class ArtifactSchema
             );
             INSERT INTO project_artifacts_slots (
                 project_id, artifact_id, version, artifact_type, status,
-                episode_id, content_hash, record_id, run_id, step_id, attempt,
-                created_at, slot)
+                content_hash, run_id, step_id, attempt, created_at, slot)
             SELECT project_id, artifact_id, version, artifact_type, status,
-                episode_id, content_hash, record_id, run_id, step_id, attempt,
-                created_at, ''
+                content_hash, run_id, step_id, attempt, created_at, {slotValue}
             FROM project_artifacts;
             DROP TABLE project_artifacts;
             ALTER TABLE project_artifacts_slots RENAME TO project_artifacts;
@@ -144,14 +144,19 @@ public static class ArtifactSchema
         }
         catch (SqliteException)
         {
-            // A second process can migrate first; refuse only when it is still absent.
+            // A second process can migrate first; refuse only when the old shape remains.
             transaction.Rollback();
-            if (!HasColumn(connection, "project_artifacts", "slot"))
+            if (ProjectArtifactsNeedRebuild(connection))
             {
                 throw;
             }
         }
     }
+
+    private static bool ProjectArtifactsNeedRebuild(SqliteConnection connection) =>
+        !HasColumn(connection, "project_artifacts", "slot")
+        || HasColumn(connection, "project_artifacts", "episode_id")
+        || HasColumn(connection, "project_artifacts", "record_id");
 
     private static bool TableExists(SqliteConnection connection, string table)
     {

@@ -38,14 +38,12 @@ export function uploadFamilyFromResult(result: UploadResult): ArtifactFamily {
   return {
     artifactId: result.artifactId,
     artifactType: 'upload',
-    episodeId: null,
     versions: [
       {
         artifactId: result.artifactId,
         version: 1,
         artifactType: 'upload',
         status: 'draft',
-        episodeId: null,
         contentHash: result.artifactId,
         runId: '',
         stepId: '',

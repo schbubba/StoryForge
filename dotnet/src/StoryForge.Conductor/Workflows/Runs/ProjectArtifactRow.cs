@@ -8,7 +8,7 @@ namespace StoryForge.Conductor.Workflows.Runs;
 internal static class ProjectArtifactRow
 {
     /// <summary>
-    /// Reads columns 0 to 13 of the project artifact select: the artifact
+    /// Reads columns 0 to 12 of the project artifact select: the artifact
     /// followed by its run artifact media type, length and path.
     /// </summary>
     public static ProjectArtifactRecord Read(SqliteDataReader reader) => new(
@@ -18,15 +18,14 @@ internal static class ProjectArtifactRow
         reader.GetString(3),
         reader.GetString(4),
         reader.IsDBNull(5) ? null : reader.GetString(5),
-        reader.IsDBNull(6) ? null : reader.GetString(6),
+        reader.GetString(6),
         reader.GetString(7),
-        reader.GetString(8),
-        reader.GetInt32(9),
+        reader.GetInt32(8),
         DateTimeOffset.Parse(
-            reader.GetString(10),
+            reader.GetString(9),
             CultureInfo.InvariantCulture,
             DateTimeStyles.RoundtripKind),
-        reader.IsDBNull(11) ? "application/octet-stream" : reader.GetString(11),
-        reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
-        reader.IsDBNull(13) ? string.Empty : reader.GetString(13));
+        reader.IsDBNull(10) ? "application/octet-stream" : reader.GetString(10),
+        reader.IsDBNull(11) ? 0 : reader.GetInt64(11),
+        reader.IsDBNull(12) ? string.Empty : reader.GetString(12));
 }

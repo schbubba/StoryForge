@@ -94,7 +94,7 @@ these route families today:
 | System | `GET /api/health`, `/api/health/ready`, `/api/health/ready/summary`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start, kept 24 hours |
 | Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
-| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; location list, create, change and delete; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
+| Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
 | Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; `POST /api/runs/{runId}/resume`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
 | Batches | `GET` and `POST /api/batches`; `GET /api/batches/{batchId}`; `POST /api/batches/{batchId}/cancel` |
 | Artifacts and review | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff`; `/decision`; `/ratings`; `/revisions`; `GET /api/projects/{projectId}/revisions`; `POST /api/revisions/{revisionId}/accept`, `/reject` and `/rollback` |
@@ -624,10 +624,6 @@ Section 2.1 lists the current host API and the gaps.
 | `POST` | `/api/projects/{projectId}/characters` | Add a character. |
 | `PATCH` | `/api/projects/{projectId}/characters/{characterId}` | Change a character. |
 | `DELETE` | `/api/projects/{projectId}/characters/{characterId}` | Remove a character. |
-| `GET` | `/api/projects/{projectId}/locations` | List locations. |
-| `POST` | `/api/projects/{projectId}/locations` | Add a location. |
-| `PATCH` | `/api/projects/{projectId}/locations/{locationId}` | Change a location. |
-| `DELETE` | `/api/projects/{projectId}/locations/{locationId}` | Remove a location. |
 | `GET` | `/api/projects/{projectId}/canon` | List canon facts. |
 | `POST` | `/api/projects/{projectId}/canon` | Add a canon fact. |
 | `PATCH` | `/api/projects/{projectId}/canon/{factId}` | Change a canon fact. |

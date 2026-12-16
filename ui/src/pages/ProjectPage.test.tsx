@@ -29,7 +29,6 @@ const versionOne = {
   version: 1,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'a'.repeat(64),
   runId: 'run_inside',
   stepId: 'outline',
@@ -188,7 +187,6 @@ describe('ProjectPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne],
         },
       ]),
@@ -426,13 +424,11 @@ describe('ProjectPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne, versionTwo],
         },
         {
           artifactId: 'draft',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [{ ...versionOne, artifactId: 'draft' }],
         },
       ]),
@@ -454,7 +450,6 @@ describe('ProjectPage', () => {
           {
             artifactId: 'outline',
             artifactType: 'step-output',
-            episodeId: null,
             versions: [versionOne],
           },
         ],
@@ -466,7 +461,6 @@ describe('ProjectPage', () => {
           {
             artifactId: 'outline',
             artifactType: 'step-output',
-            episodeId: null,
             versions: [versionTwo],
           },
         ],
@@ -492,7 +486,6 @@ describe('ProjectPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne, versionTwo],
         },
       ]),
@@ -774,7 +767,6 @@ describe('ProjectPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne, versionTwo],
         },
       ]),
@@ -842,7 +834,6 @@ describe('ProjectPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionTwo],
         },
       ]),
@@ -1167,7 +1158,6 @@ describe('ProjectPage', () => {
           {
             artifactId: 'a'.repeat(64),
             artifactType: 'upload',
-            episodeId: null,
             versions: [
               {
                 ...versionOne,
@@ -1186,7 +1176,6 @@ describe('ProjectPage', () => {
           {
             artifactId: 'outline',
             artifactType: 'step-output',
-            episodeId: null,
             versions: [versionOne],
           },
         ],
@@ -1217,7 +1206,6 @@ describe('ProjectPage', () => {
         {
           artifactId: 'c'.repeat(64),
           artifactType: 'upload',
-          episodeId: null,
           versions: [
             {
               ...versionOne,
@@ -1257,7 +1245,6 @@ describe('ProjectPage', () => {
         {
           artifactId: id,
           artifactType: 'upload',
-          episodeId: null,
           versions: [
             {
               ...versionOne,
@@ -1484,7 +1471,6 @@ describe('ProjectPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne],
         },
       ]),
@@ -1691,7 +1677,6 @@ describe('ProjectPage', () => {
       {
         artifactId: 'outline',
         artifactType: 'step-output',
-        episodeId: null,
         versions: [versionOne],
       },
     ]);

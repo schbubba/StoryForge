@@ -18,7 +18,6 @@ const version = (
   version: number,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'a'.repeat(64),
   runId,
   stepId,
@@ -43,7 +42,6 @@ describe('approval content helpers', () => {
       {
         artifactId: 'workflow:collect',
         artifactType: 'step-output',
-        episodeId: null,
         versions: [
           version('workflow:collect', 'collect', 'run_1', 1),
           version('workflow:collect', 'collect', 'run_1', 2),
@@ -53,7 +51,6 @@ describe('approval content helpers', () => {
       {
         artifactId: 'workflow:other',
         artifactType: 'step-output',
-        episodeId: null,
         versions: [version('workflow:other', 'other', 'run_1', 4)],
       },
     ];

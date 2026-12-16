@@ -18,7 +18,6 @@ const versionOne = {
   version: 1,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'a'.repeat(64),
   runId: 'run_inside',
   stepId: 'outline',
@@ -136,13 +135,11 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne, versionTwo],
         },
         {
           artifactId: 'clip',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [clipVersion],
         },
       ]),
@@ -249,7 +246,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'notes',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [largeVersion],
         },
       ]),
@@ -294,7 +290,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'bundle',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [binaryVersion],
         },
       ]),
@@ -330,7 +325,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'clip',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [videoVersion],
         },
       ]),
@@ -373,7 +367,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne, versionTwo, versionThree],
         },
       ]),
@@ -443,7 +436,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'revised',
           artifactType: 'revision',
-          episodeId: null,
           versions: [revisionVersion],
         },
       ]),
@@ -481,7 +473,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionTwo],
         },
       ]),
@@ -522,7 +513,6 @@ describe('ArtifactsPage', () => {
         {
           artifactId: 'outline',
           artifactType: 'step-output',
-          episodeId: null,
           versions: [versionOne],
         },
       ]),

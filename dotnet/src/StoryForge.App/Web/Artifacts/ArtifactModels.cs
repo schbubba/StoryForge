@@ -6,7 +6,6 @@ public sealed record ArtifactVersionSummaryDto(
     int Version,
     string ArtifactType,
     string Status,
-    string? EpisodeId,
     string? ContentHash,
     string RunId,
     string StepId,
@@ -28,7 +27,6 @@ public sealed record ArtifactListDto(
 public sealed record ArtifactFamilyDto(
     string ArtifactId,
     string ArtifactType,
-    string? EpisodeId,
     IReadOnlyList<ArtifactVersionSummaryDto> Versions);
 
 /// <summary>One endpoint of a lineage edge.</summary>
@@ -40,7 +38,6 @@ public sealed record ArtifactVersionDetailDto(
     int Version,
     string ArtifactType,
     string Status,
-    string? EpisodeId,
     string? ContentHash,
     string RunId,
     string StepId,
