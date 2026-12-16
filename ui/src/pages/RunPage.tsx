@@ -18,6 +18,7 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { RunDeliverables } from '../components/RunDeliverables';
 import { RunHistory } from '../components/RunHistory';
 import { StatusBadge } from '../components/StatusBadge';
 import { oneLine, when } from '../lib/format';
@@ -482,6 +483,8 @@ function RunPageContent({ runId }: { runId: string }) {
           )}
         </section>
       )}
+
+      <RunDeliverables run={run} artifacts={artifacts} />
 
       {historyError !== null && (
         <ErrorNotice

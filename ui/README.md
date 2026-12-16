@@ -60,18 +60,27 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   retry can reuse the host's stored response. The page links to recent runs.
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
-- `/projects/{projectId}`: overview with edit and rename, archive/restore,
-  export, file uploads, runs, approval queue, QA review, artifact versions,
-  preview and diff, with a link to the artifact browser for the project. The QA
-  review section shows the export gate (ready or blocked with blocker links to
-  artifact versions), approved/rejected/pending counts, latest QA review and
+- `/projects/{projectId}`: overview with edit, archive/restore, file uploads,
+  runs, approval queue, deliverables, export, QA review, artifact versions,
+  preview and diff, with a link to the artifact browser for the project. The
+  deliverables section lists each workflow's declared final outputs with their
+  latest produced artifact version (including accepted revision versions) and
+  producing run links; it uses all project run pages and artifact family pages.
+  The export section shows the review gate before offering export, offers the
+  host's one available format (Markdown `.md`), shows export progress and a
+  completed export with one download action, and links the completed file to
+  its source artifact versions, uploaded files and runs. An open gate names its blockers and
+  links them to the artifact versions; export is not offered while the gate is
+  open, no artifact is approved, a 409 refusal occurs, or the gate refresh
+  fails. The last completed export metadata and lineage stay in session storage
+  so the page reload matches the server. The QA review section shows the
+  export gate, approved/rejected/pending counts, latest QA review and
   calibration, and stored QA reports with a run-report action when the session
-  has the run scope. A blocked export names the open QA gate and links its
-  blockers to the related artifact versions. Uploads show type, size, artifact
-  id and download; uploads on active projects also offer a run-input handoff.
-  Archived projects show download only. Filesystem paths are never shown. An
-  unsaved edit draft stays in the form when the project reloads; a stale save
-  shows a reload action.
+  has the run scope. Uploads show type, size, artifact id and download; uploads
+  on active projects also offer a run-input handoff. Archived projects show
+  download only and cannot export until restored. Filesystem paths are never
+  shown. An unsaved edit draft stays in the form when the project reloads; a
+  stale save shows a reload action.
 - `/artifacts`: searchable artifact browser. The URL keeps `project`, `q`,
   `artifact`, `version` and `compare`. It lists artifact families and versions,
   links versions to their producing run and step, shows lineage parents and
@@ -91,7 +100,9 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   50-row load-more paging, active-run count and row markers, error summaries
   and links to projects and run details. While a shown run is active, the list
   refreshes its newest rows in the background. Workflow catalog links keep the
-  workflow filter.
+  workflow filter. Run detail lists the workflow's declared deliverables with
+  the artifact versions produced by the run and links to the artifact browser
+  and run; artifact paths are never shown.
 - `/approvals`: approval inbox across active and archived projects, oldest first,
   with project and run links and `?run=...&step=...` deep links. The focused
   review panel shows the approval prompt and available subject, cover and README

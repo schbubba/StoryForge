@@ -116,7 +116,7 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (url === '/api/projects/project_1/approvals') {
       return Promise.resolve(reply([]));
     }
-    if (url === '/api/projects/project_1/runs?limit=200') {
+    if (url === '/api/projects/project_1/runs?limit=200&offset=0') {
       return Promise.resolve(reply([run]));
     }
     if (url === artifactsUrl) {
@@ -129,13 +129,23 @@ function stubFetch(extra: Record<string, unknown> = {}) {
           projectId,
           gate: { ready: true, blockers: [] },
           summary: {
-            artifactFamilies: 0,
-            approved: 0,
+            artifactFamilies: 1,
+            approved: 1,
             rejected: 0,
             pending: 0,
             blockers: [],
           },
           reports: [],
+        }),
+      );
+    }
+    if (url === '/api/workflows/short-drama-episode/1.0.0') {
+      return Promise.resolve(
+        reply({
+          id: 'short-drama-episode',
+          name: 'Short-drama episode',
+          version: '1.0.0',
+          outputs: [],
         }),
       );
     }
@@ -153,7 +163,10 @@ function stubFetch(extra: Record<string, unknown> = {}) {
   return fetchMock;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
 
 describe('ProjectPage', () => {
   it('uses the project run route', async () => {
@@ -164,38 +177,60 @@ describe('ProjectPage', () => {
     expect(await screen.findByText('First project')).toBeInTheDocument();
     expect(await screen.findByText('run_inside')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/projects/project_1/runs?limit=200',
+      '/api/projects/project_1/runs?limit=200&offset=0',
       expect.anything(),
     );
   });
 
-  it('exports the project and starts the download', async () => {
+  it('exports the project, shows completion, lineage and one download action', async () => {
     const fetchMock = stubFetch({
+      [artifactsUrl]: page([
+        {
+          artifactId: 'outline',
+          artifactType: 'step-output',
+          episodeId: null,
+          versions: [versionOne],
+        },
+      ]),
       '/api/projects/project_1/exports': {
         exportId: 'export-1',
         projectId: 'project_1',
         fileName: 'first-project.md',
-        mediaType: 'text/markdown',
-        sizeBytes: 12,
+        mediaType: 'text/markdown; charset=utf-8',
+        sizeBytes: 124,
         createdAt: '2026-12-14T00:00:00Z',
         downloadUrl: '/api/exports/export-1',
       },
     });
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => {});
 
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Export project' }));
+    const format = await screen.findByLabelText('Format');
+    expect(format).toHaveValue('markdown');
+    expect(format).toHaveDisplayValue('Markdown document (.md)');
+    fireEvent.click(screen.getByRole('button', { name: 'Export project' }));
 
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/projects/project_1/exports',
-        expect.objectContaining({ method: 'POST' }),
-      ),
+    expect(await screen.findByText('Export completed')).toBeInTheDocument();
+    const completion = screen.getByText('Export completed').closest('.export-complete');
+    expect(completion).toHaveTextContent(/first-project\.md/);
+    expect(completion).toHaveTextContent(/Markdown document \(\.md\)/);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/projects/project_1/exports',
+      expect.objectContaining({ method: 'POST' }),
     );
-    expect(click).toHaveBeenCalled();
-    click.mockRestore();
+    const downloads = screen.getAllByRole('link', { name: 'Download export' });
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]).toHaveAttribute('href', '/api/exports/export-1');
+    expect(downloads[0]).toHaveAttribute('download', 'first-project.md');
+    expect(
+      screen.getByRole('link', { name: 'outline@1' }),
+    ).toHaveAttribute(
+      'href',
+      '/artifacts?project=project_1&artifact=outline&version=1',
+    );
+    expect(screen.getByRole('link', { name: 'Run run_inside' })).toHaveAttribute(
+      'href',
+      '/runs/run_inside',
+    );
   });
 
   it('shows the review queue oldest first with run links', async () => {
@@ -547,7 +582,7 @@ describe('ProjectPage', () => {
         projectId: 'project_2',
         name: 'Second project',
       },
-      '/api/projects/project_2/runs?limit=200': [],
+      '/api/projects/project_2/runs?limit=200&offset=0': [],
       '/api/projects/project_2/approvals': [],
       '/api/projects/project_2/artifacts?limit=200&offset=0': page([]),
     });
@@ -579,7 +614,7 @@ describe('ProjectPage', () => {
         projectId: 'project_2',
         name: 'Second project',
       },
-      '/api/projects/project_2/runs?limit=200': [],
+      '/api/projects/project_2/runs?limit=200&offset=0': [],
       '/api/projects/project_2/approvals': [],
       '/api/projects/project_2/artifacts?limit=200&offset=0': page([]),
     });
@@ -609,7 +644,9 @@ describe('ProjectPage', () => {
       await screen.findByRole('heading', { name: 'Second project' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive project' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Export project' })).toBeEnabled();
+    expect(
+      await screen.findByRole('button', { name: 'Export project' }),
+    ).toBeEnabled();
 
     await act(async () => {
       resolveArchive?.(reply({ ...detail, status: 'archived' }));
@@ -686,10 +723,6 @@ describe('ProjectPage', () => {
       return base(input);
     });
     vi.stubGlobal('fetch', fetchMock);
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => {});
-
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Export project' }));
 
@@ -698,13 +731,12 @@ describe('ProjectPage', () => {
     expect(alert).toHaveTextContent('req_export');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
-    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(await screen.findByText('Export completed')).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => String(url) === '/api/projects/project_1/exports',
       ),
     ).toHaveLength(2);
-    click.mockRestore();
   });
 
   it('retries an archive error that has no blocking runs', async () => {
@@ -870,6 +902,8 @@ describe('ProjectPage', () => {
       'Uploads',
       'Runs',
       'Approvals',
+      'Deliverables',
+      'Export',
       'QA review',
       'Artifacts',
     ]);

@@ -473,9 +473,10 @@ export const api = {
     return request<WorkflowRunSummary[]>(`/api/runs?${params.toString()}`);
   },
 
-  listProjectRuns: (projectId: string, limit = 200) =>
+  listProjectRuns: (projectId: string, limit = 200, offset = 0) =>
     request<WorkflowRunSummary[]>(
-      `/api/projects/${encodeURIComponent(projectId)}/runs?limit=${limit}`,
+      `/api/projects/${encodeURIComponent(projectId)}/runs` +
+        `?limit=${limit}&offset=${offset}`,
     ),
 
   listProjectArtifacts: (projectId: string, limit = 200, offset = 0) =>

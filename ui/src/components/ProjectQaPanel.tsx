@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type QaBlocker, type QaStatus } from '../api/client';
+import { api, type QaStatus } from '../api/client';
 import { hasScope } from '../api/session';
-import { artifactBrowserUrl } from '../lib/artifacts';
+import { QaBlockerList } from './QaBlockerList';
 import { when } from '../lib/format';
 import {
   BusyButton,
@@ -14,36 +14,6 @@ import {
   type ErrorState,
 } from './Feedback';
 import { StatusBadge } from './StatusBadge';
-
-function BlockerList({
-  projectId,
-  blockers,
-}: {
-  projectId: string;
-  blockers: QaBlocker[];
-}) {
-  if (blockers.length === 0) {
-    return null;
-  }
-  return (
-    <ul className="qa-blocker-list">
-      {blockers.map((blocker, index) => (
-        <li key={`${blocker.code}:${blocker.artifactId}@${blocker.version}:${index}`}>
-          <span>{blocker.message}</span> <code>{blocker.code}</code>{' '}
-          <Link
-            to={artifactBrowserUrl(
-              projectId,
-              blocker.artifactId,
-              blocker.version,
-            )}
-          >
-            Open {blocker.artifactId}@{blocker.version}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function summaryText(summary: QaStatus['summary']) {
   return `${summary.artifactFamilies} artifact famil${
@@ -178,7 +148,7 @@ export function ProjectQaPanel({
                 The QA gate is open. Project export is blocked until every
                 blocker below is resolved.
               </p>
-              <BlockerList
+              <QaBlockerList
                 projectId={projectId}
                 blockers={status.gate.blockers}
               />
@@ -259,7 +229,7 @@ export function ProjectQaPanel({
                       </span>
                     </div>
                     <p>{summaryText(report.summary)}</p>
-                    <BlockerList
+                    <QaBlockerList
                       projectId={projectId}
                       blockers={report.summary.blockers}
                     />

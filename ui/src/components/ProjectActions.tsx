@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, type ProjectDetail, type QaBlocker } from '../api/client';
-import { hasScope } from '../api/session';
-import { artifactBrowserUrl } from '../lib/artifacts';
+import { api, ApiError, type ProjectDetail } from '../api/client';
 import {
   BusyButton,
   ErrorNotice,
@@ -21,7 +19,6 @@ interface ProjectActionsProps {
 }
 
 type ArchiveErrorState = ErrorState & { runIds: string[] };
-type ExportErrorState = ErrorState & { blockers: QaBlocker[] };
 
 export function ProjectActions({
   projectId,
@@ -33,15 +30,13 @@ export function ProjectActions({
 }: ProjectActionsProps) {
   const scopesLoaded = scopes !== null;
   const canAdmin = scopes?.includes('admin') ?? false;
-  const canRun = hasScope(scopes, 'run');
-  const [archiveError, setArchiveError] = useState<ArchiveErrorState | null>(null);
+  const [archiveError, setArchiveError] = useState<ArchiveErrorState | null>(
+    null,
+  );
   const [archiveRetryLabel, setArchiveRetryLabel] = useState('Try again');
   const [projectBusy, setProjectBusy] = useState(false);
-  const [exportBusy, setExportBusy] = useState(false);
-  const [exportError, setExportError] = useState<ExportErrorState | null>(null);
   const active = useRef(true);
   const projectBusyRef = useRef(false);
-  const exportBusyRef = useRef(false);
   const lastEtag = useRef(etag);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -59,7 +54,6 @@ export function ProjectActions({
     }
     lastEtag.current = etag;
     setArchiveError(null);
-    setExportError(null);
   }, [etag]);
 
   const isCurrent = () => active.current && projectId === projectIdRef.current;
@@ -119,39 +113,8 @@ export function ProjectActions({
     }
   };
 
-  const exportProject = async () => {
-    if (!isCurrent() || exportBusyRef.current) {
-      return;
-    }
-    exportBusyRef.current = true;
-    setExportBusy(true);
-    setExportError(null);
-    try {
-      const file = await api.createExport(projectId);
-      if (!isCurrent()) {
-        return;
-      }
-      const link = document.createElement('a');
-      link.href = file.downloadUrl;
-      link.download = file.fileName;
-      link.click();
-    } catch (cause) {
-      if (isCurrent()) {
-        setExportError({
-          ...errorState(cause, () => void exportProject()),
-          blockers: cause instanceof ApiError ? cause.blockers : [],
-        });
-      }
-    } finally {
-      exportBusyRef.current = false;
-      if (isCurrent()) {
-        setExportBusy(false);
-      }
-    }
-  };
-
   return (
-    <section className="project-policy" aria-busy={projectBusy || exportBusy}>
+    <section className="project-policy" aria-busy={projectBusy}>
       {scopesLoaded &&
         (canAdmin ? (
           <>
@@ -172,73 +135,17 @@ export function ProjectActions({
                 Restore project
               </BusyButton>
             )}
-            <BusyButton
-              busy={exportBusy}
-              busyLabel="Exporting…"
-              disabled={project.status !== 'active'}
-              onClick={() => void exportProject()}
-            >
-              Export project
-            </BusyButton>
-          </>
-        ) : canRun ? (
-          <>
-            <BusyButton
-              busy={exportBusy}
-              busyLabel="Exporting…"
-              disabled={project.status !== 'active'}
-              onClick={() => void exportProject()}
-            >
-              Export project
-            </BusyButton>
-            <PermissionDenied>
-              Archiving and restoring need admin access.
-            </PermissionDenied>
           </>
         ) : (
           <PermissionDenied>
-            Exporting, archiving and restoring need additional scopes. This
-            session has: {scopes?.join(', ') || 'none'}.
+            Archiving and restoring need admin access. This session has:{' '}
+            {scopes?.join(', ') || 'none'}.
           </PermissionDenied>
         ))}
       <p className="muted small">
         Archive keeps every run and artifact. StoryForge does not hard delete
         projects, and an active run blocks an archive.
       </p>
-      {exportError !== null && (
-        <ErrorNotice
-          title={
-            exportError.blockers.length > 0
-              ? 'Export blocked by the QA gate'
-              : undefined
-          }
-          error={exportError}
-        >
-          {exportError.blockers.length > 0 && (
-            <div className="export-blockers">
-              <p>The open QA gate has these blockers:</p>
-              <ul>
-                {exportError.blockers.map((blocker, index) => (
-                  <li
-                    key={`${blocker.code}:${blocker.artifactId}@${blocker.version}:${index}`}
-                  >
-                    {blocker.message}{' '}
-                    <Link
-                      to={artifactBrowserUrl(
-                        projectId,
-                        blocker.artifactId,
-                        blocker.version,
-                      )}
-                    >
-                      Open {blocker.artifactId}@{blocker.version}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </ErrorNotice>
-      )}
       {archiveError && (
         <ErrorNotice error={archiveError} retryLabel={archiveRetryLabel}>
           {archiveError.runIds.length > 0 && (
