@@ -13,8 +13,10 @@ interface RunHistoryProps {
 
 export function RunHistory({ attempts, artifacts }: RunHistoryProps) {
   return (
-    <section className="card" aria-label="Run history">
-      <h2>Steps and attempts</h2>
+    <section className="card" aria-labelledby="run-history">
+      <h2 id="run-history" tabIndex={-1}>
+        Steps and attempts
+      </h2>
       <p className="muted small">
         Each row is one recorded attempt. Diagnostics and runtime names are
         history details, not workflow outputs.

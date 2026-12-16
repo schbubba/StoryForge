@@ -23,6 +23,7 @@ import { RunEventsCard } from '../components/RunEventsCard';
 import { RunHistory } from '../components/RunHistory';
 import { RunRecoveryCard } from '../components/RunRecoveryCard';
 import { RunSummaryCard } from '../components/RunSummaryCard';
+import { SectionNav } from '../components/SectionNav';
 import { StatusBadge } from '../components/StatusBadge';
 import { oneLine, when } from '../lib/format';
 import { attemptsFromSteps, recoveryFor } from '../lib/runs';
@@ -141,6 +142,21 @@ function RunPageContent({ runId }: { runId: string }) {
   const canRun = scopes === null || hasScope(scopes, 'run');
   const history = attempts ?? (run ? attemptsFromSteps(run.steps) : []);
   const recovery = run ? recoveryFor(run, history) : null;
+  const sections = run
+    ? [
+        { id: 'run-summary', label: 'Run details' },
+        ...(run.pendingStepId && canApprove
+          ? [{ id: 'run-approval', label: 'Approval' }]
+          : []),
+        ...(recovery ? [{ id: 'run-recovery', label: 'Recovery' }] : []),
+        { id: 'run-deliverables', label: 'Deliverables' },
+        { id: 'run-history', label: 'Steps and attempts' },
+        ...(run.approvals.length > 0
+          ? [{ id: 'run-decisions', label: 'Decisions' }]
+          : []),
+        { id: 'run-events', label: 'Events' },
+      ]
+    : [];
 
   useEffect(() => {
     if (!hash) {
@@ -150,6 +166,9 @@ function RunPageContent({ runId }: { runId: string }) {
     try {
       target = decodeURIComponent(hash.slice(1));
     } catch {
+      return;
+    }
+    if (!target.startsWith('step-')) {
       return;
     }
     const element = document.getElementById(target);
@@ -280,6 +299,8 @@ function RunPageContent({ runId }: { runId: string }) {
       >
         The run will stop. Its current step may not finish.
       </ConfirmDialog>
+
+      <SectionNav label="Run sections" items={sections} />
 
       <RunSummaryCard run={run} />
 

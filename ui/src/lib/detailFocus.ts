@@ -1,4 +1,7 @@
-export function focusDetailElement(element: HTMLElement | null) {
+export function focusDetailElement(
+  element: HTMLElement | null,
+  smooth = true,
+) {
   if (!element) {
     return;
   }
@@ -10,7 +13,7 @@ export function focusDetailElement(element: HTMLElement | null) {
   if (typeof element.scrollIntoView === 'function') {
     element.scrollIntoView({
       block: 'start',
-      behavior: reducedMotion ? 'auto' : 'smooth',
+      behavior: reducedMotion || !smooth ? 'auto' : 'smooth',
     });
   }
 }

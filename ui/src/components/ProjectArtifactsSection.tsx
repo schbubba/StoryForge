@@ -64,7 +64,9 @@ export function ProjectArtifactsSection({
 
   return (
     <section className="card project-section" aria-labelledby="project-artifacts">
-      <h2 id="project-artifacts">Artifacts</h2>
+      <h2 id="project-artifacts" tabIndex={-1}>
+        Artifacts
+      </h2>
       <p className="muted small">
         <Link to={`/artifacts?project=${encodeURIComponent(projectId)}`}>
           Open the artifact browser

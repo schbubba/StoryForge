@@ -85,7 +85,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `HostSettingsPanel`, `ProviderSettingsPanel`, `HostTlsPanel`,
   `HostBackupsPanel`, `HostDiagnosticsPanel`, `ApiTokensPanel`, `RunHistory`,
   `RunDeliverables`, `QaBlockerList`, `ApprovalReviewPanel`,
-  `ApprovalOutcomeCard`, `BatchCreateForm`). `RunHistory` is
+  `ApprovalOutcomeCard`, `BatchCreateForm`, `SectionNav`). `RunHistory` is
   presentational and renders step attempts and artifact references; the focused
   project children own their fetch, error, retry, and busy state; do not move
   that state back into `ProjectPage`. `ApprovalReviewPanel` owns approval
@@ -435,7 +435,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   The skip link is off-screen with `translateY` and becomes visible on focus.
   Preserve the target id and tabIndex when changing the shell. Route path
   changes focus `<main>` after the first render; the offline/online window
-  events drive a `role="status"` `.offline-notice` in the shell.
+  events drive a `role="status"` `.offline-notice` in the shell. At or below
+  800 px the seven primary links collapse into a labelled `Menu` disclosure
+  (`aria-expanded`, `aria-controls="primary-navigation"`, `data-open`) that
+  shows the active section label and expands into a full-width list; wider
+  layouts keep the single-row nav.
+  Escape, outside-click, toggle and same-route link close return focus to the
+  Menu button; route changes close the menu and let the existing route focus
+  stay on `<main>`.
 - Focus-visible styling is a 3 px outline with 2 px offset on links, buttons,
   inputs, textareas, selects, and `[tabindex]`. Do not remove it; the main
   content's non-visible focus outline is intentional for skip-link focus.
@@ -445,6 +452,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `src/lib/detailFocus.ts`. Smooth scrolling is skipped under
   `prefers-reduced-motion`; initial load and URL history changes do not move
   focus, and the detail stays in flow for the next Tab.
+- `ProjectPage`, `RunPage` and `SettingsPage` render `SectionNav` with native
+  anchor links to stable heading IDs (`tabIndex={-1}`) for their rendered major
+  sections; Settings includes admin-only and loaded sections only when they
+  render.   Activation updates the router hash (preserving path and search), focuses the
+  heading and scrolls immediately through `focusDetailElement`. The existing
+  `RunPage` hash effect only scrolls `#step-...` deep links. `.section-nav-list`
+  wraps links without horizontal overflow.
 - Pair labels with controls using `<label className="field"><span>…`; tests
   find inputs by label (`Password`, `Project`) and controls by role/name.
   Required auth inputs use a `.required-field` span whose CSS `::after` shows
@@ -459,7 +473,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   stacks its fields at 800 px; `.approval-review-grid`
   stacks content over decision controls at 900 px; `.facts` collapses to one
   column at 600 px; `.connect` uses `min(420px, calc(100% - 2rem))` and tighter
-  vertical margin below 600 px.
+  vertical margin below 600 px. At or below 800 px `.topbar` uses the compact
+  Menu disclosure and hides the primary nav until it opens; `.section-nav-list`
+  wraps so the in-page navigator does not overflow at 390 px.
 - Tables must be wrapped in `.table-wrap` (`overflow-x: auto`, max-width 100%).
   `.table` has `min-width: 36rem`, so un-wrapped tables can overflow narrow
   pages. Every scrollable `.table-wrap` is a focusable `role="region"` with a

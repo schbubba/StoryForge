@@ -24,6 +24,7 @@ import { ProjectOverviewSection } from '../components/ProjectOverviewSection';
 import { ProjectQaPanel } from '../components/ProjectQaPanel';
 import { ProjectRunsSection } from '../components/ProjectRunsSection';
 import { ProjectUploads } from '../components/ProjectUploads';
+import { SectionNav } from '../components/SectionNav';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   artifactVersionCount,
@@ -231,6 +232,20 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
 
       {project && (
         <>
+          <SectionNav
+            label="Project sections"
+            items={[
+              { id: 'project-overview', label: 'Overview' },
+              { id: 'project-uploads', label: 'Uploads' },
+              { id: 'project-runs', label: 'Runs' },
+              { id: 'project-approvals', label: 'Approvals' },
+              { id: 'project-deliverables', label: 'Deliverables' },
+              { id: 'project-export-heading', label: 'Export' },
+              { id: 'project-qa', label: 'QA review' },
+              { id: 'project-artifacts', label: 'Artifacts' },
+            ]}
+          />
+
           <ProjectOverviewSection
             projectId={projectId}
             project={project}
@@ -241,7 +256,9 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
           />
 
           <section className="card project-section" aria-labelledby="project-uploads">
-            <h2 id="project-uploads">Uploads</h2>
+            <h2 id="project-uploads" tabIndex={-1}>
+              Uploads
+            </h2>
             <ProjectUploads
               projectId={projectId}
               uploads={uploads}
@@ -259,7 +276,9 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             className="card project-section"
             aria-labelledby="project-deliverables"
           >
-            <h2 id="project-deliverables">Deliverables</h2>
+            <h2 id="project-deliverables" tabIndex={-1}>
+              Deliverables
+            </h2>
             <p className="muted small">
               Final outputs declared by the project workflows and the artifact
               versions they produced. Open a version to review it or a run to

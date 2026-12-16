@@ -115,8 +115,14 @@ export function DeviceAccessPanel({
   };
 
   return (
-    <section className="card" aria-busy={devicesBusy || undefined}>
-      <h2>Devices</h2>
+    <section
+      className="card"
+      aria-labelledby="settings-devices"
+      aria-busy={devicesBusy || undefined}
+    >
+      <h2 id="settings-devices" tabIndex={-1}>
+        Devices
+      </h2>
       {devicesBusy && <LoadingState label="Loading devices…" />}
       <p className="muted">
         In the mobile app, scan this QR code from the connect screen, or

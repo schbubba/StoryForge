@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { reply } from '../test/reply';
 import { SettingsPage } from './SettingsPage';
 
@@ -88,6 +89,14 @@ function hostFetch(overrides: Record<string, Handler> = {}) {
   return fetchMock;
 }
 
+function renderSettings() {
+  return render(
+    <MemoryRouter>
+      <SettingsPage />
+    </MemoryRouter>,
+  );
+}
+
 function sectionByHeading(name: string) {
   const heading = screen.getByRole('heading', { name });
   const section = heading.closest('section');
@@ -131,7 +140,7 @@ describe('Settings host operations', () => {
       'PATCH /api/settings': () => reply(updated),
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Host settings'));
     expect(
       await within(section).findByText('127.0.0.1:5180'),
@@ -204,7 +213,7 @@ describe('Settings host operations', () => {
 
   it('validates host settings before sending them', async () => {
     const fetchMock = hostFetch();
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Host settings'));
     await within(section).findByText('127.0.0.1:5180');
     await waitFor(() =>
@@ -278,7 +287,7 @@ describe('Settings host operations', () => {
         reply(unloaded),
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Providers'));
     expect(await within(section).findByText('local-a')).toBeInTheDocument();
     expect(within(section).getByText('Disabled')).toBeInTheDocument();
@@ -406,7 +415,7 @@ describe('Settings host operations', () => {
         }),
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Providers'));
     expect(await within(section).findByText('disabled-a')).toBeInTheDocument();
     expect(
@@ -447,7 +456,7 @@ describe('Settings host operations', () => {
         }),
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Providers'));
     const alert = await within(section).findByRole('alert');
     expect(alert).toHaveTextContent('Provider list failed.');
@@ -500,7 +509,7 @@ describe('Settings host operations', () => {
     });
     const download = captureDownloads();
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('TLS and certificates'));
     expect(await within(section).findByText('None')).toBeInTheDocument();
     expect(
@@ -581,7 +590,7 @@ describe('Settings host operations', () => {
           'X-Request-Id': 'req_ca',
         }),
     });
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('TLS and certificates'));
     await within(section).findByText('None');
     await userEvent.click(
@@ -617,7 +626,7 @@ describe('Settings host operations', () => {
         ),
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Backups'));
     expect(await within(section).findByText('backup-1')).toBeInTheDocument();
     expect(within(section).getByText(/2\.0 KiB/)).toBeInTheDocument();
@@ -663,7 +672,7 @@ describe('Settings host operations', () => {
     });
     const download = captureDownloads();
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('Diagnostics'));
     await userEvent.click(
       within(section).getByRole('button', {
@@ -774,7 +783,7 @@ describe('Settings host operations', () => {
       },
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('API tokens'));
     expect(await within(section).findByText('ci')).toBeInTheDocument();
     expect(within(section).getByText('sf_fixture…', { exact: false })).toBeInTheDocument();
@@ -851,7 +860,7 @@ describe('Settings host operations', () => {
 
   it('validates API token input before sending', async () => {
     const fetchMock = hostFetch();
-    render(<SettingsPage />);
+    renderSettings();
     const section = await waitFor(() => sectionByHeading('API tokens'));
     await userEvent.click(
       within(section).getByRole('button', { name: 'Create API token' }),
@@ -899,7 +908,7 @@ describe('Settings host operations', () => {
       },
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     await screen.findByRole('heading', { name: 'Devices' });
     await userEvent.click(
       await screen.findByRole('button', { name: 'Revoke' }),
@@ -944,7 +953,7 @@ describe('Settings host operations', () => {
         }),
     });
 
-    render(<SettingsPage />);
+    renderSettings();
     await waitFor(() => sectionByHeading('Host settings'));
     expect(
       await screen.findByText('Permission required'),

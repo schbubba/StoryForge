@@ -5,8 +5,10 @@ import { StatusBadge } from './StatusBadge';
 
 export function RunSummaryCard({ run }: { run: WorkflowRunDetail }) {
   return (
-    <section className="card" aria-label="Run details">
-      <h2>Run details</h2>
+    <section className="card" aria-labelledby="run-summary">
+      <h2 id="run-summary" tabIndex={-1}>
+        Run details
+      </h2>
       <dl className="facts">
         <dt>Status</dt>
         <dd>

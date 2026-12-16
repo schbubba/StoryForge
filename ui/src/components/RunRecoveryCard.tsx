@@ -21,8 +21,10 @@ export function RunRecoveryCard({
   onResume,
 }: RunRecoveryCardProps) {
   return (
-    <section className="card recovery" aria-label="Recovery" aria-busy={busy}>
-      <h2>Recovery</h2>
+    <section className="card recovery" aria-labelledby="run-recovery" aria-busy={busy}>
+      <h2 id="run-recovery" tabIndex={-1}>
+        Recovery
+      </h2>
       {!canRun ? (
         <PermissionDenied>
           Recovery actions need the run scope. This session has:{' '}

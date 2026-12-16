@@ -16,8 +16,10 @@ export function SettingsHostCard({
   onSignOut: () => void;
 }) {
   return (
-    <section className="card">
-      <h2>Host</h2>
+    <section className="card" aria-labelledby="settings-host">
+      <h2 id="settings-host" tabIndex={-1}>
+        Host
+      </h2>
       <dl className="facts">
         <dt>Host</dt>
         <dd>

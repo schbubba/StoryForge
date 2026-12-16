@@ -85,7 +85,9 @@ export function HostDiagnosticsPanel({
 
   return (
     <section className="card" aria-labelledby="host-diagnostics-heading">
-      <h2 id="host-diagnostics-heading">Diagnostics</h2>
+      <h2 id="host-diagnostics-heading" tabIndex={-1}>
+        Diagnostics
+      </h2>
       <p className="muted small">
         A diagnostics bundle contains versions, safe settings, logs and health
         details. The host removes secrets and absolute paths.

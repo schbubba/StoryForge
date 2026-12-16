@@ -12,8 +12,10 @@ export function RunDecisionsCard({
   }
 
   return (
-    <section className="card">
-      <h2>Decisions</h2>
+    <section className="card" aria-labelledby="run-decisions">
+      <h2 id="run-decisions" tabIndex={-1}>
+        Decisions
+      </h2>
       <ul className="timeline">
         {approvals.map((approval) => (
           <li key={`${approval.stepId}-${approval.decidedAt}-${approval.round}`}>

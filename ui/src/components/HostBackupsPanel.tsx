@@ -62,7 +62,9 @@ export function HostBackupsPanel({
 
   return (
     <section className="card" aria-labelledby="host-backups-heading">
-      <h2 id="host-backups-heading">Backups</h2>
+      <h2 id="host-backups-heading" tabIndex={-1}>
+        Backups
+      </h2>
       <p className="muted small">
         Host backups include the databases, host settings, and project files.
         They are stored on the host.

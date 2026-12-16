@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { reply } from '../test/reply';
@@ -1838,5 +1838,56 @@ describe('ProjectPage', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
     );
     expect(artifactReads).toBe(3);
+  });
+
+  it('provides section links for every project section and focuses the target heading', async () => {
+    vi.stubGlobal('fetch', stubFetch());
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true })),
+    );
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderPage();
+
+      const nav = await screen.findByRole('navigation', {
+        name: 'Project sections',
+      });
+      const sections = [
+        ['Overview', 'project-overview'],
+        ['Uploads', 'project-uploads'],
+        ['Runs', 'project-runs'],
+        ['Approvals', 'project-approvals'],
+        ['Deliverables', 'project-deliverables'],
+        ['Export', 'project-export-heading'],
+        ['QA review', 'project-qa'],
+        ['Artifacts', 'project-artifacts'],
+      ] as const;
+      expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);
+      for (const [label, id] of sections) {
+        expect(within(nav).getByRole('link', { name: label })).toHaveAttribute(
+          'href',
+          `#${id}`,
+        );
+        expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+      }
+
+      await userEvent.click(
+        within(nav).getByRole('link', { name: 'Artifacts' }),
+      );
+      expect(screen.getByRole('heading', { name: 'Artifacts' })).toHaveFocus();
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'start',
+        behavior: 'auto',
+      });
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
   });
 });

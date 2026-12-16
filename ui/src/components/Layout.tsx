@@ -15,9 +15,26 @@ export function Layout() {
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const previousPath = useRef(location.pathname);
+  const navMenuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const activeLabel =
+    links.find((link) =>
+      link.end
+        ? location.pathname === link.to
+        : location.pathname === link.to ||
+          location.pathname.startsWith(`${link.to}/`),
+    )?.label ?? null;
   const [online, setOnline] = useState(
     () => typeof navigator === 'undefined' || navigator.onLine !== false,
   );
+
+  const closeMenu = (restoreFocus: boolean) => {
+    setMenuOpen(false);
+    if (restoreFocus) {
+      menuButtonRef.current?.focus();
+    }
+  };
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -35,8 +52,34 @@ export function Layout() {
       return;
     }
     previousPath.current = location.pathname;
+    setMenuOpen(false);
     mainRef.current?.focus();
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu(true);
+      }
+    };
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && navMenuRef.current?.contains(target)) {
+        return;
+      }
+      closeMenu(true);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('click', onClick);
+    };
+  }, [menuOpen]);
 
   return (
     <div className="app">
@@ -54,18 +97,54 @@ export function Layout() {
         <Link to="/" className="brand">
           StoryForge
         </Link>
-        <nav aria-label="Primary navigation">
-          {links.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              end={link.end}
-              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
-            >
-              {link.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="primary-nav" ref={navMenuRef}>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="nav-menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="primary-navigation"
+            onClick={() => {
+              if (menuOpen) {
+                closeMenu(true);
+              } else {
+                setMenuOpen(true);
+              }
+            }}
+          >
+            <span>Menu</span>
+            {activeLabel && (
+              <span className="nav-menu-current" aria-hidden="true">
+                {activeLabel}
+              </span>
+            )}
+          </button>
+          <nav
+            id="primary-navigation"
+            aria-label="Primary navigation"
+            data-open={menuOpen ? 'true' : 'false'}
+          >
+            {links.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.end}
+                className={({ isActive }) =>
+                  isActive ? 'nav-link active' : 'nav-link'
+                }
+                onClick={() => {
+                  if (menuOpen && location.pathname === link.to) {
+                    closeMenu(true);
+                  } else {
+                    setMenuOpen(false);
+                  }
+                }}
+              >
+                {link.label}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
       </header>
       {!online && (
         <div className="notice notice-warning offline-notice" role="status">
