@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -131,6 +131,50 @@ describe('Layout', () => {
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     expect(nav).toHaveAttribute('data-open', 'false');
     expect(menu).toHaveFocus();
+  });
+
+  it('closes the mobile menu when the viewport widens past 800px', async () => {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const mediaQuery = {
+      matches: true,
+      media: '(max-width: 800px)',
+      addEventListener: vi.fn(
+        (_event: string, listener: (event: MediaQueryListEvent) => void) => {
+          listeners.add(listener);
+        },
+      ),
+      removeEventListener: vi.fn(
+        (_event: string, listener: (event: MediaQueryListEvent) => void) => {
+          listeners.delete(listener);
+        },
+      ),
+    } as unknown as MediaQueryList;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => mediaQuery),
+    );
+    try {
+      const user = userEvent.setup();
+      renderShell();
+
+      const menu = screen.getByRole('button', { name: 'Menu' });
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+
+      await user.click(menu);
+      expect(menu).toHaveAttribute('aria-expanded', 'true');
+      expect(nav).toHaveAttribute('data-open', 'true');
+
+      act(() => {
+        for (const listener of listeners) {
+          listener({ matches: false } as MediaQueryListEvent);
+        }
+      });
+
+      expect(menu).toHaveAttribute('aria-expanded', 'false');
+      expect(nav).toHaveAttribute('data-open', 'false');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('moves focus to main when the skip link is activated', async () => {

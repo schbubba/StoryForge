@@ -442,7 +442,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   layouts keep the single-row nav.
   Escape, outside-click, toggle and same-route link close return focus to the
   Menu button; route changes close the menu and let the existing route focus
-  stay on `<main>`.
+  stay on `<main>`. When the viewport widens past 800 px, the menu resets to
+  closed so narrowing again does not reopen it.
 - Focus-visible styling is a 3 px outline with 2 px offset on links, buttons,
   inputs, textareas, selects, and `[tabindex]`. Do not remove it; the main
   content's non-visible focus outline is intentional for skip-link focus.
