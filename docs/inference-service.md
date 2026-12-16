@@ -305,6 +305,20 @@ inference providers, the host exposes the same operation as
 or `null`; media definitions have no host-proxy or Settings → Providers
 credential route.
 
+User service connections use the same vault, vault only, keyed by
+`connection-<connectionId>`. `GET` and `PUT
+/v1/admin/connections/{connection_id}/credential` report or set/remove one
+connection secret with the same `api_key` body and non-secret status shape;
+valid connection ids use lowercase letters, digits and hyphens. User connections
+have no environment fallback: the environment policy refuses
+`INFERENCE_CONNECTIONS_*`, a missing vault entry refuses use, and an unreadable
+vault fails closed. The host proxies only the write-only update at
+`PUT /api/connections/{connectionId}/credential`. Installation defaults keep
+the provider credential route and environment fallback documented above.
+`ConnectionSecretService.resolve` is the vault-only resolver for connection
+ids; run start and step dispatch do not yet select user connections or issue
+capability tokens (future #632 phase 3).
+
 To migrate an environment credential, use manual re-entry only:
 
 1. Store the key in the managed vault. For an inference provider, use
@@ -581,7 +595,8 @@ document does not hold them.
 
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
-enabled, its base URL, whether a key is set, its source and locality. These
+enabled, its base URL, whether the definition accepts an API key, whether a key
+is set, its source and locality. These
 values come from the definition, the managed `providers` map and the runtime
 document, so `PUT /v1/admin/config` does not take them; each entry says
 `api_key_set` and `api_key_source` (`managed`, `environment` or `unset`), never

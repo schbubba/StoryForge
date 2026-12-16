@@ -1,6 +1,14 @@
 """Local persistence for runtime configuration and API keys."""
 
 from .config import REDACTED_SECRET, RuntimeConfigStore, redact_runtime_document
+from .connections import (
+    ConnectionSecretError,
+    ConnectionSecretMissingError,
+    ConnectionSecretService,
+    ConnectionSecretStatus,
+    ConnectionSecretUnavailableError,
+    connection_secret_ref,
+)
 from .credentials import CredentialResolver, CredentialStatus, ResolvedCredential
 from .database import Database
 from .keys import ApiKeyRecord, ApiKeyStore
@@ -16,6 +24,11 @@ __all__ = [
     "REDACTED_SECRET",
     "ApiKeyRecord",
     "ApiKeyStore",
+    "ConnectionSecretError",
+    "ConnectionSecretMissingError",
+    "ConnectionSecretService",
+    "ConnectionSecretStatus",
+    "ConnectionSecretUnavailableError",
     "CredentialResolver",
     "CredentialStatus",
     "Database",
@@ -25,6 +38,7 @@ __all__ = [
     "SecretStore",
     "SecretVault",
     "SecretVaultError",
+    "connection_secret_ref",
     "open_secret_vault",
     "redact_runtime_document",
 ]

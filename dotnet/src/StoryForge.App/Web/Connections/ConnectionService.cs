@@ -1,0 +1,660 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using InferencePlatform.Generated.Models;
+using StoryForge.App.Web.Settings;
+using StoryForge.Core.Projects;
+
+namespace StoryForge.App.Web.Connections;
+
+/// <summary>
+/// Connection metadata and project grant rules. Secrets stay in the runtime
+/// vault: this service forwards only write-only credential changes and never
+/// reads, stores, logs or returns a secret value.
+/// </summary>
+internal sealed class ConnectionService
+{
+    public const string LocalOwnerUserId = "user_local_owner";
+    private static readonly string[] InferenceOperations = ["chat", "list_models", "health"];
+    private static readonly string[] MediaOperations = ["generate"];
+    private static readonly Regex ConnectionIdPattern = new(
+        "^[a-z0-9][a-z0-9-]*$",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ServiceKindPattern = new(
+        "^(inference|media):([a-z0-9][a-z0-9-]*)$",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex PublicConfigKeyPattern = new(
+        "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+        RegexOptions.CultureInvariant);
+
+    private readonly ConnectionStore _store;
+    private readonly ProviderSettingsTransport _transport;
+    private readonly IProjectStore _projects;
+    private readonly ConnectionDefaults _defaults;
+
+    public ConnectionService(
+        ConnectionStore store,
+        ProviderSettingsTransport transport,
+        IProjectStore projects)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(projects);
+        _store = store;
+        _transport = transport;
+        _projects = projects;
+        _defaults = new ConnectionDefaults(store, transport);
+    }
+
+    public async Task<ConnectionListDto> ListAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var catalog = await _defaults.SyncAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var items = new List<ConnectionDto>();
+        foreach (var record in _store.ListConnections())
+        {
+            var secretSet = record.OwnerUserId is null
+                ? catalog.SecretSet.TryGetValue(record.ConnectionId, out var available)
+                    && available
+                : (await ReadRuntimeCredentialAsync(record.ConnectionId, cancellationToken)
+                    .ConfigureAwait(false)).ApiKeySet == true;
+            items.Add(ToDto(record, secretSet));
+        }
+
+        return new ConnectionListDto(items);
+    }
+
+    public async Task<ConnectionDto> CreateAsync(
+        ConnectionCreateRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (serviceKind, _) = ParseServiceKind(request.ServiceKind);
+        var catalog = await _defaults.SyncAsync(cancellationToken).ConfigureAwait(false);
+        if (!catalog.IsKnownServiceKind(serviceKind))
+        {
+            throw new ConnectionException(
+                400,
+                $"serviceKind '{serviceKind}' is not a keyed runtime integration.");
+        }
+
+        var label = ValidateLabel(request.Label, "label", 120);
+        var accountLabel = ValidateOptionalText(request.AccountLabel, "accountLabel", 200);
+        var publicConfig = NormalizePublicConfig(request.PublicConfig);
+        var now = DateTimeOffset.UtcNow;
+        var connectionId = "conn-" + Guid.NewGuid().ToString("N");
+        var record = new ConnectionRecord(
+            connectionId,
+            LocalOwnerUserId,
+            serviceKind,
+            label,
+            accountLabel,
+            serviceKind.StartsWith("inference:", StringComparison.Ordinal) ? "bearer" : "none",
+            publicConfig,
+            "connection-" + connectionId,
+            "active",
+            now,
+            now,
+            null);
+        _store.CreateUserConnection(record);
+        return ToDto(record, false);
+    }
+
+    public async Task<ConnectionDto> UpdateAsync(
+        string connectionId,
+        ConnectionUpdateRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Label is null
+            && request.AccountLabel is null
+            && request.Status is null
+            && request.PublicConfig is null)
+        {
+            throw new ConnectionException(
+                400,
+                "The body must set 'label', 'accountLabel', 'status' or 'publicConfig'.");
+        }
+
+        var current = await RequireUserConnectionAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        var label = request.Label is null
+            ? current.Label
+            : ValidateLabel(request.Label, "label", 120);
+        var accountLabel = request.AccountLabel is null
+            ? current.AccountLabel
+            : ValidateOptionalText(request.AccountLabel, "accountLabel", 200);
+        var status = request.Status is null
+            ? current.Status
+            : ValidateStatus(request.Status);
+        var publicConfig = request.PublicConfig is null
+            ? current.PublicConfigJson
+            : NormalizePublicConfig(request.PublicConfig);
+        var updated = _store.UpdateUserConnection(
+                connectionId,
+                label,
+                accountLabel,
+                status,
+                publicConfig,
+                DateTimeOffset.UtcNow,
+                revokeGrants: status == "disabled")
+            ?? throw NotFound(connectionId);
+        var secretSet = await TryReadSecretSetAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        return ToDto(updated, secretSet);
+    }
+
+    public async Task DisableAsync(
+        string connectionId,
+        CancellationToken cancellationToken = default)
+    {
+        _ = await RequireUserConnectionAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        if (!_store.DisableUserConnection(connectionId, DateTimeOffset.UtcNow))
+        {
+            throw NotFound(connectionId);
+        }
+    }
+
+    public async Task<ConnectionCredentialStatusDto> UpdateCredentialAsync(
+        string connectionId,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        if (apiKey is not null && string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new ConnectionException(400, "apiKey must not be blank.");
+        }
+
+        _ = await RequireUserConnectionAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        IntegrationCredentialStatusResponse response;
+        try
+        {
+            response = await _transport
+                .UpdateConnectionCredentialAsync(connectionId, apiKey, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ProviderSettingsException exception)
+        {
+            throw RuntimeCredentialFailure(exception);
+        }
+
+        if (response.ApiKeySet is not bool apiKeySet
+            || response.RestartRequired is not bool restartRequired
+            || response.ApiKeySource is not { } source
+            || ConnectionSourceText(source) is not { } sourceText)
+        {
+            throw ConnectionException.BadPayload();
+        }
+
+        return new ConnectionCredentialStatusDto(
+            connectionId,
+            apiKeySet,
+            sourceText,
+            restartRequired,
+            string.IsNullOrWhiteSpace(response.Warning) ? null : response.Warning);
+    }
+
+    public ProjectConnectionGrantListDto ListGrants(string projectId)
+    {
+        RequireProject(projectId);
+        var connections = _store.ListConnections()
+            .ToDictionary(connection => connection.ConnectionId, StringComparer.Ordinal);
+        var grants = _store.ListActiveGrants(projectId)
+            .Where(grant => connections.ContainsKey(grant.ConnectionId))
+            .Select(grant => ToGrantDto(grant, connections[grant.ConnectionId]))
+            .ToArray();
+        return new ProjectConnectionGrantListDto(grants);
+    }
+
+    public async Task<ProjectConnectionGrantDto> PutGrantAsync(
+        string projectId,
+        string connectionId,
+        ConnectionGrantRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireProject(projectId);
+        var (connection, _) = await RequireConnectionAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        EnsureOwnedOrDefault(connection);
+        if (connection.Status != "active")
+        {
+            throw new ConnectionException(
+                400,
+                $"Connection '{connection.ConnectionId}' is disabled.");
+        }
+
+        var operations = ValidateGrantOperations(connection.ServiceKind, request.Operations);
+        var grant = _store.UpsertGrant(
+            projectId,
+            connection.ConnectionId,
+            connection.ServiceKind,
+            operations,
+            LocalOwnerUserId,
+            DateTimeOffset.UtcNow);
+        return ToGrantDto(grant, connection);
+    }
+
+    public void RevokeGrant(string projectId, string connectionId)
+    {
+        RequireProject(projectId);
+        if (!_store.RevokeGrant(projectId, connectionId, DateTimeOffset.UtcNow))
+        {
+            throw new ConnectionException(
+                404,
+                $"Active grant for connection '{connectionId}' was not found in this project.");
+        }
+    }
+
+    /// <summary>
+    /// The host-side guard for using a connection in a project. It checks an
+    /// active grant, the requested operation and the runtime secret status; it
+    /// returns only non-secret metadata and throws before any provider call.
+    /// </summary>
+    public async Task<ConnectionDto> RequireUseAsync(
+        string projectId,
+        string connectionId,
+        string operation,
+        CancellationToken cancellationToken = default)
+    {
+        RequireProject(projectId);
+        var (connection, catalog) = await RequireConnectionAsync(
+                connectionId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        EnsureOwnedOrDefault(connection);
+        if (connection.Status != "active")
+        {
+            throw new ConnectionException(
+                409,
+                $"Connection '{connection.ConnectionId}' is disabled.");
+        }
+
+        var operationName = (operation ?? string.Empty).Trim();
+        var allowed = AllowedOperations(connection.ServiceKind);
+        if (!allowed.Contains(operationName, StringComparer.Ordinal))
+        {
+            throw new ConnectionException(
+                403,
+                $"Operation '{operationName}' is not allowed for service kind '{connection.ServiceKind}'.");
+        }
+
+        if (connection.OwnerUserId is not null)
+        {
+            var grant = _store.FindActiveGrant(projectId, connection.ConnectionId);
+            if (grant is null)
+            {
+                throw new ConnectionException(
+                    403,
+                    $"Project '{projectId}' has no active grant for connection '{connection.ConnectionId}'.");
+            }
+
+            if (!grant.Operations.Contains(operationName, StringComparer.Ordinal))
+            {
+                throw new ConnectionException(
+                    403,
+                    $"The grant does not allow operation '{operationName}' on connection '{connection.ConnectionId}'.");
+            }
+        }
+
+        bool secretSet;
+        if (connection.OwnerUserId is null)
+        {
+            catalog ??= await _defaults.SyncAsync(cancellationToken).ConfigureAwait(false);
+            secretSet = catalog.SecretSet.TryGetValue(connection.ConnectionId, out var available)
+                && available;
+        }
+        else
+        {
+            var response = await ReadRuntimeCredentialAsync(
+                    connection.ConnectionId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (response.ApiKeySet != true
+                && !string.IsNullOrWhiteSpace(response.Warning))
+            {
+                throw new ConnectionException(
+                    503,
+                    "The connection credential vault is unavailable.");
+            }
+
+            secretSet = response.ApiKeySet == true;
+        }
+
+        if (!secretSet)
+        {
+            throw new ConnectionException(
+                409,
+                $"Connection '{connection.ConnectionId}' has no available credential.");
+        }
+
+        return ToDto(connection, true);
+    }
+
+    private async Task<IntegrationCredentialStatusResponse> ReadRuntimeCredentialAsync(
+        string connectionId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _transport
+                .ReadConnectionCredentialAsync(connectionId, cancellationToken)
+                .ConfigureAwait(false);
+            if (response.ApiKeySet is null)
+            {
+                throw ConnectionException.BadPayload();
+            }
+
+            return response;
+        }
+        catch (ProviderSettingsException exception)
+        {
+            throw RuntimeCredentialFailure(exception);
+        }
+    }
+
+    private async Task<bool> TryReadSecretSetAsync(
+        string connectionId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await ReadRuntimeCredentialAsync(connectionId, cancellationToken)
+                .ConfigureAwait(false)).ApiKeySet == true;
+        }
+        catch (ConnectionException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<ConnectionRecord> RequireUserConnectionAsync(
+        string connectionId,
+        CancellationToken cancellationToken)
+    {
+        var (record, _) = await RequireConnectionAsync(connectionId, cancellationToken)
+            .ConfigureAwait(false);
+        if (record.OwnerUserId is null)
+        {
+            throw new ConnectionException(
+                409,
+                "Installation default connections are managed through provider settings.");
+        }
+
+        EnsureOwnedOrDefault(record);
+        return record;
+    }
+
+    private async Task<(ConnectionRecord Connection, ConnectionCatalogSnapshot? Catalog)>
+        RequireConnectionAsync(
+            string connectionId,
+            CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId)
+            || !ConnectionIdPattern.IsMatch(connectionId))
+        {
+            throw new ConnectionException(400, "The connection id is invalid.");
+        }
+
+        ConnectionCatalogSnapshot? catalog = null;
+        if (ConnectionDefaults.IsDefaultConnectionId(connectionId))
+        {
+            catalog = await _defaults.SyncAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var record = _store.FindConnection(connectionId) ?? throw NotFound(connectionId);
+        return (record, catalog);
+    }
+
+    private static ConnectionException RuntimeCredentialFailure(
+        ProviderSettingsException exception) =>
+        exception.StatusCode == 500
+            ? new ConnectionException(503, "The connection credential vault is unavailable.")
+            : new ConnectionException(exception.StatusCode, exception.Message);
+
+    private void RequireProject(string projectId)
+    {
+        if (string.IsNullOrWhiteSpace(projectId) || _projects.Get(projectId) is null)
+        {
+            throw new ConnectionException(404, $"Project '{projectId}' was not found.");
+        }
+    }
+
+    private static void EnsureOwnedOrDefault(ConnectionRecord record)
+    {
+        if (record.OwnerUserId is not null
+            && !string.Equals(record.OwnerUserId, LocalOwnerUserId, StringComparison.Ordinal))
+        {
+            throw new ConnectionException(
+                404,
+                $"Connection '{record.ConnectionId}' was not found.");
+        }
+    }
+
+    private static ConnectionException NotFound(string connectionId) =>
+        new(404, $"Connection '{connectionId}' was not found.");
+
+    private static ConnectionDto ToDto(ConnectionRecord record, bool secretSet) =>
+        new(
+            record.ConnectionId,
+            record.OwnerUserId,
+            record.ServiceKind,
+            record.Label,
+            record.AccountLabel,
+            record.Status,
+            secretSet,
+            record.VerifiedAt,
+            record.CreatedAt,
+            record.UpdatedAt);
+
+    private static ProjectConnectionGrantDto ToGrantDto(
+        ConnectionGrantRecord grant,
+        ConnectionRecord connection) =>
+        new(
+            grant.GrantId,
+            grant.ProjectId,
+            grant.ConnectionId,
+            grant.ServiceKind,
+            connection.Label,
+            connection.Status,
+            grant.Operations,
+            grant.GrantedByUserId,
+            grant.CreatedAt);
+
+    private static (string ServiceKind, string[] Operations) ParseServiceKind(string? serviceKind)
+    {
+        var value = (serviceKind ?? string.Empty).Trim();
+        var match = ServiceKindPattern.Match(value);
+        if (!match.Success || match.Groups[2].Value.Length > 80)
+        {
+            throw new ConnectionException(
+                400,
+                "serviceKind must name 'inference:<id>' or 'media:<id>'.");
+        }
+
+        return (value, match.Groups[1].Value == "inference"
+            ? InferenceOperations
+            : MediaOperations);
+    }
+
+    private static string[] AllowedOperations(string serviceKind) =>
+        serviceKind.StartsWith("inference:", StringComparison.Ordinal)
+            ? InferenceOperations
+            : MediaOperations;
+
+    private static string[] ValidateGrantOperations(
+        string serviceKind,
+        IReadOnlyList<string>? operations)
+    {
+        if (operations is null || operations.Count == 0)
+        {
+            throw new ConnectionException(400, "operations must contain at least one operation.");
+        }
+
+        var allowed = AllowedOperations(serviceKind);
+        var chosen = new List<string>();
+        foreach (var raw in operations)
+        {
+            var operation = (raw ?? string.Empty).Trim();
+            if (!allowed.Contains(operation, StringComparer.Ordinal))
+            {
+                throw new ConnectionException(
+                    400,
+                    $"Operation '{operation}' is not allowed for service kind '{serviceKind}'.");
+            }
+
+            if (!chosen.Contains(operation, StringComparer.Ordinal))
+            {
+                chosen.Add(operation);
+            }
+        }
+
+        return chosen.ToArray();
+    }
+
+    private static string ValidateLabel(string? value, string field, int maxLength)
+    {
+        var label = (value ?? string.Empty).Trim();
+        if (label.Length == 0 || label.Length > maxLength || label.Any(char.IsControl))
+        {
+            throw new ConnectionException(
+                400,
+                $"{field} must be 1 to {maxLength} characters without control characters.");
+        }
+
+        return label;
+    }
+
+    private static string? ValidateOptionalText(string? value, string field, int maxLength)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var text = value.Trim();
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        if (text.Length > maxLength || text.Any(char.IsControl))
+        {
+            throw new ConnectionException(
+                400,
+                $"{field} must be at most {maxLength} characters without control characters.");
+        }
+
+        return text;
+    }
+
+    private static string ValidateStatus(string value)
+    {
+        var status = value.Trim();
+        if (status is not ("active" or "disabled"))
+        {
+            throw new ConnectionException(400, "status must be 'active' or 'disabled'.");
+        }
+
+        return status;
+    }
+
+    private static string NormalizePublicConfig(JsonElement? config)
+    {
+        if (config is null || config.Value.ValueKind == JsonValueKind.Null)
+        {
+            return "{}";
+        }
+
+        if (config.Value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ConnectionException(400, "publicConfig must be a JSON object.");
+        }
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var normalized = new JsonObject();
+        foreach (var property in config.Value.EnumerateObject())
+        {
+            var key = property.Name;
+            if (!keys.Add(key))
+            {
+                throw new ConnectionException(400, "publicConfig contains a duplicate field.");
+            }
+
+            if (!PublicConfigKeyPattern.IsMatch(key))
+            {
+                throw new ConnectionException(400, "publicConfig has an invalid field name.");
+            }
+
+            if (IsSensitiveKey(key) || IsEndpointKey(key))
+            {
+                throw new ConnectionException(
+                    400,
+                    $"publicConfig field '{key}' is not allowed; secrets and endpoints are refused.");
+            }
+
+            if (property.Value.ValueKind is not (
+                    JsonValueKind.String
+                    or JsonValueKind.Number
+                    or JsonValueKind.True
+                    or JsonValueKind.False
+                    or JsonValueKind.Null))
+            {
+                throw new ConnectionException(
+                    400,
+                    $"publicConfig field '{key}' must be a scalar value.");
+            }
+
+            if (property.Value.ValueKind == JsonValueKind.String
+                && (property.Value.GetString()!.Length > 500
+                    || property.Value.GetString()!.Any(char.IsControl)))
+            {
+                throw new ConnectionException(
+                    400,
+                    $"publicConfig field '{key}' is too long or contains control characters.");
+            }
+
+            normalized[key] = JsonNode.Parse(property.Value.GetRawText());
+        }
+
+        return normalized.ToJsonString();
+    }
+
+    private static bool IsSensitiveKey(string key)
+    {
+        var normalized = NormalizeKey(key);
+        return normalized.Contains("secret", StringComparison.Ordinal)
+            || normalized.Contains("token", StringComparison.Ordinal)
+            || normalized.Contains("password", StringComparison.Ordinal)
+            || normalized.Contains("passphrase", StringComparison.Ordinal)
+            || normalized.Contains("apikey", StringComparison.Ordinal)
+            || normalized.Contains("credential", StringComparison.Ordinal)
+            || normalized.Contains("authorization", StringComparison.Ordinal)
+            || normalized.Contains("privatekey", StringComparison.Ordinal)
+            || normalized == "key";
+    }
+
+    private static bool IsEndpointKey(string key)
+    {
+        var normalized = NormalizeKey(key);
+        return normalized.Contains("endpoint", StringComparison.Ordinal)
+            || normalized is "baseurl" or "url" or "host" or "origin" or "path" or "uri";
+    }
+
+    private static string NormalizeKey(string key) =>
+        key.Replace("_", string.Empty, StringComparison.Ordinal)
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .ToLowerInvariant();
+
+    private static string? ConnectionSourceText(
+        IntegrationCredentialStatusResponse_api_key_source source) => source switch
+    {
+        IntegrationCredentialStatusResponse_api_key_source.Managed => "managed",
+        IntegrationCredentialStatusResponse_api_key_source.Unset => "unset",
+        _ => null,
+    };
+}

@@ -130,6 +130,7 @@ class IntegrationConfigView(InferenceBaseModel):
     #: The endpoint a restart will use: the operator's entry, the settings
     #: group's base URL, or the definition's own endpoint.
     base_url: str | None = None
+    accepts_api_key: bool = False
     api_key_set: bool = False
     api_key_source: Literal["managed", "environment", "unset"] = "unset"
     restart_required: bool = False
@@ -149,6 +150,7 @@ class IntegrationConfigView(InferenceBaseModel):
         definition: ProviderConfig,
         *,
         enabled: bool | None = None,
+        accepts_api_key: bool = False,
         api_key_set: bool | None = None,
         api_key_source: Literal["managed", "environment", "unset"] | None = None,
         restart_required: bool = False,
@@ -169,6 +171,7 @@ class IntegrationConfigView(InferenceBaseModel):
             display_name=definition.display_name,
             enabled=definition.enabled if enabled is None else enabled,
             base_url=base_url if base_url is not None else definition.base_url,
+            accepts_api_key=accepts_api_key,
             api_key_set=(
                 definition.api_key is not None
                 if api_key_set is None

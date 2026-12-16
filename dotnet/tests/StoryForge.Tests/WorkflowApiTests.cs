@@ -9,6 +9,7 @@ using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Batches;
 using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Projects;
+using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Web.Uploads;
@@ -214,6 +215,11 @@ public sealed class WorkflowApiTests
             "/api/projects/{projectId}/uploads",
             "/api/projects/{projectId}/uploads/{artifactId}",
             "/api/settings",
+            "/api/connections",
+            "/api/connections/{connectionId}",
+            "/api/connections/{connectionId}/credential",
+            "/api/projects/{projectId}/connections",
+            "/api/projects/{projectId}/connections/{connectionId}",
             "/api/settings/providers",
             "/api/settings/providers/{providerId}",
             "/api/settings/providers/{providerId}/credential",
@@ -255,6 +261,15 @@ public sealed class WorkflowApiTests
             "WorkflowRetryRefused",
             "HostSettings",
             "HostSettingsUpdateRequest",
+            "Connection",
+            "ConnectionList",
+            "ConnectionCreateRequest",
+            "ConnectionUpdateRequest",
+            "ConnectionCredentialRequest",
+            "ConnectionCredentialStatus",
+            "ConnectionGrantRequest",
+            "ProjectConnectionGrant",
+            "ProjectConnectionGrantList",
             "ProviderSettings",
             "ProviderSettingsList",
             "ProviderCredentialRequest",
@@ -669,6 +684,11 @@ public sealed class WorkflowApiTests
         (typeof(ArtifactVersionDetailDto), "ArtifactVersionDetail"),
         (typeof(ArtifactChangeDto), "ArtifactChange"),
         (typeof(ArtifactDiffDto), "ArtifactDiff"),
+        (typeof(ConnectionDto), "Connection"),
+        (typeof(ConnectionListDto), "ConnectionList"),
+        (typeof(ConnectionCredentialStatusDto), "ConnectionCredentialStatus"),
+        (typeof(ProjectConnectionGrantDto), "ProjectConnectionGrant"),
+        (typeof(ProjectConnectionGrantListDto), "ProjectConnectionGrantList"),
         (typeof(ProviderSettingsDto), "ProviderSettings"),
         (typeof(ProviderSettingsListDto), "ProviderSettingsList"),
         (typeof(ProviderCredentialStatusDto), "ProviderCredentialStatus"),

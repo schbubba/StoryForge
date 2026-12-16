@@ -1,7 +1,9 @@
 # User-level ownership and resource layer
 
-Status: research and design only. This document does not implement a user layer,
-new routes, storage changes or authentication changes. It answers issue #632.
+Status: accepted design, with a minimal connection and grant subset implemented
+in issue #708. User records, membership, preferences, project connection
+defaults, capability tokens and multi-user authentication remain future phases.
+The original design answers issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -37,8 +39,8 @@ multi-tenant cloud service:
 - Keep secrets only in the Python runtime secret source, never in databases,
   project files or backups, run records, artifacts, logs or API responses.
   Provider credentials now use the runtime managed vault with a deprecated
-  environment fallback; applying the vault to user connections is a later
-  decision.
+  environment fallback; issue #708 applies the same managed vault to user
+  connection secrets with no environment fallback.
 - Add membership and sharing only with more than one local user; reserve the
   shape now without exposing it.
 
@@ -377,7 +379,7 @@ connections.
 | `label` | Human label shown in the UI and grant list. |
 | `accountLabel` | Optional non-secret account hint, such as organization or account email. Never a secret or token. |
 | `authScheme` | Scheme declared by the definition: `none`, `bearer`, `api-key-header` or a future OAuth scheme. |
-| `publicConfig` | Allowed non-secret fields declared by the definition, validated and normalized. No endpoint override or secret field. |
+| `publicConfig` | Scalar non-secret fields, normalized; secret-like and endpoint keys are refused. Definition-declared field validation remains a future refinement. |
 | `secretRef` | Opaque name in the runtime secret source, not the value. |
 | `status` | Active, disabled or missing-secret. |
 | `verifiedAt` | Last verification time and result summary. |
@@ -388,25 +390,29 @@ Secrets stay in the Python runtime, consistent with
 [`provider-credentials.md`](provider-credentials.md). The host stores only
 `secretRef`, never the secret, and never returns a secret in a response.
 
-**Phase 1: process environment, one variable per connection.** The runtime
-reads a variable derived from the connection id, for example
-`INFERENCE_CONNECTIONS_<CONNECTION_ID>__API_KEY`. Existing
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY` variables remain as a deprecated
-environment fallback for host defaults. The
-connection metadata names the variable for the operator. The operator sets the
-value in the runtime environment and restarts; verification checks whether it
-is present without returning it. This keeps #428's properties: no secret in
-SQLite or project data, no secret returned by the API, and rotation is an
-environment change and restart. The environment or `.env` file is owner-only
-and outside project data and project backups.
+**Resolved in issue #708: managed vault only.** User connection secrets live
+in the runtime encrypted vault described in
+[`provider-credentials.md`](provider-credentials.md). `secretRef` is a
+non-secret opaque vault entry name derived from the connection id:
+`connection-<connectionId>`. The connection id uses lowercase letters, digits
+and hyphens so both the id and the derived reference fit the vault key alphabet.
+The host stores only `secretRef`; connection metadata, grants, project data,
+logs and API responses never contain the secret value.
 
-**Later option: runtime-owned vault.** If connections must be added and
-rotated from the UI without a restart, the secret can live only in a
-runtime-owned store outside SQLite, project directories and backups, with
-owner-only permissions and optional OS key-store protection (DPAPI, Keychain,
-libsecret when available). That was later accepted for provider credentials
-(#703–#706); applying the vault to user connections is still a separate future
-decision. The host must still never hold or return them.
+User connections have no environment fallback. The runtime reads and writes the
+vault entry through `GET` and `PUT
+/v1/admin/connections/{connectionId}/credential`; the host proxies only the
+write-only `PUT /api/connections/{connectionId}/credential`. The environment
+policy does not accept an `INFERENCE_CONNECTIONS_*` variable. A missing vault
+entry refuses use with a missing-credential error, and an unavailable or corrupt
+vault fails closed. Managed connection changes apply live; a vault revision
+written by another process reports `restart_required: true`.
+
+Installation defaults keep the provider credential path from #703–#706: their
+`secretRef` is the existing integration or media definition id, managed provider
+keys remain in the same vault, and the deprecated environment fallback remains
+until the installation key is migrated. No secret is copied between the two
+paths.
 
 The rejection reasons for database storage, per-project copies, host-held
 vaults and one variable per service are in section 10. The connection API
@@ -430,23 +436,24 @@ says otherwise.
 
 Lifecycle:
 
-1. **Create metadata.** The user records service kind, label and allowed public
-   config. The host validates against the catalog and returns the connection id
-   and runtime variable name. No secret is accepted or stored.
-2. **Set secret.** The operator sets the runtime environment variable and
-   restarts. The runtime reports `secretSet` from startup configuration.
-3. **Verify.** The runtime tries the declared health or model-list request for
-   the connection. The host stores only result summary and time. A missing
-   secret is an unavailable state, not a crash.
+1. **Create metadata.** The user records service kind, label, account label and
+   allowed public config. The host validates the metadata, generates the
+   connection id and derived `secretRef`, and accepts no secret.
+2. **Set secret.** The operator sets the secret through the write-only host or
+   runtime credential route. The vault entry applies live and the runtime
+   reports `secretSet` without returning the value.
+3. **Verify.** The runtime credential status confirms whether the vault entry is
+   present. The network health/model-list verify route remains a later #632
+   phase; a missing secret refuses use instead of crashing.
 4. **Grant.** The connection owner grants a chosen operation list to a project.
-5. **Rotate.** Revoke the old credential at the provider, change the runtime
-   environment, restart and verify. Grants keep working because they name the
-   connection id. Treat any possibly exposed secret as exposed, per #428.
+5. **Rotate.** Replace the vault entry through the credential route; grants keep
+   working because they name the connection id. Treat any possibly exposed
+   secret as exposed, per #428.
 6. **Revoke or disable.** Revoking a grant stops new use for that project at
    the next check. Disabling a connection stops all projects that use it and
    revokes its grants in the same transaction; the record remains for audit.
-   Hard deletion follows a future retention policy. Unsetting the environment
-   variable removes the secret source.
+   Hard deletion follows a future retention policy. Removing the credential
+   clears the vault entry.
 
 ## 6. Project ownership, membership and sharing
 
@@ -507,7 +514,10 @@ project backups and project deliverables out of the security database.
 
 ### 7.2 Schema additions
 
-Sketch only; implementation issues should finalize names.
+Sketch only; implementation issues finalize names. Issue #708 implements
+`service_connections`, `project_connection_grants` and the active grant unique
+index. `users`, `user_preferences`, `project_connection_defaults` and
+`project_members` remain future phases.
 
 ```sql
 -- app.db (user and security layer)
@@ -586,9 +596,12 @@ grant covers a requested operation is checked at run resolution (section 4.5).
 
 `ProjectSettings` keeps its safe key list and secret-like refusals. User
 preferences use a versioned allowlist and refuse unknown, host-setting or
-credential-like keys and values. Connection public config validates against the
-integration definition and refuses secret and endpoint fields. Grants validate
-operations against the service's declared capabilities.
+credential-like keys and values. Issue #708 requires a user connection's
+service kind to name a keyed runtime catalog definition and normalizes
+`publicConfig` with scalar keys while refusing secret-like and endpoint fields;
+a definition-declared public-field allowlist remains a future refinement.
+Grants validate operations against the service kind's current operation
+allowlist.
 
 ### 7.3 Migration steps
 
@@ -601,7 +614,9 @@ operations against the service's declared capabilities.
    artifact files.
 3. Keep existing provider environment keys as a deprecated fallback for
    installation defaults for the local owner; write no secret to `app.db`.
-   Existing runs and provider settings keep working.
+   Existing runs and provider settings keep working. #708 maps each keyed
+   installation default to one additive `owner_user_id = NULL` connection row
+   whose `secretRef` is the existing definition id; no secret is copied.
 4. Keep existing routes, scopes and shapes. `userId` in `GET /api/auth/me` is
    additive. Request-body `actor` fields stay accepted but are ignored for new
    writes; the host records the resolved user id and credential actor.
@@ -638,15 +653,30 @@ issues to finalize against the app OpenAPI document.
   state; never a secret.
 - `POST /api/connections` creates metadata: service kind, label, account label
   and allowed public config. It never accepts a secret, requires `admin` in
-  phase 1 and returns the generated `connectionId` and environment variable
-  name.
+  phase 1 and returns the generated `connectionId`; the runtime vault holds the
+  secret behind the derived `secretRef`.
 - `PATCH /api/connections/{connectionId}` changes label, account label, status
   or public config; a secret change is refused with a rotation instruction.
 - `DELETE /api/connections/{connectionId}` disables a user connection and
   revokes its grants in the first phase; hard deletion is deferred to the
   retention policy. Installation defaults use provider configuration instead.
+- `PUT /api/connections/{connectionId}/credential` is the write-only host proxy
+  for a user connection's vault secret. It never stores or returns the value.
 - `POST /api/connections/{connectionId}/verify` asks the runtime to test the
-  declared route and records the result summary.
+  declared route and records the result summary. This route remains a future
+  #632 phase; #708 reports live credential status and missing-secret refusal.
+
+Issue #708 implements the connection metadata routes, the credential route and
+the additive installation-default mapping. Installation defaults are
+synchronized from runtime provider configuration before any default lookup
+(list, grant, use, patch, delete or credential), so a fresh host can grant or
+use a default immediately and a runtime-disabled default refuses use. A default
+missing from the runtime catalog is disabled and its active grants are revoked;
+patch, delete and credential routes refuse installation defaults because
+provider settings own them. User connection creation requires a keyed runtime
+catalog definition; `publicConfig` accepts scalar keys and refuses secret-like
+and endpoint fields. Definition-specific public-field validation remains a
+future refinement.
 
 ### 8.3 Project grants
 
@@ -661,6 +691,26 @@ issues to finalize against the app OpenAPI document.
   grant; the project owner or connection owner can call it.
 - Unknown operations, a disabled connection or another user's connection fail
   with `400`/`404` and no partial write.
+
+Issue #708 implements the project grant routes and stores only connection id,
+service kind and validated operation ids in `project_connection_grants`. A
+project sees only its own active grants. The optional default flag and
+`project_connection_defaults` remain future work; a project grant can name an
+installation default or a local user connection. The host-side
+`RequireUseAsync` check refuses a disabled connection, an operation outside the
+service allowlist, an active grant with an excluded operation, and a missing
+vault credential before any provider call. Installation defaults remain
+implicitly available to the local owner's projects without a grant, preserving
+current behavior; user connections require an active project grant.
+
+**Phase-3 boundary for #708.** Run start and step dispatch do not yet declare a
+required service and operation, select a named connection, or issue capability
+tokens; those phase-3 items stay out of scope. `ConnectionService.RequireUseAsync`
+and runtime `ConnectionSecretService.resolve` define and test the host guard and
+vault-only resolution contract that phase 3 will call. Until that wiring lands,
+existing runs continue using installation defaults through provider settings;
+user connections can be registered, given a vault secret and granted to a
+project, but no current workflow execution path consumes their connection id.
 
 ### 8.4 Runs, packages and runtime
 
@@ -677,20 +727,24 @@ issues to finalize against the app OpenAPI document.
   and media packages use host defaults.
 - The Python runtime receives the capability token on step execution, validates
   it and resolves the secret internally. Existing admin routes stay
-  installation configuration, not user connection management.
+  installation configuration, not user connection management. Issue #708 does
+  not yet wire this phase-3 path; only the vault-only resolver and host guard
+  contract are implemented and tested.
 
 ## 9. Security considerations
 
 - **Local owner is inside the boundary.** A local process can read environment
   variables, files and memory; the user layer separates ownership and
-  authorization, not defends against the machine owner. A later vault only
+  authorization, not defends against the machine owner. The managed vault
   limits casual at-rest exposure.
 - **One secret location.** Only the Python runtime resolves connection secrets;
   other components handle ids, grants and capabilities. Logs redact secrets;
   diagnostics and exports exclude them.
 - **No secret in project data.** Project backup, export, diagnostics and
   directories exclude connection metadata, grants and secrets; restore does not
-  carry grants, so it cannot reconnect an account without consent.
+  carry grants, so it cannot reconnect an account without consent. Host backup
+  removes connection and grant rows from its `app.db` copy and vacuums it before
+  archiving.
 - **Capability limits.** Tokens bind one run, step, attempt, project, connection
   and operation set, expire within the step timeout and are replay-checked.
   Revocation stops the next dispatch; an in-flight step may finish. Signing-key
@@ -714,8 +768,8 @@ issues to finalize against the app OpenAPI document.
 | Full multi-tenant cloud model with organizations | Familiar at scale. | Conflicts with local-first; adds cloud identity and tenant isolation not needed. | Reject. Local users only. |
 | Per-project credentials | Simple for one project. | Violates project/credential boundary, leaks into project backups and multiplies rotation. | Reject. |
 | Host-held vault injecting secrets per call | Convenient rotation. | Contradicts #428; exposes secrets across host components and backups. | Reject. Runtime owns secrets. |
-| Runtime environment secret per connection now | Matches #428, no secret in SQLite, multiple connections by id. | Operator sets environment and restarts for rotation. | Recommend for the first implementation. |
-| Runtime-owned vault or OS key store later | UI-managed connections without restart. | Adds at-rest secret storage and platform protection; local owner still has access. | Defer to a separate decision. |
+| Runtime environment secret per connection now | Matches #428, no secret in SQLite, multiple connections by id. | Operator sets environment and restarts for rotation. | Superseded by the managed vault decision in #708. |
+| Runtime-owned vault or OS key store later | UI-managed connections without restart. | Adds at-rest secret storage and platform protection; local owner still has access. | Accepted for user connections in #708 using the existing runtime vault, vault only. |
 | All user connections available to every project | Simpler UX. | Violates explicit least-privilege grants. | Reject; keep implicit default only for the local owner's installation defaults. |
 | Store secrets in `app.db`, `runs.db` or `inference.db` | Single lookup. | Plain SQLite copies in host and project backups; contradicts #428. | Reject. |
 | Return a secret through an admin API or UI | Easy setup. | One read leaks every account credential. | Reject; show set/not-set only. |
@@ -725,7 +779,11 @@ issues to finalize against the app OpenAPI document.
 ## 11. Implementation phases and dependencies
 
 No implementation is part of #632. After acceptance, split these phases into
-separate backlog issues; each preserves existing data and API behavior.
+separate backlog issues; each preserves existing data and API behavior. Issue
+#708 delivered a minimal subset of phase 2: connection metadata and project
+grant persistence/routes, additive installation-default mappings and vault-only
+connection secret references. User records, membership, preferences, project
+defaults, verification and phase 3 runtime capabilities remain future.
 
 ### Phase 0: Accept the design
 
@@ -743,20 +801,22 @@ Review this report, confirm section 12, and create issues only after acceptance.
 Acceptance: existing data, credentials, routes and behavior keep working; every
 request resolves one user.
 
-### Phase 2: Connections, grants and environment secrets
+### Phase 2: Connections, grants and vault secret references
 
-- Add connection, grant and default tables; expose provider environment keys
-  as installation defaults without storing secrets; add per-connection
-  environment naming and `secretSet`/verify reporting.
-- Add preference, connection and grant routes and UI with refusals, allowlists
-  and audit; prove no secret enters host/project databases, project files or
-  backups, logs or API responses (the owner-only runtime environment or `.env`
-  is the allowed source) and backups exclude grants and connections; update
-  docs.
+- Add connection, grant and default tables; expose provider keys as additive
+  installation defaults without storing secrets; map user connection `secretRef`s
+  to vault entries with `secretSet`/verify reporting. Issue #708 implements
+  connections, grants and additive defaults; project defaults, preference UI
+  and network verification remain future.
+- Add connection and grant routes with refusals, allowlists and audit; prove no
+  secret enters host/project databases, project files or backups, logs or API
+  responses and backups exclude grants and connections; update docs. User
+  connection secrets are vault-only; installation defaults keep the deprecated
+  provider environment fallback until migration.
 
-Acceptance: a connection can be registered, verified from an environment
-secret, granted and revoked; defaults and existing runs work; no secret is
-readable through the host API.
+Acceptance: a connection can be registered, its vault secret set, granted and
+revoked; defaults and existing runs work; no secret is readable through the
+host API.
 
 ### Phase 3: Runtime resolution and enforced use
 
@@ -772,12 +832,13 @@ readable through the host API.
 Acceptance: only granted or default connections run; ungranted or revoked use
 is refused before side effects; the runtime is the only secret resolver.
 
-### Phase 4: Additional local users, sharing and optional vault
+### Phase 4: Additional local users, sharing and future vault decisions
 
 After a separate user-auth decision, add local users and sign-in, non-owner
-project roles, cross-user grants and ownership transfer. Decide on a runtime
-vault only if UI-managed connections without restart are required. Keep cloud
-multi-tenancy out of scope.
+project roles, cross-user grants and ownership transfer. The runtime vault for
+user connections was accepted and implemented in #708; any OS key-store or
+encrypted vault export/restore follow-up remains a separate decision. Keep
+cloud multi-tenancy out of scope.
 
 ### Dependencies
 
@@ -797,8 +858,11 @@ multi-tenancy out of scope.
   users are added.
 - Decide retention and audit rules before hard deletion of users, connections
   or projects; disabling is enough initially.
-- Require separate decisions for a runtime vault or OS key store, additional
-  local user authentication and sharing roles.
+- Runtime vault for user connections is resolved by #708: managed vault only,
+  with no environment fallback; installation defaults keep the provider
+  credential path. Still require separate decisions for additional local user
+  authentication, sharing roles, retention and any encrypted vault export or
+  restore feature.
 
 ## 13. Evidence index
 

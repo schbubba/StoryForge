@@ -2,7 +2,8 @@
 
 **Status:** Decided in issue #428; managed vault added in issue #703; write-only
 credential API and host proxy added in issue #705; migration and deprecation
-guidance updated in issue #706.
+guidance updated in issue #706; vault-only user connection secret references
+and additive installation-default mappings added in issue #708.
 
 ## Decision
 
@@ -45,6 +46,35 @@ or `{"apiKey": null}`, forwards only that field in memory with the runtime admin
 token, needs host `admin` scope and Network CSRF, and never persists, logs or
 echoes the value. Media definitions have no host-proxy or Settings → Providers
 credential route; use the runtime endpoint directly.
+
+## User service connections (issue #708)
+
+User service connections use the same managed vault, vault only. A user
+connection has a non-secret `secretRef` derived from its connection id,
+`connection-<connectionId>`; the secret value exists only in the encrypted
+vault. The runtime `GET`/`PUT /v1/admin/connections/{connectionId}/credential`
+route reports or writes the vault entry and returns only non-secret status
+(`api_key_set`, `api_key_source`, `restart_required`, `warning`). The host proxy
+`PUT /api/connections/{connectionId}/credential` accepts `{"apiKey": ...}` or
+`null`, forwards only that field in memory, and never persists, logs or echoes
+the value. A managed connection change applies live. User connections have no
+environment fallback: the environment policy refuses `INFERENCE_CONNECTIONS_*`,
+a missing vault entry refuses use, and an unavailable or corrupt vault fails
+closed.
+
+Installation defaults map additively to one `owner_user_id = NULL` connection
+row per keyed integration whose `secretRef` is the existing definition id. They
+keep the managed-then-deprecated-environment provider credential path and remain
+managed through provider settings; no secret is copied. Project grants store
+only connection id, service kind and allowed operations, and disabling a user
+connection revokes its grants. Host backups remove connection and grant rows
+from the archived `app.db` copy; the vault and its key stay excluded. The
+runtime `ConnectionSecretService.resolve` provides vault-only resolution for
+connection ids, but run start and step dispatch do not yet select named user
+connections or issue capability tokens; those #632 phase-3 items remain future,
+so existing runs continue using installation defaults through provider
+settings. A future explicit encrypted vault export/restore remains a documented
+follow-up only.
 
 ## Why
 
