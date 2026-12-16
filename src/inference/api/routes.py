@@ -6,6 +6,7 @@ Errors are raised as :class:`InferenceError` and normalised by the handlers in
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import AsyncIterator
 
@@ -68,7 +69,10 @@ from ..storage.config import (
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import (
+    ArtifactCorruptError,
     ArtifactError,
+    ArtifactInvalidIdError,
+    ArtifactNotFoundError,
     ArtifactReference,
     WorkflowStepRequest,
     WorkflowStepResult,
@@ -412,6 +416,56 @@ async def store_workflow_artifact(
         return container.workflow.store_artifact(data, media_type)
     except ArtifactError as exc:
         raise InvalidRequestError(str(exc), details={"media_type": media_type}) from exc
+
+
+@router.get(
+    "/workflow/artifacts/{artifact_id}",
+    summary="Read a stored workflow artifact",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The stored bytes of the workflow artifact.",
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        },
+        **_error_responses(400, 401, 403, 404, 422, 500),
+    },
+)
+def read_workflow_artifact(
+    artifact_id: str,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
+) -> Response:
+    """Return one stored workflow artifact's bytes and media type."""
+    try:
+        data, media_type = container.workflow.read_artifact(artifact_id)
+    except ArtifactInvalidIdError as exc:
+        raise InvalidRequestError(
+            "The workflow artifact id is not a 64-character hex hash"
+        ) from exc
+    except ArtifactNotFoundError as exc:
+        raise HTTPException(
+            status_code=404, detail="Workflow artifact was not found"
+        ) from exc
+    except ArtifactCorruptError as exc:
+        raise HTTPException(
+            status_code=500, detail="Workflow artifact could not be read"
+        ) from exc
+    except ArtifactError as exc:
+        raise HTTPException(
+            status_code=500, detail="Workflow artifact could not be read"
+        ) from exc
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "no-store",
+            "ETag": f'"{hashlib.sha256(data).hexdigest()}"',
+        },
+    )
 
 
 def _encode_event(event: StreamEvent) -> str:

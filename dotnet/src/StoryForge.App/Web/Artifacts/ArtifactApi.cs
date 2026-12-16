@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.App.Web.Uploads;
 using StoryForge.Conductor.Projects;
@@ -194,13 +195,38 @@ public sealed class ArtifactApi
             return null;
         }
 
+        if (!IsJsonContent(beforeContent.MediaType)
+            || !IsJsonContent(afterContent.MediaType))
+        {
+            throw new InvalidOperationException(
+                "Only JSON artifact versions can be compared as structured content.");
+        }
+
+        JsonNode beforeNode;
+        JsonNode afterNode;
+        try
+        {
+            beforeNode = JsonNode.Parse(beforeContent.Bytes) ?? new JsonObject();
+            afterNode = JsonNode.Parse(afterContent.Bytes) ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException(
+                "Only readable JSON artifact versions can be compared as structured content.");
+        }
+
         return new ArtifactDiffDto(
             artifactId,
             version,
             new ArtifactLinkDto(parent.ArtifactId, parent.Version, parentEdge.Role),
-            Compare(
-                JsonNode.Parse(beforeContent.Bytes) ?? new JsonObject(),
-                JsonNode.Parse(afterContent.Bytes) ?? new JsonObject()));
+            Compare(beforeNode, afterNode));
+    }
+
+    private static bool IsJsonContent(string mediaType)
+    {
+        var normalized = mediaType.Split(';')[0].Trim();
+        return normalized.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+            || normalized.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ArtifactFamilyDto UploadFamily(ProjectUploadRecord upload) => new(

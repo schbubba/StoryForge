@@ -88,7 +88,8 @@ public sealed record WorkflowArtifactRecord(
     string RelativePath,
     long ByteLength,
     string Source,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string Slot = "");
 
 /// <summary>
 /// One project-owned artifact version and the run step that produced it.

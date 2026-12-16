@@ -32,6 +32,10 @@ class WorkflowStepService:
         """Write input bytes to the artifact store and return their reference."""
         return self.artifacts.put_bytes(data, media_type)
 
+    def read_artifact(self, artifact_id: str) -> tuple[bytes, str]:
+        """Read one stored artifact's bytes and media type."""
+        return self.artifacts.read_bytes(artifact_id)
+
     async def execute(self, request: WorkflowStepRequest) -> WorkflowStepResult:
         handler = HANDLERS.get(f"{request.type_id}@{request.type_version}")
         if handler is None:

@@ -801,6 +801,7 @@ off.
 | POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
 | POST | `/v1/workflow/steps/execute` | Run one resolved workflow step and return its outputs or a typed failure; requires the `inference` scope |
 | POST | `/v1/workflow/artifacts` | Store raw bytes (`application/octet-stream`) as a workflow artifact with `?media_type=`; returns the relative artifact reference; requires the `inference` scope |
+| GET | `/v1/workflow/artifacts/{artifact_id}` | Return one stored workflow artifact's bytes with its media type and an ETag; 404 when missing, 400 when the id is malformed, 500 when stored bytes are corrupt; requires the `inference` scope |
 | GET | `/v1/metrics` | Prometheus text exposition |
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route and verification |

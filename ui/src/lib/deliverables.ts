@@ -69,14 +69,65 @@ export function workflowOutputs(workflow: WorkflowDetail) {
   return Array.isArray(workflow.outputs) ? workflow.outputs : [];
 }
 
+function outputSourcePort(from: string): string | null {
+  const dot = from.indexOf('.');
+  if (dot <= 0 || dot === from.length - 1) {
+    return null;
+  }
+  return from.slice(dot + 1);
+}
+
+function outputModelIsBinary(workflow: WorkflowDetail, output: { model: string }) {
+  const models = Array.isArray(workflow.models) ? workflow.models : [];
+  return models.some(
+    (model) => model.path === output.model && model.kind === 'binary',
+  );
+}
+
+function familyMatchesTarget(
+  familyId: string,
+  target: string,
+  includeSlots: boolean,
+) {
+  return (
+    familyId === target ||
+    (includeSlots && familyId.startsWith(`${target}:`))
+  );
+}
+
+interface FamilyTarget {
+  id: string;
+  includeSlots: boolean;
+}
+
+function outputFamilyTargets(
+  workflow: WorkflowDetail,
+  output: { from: string; model: string },
+): FamilyTarget[] {
+  const stepId = outputSourceStep(output.from);
+  if (stepId === null) {
+    return [];
+  }
+  const jsonFamily = `${workflow.id}:${stepId}`;
+  if (!outputModelIsBinary(workflow, output)) {
+    return [{ id: jsonFamily, includeSlots: false }];
+  }
+  const port = outputSourcePort(output.from);
+  return [
+    ...(port ? [{ id: `${jsonFamily}:${port}`, includeSlots: true }] : []),
+    { id: jsonFamily, includeSlots: false },
+  ];
+}
+
 export function latestProjectVersionForOutput(
   workflowId: string,
   workflowVersion: string,
-  from: string,
+  workflow: WorkflowDetail,
+  output: { from: string; model: string },
   artifacts: ArtifactFamily[],
   runs: WorkflowRunSummary[],
 ): DeliverableVersionLink | null {
-  const stepId = outputSourceStep(from);
+  const stepId = outputSourceStep(output.from);
   if (stepId === null) {
     return null;
   }
@@ -89,41 +140,44 @@ export function latestProjectVersionForOutput(
       )
       .map((run) => run.runId),
   );
-  const familyId = `${workflowId}:${stepId}`;
-  const candidates: ArtifactVersionSummary[] = [];
-  for (const family of artifacts) {
-    if (family.artifactType === 'upload') {
-      continue;
-    }
-    const matchesSourceRun = family.versions.some(
-      (version) => version.stepId === stepId && runIds.has(version.runId),
-    );
-    if (family.artifactId !== familyId && !matchesSourceRun) {
-      continue;
-    }
-    for (const version of family.versions) {
-      const producedBySourceRun =
-        version.stepId === stepId && runIds.has(version.runId);
-      const revisionVersion = version.artifactType === 'revision';
-      if (producedBySourceRun || revisionVersion) {
-        candidates.push(version);
+  const targets = outputFamilyTargets(workflow, output);
+  for (const target of targets) {
+    const candidates: ArtifactVersionSummary[] = [];
+    for (const family of artifacts) {
+      if (
+        family.artifactType === 'upload' ||
+        !familyMatchesTarget(
+          family.artifactId,
+          target.id,
+          target.includeSlots,
+        )
+      ) {
+        continue;
+      }
+      for (const version of family.versions) {
+        const producedBySourceRun =
+          version.stepId === stepId && runIds.has(version.runId);
+        const revisionVersion = version.artifactType === 'revision';
+        if (producedBySourceRun || revisionVersion) {
+          candidates.push(version);
+        }
       }
     }
+    candidates.sort(
+      (left, right) =>
+        right.version - left.version ||
+        right.createdAt.localeCompare(left.createdAt),
+    );
+    const latest = candidates[0];
+    if (latest) {
+      return {
+        artifactId: latest.artifactId,
+        version: latest.version,
+        runId: latest.artifactType === 'revision' ? null : latest.runId,
+      };
+    }
   }
-  candidates.sort(
-    (left, right) =>
-      right.version - left.version ||
-      right.createdAt.localeCompare(left.createdAt),
-  );
-  const latest = candidates[0];
-  if (!latest) {
-    return null;
-  }
-  return {
-    artifactId: latest.artifactId,
-    version: latest.version,
-    runId: latest.artifactType === 'revision' ? null : latest.runId,
-  };
+  return null;
 }
 
 export function projectDeliverableRows(
@@ -135,7 +189,8 @@ export function projectDeliverableRows(
     const latest = latestProjectVersionForOutput(
       workflow.id,
       workflow.version,
-      output.from,
+      workflow,
+      output,
       artifacts,
       runs,
     );
@@ -152,6 +207,7 @@ function findProjectVersionForArtifact(
   runId: string,
   artifact: WorkflowRunArtifact,
   artifacts: ArtifactFamily[],
+  targets: FamilyTarget[],
 ): DeliverableVersionLink | null {
   const candidates: { version: ArtifactVersionSummary; family: ArtifactFamily }[] =
     [];
@@ -169,13 +225,21 @@ function findProjectVersionForArtifact(
       }
     }
   }
-  const exact = candidates.find(
-    ({ version }) =>
-      version.contentHash !== undefined &&
-      version.contentHash !== null &&
-      version.contentHash === artifact.artifactId,
+  const targetPools = targets.map((target) =>
+    candidates.filter(({ family }) =>
+      familyMatchesTarget(family.artifactId, target.id, target.includeSlots),
+    ),
   );
-  const chosen = exact ?? candidates[0];
+  const targeted = targetPools.flat();
+  const matchesHash = ({ version }: { version: ArtifactVersionSummary }) =>
+    version.contentHash !== undefined &&
+    version.contentHash !== null &&
+    version.contentHash === artifact.artifactId;
+  const chosen =
+    targeted.find(matchesHash) ??
+    candidates.find(matchesHash) ??
+    targetPools.find((pool) => pool.length > 0)?.[0] ??
+    candidates[0];
   if (!chosen) {
     return null;
   }
@@ -195,19 +259,34 @@ export function runDeliverableRows(
 ): DeliverableRow[] {
   return workflowOutputs(workflow).map((output) => {
     const stepId = outputSourceStep(output.from);
-    const matching = runArtifacts.filter((artifact) => {
+    const isBinary = outputModelIsBinary(workflow, output);
+    const targets = outputFamilyTargets(workflow, output);
+    const explicit = runArtifacts.filter((artifact) => {
       const names = Array.isArray(artifact.outputs) ? artifact.outputs : [];
-      return (
-        names.includes(output.name) ||
-        (names.length === 0 && stepId !== null && artifact.stepId === stepId)
-      );
+      return names.includes(output.name);
     });
+    let matching = explicit;
+    if (matching.length === 0) {
+      const stepCandidates = runArtifacts.filter((artifact) => {
+        const names = Array.isArray(artifact.outputs) ? artifact.outputs : [];
+        return (
+          names.length === 0 && stepId !== null && artifact.stepId === stepId
+        );
+      });
+      const preferred = stepCandidates.filter((artifact) =>
+        isBinary
+          ? artifact.mediaType !== 'application/json'
+          : artifact.mediaType === 'application/json',
+      );
+      matching = preferred.length > 0 ? preferred : stepCandidates;
+    }
     const unique = new Map<string, DeliverableVersionLink>();
     for (const artifact of matching) {
       const version = findProjectVersionForArtifact(
         runId,
         artifact,
         projectArtifacts,
+        targets,
       ) ?? {
         artifactId: artifact.artifactId,
         version: null,

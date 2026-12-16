@@ -37,3 +37,23 @@ public interface IWorkflowStepRuntime
         WorkflowStepRequest request,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>The bytes of one runtime artifact and their media type.</summary>
+public sealed record WorkflowArtifactContent(byte[] Bytes, string MediaType);
+
+/// <summary>Reads a binary artifact produced by a workflow step.</summary>
+public interface IWorkflowArtifactReader
+{
+    Task<WorkflowArtifactContent> ReadAsync(
+        string artifactId,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>The runtime could not provide one stored artifact.</summary>
+public sealed class WorkflowArtifactReadException : Exception
+{
+    public WorkflowArtifactReadException(string message)
+        : base(message)
+    {
+    }
+}

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -30,6 +31,7 @@ public sealed class WorkflowRunService
     private readonly WorkflowRunStore _store;
     private readonly WorkflowPackageLoader _loader;
     private readonly IWorkflowStepRuntime _runtime;
+    private readonly BinaryArtifactIngestor _binaryArtifacts;
     private readonly TimeSpan _leaseDuration;
     private readonly TimeSpan _leaseHeartbeat;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -42,7 +44,8 @@ public sealed class WorkflowRunService
         WorkflowPackageLoader loader,
         IWorkflowStepRuntime runtime,
         TimeSpan? leaseDuration = null,
-        TimeSpan? leaseHeartbeat = null)
+        TimeSpan? leaseHeartbeat = null,
+        IWorkflowArtifactReader? artifactReader = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(loader);
@@ -63,6 +66,9 @@ public sealed class WorkflowRunService
         _store = store;
         _loader = loader;
         _runtime = runtime;
+        _binaryArtifacts = new BinaryArtifactIngestor(
+            store,
+            artifactReader ?? runtime as IWorkflowArtifactReader);
     }
 
     /// <summary>The durable store this service writes.</summary>
@@ -625,7 +631,13 @@ public sealed class WorkflowRunService
                     return;
                 }
 
-                EnsureStepArtifact(runId, step.Id, completed.Attempt, restored);
+                await EnsureStepArtifactAsync(
+                        runId,
+                        step.Id,
+                        completed.Attempt,
+                        restored,
+                        cancellationToken)
+                    .ConfigureAwait(false);
                 continue;
             }
 
@@ -915,9 +927,19 @@ public sealed class WorkflowRunService
                 continue;
             }
 
-            // The artifact file must exist before the step is marked succeeded,
-            // and the artifact row lands in the same transaction as that mark.
+            // The artifact files must exist before the step is marked succeeded,
+            // and the artifact rows land in the same transaction as that mark.
+            var stepDiagnostics = response.Diagnostics.ToList();
             var artifact = WriteStepArtifactFile(runId, step.Id, nextAttempt, response.Outputs);
+            var binaryArtifacts = await _binaryArtifacts.PrepareAsync(
+                    runId,
+                    step.Id,
+                    nextAttempt,
+                    response.Outputs,
+                    stepDiagnostics,
+                    skipRecorded: false,
+                    cancellationToken)
+                .ConfigureAwait(false);
             _store.FinishStepWithArtifact(
                 runId,
                 step.Id,
@@ -925,11 +947,12 @@ public sealed class WorkflowRunService
                 WorkflowRunStatuses.Succeeded,
                 response.Outputs,
                 // A successful step may carry notes, such as an SVG rewrite.
-                response.Diagnostics,
+                stepDiagnostics,
                 response.Provider,
                 response.Model,
                 response.RequestId,
-                artifact);
+                artifact,
+                additionalArtifacts: binaryArtifacts);
         }
 
             if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
@@ -1131,23 +1154,42 @@ public sealed class WorkflowRunService
         return true;
     }
 
-    /// <summary>Repairs a succeeded step whose artifact was never recorded.</summary>
-    private void EnsureStepArtifact(
+    /// <summary>Repairs a succeeded step whose artifacts were never recorded.</summary>
+    private async Task EnsureStepArtifactAsync(
         string runId,
         string stepId,
         int attempt,
-        IReadOnlyDictionary<string, JsonNode?> outputs)
+        IReadOnlyDictionary<string, JsonNode?> outputs,
+        CancellationToken cancellationToken)
     {
         if (outputs.Count == 0)
         {
             return;
         }
 
-        var recorded = _store.HasArtifact(runId, stepId, attempt);
+        var recorded = _store.HasArtifact(runId, stepId, attempt, string.Empty);
         var artifact = WriteStepArtifactFile(runId, stepId, attempt, outputs);
         if (!recorded)
         {
             _store.AddArtifact(artifact);
+        }
+
+        var diagnostics = new List<string>();
+        var binaries = await _binaryArtifacts.PrepareAsync(
+                runId,
+                stepId,
+                attempt,
+                outputs,
+                diagnostics,
+                skipRecorded: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var binary in binaries)
+        {
+            if (!_store.HasArtifact(runId, stepId, attempt, binary.Slot))
+            {
+                _store.AddArtifact(binary);
+            }
         }
     }
 
@@ -1161,33 +1203,12 @@ public sealed class WorkflowRunService
         var bytes = Encoding.UTF8.GetBytes(json);
         var artifactId = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         var projectId = _store.GetRun(runId)?.ProjectId;
-        var fileName = artifactId + ".json";
-        var relativePath = projectId is null
-            ? Path.Combine("artifacts", fileName).Replace('\\', '/')
-            : ProjectStorage.ArtifactRelativePath(projectId, fileName);
-        var dataDirectory = ProjectStorage.DataDirectory(_store.DatabasePath);
-        var path = Path.Combine(
-            dataDirectory,
-            relativePath.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (!File.Exists(path) || new FileInfo(path).Length != bytes.LongLength)
-        {
-            // Stage under a unique temporary name, then rename: a stopped write
-            // never leaves a truncated file under the final content address.
-            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-            try
-            {
-                File.WriteAllBytes(temporary, bytes);
-                File.Move(temporary, path, overwrite: true);
-            }
-            finally
-            {
-                if (File.Exists(temporary))
-                {
-                    File.Delete(temporary);
-                }
-            }
-        }
+        var relativePath = ArtifactFileWriter.Write(
+            _store.DatabasePath,
+            projectId,
+            artifactId,
+            ".json",
+            bytes);
 
         return new WorkflowArtifactRecord(
             runId,

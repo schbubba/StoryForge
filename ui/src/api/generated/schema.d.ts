@@ -1754,7 +1754,6 @@ export interface components {
             attempt: number;
             artifactId: string;
             mediaType: string;
-            path: string;
             /** Format: int64 */
             byteLength: number;
             source: string;

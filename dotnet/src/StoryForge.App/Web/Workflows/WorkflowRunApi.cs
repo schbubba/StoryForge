@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Workflows;
 
 namespace StoryForge.App.Web.Workflows;
 
@@ -260,37 +261,77 @@ public sealed class WorkflowRunApi
             return null;
         }
 
-        // The artifact of the step that a declared output reads is final.
-        var finalByStep = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        // A declared output names the artifact family of its own slot: the
+        // JSON result for a structured output, or the binary slot for a media
+        // output. A binary output that was not ingested (for example a JSON
+        // manifest model) stays on the JSON result as its fallback.
+        var artifacts = _runs.Store.ListArtifacts(runId);
         var loaded = _loader.Load(run.ResolvedPackagePath);
+        var outputNames = artifacts.ToDictionary(
+            artifact => artifact,
+            _ => new List<string>());
         if (loaded.IsValid && loaded.Package is not null)
         {
-            foreach (var output in loaded.Package.Outputs)
+            var modelsByPath = loaded.Package.Models.ToDictionary(
+                model => model.SourcePath,
+                model => model.Kind,
+                StringComparer.Ordinal);
+            var groups = artifacts.GroupBy(artifact =>
+                (artifact.StepId, artifact.Attempt));
+            foreach (var group in groups)
             {
-                var stepId = output.SourceStep;
-                if (!finalByStep.TryGetValue(stepId, out var names))
+                var stepArtifacts = group.ToArray();
+                foreach (var output in loaded.Package.Outputs.Where(output =>
+                    string.Equals(
+                        output.SourceStep,
+                        group.Key.StepId,
+                        StringComparison.Ordinal)))
                 {
-                    names = [];
-                    finalByStep[stepId] = names;
-                }
+                    var isBinary = modelsByPath.TryGetValue(
+                            output.ModelPath,
+                            out var kind)
+                        && kind == WorkflowDataKind.Binary;
+                    var sourceOutput = output.SourceOutput;
+                    var binaryArtifacts = isBinary && sourceOutput.Length > 0
+                        ? stepArtifacts.Where(artifact =>
+                            string.Equals(
+                                artifact.Slot,
+                                sourceOutput,
+                                StringComparison.Ordinal)
+                            || artifact.Slot.StartsWith(
+                                sourceOutput + ":",
+                                StringComparison.Ordinal)).ToArray()
+                        : [];
+                    if (binaryArtifacts.Length > 0)
+                    {
+                        foreach (var binary in binaryArtifacts)
+                        {
+                            outputNames[binary].Add(output.Name);
+                        }
 
-                names.Add(output.Name);
+                        continue;
+                    }
+
+                    var jsonArtifact = stepArtifacts.FirstOrDefault(artifact =>
+                        artifact.Slot.Length == 0);
+                    if (jsonArtifact is not null)
+                    {
+                        outputNames[jsonArtifact].Add(output.Name);
+                    }
+                }
             }
         }
 
-        return _runs.Store.ListArtifacts(runId)
+        return artifacts
             .Select(artifact => new WorkflowRunArtifactDto(
                 artifact.StepId,
                 artifact.Attempt,
                 artifact.ArtifactId,
                 artifact.MediaType,
-                artifact.RelativePath,
                 artifact.ByteLength,
                 artifact.Source,
                 artifact.CreatedAt,
-                finalByStep.TryGetValue(artifact.StepId, out var names)
-                    ? names.ToArray()
-                    : []))
+                outputNames[artifact].ToArray()))
             .ToArray();
     }
 

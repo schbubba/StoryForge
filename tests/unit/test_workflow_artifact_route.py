@@ -59,6 +59,55 @@ def test_the_store_route_rejects_empty_bytes_and_bad_media_types():
     assert missing.json()["error"]["code"] == "invalid_request"
 
 
+def test_the_read_route_returns_the_stored_bytes_and_media_type(tmp_path):
+    digest = hashlib.sha256(PNG).hexdigest()
+    with LoopbackTestClient(
+        make_app([], artifact_root=str(tmp_path), artifact_max_bytes=1024)
+    ) as client:
+        staged = _stage(client, PNG)
+        assert staged.status_code == 201, staged.text
+        response = client.get(f"/v1/workflow/artifacts/{digest}")
+
+    assert response.status_code == 200, response.text
+    assert response.content == PNG
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["etag"] == f'"{digest}"'
+    assert str(tmp_path) not in response.text
+
+
+def test_the_read_route_hides_missing_and_malformed_artifacts(tmp_path):
+    with LoopbackTestClient(
+        make_app([], artifact_root=str(tmp_path), artifact_max_bytes=1024)
+    ) as client:
+        missing = client.get(f"/v1/workflow/artifacts/{'0' * 64}")
+        malformed = client.get("/v1/workflow/artifacts/not-a-hash")
+
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "not_found"
+    assert malformed.status_code == 400
+    assert malformed.json()["error"]["code"] == "invalid_request"
+    assert str(tmp_path) not in missing.text
+    assert str(tmp_path) not in malformed.text
+
+
+def test_the_read_route_reports_a_corrupt_artifact_as_a_server_error(tmp_path):
+    digest = hashlib.sha256(PNG).hexdigest()
+    with LoopbackTestClient(
+        make_app([], artifact_root=str(tmp_path), artifact_max_bytes=1024)
+    ) as client:
+        staged = _stage(client, PNG)
+        assert staged.status_code == 201, staged.text
+        (tmp_path / f"{digest}.png").write_bytes(b"tampered")
+        response = client.get(f"/v1/workflow/artifacts/{digest}")
+
+    assert response.status_code == 500
+    assert (
+        response.json()["error"]["message"] == "Workflow artifact could not be read"
+    )
+    assert str(tmp_path) not in response.text
+
+
 def test_the_store_route_uses_the_artifact_limit_not_the_json_limit(tmp_path):
     with LoopbackTestClient(
         make_app(
