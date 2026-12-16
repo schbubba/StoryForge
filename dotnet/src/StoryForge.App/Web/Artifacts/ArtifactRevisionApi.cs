@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StoryForge.App.Web.Projects;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
@@ -212,9 +213,9 @@ public sealed class ArtifactRevisionApi
     }
 
     /// <summary>Revision requests for a project, or null for an unknown project.</summary>
-    public ArtifactRevisionListDto? List(string projectId)
+    public ArtifactRevisionListDto? List(string projectId, string? ownerUserId = null)
     {
-        if (_projects.Get(projectId) is null)
+        if (ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is null)
         {
             return null;
         }
@@ -234,13 +235,14 @@ public sealed class ArtifactRevisionApi
         int version,
         string? projectId,
         ArtifactRevisionRequestDto request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var instruction = RequiredText(request.Instruction, "instruction");
         var actor = RequiredActor(request.Actor);
-        var artifact = Resolve(artifactId, version, projectId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
         if (artifact is null)
         {
             return null;
@@ -354,31 +356,41 @@ public sealed class ArtifactRevisionApi
     /// <summary>Accepts one requested revision, or null when it does not exist.</summary>
     public ArtifactRevisionDto? Accept(
         string revisionId,
-        ArtifactRevisionDecisionRequestDto request) =>
+        ArtifactRevisionDecisionRequestDto request,
+        string? ownerUserId = null) =>
         Decide(
             revisionId,
             request,
+            ownerUserId,
             (id, actor, note) => _store.AcceptArtifactRevision(id, actor, note),
             "accepted");
 
     /// <summary>Rejects one requested revision, or null when it does not exist.</summary>
     public ArtifactRevisionDto? Reject(
         string revisionId,
-        ArtifactRevisionDecisionRequestDto request) =>
+        ArtifactRevisionDecisionRequestDto request,
+        string? ownerUserId = null) =>
         Decide(
             revisionId,
             request,
+            ownerUserId,
             (id, actor, note) => _store.RejectArtifactRevision(id, actor, note),
             "rejected");
 
     /// <summary>Rolls back one accepted revision, or null when it does not exist.</summary>
     public ArtifactRevisionDto? Rollback(
         string revisionId,
-        ArtifactRevisionDecisionRequestDto request)
+        ArtifactRevisionDecisionRequestDto request,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-
         var actor = RequiredActor(request.Actor);
+        if (_store.GetArtifactRevision(revisionId) is not { } existing
+            || ProjectAccess.FindOwned(_projects, existing.ProjectId, ownerUserId) is null)
+        {
+            return null;
+        }
+
         var (record, conflict) = _store.RollbackArtifactRevision(revisionId, actor);
         if (record is null)
         {
@@ -399,13 +411,19 @@ public sealed class ArtifactRevisionApi
     private ArtifactRevisionDto? Decide(
         string revisionId,
         ArtifactRevisionDecisionRequestDto request,
+        string? ownerUserId,
         Func<string, string, string?, (ArtifactRevisionRecord Record, bool Conflict)> decide,
         string action)
     {
         ArgumentNullException.ThrowIfNull(request);
-
         var actor = RequiredActor(request.Actor);
         var note = OptionalText(request.Note);
+        if (_store.GetArtifactRevision(revisionId) is not { } existing
+            || ProjectAccess.FindOwned(_projects, existing.ProjectId, ownerUserId) is null)
+        {
+            return null;
+        }
+
         var (record, conflict) = decide(revisionId, actor, note);
         if (record is null)
         {
@@ -438,13 +456,22 @@ public sealed class ArtifactRevisionApi
     private ProjectArtifactRecord? Resolve(
         string artifactId,
         int version,
-        string? projectId)
+        string? projectId,
+        string? ownerUserId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactId);
         var artifacts = _store.FindArtifacts(
             artifactId,
             version,
             string.IsNullOrWhiteSpace(projectId) ? null : projectId);
+        if (ownerUserId is not null)
+        {
+            artifacts = artifacts
+                .Where(artifact =>
+                    ProjectAccess.FindOwned(_projects, artifact.ProjectId, ownerUserId) is not null)
+                .ToArray();
+        }
+
         if (artifacts.Count > 1)
         {
             throw new ArtifactReviewConflictException(

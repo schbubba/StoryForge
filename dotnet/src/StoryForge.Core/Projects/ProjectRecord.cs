@@ -18,7 +18,8 @@ public sealed record ProjectRecord(
     string SettingsJson,
     string RootDirectory,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? OwnerUserId = null);
 
 /// <summary>One project in a list, with its run count.</summary>
 public sealed record ProjectSummaryRecord(ProjectRecord Project, int RunCount);

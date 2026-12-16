@@ -1,9 +1,11 @@
 # User-level ownership and resource layer
 
-Status: accepted design, with a minimal connection and grant subset implemented
-in issue #708. User records, membership, preferences, project connection
-defaults, capability tokens and multi-user authentication remain future phases.
-The original design answers issue #632.
+Status: accepted design. Phase 1 is implemented in issue #716: `users`,
+`user_preferences`, the `user_local_owner` record, credential links and
+`projects.owner_user_id`. Issue #708 implements a minimal connection and grant
+subset. Membership, project connection defaults, capability tokens and
+multi-user authentication remain future phases. The original design answers
+issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -64,12 +66,13 @@ Run step requirement (service kind + operation)
 
 ### 2.1 One owner, four global scopes and display names
 
-`StoryForge.App/Security/SecurityStore.cs` creates `owners`, `sessions`,
-`api_tokens` and `pairing_codes` in `data/app.db`. `owners` is one row
-(`id = 1`) with name, salt, hash and time, and no user id or role. Sessions and
-API tokens store scopes and an `actor` display string (owner, device or token
-name), not a user id. A pairing code stores scopes and `device_name`; the
-resulting device session uses that name as `actor`.
+`StoryForge.App/Security/SecurityStore.cs` creates `users`, `user_preferences`,
+`owners`, `sessions`, `api_tokens` and `pairing_codes` in `data/app.db`. The
+host creates the `user_local_owner` user at startup. Each credential row has a
+`user_id` linked to that user, and older rows are backfilled. Sessions and API
+tokens still store scopes and an `actor` display string (owner, device or token
+name). A pairing code stores scopes and `device_name`; the resulting device
+session uses that name as `actor`.
 
 `SecurityService.cs` defines `read`, `run`, `approve` and `admin`; the owner
 has all four, `admin` satisfies narrower scopes, a device defaults to `read`
@@ -78,23 +81,27 @@ and `run`, and a token to `read`. `AuthEndpoints.cs` creates a synthetic
 `Network` mode the gate authenticates a session or bearer token and stores
 `AuthIdentity` in `context.Items`.
 
-Scopes are global: any `read` credential reads every project and any `run`
-credential starts runs in every project. Nothing links a credential to a user
-or limits it to a project. `docs/security-network-mode.md` states the same
-limit.
+Scopes are global and narrow what a credential may do. Every request also
+resolves one user id, and project routes check project ownership beside the
+scope. In phase 1 the local owner owns every project, so single-user behavior is
+unchanged. Membership roles and sharing are not exposed yet.
 
-### 2.2 Projects have no owner or member
+### 2.2 Projects have an owner but no members
 
 `StoryForge.Conductor/Projects/ProjectStore.cs` creates `projects` in
-`data/runs.db`. A project row has id, name, description,
-status, settings, root directory and timestamps; `ProjectRecord.cs` has no
-owner. Pre-project runs are backfilled into `project_unfiled_runs`.
+`data/runs.db`. A project row has id, name, description, status, settings, root
+directory, timestamps and `owner_user_id`. Older databases gain the column and
+all existing projects, including the legacy `project_unfiled_runs` project, are
+backfilled to `user_local_owner`. Pre-project runs are backfilled into
+`project_unfiled_runs`.
 
 `ProjectSettings.cs` allows version 1 with six safe keys (`version`,
 `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`,
 `retentionPolicy`) and refuses unknown, host-setting or credential-like values.
-`ProjectEndpoints.cs` checks only global scopes: `run` for create and change,
-`admin` for archive and restore. No route checks ownership or membership.
+`ProjectEndpoints.cs` checks global scopes (`run` for create and change,
+`admin` for archive and restore) and project ownership. A project owned by
+another user returns 404 and is absent from the project list. Membership roles
+remain a future phase.
 
 ### 2.3 Work and deliverables are project-scoped
 
@@ -232,6 +239,14 @@ User (local owner initially, later optional additional local users)
 | Workflow definition | Package | Steps, models, prompts, required service and operation | Declarative and reusable. No user, project, connection id or secret. |
 | Run provenance | Run | Inputs, package hash, provider, model, resolved connection id and operation, status | Immutable history. Record what ran, never a secret. |
 | Step output | Project artifact | Output values, hashes, media types and lineage | Owned by the project through the producing run. |
+
+**User preferences in phase 1.** `GET /api/user/preferences` needs `read` and
+`PATCH /api/user/preferences` needs `admin`. Both return the current user's
+versioned safe object with keys `version`, `locale`, `timezone`, `theme`,
+`defaultProvider`, `defaultModel` and `defaultReviewer`. A PATCH merges keys
+and a null value clears one key. Unknown, host-setting and credential-like
+keys or values are refused. Network-mode login, sessions and tokens are
+refused when the linked user is disabled.
 
 **Endpoints in phase 1.** A service endpoint (`base_url` or equivalent) stays
 installation configuration for the service kind, validated by the runtime's
@@ -514,10 +529,11 @@ project backups and project deliverables out of the security database.
 
 ### 7.2 Schema additions
 
-Sketch only; implementation issues finalize names. Issue #708 implements
-`service_connections`, `project_connection_grants` and the active grant unique
-index. `users`, `user_preferences`, `project_connection_defaults` and
-`project_members` remain future phases.
+Sketch only; implementation issues finalize names. Issue #716 implements
+`users`, `user_preferences`, the credential `user_id` columns and
+`projects.owner_user_id`. Issue #708 implements `service_connections`,
+`project_connection_grants` and the active grant unique index.
+`project_connection_defaults` and `project_members` remain future phases.
 
 ```sql
 -- app.db (user and security layer)
@@ -640,11 +656,12 @@ issues to finalize against the app OpenAPI document.
 ### 8.1 Identity and preferences
 
 - `GET /api/auth/me` keeps `mode`, `actor`, `scopes` and `kind`, adding `userId`
-  and `displayName` additively.
+  and `displayName` additively. Issue #716 implements this.
 - `GET /api/user/preferences` needs `read` and returns the current user's safe
   preferences. `PATCH /api/user/preferences` needs `admin` in phase 1 so a
   read-only device cannot change owner preferences. Unknown, host-setting and
-  secret-looking keys or values are refused.
+  secret-looking keys or values are refused. Issue #716 implements both
+  routes; no preferences UI is included yet.
 
 ### 8.2 Connections
 
@@ -755,8 +772,8 @@ project, but no current workflow execution path consumes their connection id.
 - **Identity and validation.** Authenticated actors are authoritative (request
   actor strings are ignored), accounts are isolated by connection id, and
   audit logs record actor, credential kind, project, connection id, operation
-  and outcome, never a secret. Disabling a user blocks login and access without
-  deleting data; a disabled connection or missing secret refuses use. Network
+  and outcome, never a secret. Disabling a user blocks Network-mode login, sessions and tokens
+  without deleting data; a disabled connection or missing secret refuses use. Network
   mode keeps TLS, CSRF, host/origin checks and login limits; local mode stays
   loopback-only; allowlists refuse secret-like or unknown values.
 
@@ -780,10 +797,12 @@ project, but no current workflow execution path consumes their connection id.
 
 No implementation is part of #632. After acceptance, split these phases into
 separate backlog issues; each preserves existing data and API behavior. Issue
-#708 delivered a minimal subset of phase 2: connection metadata and project
-grant persistence/routes, additive installation-default mappings and vault-only
-connection secret references. User records, membership, preferences, project
-defaults, verification and phase 3 runtime capabilities remain future.
+#716 delivered phase 1: the local user record, credential links, project
+ownership, identity fields and safe preferences API. Issue #708 delivered a
+minimal subset of phase 2: connection metadata and project grant
+persistence/routes, additive installation-default mappings and vault-only
+connection secret references. Membership, project defaults, verification, a
+preferences UI and phase 3 runtime capabilities remain future.
 
 ### Phase 0: Accept the design
 
@@ -868,10 +887,10 @@ cloud multi-tenancy out of scope.
 
 | Claim | Evidence |
 |---|---|
-| `app.db` stores one owner, sessions and tokens with display actor names, pairing codes with device names, and scopes. | `dotnet/src/StoryForge.App/Security/SecurityStore.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Security/PasswordHash.cs`. |
-| Local mode uses a synthetic `local` identity; Network mode resolves credentials to `AuthIdentity`. | `dotnet/src/StoryForge.App/Security/AuthEndpoints.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`. |
-| Host scopes are global; there is no user or project role. | `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `docs/security-network-mode.md`; `docs/design/architecture.md` §5.4. |
-| Projects have no owner or member column and routes use global scopes. | `dotnet/src/StoryForge.Conductor/Projects/ProjectStore.cs`; `dotnet/src/StoryForge.Core/Projects/ProjectRecord.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectEndpoints.cs`. |
+| `app.db` stores the local user, safe preferences, one owner, sessions and tokens with display actor names, pairing codes with device names, and scopes; every credential row links to `user_local_owner`. | `dotnet/src/StoryForge.App/Security/SecurityStore.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Security/PasswordHash.cs`; `dotnet/src/StoryForge.App/Security/UserPreferenceEndpoints.cs`. |
+| Local mode resolves the implicit local identity for `user_local_owner`; Network mode resolves credentials to `AuthIdentity` with a user id and display name. | `dotnet/src/StoryForge.App/Security/AuthEndpoints.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`. |
+| Host scopes stay global; project ownership is checked beside the scope, with no member roles yet. | `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectAccess.cs`; `docs/security-network-mode.md`. |
+| Projects have `owner_user_id`; older and legacy projects are backfilled to `user_local_owner`, and routes hide projects owned by another user with 404. | `dotnet/src/StoryForge.Conductor/Projects/ProjectStore.cs`; `dotnet/src/StoryForge.Core/Projects/ProjectRecord.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectEndpoints.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectAccess.cs`. |
 | Project settings allow only safe keys and refuse credential-like values. | `dotnet/src/StoryForge.Core/Projects/ProjectSettings.cs`. |
 | Run work is project-scoped directly or through `runs.project_id`; artifact, QA, upload and batch stores use `project_id`. | `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunRecords.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.Revisions.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/QaStore.cs`; `dotnet/src/StoryForge.App/Web/Batches/BatchStore.cs`; `dotnet/src/StoryForge.App/Web/Uploads/ProjectUploadStore.cs`. |
 | Human audit records store display actor strings, not user ids. | `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunRecords.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs`; `dotnet/src/StoryForge.App/Web/Artifacts/ArtifactReviewApi.cs`. |

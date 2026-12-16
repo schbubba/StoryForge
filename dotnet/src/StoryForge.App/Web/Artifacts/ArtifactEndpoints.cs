@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.App.Web.Artifacts;
@@ -100,11 +101,21 @@ internal static class ArtifactEndpoints
 
         app.MapPost(
             "/api/artifacts/{artifactId}/versions/{version:int}/decision",
-            (string artifactId, int version, string? projectId, ArtifactDecisionRequestDto request) =>
+            (
+                string artifactId,
+                int version,
+                string? projectId,
+                ArtifactDecisionRequestDto request,
+                HttpContext context) =>
             {
                 try
                 {
-                    return reviews.Decide(artifactId, version, projectId, request) is { } decision
+                    return reviews.Decide(
+                        artifactId,
+                        version,
+                        projectId,
+                        request,
+                        ProjectAccess.UserId(context)) is { } decision
                         ? Results.Ok(decision)
                         : NotFound($"Artifact '{artifactId}@{version}' was not found.");
                 }
@@ -129,11 +140,15 @@ internal static class ArtifactEndpoints
 
         app.MapGet(
             "/api/artifacts/{artifactId}/versions/{version:int}/ratings",
-            (string artifactId, int version, string? projectId) =>
+            (string artifactId, int version, string? projectId, HttpContext context) =>
             {
                 try
                 {
-                    return reviews.Ratings(artifactId, version, projectId) is { } ratings
+                    return reviews.Ratings(
+                        artifactId,
+                        version,
+                        projectId,
+                        ProjectAccess.UserId(context)) is { } ratings
                         ? Results.Ok(ratings)
                         : NotFound($"Artifact '{artifactId}@{version}' was not found.");
                 }
@@ -151,11 +166,21 @@ internal static class ArtifactEndpoints
 
         app.MapPost(
             "/api/artifacts/{artifactId}/versions/{version:int}/ratings",
-            (string artifactId, int version, string? projectId, ArtifactRatingRequestDto request) =>
+            (
+                string artifactId,
+                int version,
+                string? projectId,
+                ArtifactRatingRequestDto request,
+                HttpContext context) =>
             {
                 try
                 {
-                    return reviews.Rate(artifactId, version, projectId, request) is { } rating
+                    return reviews.Rate(
+                        artifactId,
+                        version,
+                        projectId,
+                        request,
+                        ProjectAccess.UserId(context)) is { } rating
                         ? Results.Created(
                             $"/api/artifacts/{artifactId}/versions/{version}/ratings",
                             rating)
@@ -182,9 +207,9 @@ internal static class ArtifactEndpoints
 
         app.MapGet(
             "/api/projects/{projectId}/revisions",
-            (string projectId) =>
+            (string projectId, HttpContext context) =>
             {
-                return revisions.List(projectId) is { } list
+                return revisions.List(projectId, ProjectAccess.UserId(context)) is { } list
                     ? Results.Ok(list)
                     : NotFound($"Project '{projectId}' was not found.");
             });
@@ -196,6 +221,7 @@ internal static class ArtifactEndpoints
                 int version,
                 string? projectId,
                 ArtifactRevisionRequestDto request,
+                HttpContext context,
                 CancellationToken cancellationToken) =>
             {
                 try
@@ -205,7 +231,8 @@ internal static class ArtifactEndpoints
                             version,
                             projectId,
                             request,
-                            cancellationToken)
+                            cancellationToken,
+                            ProjectAccess.UserId(context))
                         .ConfigureAwait(false) is { } revision
                         ? Results.Ok(revision)
                         : NotFound($"Artifact '{artifactId}@{version}' was not found.");
@@ -219,11 +246,14 @@ internal static class ArtifactEndpoints
 
         app.MapPost(
             "/api/revisions/{revisionId}/accept",
-            (string revisionId, ArtifactRevisionDecisionRequestDto request) =>
+            (string revisionId, ArtifactRevisionDecisionRequestDto request, HttpContext context) =>
             {
                 try
                 {
-                    var revision = revisions.Accept(revisionId, request);
+                    var revision = revisions.Accept(
+                        revisionId,
+                        request,
+                        ProjectAccess.UserId(context));
                     return revision is null
                         ? NotFound($"Revision '{revisionId}' was not found.")
                         : Results.Ok(revision);
@@ -237,11 +267,14 @@ internal static class ArtifactEndpoints
 
         app.MapPost(
             "/api/revisions/{revisionId}/reject",
-            (string revisionId, ArtifactRevisionDecisionRequestDto request) =>
+            (string revisionId, ArtifactRevisionDecisionRequestDto request, HttpContext context) =>
             {
                 try
                 {
-                    var revision = revisions.Reject(revisionId, request);
+                    var revision = revisions.Reject(
+                        revisionId,
+                        request,
+                        ProjectAccess.UserId(context));
                     return revision is null
                         ? NotFound($"Revision '{revisionId}' was not found.")
                         : Results.Ok(revision);
@@ -255,11 +288,14 @@ internal static class ArtifactEndpoints
 
         app.MapPost(
             "/api/revisions/{revisionId}/rollback",
-            (string revisionId, ArtifactRevisionDecisionRequestDto request) =>
+            (string revisionId, ArtifactRevisionDecisionRequestDto request, HttpContext context) =>
             {
                 try
                 {
-                    var revision = revisions.Rollback(revisionId, request);
+                    var revision = revisions.Rollback(
+                        revisionId,
+                        request,
+                        ProjectAccess.UserId(context));
                     return revision is null
                         ? NotFound($"Revision '{revisionId}' was not found.")
                         : Results.Ok(revision);

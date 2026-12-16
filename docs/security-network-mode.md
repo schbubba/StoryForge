@@ -14,6 +14,12 @@ sign-in, TLS and paired devices. It does not add cloud access or user roles.
 Local mode keeps the behaviour of earlier releases. A non-loopback bind is
 refused, so the workflow API cannot be exposed by accident.
 
+Each request acts for one user. Local mode resolves the local owner user
+`user_local_owner`. In Network mode the owner session, paired device session or
+bearer token resolves to the user linked to that credential. `GET /api/auth/me`
+returns `userId` and `displayName` beside the existing fields. A project owned by
+another user is reported as not found (404).
+
 Network mode is stricter:
 
 - It refuses to start until an owner account exists and a certificate is
@@ -120,7 +126,11 @@ to return to the connect screen. If the host certificate is rotated, the owner
 must create a new pairing code and QR link and the device must pair again.
 
 The owner session lasts 12 hours. A paired device session lasts 30 days. The
-**Devices** list shows each session and can revoke it immediately.
+**Devices** list shows each session and can revoke it immediately. A paired
+device and an API token act for the user who created the pairing code or token.
+`GET /api/user/preferences` needs `read` and `PATCH /api/user/preferences` needs
+`admin`; preferences hold only versioned safe keys and never host settings or
+credentials.
 
 Bearer tokens for scripts are created at `POST /api/auth/tokens` with any
 `admin`-scoped session or token. A token carries `read`, `run`, `approve` or

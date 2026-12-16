@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
 
@@ -16,12 +17,18 @@ internal static class BatchEndpoints
 
         app.MapPost(
                 "/api/batches",
-                async (BatchCreateRequestDto request, CancellationToken cancellationToken) =>
+                async (
+                    BatchCreateRequestDto request,
+                    HttpContext context,
+                    CancellationToken cancellationToken) =>
                 {
                     try
                     {
                         var created = await batches
-                            .CreateAsync(request, cancellationToken)
+                            .CreateAsync(
+                                request,
+                                cancellationToken,
+                                ProjectAccess.UserId(context))
                             .ConfigureAwait(false);
                         return Results.Created($"/api/batches/{created.BatchId}", created);
                     }
@@ -54,13 +61,18 @@ internal static class BatchEndpoints
 
         app.MapGet(
             "/api/batches",
-            (int? limit, int? offset, string? projectId, string? status) =>
-                Results.Ok(batches.List(limit ?? 50, offset ?? 0, projectId, status)));
+            (int? limit, int? offset, string? projectId, string? status, HttpContext context) =>
+                Results.Ok(batches.List(
+                    limit ?? 50,
+                    offset ?? 0,
+                    projectId,
+                    status,
+                    ProjectAccess.UserId(context))));
 
         app.MapGet(
             "/api/batches/{batchId}",
-            (string batchId) =>
-                batches.Get(batchId) is { } detail
+            (string batchId, HttpContext context) =>
+                batches.Get(batchId, ProjectAccess.UserId(context)) is { } detail
                     ? Results.Ok(detail)
                     : Results.NotFound(new WorkflowErrorResponseDto(
                         $"Batch '{batchId}' was not found.",
@@ -68,11 +80,13 @@ internal static class BatchEndpoints
 
         app.MapPost(
                 "/api/batches/{batchId}/cancel",
-                (string batchId) =>
+                (string batchId, HttpContext context) =>
                 {
                     try
                     {
-                        return Results.Ok(batches.Cancel(batchId));
+                        return Results.Ok(batches.Cancel(
+                            batchId,
+                            ProjectAccess.UserId(context)));
                     }
                     catch (KeyNotFoundException exception)
                     {

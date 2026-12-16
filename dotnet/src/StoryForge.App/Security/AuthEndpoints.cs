@@ -37,12 +37,7 @@ internal static class AuthEndpoints
         {
             if (security.Mode != SecurityMode.Network)
             {
-                context.Items["storivara.identity"] = new AuthIdentity(
-                    "local",
-                    ["read", "run", "admin"],
-                    "local",
-                    null,
-                    null);
+                context.Items["storivara.identity"] = security.LocalIdentity();
                 await next(context).ConfigureAwait(false);
                 return;
             }
@@ -235,6 +230,8 @@ internal static class AuthEndpoints
                     actor = identity.Actor,
                     scopes = identity.Scopes,
                     kind = identity.Kind,
+                    userId = identity.UserId,
+                    displayName = identity.DisplayName,
                 });
             });
 
@@ -290,7 +287,8 @@ internal static class AuthEndpoints
                     var created = security.CreateToken(
                         request.Name,
                         request.Scopes ?? [],
-                        lifetime);
+                        lifetime,
+                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId);
                     security.Events.Write(
                         "token_create",
                         "success",
@@ -343,7 +341,8 @@ internal static class AuthEndpoints
                         request.Scopes ?? [],
                         request.DeviceName ?? "device",
                         host,
-                        security.Fingerprint);
+                        security.Fingerprint,
+                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId);
                     security.Events.Write(
                         "pairing_code",
                         "success",

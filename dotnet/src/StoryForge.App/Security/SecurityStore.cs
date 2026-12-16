@@ -1,9 +1,14 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using StoryForge.Core.Users;
 
 namespace StoryForge.App.Security;
 
-internal sealed record OwnerRecord(string Name, string Salt, string Hash);
+internal sealed record OwnerRecord(
+    string Name,
+    string Salt,
+    string Hash,
+    string UserId = UserIds.LocalOwner);
 
 internal sealed record SessionRecord(
     string IdHash,
@@ -13,7 +18,8 @@ internal sealed record SessionRecord(
     string Kind,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
-    DateTimeOffset? RevokedAt);
+    DateTimeOffset? RevokedAt,
+    string UserId = UserIds.LocalOwner);
 
 internal sealed record TokenRecord(
     string TokenId,
@@ -23,7 +29,8 @@ internal sealed record TokenRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ExpiresAt,
     DateTimeOffset? LastUsedAt,
-    DateTimeOffset? RevokedAt);
+    DateTimeOffset? RevokedAt,
+    string UserId = UserIds.LocalOwner);
 
 internal sealed record PairingCodeRecord(
     string CodeHash,
@@ -31,11 +38,25 @@ internal sealed record PairingCodeRecord(
     string DeviceName,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
-    DateTimeOffset? UsedAt);
+    DateTimeOffset? UsedAt,
+    string UserId = UserIds.LocalOwner);
+
+internal sealed record UserRecord(
+    string UserId,
+    string DisplayName,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? DisabledAt);
+
+internal sealed record UserPreferencesRecord(
+    string UserId,
+    string PreferencesJson,
+    DateTimeOffset? UpdatedAt);
 
 /// <summary>The security tables. It holds hashes only; raw secrets never land here.</summary>
 internal sealed class SecurityStore
 {
+    private const string DefaultDisplayName = "Local owner";
     private readonly string _connection;
     private readonly object _gate = new();
 
@@ -57,12 +78,25 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    disabled_at TEXT NULL
+                );
+                CREATE TABLE IF NOT EXISTS user_preferences (
+                    user_id TEXT PRIMARY KEY,
+                    preferences_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS owners (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     name TEXT NOT NULL,
                     salt TEXT NOT NULL,
                     hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    user_id TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS sessions (
                     id_hash TEXT PRIMARY KEY,
@@ -72,7 +106,8 @@ internal sealed class SecurityStore
                     kind TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
-                    revoked_at TEXT NULL
+                    revoked_at TEXT NULL,
+                    user_id TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS api_tokens (
                     token_id TEXT PRIMARY KEY,
@@ -83,7 +118,8 @@ internal sealed class SecurityStore
                     created_at TEXT NOT NULL,
                     expires_at TEXT NULL,
                     last_used_at TEXT NULL,
-                    revoked_at TEXT NULL
+                    revoked_at TEXT NULL,
+                    user_id TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS pairing_codes (
                     code_hash TEXT PRIMARY KEY,
@@ -91,11 +127,15 @@ internal sealed class SecurityStore
                     device_name TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
-                    used_at TEXT NULL
+                    used_at TEXT NULL,
+                    user_id TEXT NULL
                 );
                 """;
             command.ExecuteNonQuery();
             EnsureTokenColumns(connection);
+            EnsureUserColumns(connection);
+            EnsureLocalOwner(connection);
+            BackfillCredentialUsers(connection);
         }
     }
 
@@ -105,17 +145,7 @@ internal sealed class SecurityStore
     /// </summary>
     private static void EnsureTokenColumns(SqliteConnection connection)
     {
-        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var command = connection.CreateCommand())
-        {
-            command.CommandText = "PRAGMA table_info(api_tokens)";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                existing.Add(reader.GetString(1));
-            }
-        }
-
+        var existing = Columns(connection, "api_tokens");
         foreach (var (name, type) in new[]
                  {
                      ("expires_at", "TEXT NULL"),
@@ -130,6 +160,82 @@ internal sealed class SecurityStore
             using var alter = connection.CreateCommand();
             alter.CommandText = $"ALTER TABLE api_tokens ADD COLUMN {name} {type}";
             alter.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Add user_id to credential tables an older database does not have.</summary>
+    private static void EnsureUserColumns(SqliteConnection connection)
+    {
+        foreach (var table in new[] { "owners", "sessions", "api_tokens", "pairing_codes" })
+        {
+            var existing = Columns(connection, table);
+            if (existing.Count == 0 || existing.Contains("user_id"))
+            {
+                continue;
+            }
+
+            using var alter = connection.CreateCommand();
+            alter.CommandText = $"ALTER TABLE {table} ADD COLUMN user_id TEXT NULL";
+            alter.ExecuteNonQuery();
+        }
+    }
+
+    private static HashSet<string> Columns(SqliteConnection connection, string table)
+    {
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info({table})";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            columns.Add(reader.GetString(1));
+        }
+
+        return columns;
+    }
+
+    /// <summary>Creates the real local user row and links old credentials to it.</summary>
+    private static void EnsureLocalOwner(SqliteConnection connection)
+    {
+        using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = """
+                INSERT OR IGNORE INTO users (user_id, display_name, status, created_at)
+                VALUES ($id, $name, 'active', $created)
+                """;
+            insert.Parameters.AddWithValue("$id", UserIds.LocalOwner);
+            insert.Parameters.AddWithValue("$name", DefaultDisplayName);
+            insert.Parameters.AddWithValue("$created", Now());
+            insert.ExecuteNonQuery();
+        }
+
+        using (var name = connection.CreateCommand())
+        {
+            name.CommandText = """
+                UPDATE users
+                SET display_name = (SELECT name FROM owners WHERE id = 1)
+                WHERE user_id = $id
+                  AND display_name = $default
+                  AND EXISTS (SELECT 1 FROM owners WHERE id = 1)
+                """;
+            name.Parameters.AddWithValue("$id", UserIds.LocalOwner);
+            name.Parameters.AddWithValue("$default", DefaultDisplayName);
+            name.ExecuteNonQuery();
+        }
+
+    }
+
+    private static void BackfillCredentialUsers(SqliteConnection connection)
+    {
+        foreach (var table in new[] { "owners", "sessions", "api_tokens", "pairing_codes" })
+        {
+            using var update = connection.CreateCommand();
+            update.CommandText = $"""
+                UPDATE {table} SET user_id = $id
+                WHERE user_id IS NULL OR trim(user_id) = ''
+                """;
+            update.Parameters.AddWithValue("$id", UserIds.LocalOwner);
+            update.ExecuteNonQuery();
         }
     }
 
@@ -150,12 +256,86 @@ internal sealed class SecurityStore
         {
             using var connection = Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT name, salt, hash FROM owners WHERE id = 1";
+            command.CommandText = "SELECT name, salt, hash, user_id FROM owners WHERE id = 1";
             using var reader = command.ExecuteReader();
             return reader.Read()
-                ? new OwnerRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2))
+                ? new OwnerRecord(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    ReadUserId(reader, 3))
                 : null;
         }
+    }
+
+    public UserRecord? GetUser(string userId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT user_id, display_name, status, created_at, disabled_at
+                FROM users WHERE user_id = $id
+                """;
+            Add(command, "$id", userId);
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new UserRecord(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    Parse(reader.GetString(3)),
+                    reader.IsDBNull(4) ? null : Parse(reader.GetString(4)))
+                : null;
+        }
+    }
+
+    public UserPreferencesRecord GetPreferences(string userId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT preferences_json, updated_at
+                FROM user_preferences WHERE user_id = $id
+                """;
+            Add(command, "$id", userId);
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new UserPreferencesRecord(
+                    userId,
+                    reader.GetString(0),
+                    Parse(reader.GetString(1)))
+                : new UserPreferencesRecord(userId, UserPreferences.Empty.ToJson(), null);
+        }
+    }
+
+    public UserPreferencesRecord SetPreferences(string userId, string preferencesJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        var normalized = UserPreferences.Parse(preferencesJson).ToJson();
+        var now = DateTimeOffset.UtcNow;
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO user_preferences (user_id, preferences_json, updated_at)
+                VALUES ($id, $json, $updated)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    preferences_json = excluded.preferences_json,
+                    updated_at = excluded.updated_at
+                """;
+            Add(command, "$id", userId);
+            Add(command, "$json", normalized);
+            Add(command, "$updated", now);
+            command.ExecuteNonQuery();
+        }
+
+        return new UserPreferencesRecord(userId, normalized, now);
     }
 
     public void CreateOwner(string name, string salt, string hash)
@@ -163,16 +343,31 @@ internal sealed class SecurityStore
         lock (_gate)
         {
             using var connection = Open();
+            using var transaction = connection.BeginTransaction();
             using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO owners (id, name, salt, hash, created_at)
-                VALUES (1, $name, $salt, $hash, $created)
+                INSERT INTO owners (id, name, salt, hash, created_at, user_id)
+                VALUES (1, $name, $salt, $hash, $created, $user)
                 """;
             command.Parameters.AddWithValue("$name", name);
             command.Parameters.AddWithValue("$salt", salt);
             command.Parameters.AddWithValue("$hash", hash);
             command.Parameters.AddWithValue("$created", Now());
+            command.Parameters.AddWithValue("$user", UserIds.LocalOwner);
             command.ExecuteNonQuery();
+
+            using var user = connection.CreateCommand();
+            user.Transaction = transaction;
+            user.CommandText = """
+                UPDATE users
+                SET display_name = $name, status = 'active', disabled_at = NULL
+                WHERE user_id = $id
+                """;
+            user.Parameters.AddWithValue("$name", name);
+            user.Parameters.AddWithValue("$id", UserIds.LocalOwner);
+            user.ExecuteNonQuery();
+            transaction.Commit();
         }
     }
 
@@ -209,8 +404,8 @@ internal sealed class SecurityStore
     }
 
     /// <summary>
-    /// Remove the security state so setup can run again. The run database and
-    /// artifacts are separate files and are not touched.
+    /// Remove the security state so setup can run again. The user record,
+    /// preferences, run database and artifacts are separate and stay.
     /// </summary>
     public void ResetSecurity()
     {
@@ -228,6 +423,7 @@ internal sealed class SecurityStore
                 """;
             command.ExecuteNonQuery();
             transaction.Commit();
+            EnsureLocalOwner(connection);
         }
     }
 
@@ -238,8 +434,9 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                INSERT INTO sessions (id_hash, actor, scopes, csrf_hash, kind, created_at, expires_at)
-                VALUES ($id, $actor, $scopes, $csrf, $kind, $created, $expires)
+                INSERT INTO sessions
+                    (id_hash, actor, scopes, csrf_hash, kind, created_at, expires_at, user_id)
+                VALUES ($id, $actor, $scopes, $csrf, $kind, $created, $expires, $user)
                 """;
             Add(command, "$id", session.IdHash);
             Add(command, "$actor", session.Actor);
@@ -248,6 +445,7 @@ internal sealed class SecurityStore
             Add(command, "$kind", session.Kind);
             Add(command, "$created", session.CreatedAt);
             Add(command, "$expires", session.ExpiresAt);
+            Add(command, "$user", UserId(session.UserId));
             command.ExecuteNonQuery();
         }
     }
@@ -259,7 +457,8 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT id_hash, actor, scopes, csrf_hash, kind, created_at, expires_at, revoked_at
+                SELECT id_hash, actor, scopes, csrf_hash, kind, created_at,
+                    expires_at, revoked_at, user_id
                 FROM sessions WHERE id_hash = $id
                 """;
             Add(command, "$id", idHash);
@@ -269,15 +468,7 @@ internal sealed class SecurityStore
                 return null;
             }
 
-            var session = new SessionRecord(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2).Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetString(4),
-                Parse(reader.GetString(5)),
-                Parse(reader.GetString(6)),
-                reader.IsDBNull(7) ? null : Parse(reader.GetString(7)));
+            var session = ReadSession(reader);
             return session.RevokedAt is null && session.ExpiresAt > now ? session : null;
         }
     }
@@ -303,22 +494,15 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT id_hash, actor, scopes, csrf_hash, kind, created_at, expires_at, revoked_at
+                SELECT id_hash, actor, scopes, csrf_hash, kind, created_at,
+                    expires_at, revoked_at, user_id
                 FROM sessions WHERE kind = 'device' ORDER BY created_at DESC
                 """;
             using var reader = command.ExecuteReader();
             var rows = new List<SessionRecord>();
             while (reader.Read())
             {
-                rows.Add(new SessionRecord(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2).Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                    reader.IsDBNull(3) ? null : reader.GetString(3),
-                    reader.GetString(4),
-                    Parse(reader.GetString(5)),
-                    Parse(reader.GetString(6)),
-                    reader.IsDBNull(7) ? null : Parse(reader.GetString(7))));
+                rows.Add(ReadSession(reader));
             }
 
             return rows;
@@ -333,8 +517,8 @@ internal sealed class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO api_tokens
-                    (token_id, name, prefix, hash, scopes, created_at, expires_at)
-                VALUES ($id, $name, $prefix, $hash, $scopes, $created, $expires)
+                    (token_id, name, prefix, hash, scopes, created_at, expires_at, user_id)
+                VALUES ($id, $name, $prefix, $hash, $scopes, $created, $expires, $user)
                 """;
             Add(command, "$id", token.TokenId);
             Add(command, "$name", token.Name);
@@ -343,6 +527,7 @@ internal sealed class SecurityStore
             Add(command, "$scopes", string.Join(' ', token.Scopes));
             Add(command, "$created", token.CreatedAt);
             Add(command, "$expires", token.ExpiresAt);
+            Add(command, "$user", UserId(token.UserId));
             command.ExecuteNonQuery();
         }
     }
@@ -355,22 +540,12 @@ internal sealed class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT token_id, name, prefix, scopes, created_at, expires_at,
-                    last_used_at, revoked_at
+                    last_used_at, revoked_at, user_id
                 FROM api_tokens WHERE hash = $hash
                 """;
             Add(command, "$hash", hash);
             using var reader = command.ExecuteReader();
-            return reader.Read()
-                ? new TokenRecord(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3).Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                    Parse(reader.GetString(4)),
-                    reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
-                    reader.IsDBNull(6) ? null : Parse(reader.GetString(6)),
-                    reader.IsDBNull(7) ? null : Parse(reader.GetString(7)))
-                : null;
+            return reader.Read() ? ReadToken(reader) : null;
         }
     }
 
@@ -382,22 +557,14 @@ internal sealed class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT token_id, name, prefix, scopes, created_at, expires_at,
-                    last_used_at, revoked_at
+                    last_used_at, revoked_at, user_id
                 FROM api_tokens ORDER BY created_at DESC
                 """;
             using var reader = command.ExecuteReader();
             var rows = new List<TokenRecord>();
             while (reader.Read())
             {
-                rows.Add(new TokenRecord(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3).Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                    Parse(reader.GetString(4)),
-                    reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
-                    reader.IsDBNull(6) ? null : Parse(reader.GetString(6)),
-                    reader.IsDBNull(7) ? null : Parse(reader.GetString(7))));
+                rows.Add(ReadToken(reader));
             }
 
             return rows;
@@ -439,14 +606,16 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                INSERT INTO pairing_codes (code_hash, scopes, device_name, created_at, expires_at)
-                VALUES ($hash, $scopes, $device, $created, $expires)
+                INSERT INTO pairing_codes
+                    (code_hash, scopes, device_name, created_at, expires_at, user_id)
+                VALUES ($hash, $scopes, $device, $created, $expires, $user)
                 """;
             Add(command, "$hash", code.CodeHash);
             Add(command, "$scopes", string.Join(' ', code.Scopes));
             Add(command, "$device", code.DeviceName);
             Add(command, "$created", code.CreatedAt);
             Add(command, "$expires", code.ExpiresAt);
+            Add(command, "$user", UserId(code.UserId));
             command.ExecuteNonQuery();
         }
     }
@@ -458,7 +627,8 @@ internal sealed class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT code_hash, scopes, device_name, created_at, expires_at, used_at
+                SELECT code_hash, scopes, device_name, created_at, expires_at,
+                    used_at, user_id
                 FROM pairing_codes WHERE code_hash = $hash
                 """;
             Add(command, "$hash", codeHash);
@@ -474,7 +644,8 @@ internal sealed class SecurityStore
                 reader.GetString(2),
                 Parse(reader.GetString(3)),
                 Parse(reader.GetString(4)),
-                reader.IsDBNull(5) ? null : Parse(reader.GetString(5)));
+                reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
+                ReadUserId(reader, 6));
             if (record.UsedAt is not null || record.ExpiresAt <= now)
             {
                 return null;
@@ -497,6 +668,42 @@ internal sealed class SecurityStore
             return record;
         }
     }
+
+    private static SessionRecord ReadSession(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetString(2).Split(' ', StringSplitOptions.RemoveEmptyEntries),
+        reader.IsDBNull(3) ? null : reader.GetString(3),
+        reader.GetString(4),
+        Parse(reader.GetString(5)),
+        Parse(reader.GetString(6)),
+        reader.IsDBNull(7) ? null : Parse(reader.GetString(7)),
+        ReadUserId(reader, 8));
+
+    private static TokenRecord ReadToken(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetString(2),
+        reader.GetString(3).Split(' ', StringSplitOptions.RemoveEmptyEntries),
+        Parse(reader.GetString(4)),
+        reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
+        reader.IsDBNull(6) ? null : Parse(reader.GetString(6)),
+        reader.IsDBNull(7) ? null : Parse(reader.GetString(7)),
+        ReadUserId(reader, 8));
+
+    private static string ReadUserId(SqliteDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal))
+        {
+            return UserIds.LocalOwner;
+        }
+
+        var value = reader.GetString(ordinal);
+        return string.IsNullOrWhiteSpace(value) ? UserIds.LocalOwner : value;
+    }
+
+    private static string UserId(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? UserIds.LocalOwner : value.Trim();
 
     private SqliteConnection Open()
     {

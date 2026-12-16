@@ -615,6 +615,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/user/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the current user's safe preferences
+         * @description Needs the read scope. The response is the versioned safe preferences object.
+         */
+        get: operations["getUserPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the current user's safe preferences
+         * @description Needs the admin scope and, for a cookie session, a CSRF token. Unknown, host-setting and secret-like keys or values are refused. A null value clears one key.
+         */
+        patch: operations["updateUserPreferences"];
+        trace?: never;
+    };
     "/api/auth/devices": {
         parameters: {
             query?: never;
@@ -2123,6 +2147,35 @@ export interface components {
             path: string;
             before?: string | null;
             after?: string | null;
+        };
+        AuthMe: {
+            /** @enum {string} */
+            mode: "LocalOwner" | "Network";
+            actor: string;
+            scopes: string[];
+            kind: string;
+            userId: string;
+            displayName: string;
+        };
+        UserPreferences: {
+            /** @enum {integer} */
+            version: 1;
+            locale?: string | null;
+            timezone?: string | null;
+            theme?: string | null;
+            defaultProvider?: string | null;
+            defaultModel?: string | null;
+            defaultReviewer?: string | null;
+        };
+        UserPreferencesUpdateRequest: {
+            /** @enum {integer} */
+            version?: 1;
+            locale?: string | null;
+            timezone?: string | null;
+            theme?: string | null;
+            defaultProvider?: string | null;
+            defaultModel?: string | null;
+            defaultReviewer?: string | null;
         };
         HostSettings: {
             /** @enum {string} */
@@ -3802,15 +3855,89 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The mode, actor, scopes and credential kind. */
+            /** @description The mode, actor, scopes, credential kind, user id and display name. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMe"];
+                };
+            };
+            /** @description Network mode has no valid session or token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Network mode has no valid session or token. */
+        };
+    };
+    getUserPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current user's safe preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferences"];
+                };
+            };
+            /** @description Authentication is required. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateUserPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPreferencesUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved safe preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferences"];
+                };
+            };
+            /** @description The body is not a safe preferences object or has an unknown, host-setting or secret-like key or value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication is required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The credential lacks the admin scope or CSRF token. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

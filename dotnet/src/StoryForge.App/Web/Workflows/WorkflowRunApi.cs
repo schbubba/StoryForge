@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.App.Web.Projects;
 using StoryForge.Core.Projects;
 using StoryForge.Core.Workflows;
 
@@ -67,7 +68,8 @@ public sealed class WorkflowRunApi
     public async Task<(WorkflowRunStartResponseDto? Response, string? Error)> StartAsync(
         string workflowsDirectory,
         WorkflowRunStartRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -105,7 +107,7 @@ public sealed class WorkflowRunApi
         }
 
         var projectId = request.ProjectId.Trim();
-        var project = _projects.Get(projectId)
+        var project = OwnedProject(projectId, ownerUserId)
             ?? throw new KeyNotFoundException($"Project '{projectId}' was not found.");
         if (project.Status != ProjectStatuses.Active)
         {
@@ -150,25 +152,44 @@ public sealed class WorkflowRunApi
         string? projectId = null,
         string? status = null,
         string? workflowId = null,
-        string? workflowVersion = null) =>
-        _runs.Store.ListRuns(limit, offset, projectId, status, workflowId, workflowVersion)
-            .Select(Summary)
-            .ToArray();
+        string? workflowVersion = null,
+        string? ownerUserId = null)
+    {
+        var runs = _runs.Store.ListRuns(
+            limit,
+            offset,
+            projectId,
+            status,
+            workflowId,
+            workflowVersion);
+        if (ownerUserId is not null)
+        {
+            runs = runs
+                .Where(run => OwnedProject(run.ProjectId, ownerUserId) is not null)
+                .ToArray();
+        }
+
+        return runs.Select(Summary).ToArray();
+    }
 
     /// <summary>Runs of one project, or null when the project is unknown.</summary>
     public IReadOnlyList<WorkflowRunSummaryDto>? ProjectRuns(
         string projectId,
         int limit = 50,
         int offset = 0,
-        string? status = null)
+        string? status = null,
+        string? ownerUserId = null)
     {
-        if (_projects.Get(projectId) is null)
+        if (OwnedProject(projectId, ownerUserId) is null)
         {
             return null;
         }
 
-        return List(limit, offset, projectId, status);
+        return List(limit, offset, projectId, status, ownerUserId: ownerUserId);
     }
+
+    private ProjectRecord? OwnedProject(string? projectId, string? ownerUserId) =>
+        ProjectAccess.FindOwned(_projects, projectId, ownerUserId);
 
     /// <summary>One run with its steps and approvals.</summary>
     public WorkflowRunDetailDto? Get(string runId)

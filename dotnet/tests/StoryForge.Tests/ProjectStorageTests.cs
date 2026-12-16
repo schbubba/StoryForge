@@ -228,6 +228,15 @@ public sealed class ProjectStorageTests
             var store = new WorkflowRunStore(Path.Combine(data, "runs.db"));
             var projects = new ProjectStore(store.DatabasePath);
             var project = projects.Create("Backup", null);
+            using (var connection = new SqliteConnection($"Data Source={store.DatabasePath}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE projects SET owner_user_id = 'user_other' WHERE project_id = $id;";
+                command.Parameters.AddWithValue("$id", project.ProjectId);
+                command.ExecuteNonQuery();
+            }
             var service = new WorkflowRunService(
                 store,
                 new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform),
@@ -286,7 +295,9 @@ public sealed class ProjectStorageTests
             Assert.Equal(project.ProjectId, restoredId);
             Assert.False(Directory.Exists(Path.Combine(restoredRoot, "secrets")));
 
-            Assert.NotNull(restoredProjects.Get(project.ProjectId));
+            var restoredProject = restoredProjects.Get(project.ProjectId);
+            Assert.NotNull(restoredProject);
+            Assert.Equal("user_local_owner", restoredProject.OwnerUserId);
             Assert.Single(restoredStore.ListRuns(500, 0, project.ProjectId));
             Assert.Equal(
                 store.GetSteps(runId).Count,

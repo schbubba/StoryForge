@@ -107,7 +107,7 @@ installation defaults into named user connections.
 | Installation runtime settings | Non-secret inference runtime configuration managed through `/v1/admin/config` | Provider enablement, provider endpoints, adapter tuning, pricing, CORS, admission/request/artifact limits | Local operator, through runtime admin API |
 | Provider connection metadata | Non-secret description of an external account or endpoint | Provider/definition id, endpoint, auth scheme, verification state | Installation today; user connection later (#632) |
 | Provider secret | API key or token for a third-party provider or media service | OpenAI, Anthropic, Gemini, Together, OpenRouter, Deepgram, image/audio provider keys | Installation default today; user connection later (#632) |
-| User preference | Safe personal choice that is not a credential or installation setting | Display name, locale, timezone, UI preferences, default provider/model hint | User (future `app.db` preferences per #632) |
+| User preference | Safe personal choice that is not a credential or installation setting | Locale, timezone, UI theme, default provider/model hint, default reviewer label | User (`app.db` `user_preferences` per #716) |
 | Project setting | Safe setting attached to one project | Default provider/model hint, approval requirement, reviewer label, retention policy | Project |
 
 Rules:
@@ -300,7 +300,7 @@ security data belongs to the host installation, not to a project or provider.
 | Setting | Owner | Current source/store | Secret | Consumer | Restart behavior | Proposed target |
 | --- | --- | --- | --- | --- | --- | --- |
 | Project settings: `version`, `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`, `retentionPolicy` | The project, managed by the local owner through the project API/UI | `projects.settings` JSON in `data/runs.db`; project API/UI | No; credential-like and unknown keys are refused | Project workflow behavior and hints | Live in the project store; existing runs keep the values they recorded; no process restart | Keep in project store; no credentials or endpoints there |
-| User preferences (display name, locale, timezone, UI preferences, default provider/model hint, default reviewer label) | The user (future user layer) | Not implemented today; proposed `app.db` `user_preferences` safe JSON in [`user-ownership-layer.md`](user-ownership-layer.md) | No | Future user layer | Future API use; no process restart expected | Defer to the #632 user-layer phases; no secrets or host settings |
+| User preferences (locale, timezone, UI theme, default provider/model hint, default reviewer label) | The user | `app.db` `user_preferences` safe versioned JSON through `/api/user/preferences` (#716) | No; credential-like and unknown keys are refused | User layer; no UI yet | Live; no process restart | Keep safe allowlist; no secrets or host settings |
 | Workflow package configuration and input defaults | The workflow package/package author | Workflow package files | No credentials; protocol/package rules apply | Package loader and run engine | Read when the package is loaded or a run starts; no process restart | Keep package-defined, not user settings |
 
 ## 5. Findings and gaps
@@ -516,8 +516,9 @@ refuses unknown operations, disabled connections, missing grants or secrets,
 and an unavailable vault. Issue #708 implements the minimal connection and grant
 tables, routes and guard/resolver contracts for this model. Run start and step
 dispatch do not yet select named connections or issue capability tokens; user
-records, membership, preferences, project connection defaults, the network
-verification route and runtime capability tokens remain future #632 phases.
+membership, project connection defaults, the network verification route and
+runtime capability tokens remain future #632 phases. Issue #716 implements the
+user record, credential links and safe preferences API.
 
 ### 6.3 Why not just use the OS key store only?
 

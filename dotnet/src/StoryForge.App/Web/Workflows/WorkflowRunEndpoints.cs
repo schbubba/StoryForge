@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
@@ -28,24 +29,32 @@ internal static class WorkflowRunEndpoints
                 string? projectId,
                 string? status,
                 string? workflowId,
-                string? workflowVersion) =>
+                string? workflowVersion,
+                HttpContext context) =>
                 Results.Ok(runs.List(
                     limit ?? 50,
                     offset ?? 0,
                     projectId,
                     status,
                     workflowId,
-                    workflowVersion)));
+                    workflowVersion,
+                    ProjectAccess.UserId(context))));
 
         app.MapGet(
             "/api/projects/{projectId}/runs",
-            (string projectId, int? limit, int? offset, string? status) =>
+            (
+                string projectId,
+                int? limit,
+                int? offset,
+                string? status,
+                HttpContext context) =>
             {
                 var projectRuns = runs.ProjectRuns(
                     projectId,
                     limit ?? 50,
                     offset ?? 0,
-                    status);
+                    status,
+                    ProjectAccess.UserId(context));
                 return projectRuns is null
                     ? Results.NotFound(new WorkflowErrorResponseDto(
                         $"Project '{projectId}' was not found.",
@@ -70,7 +79,11 @@ internal static class WorkflowRunEndpoints
                 try
                 {
                     var (response, error) = await runs
-                        .StartAsync(workflowsDirectory, request, cancellationToken)
+                        .StartAsync(
+                            workflowsDirectory,
+                            request,
+                            cancellationToken,
+                            ProjectAccess.UserId(context))
                         .ConfigureAwait(false);
                     if (response is null)
                     {
