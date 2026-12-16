@@ -37,6 +37,10 @@ public sealed class HostBackupApiTests
         var projectFile = Path.Combine(data, "projects", "p1", "notes.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(projectFile)!);
         File.WriteAllText(projectFile, "hello");
+        var secrets = Path.Combine(data, "secrets");
+        Directory.CreateDirectory(secrets);
+        File.WriteAllText(Path.Combine(secrets, "vault.json"), "VAULT-JSON-MARKER");
+        File.WriteAllText(Path.Combine(secrets, "vault.key"), "VAULT-KEY-MARKER");
         try
         {
             await using var server = await StartAsync(data);
@@ -63,6 +67,26 @@ public sealed class HostBackupApiTests
             Assert.Contains(
                 archive.Entries,
                 entry => entry.FullName == "projects/p1/notes.txt");
+            foreach (var archiveEntry in archive.Entries)
+            {
+                Assert.DoesNotContain(
+                    "secrets",
+                    archiveEntry.FullName,
+                    StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(
+                    "vault",
+                    archiveEntry.FullName,
+                    StringComparison.OrdinalIgnoreCase);
+                if (archiveEntry.Length == 0)
+                {
+                    continue;
+                }
+
+                using var reader = new StreamReader(archiveEntry.Open());
+                var entryText = await reader.ReadToEndAsync();
+                Assert.DoesNotContain("VAULT-JSON-MARKER", entryText, StringComparison.Ordinal);
+                Assert.DoesNotContain("VAULT-KEY-MARKER", entryText, StringComparison.Ordinal);
+            }
 
             var listed = await client.GetStringAsync("/api/settings/backups");
             Assert.DoesNotContain(data, listed, StringComparison.Ordinal);

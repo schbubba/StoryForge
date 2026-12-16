@@ -4,14 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
 
-from ..configuration.settings import read_integration_override
 from ..integrations.definition import IntegrationDefinition
+from ..storage.credentials import (
+    CredentialResolver,
+    definition_environment_key,
+)
+from ..storage.vault import CredentialSource, SecretStore
 from .hosted import DEEPGRAM_DEFINITION_ID, deepgram_credential
-from .rest import rest_api_key
+from .rest import rest_credential
 
-CredentialSource = Literal["managed", "environment", "unset"]
+__all__ = [
+    "CredentialSource",
+    "MediaCredentialStatus",
+    "media_credential_status",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,27 +33,33 @@ def media_credential_status(
     definition: IntegrationDefinition,
     *,
     environ: Mapping[str, str] | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
 ) -> MediaCredentialStatus:
     """Read the same credential the media engine would use, never its value."""
+    resolver = credential_resolver or CredentialResolver(secret_store)
     if definition.id == DEEPGRAM_DEFINITION_ID:
-        credential = deepgram_credential(environ=environ)
+        credential = deepgram_credential(
+            environ=environ,
+            credential_resolver=resolver,
+        )
         return MediaCredentialStatus(
             api_key_set=credential.api_key is not None,
             api_key_source=credential.source,
         )
     if definition.adapter == "rest":
-        present = rest_api_key(definition, environ=environ) is not None
-    else:
-        override = read_integration_override(definition.id, environ=environ)
-        present = override.api_key is not None
+        credential = rest_credential(
+            definition,
+            environ=environ,
+            credential_resolver=resolver,
+        )
+        return MediaCredentialStatus(
+            api_key_set=credential.api_key is not None,
+            api_key_source=credential.source,
+        )
+    environment_key = definition_environment_key(definition.id, environ=environ)
+    resolved = resolver.resolve(definition.id, environment_key)
     return MediaCredentialStatus(
-        api_key_set=present,
-        api_key_source="environment" if present else "unset",
+        api_key_set=resolved.api_key is not None,
+        api_key_source=resolved.source,
     )
-
-
-__all__ = [
-    "CredentialSource",
-    "MediaCredentialStatus",
-    "media_credential_status",
-]

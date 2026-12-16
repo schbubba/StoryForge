@@ -1,0 +1,113 @@
+"""Credential precedence for provider and media definition ids.
+
+Managed vault entries win over environment values. Removing a managed entry
+exposes a remaining environment value; a present environment value is never
+copied into the vault. When both exist, the environment value is ignored with a
+warning that names only the definition id.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from ..configuration.settings import IntegrationOverride, read_integration_override
+from .vault import CredentialSource, KeyProtection, SecretStore
+
+logger = logging.getLogger(__name__)
+
+
+def override_api_key(override: IntegrationOverride) -> str | None:
+    """Read one definition override's key without printing it."""
+    return override.api_key.get_secret_value() if override.api_key is not None else None
+
+
+def definition_environment_key(
+    definition_id: str, *, environ: Mapping[str, str] | None = None
+) -> str | None:
+    """Read a definition's direct environment credential, including __TOKEN."""
+    return override_api_key(
+        read_integration_override(definition_id, environ=environ)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedCredential:
+    """One effective credential and where it came from; value is never printed."""
+
+    api_key: str | None = field(default=None, repr=False)
+    source: CredentialSource = "unset"
+    ignored_environment: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CredentialStatus:
+    api_key_set: bool
+    api_key_source: CredentialSource = "unset"
+
+
+class CredentialResolver:
+    """Combine a managed secret store with the existing environment layer."""
+
+    def __init__(self, secret_store: SecretStore | None = None) -> None:
+        self._store = secret_store
+        self._warned_ignored: set[str] = set()
+
+    @property
+    def secret_store(self) -> SecretStore | None:
+        return self._store
+
+    @property
+    def key_protection(self) -> KeyProtection | None:
+        return self._store.key_protection if self._store is not None else None
+
+    @property
+    def revision(self) -> int:
+        return self._store.revision if self._store is not None else 0
+
+    def resolve(
+        self, definition_id: str, environment_value: str | None
+    ) -> ResolvedCredential:
+        managed = (
+            self._store.read(definition_id) if self._store is not None else None
+        )
+        environment = (environment_value or "").strip() or None
+        if managed:
+            ignored = environment is not None
+            if ignored and definition_id not in self._warned_ignored:
+                self._warned_ignored.add(definition_id)
+                logger.warning(
+                    "Managed credential for '%s' is in use; its environment value is ignored",
+                    definition_id,
+                    extra={
+                        "definition": definition_id,
+                        "credential_source": "managed",
+                    },
+                )
+            return ResolvedCredential(
+                api_key=managed,
+                source="managed",
+                ignored_environment=ignored,
+            )
+        if environment is not None:
+            return ResolvedCredential(api_key=environment, source="environment")
+        return ResolvedCredential()
+
+    def status(
+        self, definition_id: str, environment_value: str | None
+    ) -> CredentialStatus:
+        resolved = self.resolve(definition_id, environment_value)
+        return CredentialStatus(
+            api_key_set=resolved.api_key is not None,
+            api_key_source=resolved.source,
+        )
+
+
+__all__ = [
+    "CredentialResolver",
+    "CredentialStatus",
+    "ResolvedCredential",
+    "definition_environment_key",
+    "override_api_key",
+]

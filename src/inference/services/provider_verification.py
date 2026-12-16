@@ -12,16 +12,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from ..configuration.settings import (
-    OpenAISettings,
-    ServiceSettings,
-    read_integration_override,
-)
+from ..configuration.settings import OpenAISettings, ServiceSettings
 from ..integrations.definition import IntegrationDefinition
 from ..integrations.loader import LoadedIntegration
 from ..integrations.resolver import resolve_integration
 from ..integrations.routes import HEALTH, Routes
 from ..providers.registration import ADAPTER_REGISTRY, choose_endpoint
+from ..storage.credentials import (
+    CredentialResolver,
+    definition_environment_key,
+)
+from ..storage.vault import SecretStore
 from ..storage.verification import IntegrationVerificationStore, VerificationRecord
 
 
@@ -85,15 +86,17 @@ def provider_api_key(
     definition: IntegrationDefinition,
     settings: ServiceSettings,
     environ: Mapping[str, str] | None = None,
+    *,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
 ) -> str | None:
-    """The key the adapter would send, from the same two channels it reads."""
-    override = read_integration_override(definition.id, environ=environ)
-    if override.api_key is not None:
-        return override.api_key.get_secret_value()
+    """The key the adapter would send, from the same channels it reads."""
     group = _settings_group(definition, settings)
-    if group is not None and group.api_key:
-        return group.api_key
-    return None
+    environment_key = definition_environment_key(definition.id, environ=environ)
+    if environment_key is None and group is not None and group.api_key:
+        environment_key = group.api_key
+    resolver = credential_resolver or CredentialResolver(secret_store)
+    return resolver.resolve(definition.id, environment_key).api_key
 
 
 def probe_headers(

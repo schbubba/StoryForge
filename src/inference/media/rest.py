@@ -35,6 +35,12 @@ from ..contracts.exceptions import (
 from ..contracts.media import MediaArtifact, MediaRequest
 from ..integrations.definition import IntegrationDefinition
 from ..providers.limits import MAX_RESPONSE_BODY_BYTES
+from ..storage.credentials import (
+    CredentialResolver,
+    ResolvedCredential,
+    definition_environment_key,
+)
+from ..storage.vault import SecretStore
 from .base import MediaEngine
 from .facts import MediaEngineFacts
 
@@ -71,12 +77,34 @@ def api_key_variable(definition: IntegrationDefinition) -> str:
     return f"{integration_env_prefix(definition.id)}API_KEY"
 
 
-def rest_api_key(
-    definition: IntegrationDefinition, *, environ: Mapping[str, str] | None = None
-) -> str | None:
-    """The key the definition's environment block holds, or None."""
+def rest_credential(
+    definition: IntegrationDefinition,
+    *,
+    environ: Mapping[str, str] | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
+) -> ResolvedCredential:
+    """The managed or environment credential for a REST media definition."""
     source = os.environ if environ is None else environ
-    return (source.get(api_key_variable(definition)) or "").strip() or None
+    environment_key = definition_environment_key(definition.id, environ=source)
+    resolver = credential_resolver or CredentialResolver(secret_store)
+    return resolver.resolve(definition.id, environment_key)
+
+
+def rest_api_key(
+    definition: IntegrationDefinition,
+    *,
+    environ: Mapping[str, str] | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
+) -> str | None:
+    """The key the definition's environment or managed store holds, or None."""
+    return rest_credential(
+        definition,
+        environ=environ,
+        secret_store=secret_store,
+        credential_resolver=credential_resolver,
+    ).api_key
 
 
 def needs_api_key(definition: IntegrationDefinition) -> bool:
@@ -96,6 +124,8 @@ class RestMediaEngine(MediaEngine):
         *,
         api_key: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        secret_store: SecretStore | None = None,
+        credential_resolver: CredentialResolver | None = None,
     ) -> None:
         # Guards for direct construction; the loader owns these rules.
         if definition.kind != "media" or definition.adapter != "rest":
@@ -114,7 +144,15 @@ class RestMediaEngine(MediaEngine):
 
         self._definition = definition
         self._capability = definition.capabilities[0]
-        self._api_key = api_key if api_key is not None else rest_api_key(definition)
+        self._api_key = (
+            api_key
+            if api_key is not None
+            else rest_api_key(
+                definition,
+                secret_store=secret_store,
+                credential_resolver=credential_resolver,
+            )
+        )
         self._transport = transport
         self._config = _config_values(definition)
         self._timeout = float(self._config.get("request_timeout_seconds", 60.0))
@@ -511,4 +549,5 @@ __all__ = [
     "api_key_variable",
     "needs_api_key",
     "rest_api_key",
+    "rest_credential",
 ]

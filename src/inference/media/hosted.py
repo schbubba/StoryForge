@@ -15,11 +15,10 @@ import os
 import wave
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
 
 import httpx
 
-from ..configuration.settings import integration_env_prefix, read_integration_override
+from ..configuration.settings import integration_env_prefix
 from ..contracts.exceptions import InvalidRequestError, MediaGenerationFailedError
 from ..contracts.media import (
     MediaArtifact,
@@ -27,6 +26,11 @@ from ..contracts.media import (
     MediaRequest,
 )
 from ..monitoring.logging import get_logger
+from ..storage.credentials import (
+    CredentialResolver,
+    definition_environment_key,
+)
+from ..storage.vault import CredentialSource, SecretStore
 from .base import MediaEngine
 from .speech import (
     DEFAULT_LOUDNESS_DBFS,
@@ -54,7 +58,7 @@ class DeepgramCredential:
     """The key the hosted engine would send, kept out of its representation."""
 
     api_key: str | None = field(default=None, repr=False)
-    source: Literal["environment", "unset"] = "unset"
+    source: CredentialSource = "unset"
 
 
 def _warn_legacy_once() -> None:
@@ -75,30 +79,51 @@ def _warn_legacy_once() -> None:
 
 
 def deepgram_credential(
-    environ: Mapping[str, str] | None = None, *, warn_legacy: bool = False
+    environ: Mapping[str, str] | None = None,
+    *,
+    warn_legacy: bool = False,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
 ) -> DeepgramCredential:
-    """Resolve the definition credential, then the temporary legacy variable.
+    """Resolve the managed credential, then the environment and legacy fallback.
 
     The canonical ``INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`` (and its
     ``__TOKEN`` alias) wins when both names are set. The legacy name still works
     until the #706 migration; that path warns once at startup without the value.
     """
     source = os.environ if environ is None else environ
-    override = read_integration_override(DEEPGRAM_DEFINITION_ID, environ=source)
-    if override.api_key is not None:
-        return DeepgramCredential(override.api_key.get_secret_value(), "environment")
-    legacy = (source.get(DEEPGRAM_LEGACY_API_KEY_ENV) or "").strip()
-    if legacy:
-        if warn_legacy:
-            _warn_legacy_once()
-        return DeepgramCredential(legacy, "environment")
-    return DeepgramCredential()
+    environment_key = definition_environment_key(
+        DEEPGRAM_DEFINITION_ID, environ=source
+    )
+    used_legacy = False
+    if environment_key is None:
+        legacy = (source.get(DEEPGRAM_LEGACY_API_KEY_ENV) or "").strip()
+        if legacy:
+            environment_key = legacy
+            used_legacy = True
+    resolver = credential_resolver or CredentialResolver(secret_store)
+    resolved = resolver.resolve(DEEPGRAM_DEFINITION_ID, environment_key)
+    if resolved.source == "environment" and used_legacy and warn_legacy:
+        _warn_legacy_once()
+    return DeepgramCredential(resolved.api_key, resolved.source)
 
 
 def deepgram_available(
-    environ: Mapping[str, str] | None = None, *, warn_legacy: bool = True
+    environ: Mapping[str, str] | None = None,
+    *,
+    warn_legacy: bool = True,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
 ) -> bool:
-    return deepgram_credential(environ, warn_legacy=warn_legacy).api_key is not None
+    return (
+        deepgram_credential(
+            environ,
+            warn_legacy=warn_legacy,
+            secret_store=secret_store,
+            credential_resolver=credential_resolver,
+        ).api_key
+        is not None
+    )
 
 
 def deepgram_unavailable_reason() -> str:
@@ -112,10 +137,21 @@ class DeepgramSpeechEngine(MediaEngine):
     engine_id = "deepgram-aura-2"
     supported_capabilities = ("speech", "hosted", "network")
 
-    def __init__(self, api_key: str | None = None, *, facts=None) -> None:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        facts=None,
+        secret_store: SecretStore | None = None,
+        credential_resolver: CredentialResolver | None = None,
+    ) -> None:
         super().__init__(facts)
         if api_key is None:
-            api_key = deepgram_credential(warn_legacy=True).api_key
+            api_key = deepgram_credential(
+                warn_legacy=True,
+                secret_store=secret_store,
+                credential_resolver=credential_resolver,
+            ).api_key
         self._api_key = (api_key or "").strip()
         if not self._api_key:
             raise InvalidRequestError(deepgram_unavailable_reason())
