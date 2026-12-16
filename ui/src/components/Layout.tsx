@@ -57,6 +57,25 @@ export function Layout() {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(max-width: 800px)');
+    if (typeof mediaQuery.addEventListener !== 'function') {
+      return;
+    }
+    const onViewportChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) {
+        setMenuOpen(false);
+      }
+    };
+    mediaQuery.addEventListener('change', onViewportChange);
+    return () => {
+      mediaQuery.removeEventListener('change', onViewportChange);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!menuOpen) {
       return;
     }
