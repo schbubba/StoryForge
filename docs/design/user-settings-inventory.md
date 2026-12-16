@@ -70,10 +70,10 @@ to stay in process startup configuration rather than become user settings.
 6. **Keep infrastructure, bootstrap, host connection, TLS and CLI settings in
    the environment/config/CLI.** They are installation-level values. They do not
    belong in the provider vault or user preferences.
-7. **Normalize the Deepgram media key into the same credential model.** Today it
-   uses `DEEPGRAM_API_KEY` directly and its definition declares no auth field.
-   A small follow-up issue should bring it under the same storage, status and
-   verification path.
+7. **Normalize the Deepgram media key into the same credential model.** It used
+   `DEEPGRAM_API_KEY` directly and its definition declared no auth field.
+   Issue #704 moves it under the same storage, status and verification path
+   (see section 7.4).
 8. **Do not implement multi-user connections in this step.** The vault should
    expose a secret reference shape that later aligns with the user service
    connections in [`user-ownership-layer.md`](user-ownership-layer.md).
@@ -220,7 +220,7 @@ as the owner later, but the runtime stays the secret store owner.
 | `INFERENCE_COLIBRI_API_KEY` | `.env` / process env | Legacy Colibri settings group (`colibri.api_key`); optional token for a Colibri engine that requires auth | Yes | Colibri adapter / provider | Runtime vault entry keyed to the `colibri` integration; env fallback remains |
 | `INFERENCE_OPENAI_API_KEY` | `.env` / process env | Legacy OpenAI settings group (`openai.api_key`); required for a remote hosted OpenAI-compatible endpoint | Yes | OpenAI-compatible adapter / `openai` provider | Runtime vault entry keyed to the `openai` integration; env fallback remains |
 | `INFERENCE_INTEGRATIONS_<ID>__API_KEY` and `INFERENCE_INTEGRATIONS_<ID>__TOKEN` | `.env` / process env | Catalog definition credential. `<ID>` is the definition id uppercased with `-` replaced by `_`; `__TOKEN` is accepted as an alias at runtime and mapped to `api_key` | Yes | Registered inference providers and REST media engines | Runtime vault entry keyed to the definition id; env fallback remains |
-| `DEEPGRAM_API_KEY` | process env (direct) | `deepgram-aura-2` hosted speech engine; its definition currently declares `auth.schemes: [none]` | Yes | `DeepgramSpeechEngine` | Normalize into the same integration credential model (see section 7.4) |
+| `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (temporary fallback: `DEEPGRAM_API_KEY`) | `.env` / process env | `deepgram-aura-2` hosted speech engine; its definition declares a secret `api_key` field. The legacy `DEEPGRAM_API_KEY` fallback is removed after the #706 migration | Yes | `DeepgramSpeechEngine` | Runtime vault entry keyed to the `deepgram-aura-2` integration; env fallback remains |
 
 Catalog inference definitions and their declared auth:
 
@@ -233,7 +233,9 @@ Catalog inference definitions and their declared auth:
   required secret `api_key` and use
   `INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY` and
   `INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY`.
-- `deepgram-aura-2` is the direct-key exception above.
+- `deepgram-aura-2` declares a secret `api_key` field and uses
+  `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`, with the temporary
+  `DEEPGRAM_API_KEY` fallback removed after #706.
 - Fake/local media engines (`fake-*`, `kokoro`, `ace-step`) need no provider key.
 
 Startup validation refuses unknown ids under `INFERENCE_INTEGRATIONS_` and
@@ -311,11 +313,12 @@ security data belongs to the host installation, not to a project or provider.
    environment secret source and rejects host-held vaults, database storage and
    project copies. A vault decision was explicitly left for later; this is that
    later decision.
-5. **Deepgram is outside the unified credential model.** It reads
-   `DEEPGRAM_API_KEY` directly, its definition declares `auth.schemes: [none]`,
-   and it is not covered by the definition credential prefix or normal auth
-   metadata. Its `Authorization: Token <key>` header also differs from the
-   existing generic bearer/API-key-header paths.
+5. **Deepgram was outside the unified credential model (resolved by #704).**
+   It read `DEEPGRAM_API_KEY` directly, its definition declared
+   `auth.schemes: [none]`, and it was not covered by the definition credential
+   prefix or normal auth metadata. Issue #704 moves it onto the definition
+   credential path and keeps the `Authorization: Token <key>` format in the
+   hosted adapter.
 6. **Host secrets and provider secrets are different classes.** The host TLS
    password and host-to-runtime bearer token protect the installation itself.
    They should not be placed in a user/provider credential vault simply because
@@ -434,8 +437,8 @@ protection where it exists.
    environment fallback if one is present.
 5. **Media credentials use the same store.** REST media definitions use the
    same definition-id key entry. Deepgram is normalized into the same path by
-   its own follow-up issue. Keys are never sent through workflow packages,
-   project settings or artifact responses.
+   issue #704. Keys are never sent through workflow packages, project settings
+   or artifact responses.
 
 ### 7.2 Precedence
 
@@ -492,19 +495,23 @@ Additional rules:
 
 ### 7.4 Deepgram credential normalization
 
-The `deepgram-aura-2` definition currently has `auth.schemes: [none]` and the
-hosted engine reads `DEEPGRAM_API_KEY`. That bypasses the normal definition
-credential naming, `api_key_set` reporting and verification model. A follow-up
-should:
+Issue #704 moved `deepgram-aura-2` onto the integration credential model. The
+definition previously declared `auth.schemes: [none]` and the hosted engine read
+`DEEPGRAM_API_KEY` directly, bypassing normal definition credential naming,
+`api_key_set` reporting and verification. The implementation follows the
+resolved decisions:
 
-- give the definition an explicit credential requirement in its metadata and
-  read the key from `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`;
-- keep `DEEPGRAM_API_KEY` as a temporary compatibility fallback if accepted,
-  with a clear deprecation warning that never prints the value;
-- preserve the Deepgram `Authorization: Token <key>` format (the implementation
-  decision can extend declaration metadata or use a dedicated adapter path; do
-  not weaken the protocol rules in `declarative-integrations.md`);
-- let the existing `api_key_set`/source/status path cover Deepgram, and use the
+- the definition declares a secret `api_key` field and reads
+  `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`;
+- `DEEPGRAM_API_KEY` remains a temporary compatibility fallback until the #706
+  migration completes; the canonical name wins when both are set and the
+  fallback warns once per process without printing the value;
+- the dedicated hosted adapter preserves the Deepgram
+  `Authorization: Token <key>` format, without changing the closed auth-scheme
+  list or weakening `declarative-integrations.md`;
+- `/v1/admin/config` reports keyed media credential status in its
+  `media_integrations` list (`api_key_set` and `api_key_source`, never the key);
+  Deepgram has no network verification probe in this issue and will use the
   runtime vault once available.
 
 ### 7.5 Proposed update to the #428 decision
@@ -634,7 +641,7 @@ follows the #632 phases.
 | Runtime configuration fields and grouped settings are defined in the service settings model | `src/inference/configuration/settings.py`; `docs/inference-service.md` |
 | Inference runtime API-key hashes, scopes and one-time token creation live in SQLite admin routes | `src/inference/storage/keys.py`; `src/inference/security/__init__.py`; `src/inference/api/routes.py` |
 | Provider/media credential names and catalog definitions | `src/inference/configuration/settings.py`; `src/inference/media/rest.py`; `src/inference/media/hosted.py`; `integrations/inference/*/integration.yaml`; `integrations/media/*/integration.yaml` |
-| Deepgram uses direct `DEEPGRAM_API_KEY` and its definition declares `auth.schemes: [none]` | `src/inference/media/hosted.py`; `integrations/media/deepgram-aura-2/integration.yaml` |
+| Deepgram uses `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` with a temporary `DEEPGRAM_API_KEY` fallback and declares secret `api_key` metadata | `src/inference/media/hosted.py`; `src/inference/media/credentials.py`; `integrations/media/deepgram-aura-2/integration.yaml` |
 | Host reads inference connection settings from `appsettings.json`/environment and validates them | `dotnet/src/StoryForge.App/appsettings.json`; `dotnet/src/StoryForge.App/AppSetup.cs`; `dotnet/src/StoryForge.App/Application.cs`; `dotnet/src/InferencePlatform.Contracts/InferenceServiceOptions.cs` |
 | Host startup precedence and CLI options, TLS password sources and host settings storage | `dotnet/src/StoryForge.App/Web/WebCommand.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsModels.cs`; `docs/install-and-upgrade.md`; `docs/security-network-mode.md` |
 | Host TLS private key and password files are owner-only and managed through TLS status/generate/import | `dotnet/src/StoryForge.App/Web/Settings/TlsSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/TlsSettingsModels.cs`; `dotnet/src/StoryForge.App/Security/TlsCertificate.cs` |

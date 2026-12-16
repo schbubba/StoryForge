@@ -47,9 +47,10 @@ def _create_ace_step(facts: MediaEngineFacts) -> MediaEngine:
 
 
 def _create_deepgram(facts: MediaEngineFacts) -> MediaEngine:
-    from .hosted import DeepgramSpeechEngine  # noqa: PLC0415 - opt-in engine
+    from .hosted import DeepgramSpeechEngine, deepgram_credential  # noqa: PLC0415
 
-    return DeepgramSpeechEngine(facts=facts)
+    credential = deepgram_credential(warn_legacy=True)
+    return DeepgramSpeechEngine(credential.api_key or "", facts=facts)
 
 
 def _hosted_reason() -> str | None:

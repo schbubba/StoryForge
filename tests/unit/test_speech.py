@@ -158,7 +158,6 @@ def _hosted_engine(monkeypatch, content: bytes) -> DeepgramSpeechEngine:
             self.calls.append((url, kwargs))
             return Response()
 
-    monkeypatch.setenv("DEEPGRAM_API_KEY", "test-key")
     monkeypatch.setattr(hosted.httpx, "AsyncClient", Client)
     return hosted.DeepgramSpeechEngine("test-key")
 
@@ -330,15 +329,55 @@ def test_kokoro_builds_one_pipeline_for_concurrent_first_lines(monkeypatch):
     assert [pipeline.lang_code for pipeline in created] == ["a"]
 
 
+def test_hosted_engine_sends_the_token_authorization_header_from_the_definition_variable(
+    monkeypatch,
+):
+    from inference.media import hosted
+
+    captured = {}
+
+    class Response:
+        status_code = 200
+        content = _hosted_wav()
+
+    class Client:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, **kwargs):
+            captured.update(kwargs)
+            return Response()
+
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", "env-key")
+    monkeypatch.setattr(hosted.httpx, "AsyncClient", Client)
+
+    engine = DeepgramSpeechEngine()
+    generate(engine, request(engine="deepgram-aura-2", voice_id="aura-2-thalia-en"))
+
+    assert captured["headers"]["Authorization"] == "Token env-key"
+
+
 def test_hosted_engine_is_opt_in_and_never_selected_implicitly(monkeypatch):
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__TOKEN", raising=False)
     assert "deepgram-aura-2" not in MediaEngineCatalog(
         default_media_engines(include_deepgram=False)
     )
-    with pytest.raises(InvalidRequestError, match="DEEPGRAM_API_KEY"):
+    with pytest.raises(
+        InvalidRequestError,
+        match="INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY",
+    ):
         DeepgramSpeechEngine()
 
-    monkeypatch.setenv("DEEPGRAM_API_KEY", "test-key")
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", "test-key")
     catalog = MediaEngineCatalog(default_media_engines(include_deepgram=True))
     assert "deepgram-aura-2" in catalog
     descriptor = catalog.get("deepgram-aura-2").descriptor()

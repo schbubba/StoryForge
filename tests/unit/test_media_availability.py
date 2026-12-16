@@ -8,6 +8,7 @@ import types
 
 import pytest
 
+from inference.contracts.exceptions import ConfigurationError
 from inference.contracts.responses import MediaEngineAvailability
 from inference.main import create_app
 from inference.media import (
@@ -17,10 +18,16 @@ from inference.media import (
     media_catalog_and_availability,
 )
 from inference.media.availability import optional_engine_available, optional_engine_reason
+from inference.media.credentials import media_credential_status
+from inference.media.facts import shipped_media_catalog
+from inference.media.hosted import DeepgramSpeechEngine, deepgram_credential
 from tests.support import LoopbackTestClient as TestClient
 from tests.support import make_settings
 
 LOGGER = "inference.media.availability"
+DEEPGRAM_VARIABLE = "INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY"
+DEEPGRAM_TOKEN_VARIABLE = "INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__TOKEN"
+LEGACY_DEEPGRAM_VARIABLE = "DEEPGRAM_API_KEY"
 
 
 def fake_module(name: str, **attributes) -> types.ModuleType:
@@ -200,7 +207,9 @@ def test_a_lazy_export_error_keeps_its_path_out_of_the_reason(monkeypatch, caplo
 
 
 def test_the_report_names_what_would_enable_the_hosted_engine(monkeypatch):
-    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
     client = TestClient(create_app(make_settings(), []))
 
     with client:
@@ -210,12 +219,97 @@ def test_the_report_names_what_would_enable_the_hosted_engine(monkeypatch):
     assert entries["deepgram-aura-2"] == {
         "engine_id": "deepgram-aura-2",
         "available": False,
-        "reason": "DEEPGRAM_API_KEY is not set",
+        "reason": f"{DEEPGRAM_VARIABLE} is not set",
     }
 
 
+def test_the_hosted_engine_reads_the_definition_credential(monkeypatch):
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
+    monkeypatch.setenv(DEEPGRAM_VARIABLE, "dg-secret")
+    client = TestClient(create_app(make_settings(), []))
+
+    with client:
+        report = client.get("/v1/capabilities").json()
+
+    entries = {entry["engine_id"]: entry for entry in report["media_engines"]}
+    assert entries["deepgram-aura-2"] == {
+        "engine_id": "deepgram-aura-2",
+        "available": True,
+        "reason": None,
+    }
+    assert "dg-secret" not in str(report)
+
+
+def test_the_old_hosted_variable_warns_once_without_the_value(monkeypatch, caplog):
+    from inference.media import hosted
+
+    monkeypatch.setattr(hosted, "_legacy_warning_emitted", False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
+    monkeypatch.setenv(LEGACY_DEEPGRAM_VARIABLE, "old-deepgram-secret")
+
+    with caplog.at_level(logging.WARNING, logger="inference.media.hosted"):
+        client = TestClient(create_app(make_settings(), []))
+        with client:
+            report = client.get("/v1/capabilities").json()
+        # Repeated probes and direct engine construction must not warn again.
+        assert hosted.deepgram_available() is True
+        assert hosted.deepgram_available() is True
+        DeepgramSpeechEngine()
+
+    entries = {entry["engine_id"]: entry for entry in report["media_engines"]}
+    assert entries["deepgram-aura-2"]["available"] is True
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if "DEEPGRAM_API_KEY is deprecated" in record.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert all("old-deepgram-secret" not in record.getMessage() for record in caplog.records)
+    assert "old-deepgram-secret" not in str(report)
+
+
+def test_the_new_hosted_variable_wins_and_status_reports_the_source():
+    loaded = shipped_media_catalog().get("media", "deepgram-aura-2")
+    assert loaded is not None
+
+    both = media_credential_status(
+        loaded.definition,
+        environ={DEEPGRAM_VARIABLE: "new-key", LEGACY_DEEPGRAM_VARIABLE: "old-key"},
+    )
+    assert both.api_key_set is True
+    assert both.api_key_source == "environment"
+    credential = deepgram_credential(
+        environ={DEEPGRAM_VARIABLE: "new-key", LEGACY_DEEPGRAM_VARIABLE: "old-key"}
+    )
+    assert credential.api_key == "new-key"
+    assert credential.source == "environment"
+
+    legacy = media_credential_status(
+        loaded.definition, environ={LEGACY_DEEPGRAM_VARIABLE: "old-key"}
+    )
+    assert legacy.api_key_set is True
+    assert legacy.api_key_source == "environment"
+
+    missing = media_credential_status(loaded.definition, environ={})
+    assert missing.api_key_set is False
+    assert missing.api_key_source == "unset"
+
+
+def test_setting_both_deepgram_credential_names_is_refused(monkeypatch):
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.setenv(DEEPGRAM_VARIABLE, "one-key")
+    monkeypatch.setenv(DEEPGRAM_TOKEN_VARIABLE, "another-key")
+
+    with pytest.raises(ConfigurationError, match="API_KEY and TOKEN"):
+        media_catalog_and_availability()
+
+
 def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
-    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
     monkeypatch.setitem(sys.modules, "diffusers", fake_module("diffusers"))
@@ -239,6 +333,7 @@ def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
     assert rows["together-images"].reason == (
         "INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY is not set"
     )
+    assert rows["deepgram-aura-2"].reason == f"{DEEPGRAM_VARIABLE} is not set"
     assert rows["ace-step"].reason == "'diffusers' does not provide 'AceStepPipeline'"
     assert rows["fake-image"] == MediaEngineAvailability(
         engine_id="fake-image", available=True
@@ -247,7 +342,9 @@ def test_the_registry_reports_one_contract_row_per_engine(monkeypatch):
 
 def test_a_configured_rest_engine_has_an_available_row(monkeypatch):
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", "sk-test")
-    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
 
     engines, availability = media_catalog_and_availability()
 
@@ -259,6 +356,9 @@ def test_a_configured_rest_engine_has_an_available_row(monkeypatch):
 
 def test_the_report_lists_a_configured_rest_engine(monkeypatch):
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", "sk-test")
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
     client = TestClient(create_app(make_settings(), []))
 
     with client:
@@ -270,7 +370,9 @@ def test_the_report_lists_a_configured_rest_engine(monkeypatch):
 
 
 def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
-    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
 
@@ -298,6 +400,9 @@ def test_an_excluded_engine_leaves_no_availability_row(monkeypatch):
 def test_the_capability_report_explains_a_missing_engine(monkeypatch, caplog):
     # diffusers present without the pipeline class: a broken install, not an
     # absent extra, so the report must carry the probe's own warning text.
+    monkeypatch.delenv(LEGACY_DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_VARIABLE, raising=False)
+    monkeypatch.delenv(DEEPGRAM_TOKEN_VARIABLE, raising=False)
     monkeypatch.setitem(sys.modules, "diffusers", fake_module("diffusers"))
 
     with caplog.at_level(logging.INFO, logger=LOGGER):

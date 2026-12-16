@@ -1215,6 +1215,46 @@
         "title": "MediaInput",
         "type": "object"
       },
+      "MediaIntegrationConfigView": {
+        "additionalProperties": false,
+        "description": "One keyed media definition's credential status.\n\nMedia definitions are not inference providers, so they stay out of the\nprovider settings map and the inference ``integrations`` list. The key value\nis never included, only whether one is set and its source.",
+        "properties": {
+          "adapter": {
+            "title": "Adapter",
+            "type": "string"
+          },
+          "api_key_set": {
+            "default": false,
+            "title": "Api Key Set",
+            "type": "boolean"
+          },
+          "api_key_source": {
+            "default": "unset",
+            "enum": [
+              "managed",
+              "environment",
+              "unset"
+            ],
+            "title": "Api Key Source",
+            "type": "string"
+          },
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_id",
+          "adapter",
+          "display_name"
+        ],
+        "title": "MediaIntegrationConfigView",
+        "type": "object"
+      },
       "MediaModality": {
         "description": "What a request asks the engine to produce.",
         "enum": [
@@ -2493,6 +2533,16 @@
               "$ref": "#/components/schemas/IntegrationConfigView"
             },
             "title": "Integrations",
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "media_integrations": {
+            "items": {
+              "$ref": "#/components/schemas/MediaIntegrationConfigView"
+            },
+            "title": "Media Integrations",
             "type": [
               "array",
               "null"
