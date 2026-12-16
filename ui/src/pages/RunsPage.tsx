@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   api,
   isActive,
@@ -16,20 +16,11 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
-import { StatusBadge } from '../components/StatusBadge';
-import { oneLine, when } from '../lib/format';
+import { RunFilters } from '../components/RunFilters';
+import { RunsTable } from '../components/RunsTable';
 
 const PAGE_SIZE = 50;
 const FETCH_LIMIT = PAGE_SIZE + 1;
-
-const STATUS_OPTIONS = [
-  { value: 'queued', label: 'Queued' },
-  { value: 'running', label: 'Running' },
-  { value: 'waiting_for_approval', label: 'Waiting for approval' },
-  { value: 'succeeded', label: 'Succeeded' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'cancelled', label: 'Cancelled' },
-];
 
 function pageOf(list: WorkflowRunSummary[]) {
   return {
@@ -237,10 +228,6 @@ export function RunsPage() {
 
   const hasFilters = Boolean(workflow || projectId || status);
   const activeCount = runs.filter((run) => isActive(run.status)).length;
-  const workflowInList = packages.some(
-    (item) => `${item.id}@${item.version}` === workflow,
-  );
-  const projectInList = projects.some((item) => item.projectId === projectId);
 
   return (
     <section className="page">
@@ -255,86 +242,18 @@ export function RunsPage() {
 
       {error !== null && <ErrorNotice error={error} />}
 
-      <form
-        className="card runs-filters"
-        aria-label="Run filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void load();
-        }}
-      >
-        <label className="field">
-          <span>Project</span>
-          <select
-            value={projectId}
-            onChange={(event) => setFilter('project', event.target.value)}
-          >
-            <option value="">All projects</option>
-            {projectId && !projectInList && (
-              <option key="current-project" value={projectId}>
-                {projectId}
-              </option>
-            )}
-            {projects.map((project) => (
-              <option key={project.projectId} value={project.projectId}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Workflow</span>
-          <select
-            value={workflow}
-            onChange={(event) => setFilter('workflow', event.target.value)}
-          >
-            <option value="">All workflows</option>
-            {workflow && !workflowInList && (
-              <option key="current-workflow" value={workflow}>
-                {workflow}
-              </option>
-            )}
-            {packages.map((item) => {
-              const value = `${item.id}@${item.version}`;
-              return (
-                <option key={value} value={value}>
-                  {item.name} ({value})
-                </option>
-              );
-            })}
-          </select>
-        </label>
-        <label className="field">
-          <span>Status</span>
-          <select
-            value={status}
-            onChange={(event) => setFilter('status', event.target.value)}
-          >
-            <option value="">Any status</option>
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="actions">
-          <BusyButton
-            type="submit"
-            busy={loading}
-            busyLabel="Refreshing…"
-          >
-            Refresh
-          </BusyButton>
-          <button
-            type="button"
-            onClick={clearFilters}
-            disabled={!hasFilters}
-          >
-            Clear filters
-          </button>
-        </div>
-      </form>
+      <RunFilters
+        projectId={projectId}
+        projects={projects}
+        workflow={workflow}
+        packages={packages}
+        status={status}
+        loading={loading}
+        hasFilters={hasFilters}
+        onFilterChange={setFilter}
+        onRefresh={() => void load()}
+        onClear={clearFilters}
+      />
 
       {activeCount > 0 && (
         <p className="notice notice-warning" role="status">
@@ -354,61 +273,7 @@ export function RunsPage() {
         )
       ) : (
         <>
-          <div
-            className="table-wrap"
-            role="region"
-            aria-label="Runs table"
-            tabIndex={0}
-          >
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Status</th>
-                  <th>Workflow</th>
-                  <th>Project</th>
-                  <th>Run</th>
-                  <th>Error</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.map((run) => (
-                  <tr
-                    key={run.runId}
-                    className={isActive(run.status) ? 'run-row active' : 'run-row'}
-                  >
-                    <td>
-                      <StatusBadge status={run.status} />
-                      {isActive(run.status) && (
-                        <span className="tag active-tag">Active</span>
-                      )}
-                    </td>
-                    <td>
-                      {run.workflowId}@{run.workflowVersion}
-                    </td>
-                    <td>
-                      {run.projectId ? (
-                        <Link to={`/projects/${encodeURIComponent(run.projectId)}`}>
-                          {run.projectId}
-                        </Link>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
-                    <td>
-                      <Link to={`/runs/${encodeURIComponent(run.runId)}`}>
-                        {run.runId}
-                      </Link>
-                    </td>
-                    <td className="muted">
-                      {run.error ? oneLine(run.error) : '—'}
-                    </td>
-                    <td className="muted">{when(run.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <RunsTable runs={runs} />
           {loadMoreError !== null && <ErrorNotice error={loadMoreError} />}
           <div className="pagination">
             <p className="muted small">
