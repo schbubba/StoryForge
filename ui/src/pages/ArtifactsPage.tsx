@@ -5,7 +5,10 @@ import {
   type ArtifactFamily,
   type ProjectSummary,
 } from '../api/client';
-import { ArtifactDetail, type ArtifactSelection } from '../components/ArtifactDetail';
+import type { ArtifactSelection } from '../components/ArtifactDetail';
+import { ArtifactDetailPane } from '../components/ArtifactDetailPane';
+import { ArtifactFamilyList } from '../components/ArtifactFamilyList';
+import { ArtifactFilters } from '../components/ArtifactFilters';
 import {
   EmptyState,
   ErrorNotice,
@@ -14,19 +17,7 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
-import { StatusBadge } from '../components/StatusBadge';
 import { loadProjectFamilies } from '../lib/artifactFamilies';
-import {
-  artifactHasRunSource,
-  familyDisplayName,
-  filterArtifactFamilies,
-  previousFamilyVersion,
-} from '../lib/artifacts';
-import { formatBytes, when } from '../lib/format';
-
-function VisibleVersionCount(families: ArtifactFamily[]) {
-  return families.reduce((sum, family) => sum + family.versions.length, 0);
-}
 
 export function ArtifactsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -161,6 +152,19 @@ export function ArtifactsPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const setProject = (nextProjectId: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextProjectId) {
+      next.set('project', nextProjectId);
+    } else {
+      next.delete('project');
+    }
+    next.delete('artifact');
+    next.delete('version');
+    next.delete('compare');
+    setSearchParams(next, { replace: true });
+  };
+
   const selectVersion = (selection: ArtifactSelection, compare?: number | null) => {
     const next = new URLSearchParams(searchParams);
     next.set('project', selection.projectId);
@@ -184,17 +188,9 @@ export function ArtifactsPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const visibleFamilies = filterArtifactFamilies(families, query);
-  const allVersionCount = VisibleVersionCount(families);
-  const visibleVersionCount = VisibleVersionCount(visibleFamilies);
   const selectedFamily = families.find(
     (family) => family.artifactId === selectedArtifact,
   );
-  const hasSelection =
-    Boolean(selectedArtifact) &&
-    Number.isFinite(selectedVersion) &&
-    selectedVersion > 0;
-  const projectInList = projects.some((project) => project.projectId === projectId);
 
   return (
     <section className="page">
@@ -206,46 +202,13 @@ export function ArtifactsPage() {
 
       {projectsError !== null && <ErrorNotice error={projectsError} />}
 
-      <div className="card artifact-filters" aria-label="Artifact filters">
-        <label className="field">
-          <span>Project</span>
-          <select
-            value={projectId}
-            onChange={(event) => {
-              const next = new URLSearchParams(searchParams);
-              if (event.target.value) {
-                next.set('project', event.target.value);
-              } else {
-                next.delete('project');
-              }
-              next.delete('artifact');
-              next.delete('version');
-              next.delete('compare');
-              setSearchParams(next, { replace: true });
-            }}
-          >
-            <option value="">Select a project</option>
-            {projectId && !projectInList && (
-              <option value={projectId}>{projectId}</option>
-            )}
-            {projects.map((project) => (
-              <option key={project.projectId} value={project.projectId}>
-                {project.name}
-                {project.status === 'archived' ? ' (archived)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Search artifacts</span>
-          <input
-            type="search"
-            value={query}
-            placeholder="Name, artifact id, type, media type, run or step"
-            onChange={(event) => setQuery('q', event.target.value)}
-          />
-        </label>
-      </div>
+      <ArtifactFilters
+        projectId={projectId}
+        projects={projects}
+        query={query}
+        onProjectChange={setProject}
+        onQueryChange={(value) => setQuery('q', value)}
+      />
 
       {projectsLoading && projects.length === 0 && !projectId && (
         <LoadingState label="Loading projects…" />
@@ -277,153 +240,27 @@ export function ArtifactsPage() {
 
       {projectId && families.length > 0 && (
         <div className="artifacts-layout">
-          <section
-            className="card artifacts-list"
-            aria-labelledby="artifact-results-heading"
-          >
-            <h2 id="artifact-results-heading">Artifact families</h2>
-            <p className="muted small">
-              {query
-                ? `${visibleVersionCount} matching version${
-                    visibleVersionCount === 1 ? '' : 's'
-                  } of ${allVersionCount}.`
-                : `${families.length} famil${
-                    families.length === 1 ? 'y' : 'ies'
-                  }, ${allVersionCount} version${
-                    allVersionCount === 1 ? '' : 's'
-                  }.`}
-            </p>
-            {visibleFamilies.length === 0 ? (
-              <EmptyState>No artifacts match this search.</EmptyState>
-            ) : (
-              <ul className="artifact-browser-list">
-                {visibleFamilies.map((family) => {
-                  const displayName = familyDisplayName(family);
-                  return (
-                    <li key={family.artifactId} className="artifact-browser-family">
-                      <div className="artifact-family-title">
-                        <strong>{displayName}</strong>
-                        {displayName !== family.artifactId && (
-                          <code>{family.artifactId}</code>
-                        )}
-                        <span className="muted small">{family.artifactType}</span>
-                      </div>
-                      <ul className="artifact-version-list">
-                        {family.versions.map((version) => {
-                          const isSelected =
-                            hasSelection &&
-                            selectedArtifact === version.artifactId &&
-                            selectedVersion === version.version;
-                          const compareWith = previousFamilyVersion(
-                            family.versions,
-                            version.version,
-                          );
-                          return (
-                            <li
-                              key={`${version.artifactId}@${version.version}`}
-                              className={
-                                isSelected
-                                  ? 'artifact-version-row selected'
-                                  : 'artifact-version-row'
-                              }
-                            >
-                              <div className="artifact-version-main">
-                                <button
-                                  type="button"
-                                  className="artifact-version-select"
-                                  aria-pressed={isSelected}
-                                  onClick={() =>
-                                    selectVersion({
-                                      projectId,
-                                      artifactId: version.artifactId,
-                                      version: version.version,
-                                    })
-                                  }
-                                >
-                                  Version {version.version}
-                                </button>
-                                <StatusBadge status={version.status} />
-                                <span className="muted small">
-                                  {version.mediaType} ·{' '}
-                                  {formatBytes(version.byteLength)}
-                                </span>
-                              </div>
-                              <div className="artifact-version-meta">
-                                <span className="muted small">
-                                  {when(version.createdAt)}
-                                </span>
-                                {artifactHasRunSource(version.artifactType) &&
-                                  version.runId && (
-                                    <Link
-                                      className="small"
-                                      to={`/runs/${encodeURIComponent(
-                                        version.runId,
-                                      )}`}
-                                    >
-                                      Run {version.runId}
-                                    </Link>
-                                  )}
-                                {compareWith && (
-                                  <button
-                                    type="button"
-                                    className="small"
-                                    aria-label={`Compare version ${version.version}`}
-                                    onClick={() =>
-                                      selectVersion(
-                                        {
-                                          projectId,
-                                          artifactId: version.artifactId,
-                                          version: version.version,
-                                        },
-                                        compareWith.version,
-                                      )
-                                    }
-                                  >
-                                    Compare
-                                  </button>
-                                )}
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+          <ArtifactFamilyList
+            families={families}
+            projectId={projectId}
+            query={query}
+            selectedArtifact={selectedArtifact}
+            selectedVersion={selectedVersion}
+            onSelectVersion={selectVersion}
+          />
 
-          <div className="artifacts-detail-pane">
-            {hasSelection ? (
-              <section className="card artifact-browser-detail">
-                <ArtifactDetail
-                  key={`${projectId}:${selectedArtifact}:${selectedVersion}`}
-                  projectId={projectId}
-                  selected={{
-                    projectId,
-                    artifactId: selectedArtifact,
-                    version: selectedVersion,
-                  }}
-                  onSelect={(selection) => selectVersion(selection)}
-                  versions={selectedFamily?.versions ?? []}
-                  compareVersion={compareVersion}
-                  autoCompare={compareVersion !== null}
-                  onCompareVersionChange={setCompareVersion}
-                  actor={identity?.actor ?? null}
-                  scopes={identity?.scopes ?? null}
-                  onReviewChanged={() => void loadFamilies(projectId, true)}
-                />
-              </section>
-            ) : (
-              <section className="card artifact-browser-placeholder">
-                <p className="muted">
-                  Select an artifact version to inspect its lineage, preview
-                  supported content and compare versions.
-                </p>
-              </section>
-            )}
-          </div>
+          <ArtifactDetailPane
+            projectId={projectId}
+            selectedArtifact={selectedArtifact}
+            selectedVersion={selectedVersion}
+            versions={selectedFamily?.versions ?? []}
+            compareVersion={compareVersion}
+            actor={identity?.actor ?? null}
+            scopes={identity?.scopes ?? null}
+            onSelect={selectVersion}
+            onCompareVersionChange={setCompareVersion}
+            onReviewChanged={() => void loadFamilies(projectId, true)}
+          />
         </div>
       )}
     </section>

@@ -1,0 +1,73 @@
+import type { RecoveryAction } from '../lib/runs';
+import { BusyButton, PermissionDenied } from './Feedback';
+
+interface RunRecoveryCardProps {
+  recovery: RecoveryAction;
+  canRun: boolean;
+  scopes: string[] | null;
+  busy: boolean;
+  onRetryRun: () => void;
+  onRetryStep: (stepId: string) => void;
+  onResume: () => void;
+}
+
+export function RunRecoveryCard({
+  recovery,
+  canRun,
+  scopes,
+  busy,
+  onRetryRun,
+  onRetryStep,
+  onResume,
+}: RunRecoveryCardProps) {
+  return (
+    <section className="card recovery" aria-label="Recovery" aria-busy={busy}>
+      <h2>Recovery</h2>
+      {!canRun ? (
+        <PermissionDenied>
+          Recovery actions need the run scope. This session has:{' '}
+          {scopes?.join(', ') ?? 'unknown scopes'}.
+        </PermissionDenied>
+      ) : (
+        <>
+          {recovery.kind === 'retry-run' && (
+            <div className="actions">
+              <BusyButton
+                className="primary"
+                busy={busy}
+                busyLabel="Retrying…"
+                onClick={onRetryRun}
+              >
+                {recovery.label}
+              </BusyButton>
+            </div>
+          )}
+          {recovery.kind === 'retry-step' && (
+            <div className="actions">
+              <BusyButton
+                className="primary"
+                busy={busy}
+                busyLabel="Retrying…"
+                onClick={() => onRetryStep(recovery.stepId)}
+              >
+                {recovery.label}
+              </BusyButton>
+            </div>
+          )}
+          {recovery.kind === 'resume' && (
+            <div className="actions">
+              <BusyButton
+                busy={busy}
+                busyLabel="Resuming…"
+                onClick={onResume}
+              >
+                {recovery.label}
+              </BusyButton>
+            </div>
+          )}
+          <p className="muted small">{recovery.explanation}</p>
+        </>
+      )}
+    </section>
+  );
+}
