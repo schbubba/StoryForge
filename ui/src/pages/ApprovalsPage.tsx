@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { hasScope } from '../api/session';
-import {
-  ApprovalOutcomeCard,
-  type ApprovalOutcome,
-  type ApprovedDecision,
-  type ClosedApproval,
+import type {
+  ApprovalOutcome,
+  ApprovedDecision,
+  ClosedApproval,
 } from '../components/ApprovalOutcome';
-import { ApprovalReviewPanel } from '../components/ApprovalReviewPanel';
+import { ApprovalQueueCard } from '../components/ApprovalQueueCard';
+import { ApprovalWorkspace } from '../components/ApprovalWorkspace';
 import {
   BusyButton,
   EmptyState,
@@ -20,11 +20,9 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import {
   approvalId,
-  approvalItemKey,
   loadApprovalQueue,
   type ApprovalItem,
 } from '../lib/approvals';
-import { when } from '../lib/format';
 
 export function ApprovalsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -258,114 +256,21 @@ export function ApprovalsPage() {
 
       {(items.length > 0 || outcome !== null) && (
         <div className="approvals-layout">
-          <section
-            className="card approvals-queue"
-            aria-labelledby="pending-approvals-heading"
-          >
-            <h2 id="pending-approvals-heading">Pending approvals</h2>
-            <p className="muted small">
-              {items.length} pending approval{items.length === 1 ? '' : 's'},
-              oldest first.
-            </p>
-            {items.length === 0 ? (
-              <EmptyState>No approvals are waiting.</EmptyState>
-            ) : (
-              <ul className="approval-list">
-                {items.map((item) => {
-                  const id = approvalId(
-                    item.approval.runId,
-                    item.approval.stepId,
-                  );
-                  const isSelected = outcome === null && selectedId === id;
-                  const runHref = `/runs/${encodeURIComponent(
-                    item.run.runId,
-                  )}#step-${encodeURIComponent(item.approval.stepId)}`;
-                  return (
-                    <li
-                      key={approvalItemKey(item.approval)}
-                      className={
-                        isSelected
-                          ? 'approval-list-item selected'
-                          : 'approval-list-item'
-                      }
-                    >
-                      <button
-                        type="button"
-                        className={
-                          isSelected
-                            ? 'approval-select selected'
-                            : 'approval-select'
-                        }
-                        aria-pressed={isSelected}
-                        onClick={() => select(item)}
-                      >
-                        <span className="approval-item-project">
-                          {item.project.name}
-                        </span>
-                        <span className="approval-item-run">
-                          Run <code>{item.run.runId}</code> · step{' '}
-                          <code>{item.approval.stepId}</code>
-                        </span>
-                        <span className="approval-item-prompt">
-                          {item.run.pendingPrompt ?? 'Waiting for a decision.'}
-                        </span>
-                        <span className="muted small">
-                          Waiting since {when(item.waitingSince)}
-                        </span>
-                      </button>
-                      <div className="approval-list-links small">
-                        <Link to={runHref}>Open run</Link>
-                        <Link
-                          to={`/projects/${encodeURIComponent(
-                            item.project.projectId,
-                          )}`}
-                        >
-                          Project
-                        </Link>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <div
+          <ApprovalQueueCard
+            items={items}
+            selectedId={outcome === null ? selectedId : null}
+            onSelect={select}
+          />
+          <ApprovalWorkspace
             ref={reviewPaneRef}
-            className="approvals-review-pane"
-            role="region"
-            aria-label="Approval review workspace"
-            tabIndex={-1}
-          >
-            {outcome !== null && (
-              <ApprovalOutcomeCard
-                key={`${outcome.kind}:${outcome.item.run.runId}:${outcome.item.approval.stepId}:${
-                  outcome.kind === 'decision' ? outcome.decision : outcome.decision || 'closed'
-                }`}
-                outcome={outcome}
-                onDismiss={() => setOutcome(null)}
-              />
-            )}
-
-            {outcome === null && selectedItem && (
-              <ApprovalReviewPanel
-                key={approvalItemKey(selectedItem.approval)}
-                item={selectedItem}
-                canApprove={canApprove}
-                scopes={scopes}
-                onDecided={handleDecided}
-                onClosed={handleClosed}
-              />
-            )}
-
-            {outcome === null && !selectedItem && (
-              <section className="card approval-placeholder">
-                <p className="muted">
-                  Select a pending approval to review its prompt and content.
-                </p>
-              </section>
-            )}
-          </div>
+            outcome={outcome}
+            selectedItem={selectedItem}
+            canApprove={canApprove}
+            scopes={scopes}
+            onDismiss={() => setOutcome(null)}
+            onDecided={handleDecided}
+            onClosed={handleClosed}
+          />
         </div>
       )}
     </section>

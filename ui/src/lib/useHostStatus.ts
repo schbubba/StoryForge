@@ -3,7 +3,16 @@ import { api, type HostInfo } from '../api/client';
 import { errorState, type ErrorState } from '../components/Feedback';
 import { readinessSummaryText, readinessText } from './format';
 
-export function useHostStatus({ full = false }: { full?: boolean } = {}) {
+export type HostStatus = {
+  info: HostInfo | null;
+  readinessLabel: string;
+  infoError: ErrorState | null;
+  readinessError: ErrorState | null;
+  busy: boolean;
+  retry: () => void;
+};
+
+export function useHostStatus({ full = false }: { full?: boolean } = {}): HostStatus {
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [readinessLabel, setReadinessLabel] = useState<string | null>(null);
   const [infoError, setInfoError] = useState<ErrorState | null>(null);
