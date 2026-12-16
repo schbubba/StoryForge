@@ -295,6 +295,16 @@ internal static class WorkflowRunEndpoints
                             break;
                         }
 
+                        // An idle stream still sends a keep-alive comment so
+                        // an EventSource reconnect becomes live before the next event.
+                        if (idle == 0 || idle % 15 == 0)
+                        {
+                            await context.Response.WriteAsync(": keep-alive\n\n", cancellationToken)
+                                .ConfigureAwait(false);
+                            await context.Response.Body.FlushAsync(cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+
                         idle++;
                         if (idle > 600)
                         {

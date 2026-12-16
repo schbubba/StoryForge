@@ -877,8 +877,56 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     remain covered by jsdom tests and CI, not viewed in a browser here.
     Route-transition focus and skip link activation are jsdom-tested rather
     than manually traversed across every screen. Remaining platform and
-    verification gaps are tracked in #674 (native Android/iOS devices) and #675
-    (real-host full loop and media playback).
+    verification gaps are tracked in #674 (native Android/iOS devices).
+- **Browser verification (#675):** Headless Chrome passes at 375x812 and
+  1280x900 against the real .NET host with temporary data and a temporary
+  scripted inference service on loopback.
+  - **Local-mode full loop:** completed first-run setup with a setup token,
+    created and edited a project, uploaded a Markdown brief, used it as a run
+    input, filled typed workflow inputs in the catalog, and started a run.
+    Live events and SSE stayed Live; stopping the host while the run waited at
+    `outline-approval` showed `Stream: Reconnecting…`, and restarting it
+    returned to Live with no duplicate events. Both run approval gates were
+    approved in the Run page, and the run reached Succeeded including the
+    timeline, render and export steps.
+  - **Artifact review and export:** approved and rejected artifact decisions
+    through confirmation dialogs (danger dialog focused Cancel), added a
+    rating, requested a revision through the real runtime, accepted, rejected
+    and rolled back revisions, compared versions with line diff, approved all
+    latest artifact versions to open the QA gate, exported Markdown, and
+    downloaded the export with its brief/artifact content.
+  - **Media and fallbacks:** the real rendered 6-second MP4 and WAV from the
+    run were attached to temporary host artifact records because host project
+    artifact families store workflow step outputs as JSON only. Both played and
+    sought at desktop and narrow widths; the browser sent Range requests and
+    received 206 responses, and an explicit byte-range fetch returned
+    `Content-Range: bytes 0-1023/<total>`. An unsupported ZIP and a 314.5 KiB
+    JSON artifact showed clear download fallback messages with no content
+    fetch, and no route had horizontal page overflow.
+  - **Network-mode login, pairing and permissions:** against a copied host in
+    Network mode, the login screen showed the host summary and visible focus,
+    rejected a wrong password, signed in as owner, signed out back to login,
+    paired a `read`-only device through the host pairing page, and showed
+    Permission required messages (with action forms hidden) for artifact
+    decision, rating, revision and export. A missing artifact showed a 404
+    error with Retry; an unmatched search showed the empty state.
+  - **Connect shell:** built with `npm run build:shell` and served through a
+    temporary same-origin proxy to the real host. At 375 px the Host URL field
+    had visible first-Tab focus, invalid URLs showed an error, probing showed
+    the real host summary and readiness, Change host/Continue to host worked,
+    and the manual one-time-code flow reached the host pairing page with its
+    scopes and confirm redirect.
+  - **Fixes from this pass:** workflow timeline effects use the declared
+    singular `effect` track kind; idle SSE responses flush a keep-alive comment
+    immediately so reconnects receive headers before the next event; artifact
+    revision requests send the required `instruction` and `system` prompt and
+    render `{{request.instruction}}`/`{{context}}`; accepting a revision no longer
+    records an already-active result as its own rollback target.
+  - **Remaining gap:** no host ingestion path exposes binary workflow media as
+    project artifact families yet, so media preview was verified with the real
+    run MP4/WAV attached to temporary host artifact records; binary media
+    produced by runs remains in the runtime artifact store and is referenced by
+    JSON step outputs.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,
   device camera permissions, and certificate pinning, mismatch recovery and
   rotation; iOS Swift compilation; and native CI builds (native projects are

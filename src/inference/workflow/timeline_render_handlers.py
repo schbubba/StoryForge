@@ -82,7 +82,7 @@ async def timeline_render(
 
             audio_inputs: list[tuple[int, int, float]] = []
             index = 1
-            for kind, volume in (("voice", 1.0), ("music", 0.35), ("effects", 0.8)):
+            for kind, volume in (("voice", 1.0), ("music", 0.35), ("effect", 0.8)):
                 for clip in _track_clips(timeline, kind):
                     path = context.artifacts.path_for(str(clip["artifactId"]))
                     command.extend(["-i", str(path)])
