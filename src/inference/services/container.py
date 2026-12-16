@@ -18,6 +18,7 @@ from ..media import (
     MediaEngineCatalog,
     MediaService,
     media_catalog_and_availability,
+    media_engine_availability,
 )
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
@@ -54,6 +55,12 @@ class ServiceContainer:
     auth: AuthService | None = None
     verifications: IntegrationVerificationStore | None = None
     credential_resolver: CredentialResolver | None = None
+
+    @property
+    def secret_store(self):
+        """The writable managed credential store, when one is available."""
+        resolver = self.credential_resolver
+        return resolver.secret_store if resolver is not None else None
 
     def __post_init__(self) -> None:
         # Credential resolution has one container channel; the composition
@@ -132,6 +139,7 @@ async def build_container(
             catalog=catalog,
             secret_store=secret_store,
             credential_resolver=resolver,
+            live_credentials=True,
         )
         media_catalog = MediaEngineCatalog(resolved_engines)
     # Text inference and media share one controller, so one pair of settings
@@ -141,7 +149,20 @@ async def build_container(
         wait_seconds=settings.admission_wait_seconds,
         retry_after_seconds=settings.admission_retry_after_seconds,
     )
-    media = MediaService(media_catalog, media_availability, admission=admission)
+    availability_provider = None
+    if media_engines is None:
+        availability_provider = lambda: media_engine_availability(  # noqa: E731
+            resolved_engines,
+            catalog=catalog,
+            credential_resolver=resolver,
+            base=media_availability,
+        )
+    media = MediaService(
+        media_catalog,
+        media_availability,
+        admission=admission,
+        availability_provider=availability_provider,
+    )
     capabilities = CapabilityService(registry, models, media)
     selection = ModelSelectionService(
         providers=registry, models=models, discovery=discovery

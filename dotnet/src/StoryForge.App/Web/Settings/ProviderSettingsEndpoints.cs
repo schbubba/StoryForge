@@ -90,6 +90,105 @@ internal static class ProviderSettingsEndpoints
                 })
             .WithMetadata(new RequiredScope("admin"));
 
+        app.MapPut(
+                "/api/settings/providers/{providerId}/credential",
+                async (
+                    string providerId,
+                    HttpRequest http,
+                    CancellationToken cancellationToken) =>
+                {
+                    if (string.IsNullOrWhiteSpace(providerId))
+                    {
+                        return BadProviderId();
+                    }
+
+                    if (!HasBody(http))
+                    {
+                        return BadBody("provider credential request");
+                    }
+
+                    if (!http.HasJsonContentType())
+                    {
+                        return NotJson();
+                    }
+
+                    string? apiKey;
+                    try
+                    {
+                        using var document = await System.Text.Json.JsonDocument.ParseAsync(
+                            http.Body,
+                            cancellationToken: cancellationToken);
+                        if (document.RootElement.ValueKind
+                            != System.Text.Json.JsonValueKind.Object)
+                        {
+                            return BadBody("provider credential request");
+                        }
+
+                        var present = false;
+                        apiKey = null;
+                        foreach (var property in document.RootElement.EnumerateObject())
+                        {
+                            if (property.Name != "apiKey")
+                            {
+                                return UnknownField(
+                                    new Dictionary<string, System.Text.Json.JsonElement>
+                                    {
+                                        [property.Name] = property.Value,
+                                    });
+                            }
+
+                            if (present)
+                            {
+                                return BadBody("provider credential request");
+                            }
+
+                            present = true;
+                            if (property.Value.ValueKind
+                                == System.Text.Json.JsonValueKind.Null)
+                            {
+                                apiKey = null;
+                            }
+                            else if (property.Value.ValueKind
+                                == System.Text.Json.JsonValueKind.String)
+                            {
+                                apiKey = property.Value.GetString();
+                                if (string.IsNullOrWhiteSpace(apiKey))
+                                {
+                                    return Results.BadRequest(new WorkflowErrorResponseDto(
+                                        "apiKey must not be blank.", []));
+                                }
+                            }
+                            else
+                            {
+                                return Results.BadRequest(new WorkflowErrorResponseDto(
+                                    "apiKey must be a string or null.", []));
+                            }
+                        }
+
+                        if (!present)
+                        {
+                            return BadBody("provider credential request");
+                        }
+                    }
+                    catch (System.Text.Json.JsonException)
+                    {
+                        return BadBody("provider credential request");
+                    }
+
+                    try
+                    {
+                        return Results.Ok(await service.UpdateCredentialAsync(
+                            providerId,
+                            apiKey,
+                            cancellationToken));
+                    }
+                    catch (ProviderSettingsException exception)
+                    {
+                        return Failure(exception);
+                    }
+                })
+            .WithMetadata(new RequiredScope("admin"));
+
         app.MapPatch(
                 "/api/settings/providers/{providerId}",
                 async (

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from ..integrations.definition import IntegrationDefinition
 from ..storage.credentials import (
     CredentialResolver,
+    both_sources_warning,
     definition_environment_key,
 )
 from ..storage.vault import CredentialSource, SecretStore
@@ -27,6 +28,7 @@ class MediaCredentialStatus:
 
     api_key_set: bool
     api_key_source: CredentialSource = "unset"
+    warning: str | None = None
 
 
 def media_credential_status(
@@ -46,6 +48,7 @@ def media_credential_status(
         return MediaCredentialStatus(
             api_key_set=credential.api_key is not None,
             api_key_source=credential.source,
+            warning=(both_sources_warning() if credential.ignored_environment else None),
         )
     if definition.adapter == "rest":
         credential = rest_credential(
@@ -56,10 +59,12 @@ def media_credential_status(
         return MediaCredentialStatus(
             api_key_set=credential.api_key is not None,
             api_key_source=credential.source,
+            warning=(both_sources_warning() if credential.ignored_environment else None),
         )
     environment_key = definition_environment_key(definition.id, environ=environ)
     resolved = resolver.resolve(definition.id, environment_key)
     return MediaCredentialStatus(
         api_key_set=resolved.api_key is not None,
         api_key_source=resolved.source,
+        warning=(both_sources_warning() if resolved.ignored_environment else None),
     )

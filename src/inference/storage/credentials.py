@@ -45,6 +45,7 @@ class ResolvedCredential:
 class CredentialStatus:
     api_key_set: bool
     api_key_source: CredentialSource = "unset"
+    warning: str | None = None
 
 
 class CredentialResolver:
@@ -65,6 +66,17 @@ class CredentialResolver:
     @property
     def revision(self) -> int:
         return self._store.revision if self._store is not None else 0
+
+    @property
+    def restart_required(self) -> bool:
+        """True only when the persisted vault changed outside this process.
+
+        A live API write updates the in-memory entries too, so it needs no
+        restart. A revision written by another process is not loaded yet.
+        """
+        if self._store is None:
+            return False
+        return self._store.stored_revision() != self._store.revision
 
     def resolve(
         self, definition_id: str, environment_value: str | None
@@ -101,13 +113,26 @@ class CredentialResolver:
         return CredentialStatus(
             api_key_set=resolved.api_key is not None,
             api_key_source=resolved.source,
+            warning=(both_sources_warning() if resolved.ignored_environment else None),
         )
+
+
+def both_sources_warning() -> str:
+    """The non-secret warning when a managed key hides an environment key."""
+    return "A managed credential is in use; the environment credential is ignored."
+
+
+def environment_fallback_warning() -> str:
+    """The non-secret warning when removing a key reveals the environment key."""
+    return "The managed credential was removed; the environment credential is now in use."
 
 
 __all__ = [
     "CredentialResolver",
     "CredentialStatus",
     "ResolvedCredential",
+    "both_sources_warning",
     "definition_environment_key",
+    "environment_fallback_warning",
     "override_api_key",
 ]

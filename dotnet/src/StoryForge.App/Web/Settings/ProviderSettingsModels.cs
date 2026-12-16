@@ -37,6 +37,14 @@ public sealed class ProviderVerificationRequestDto
     public Dictionary<string, JsonElement>? Additional { get; init; }
 }
 
+/// <summary>The non-secret state after one credential change.</summary>
+public sealed record ProviderCredentialStatusDto(
+    string ProviderId,
+    bool ApiKeySet,
+    string ApiKeySource,
+    bool RestartRequired,
+    string? Warning);
+
 /// <summary>The result of one successful provider health request.</summary>
 public sealed record ProviderVerificationDto(
     string ProviderId,

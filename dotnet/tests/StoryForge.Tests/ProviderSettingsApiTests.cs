@@ -529,6 +529,137 @@ public sealed class ProviderSettingsApiTests
     }
 
     [Fact]
+    public async Task Host_forwards_only_the_credential_field_and_never_echoes_it()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+            const string secret = "sk-rotated-only-secret";
+
+            using var setResponse = await client.PutAsJsonAsync(
+                "/api/settings/providers/local-fake/credential",
+                new { apiKey = secret });
+            var setBody = await setResponse.Content.ReadAsStringAsync();
+            Assert.True(setResponse.StatusCode == HttpStatusCode.OK, setBody);
+            Assert.DoesNotContain(secret, setBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("sk-test-secret", setBody, StringComparison.Ordinal);
+            using var setDocument = JsonDocument.Parse(setBody);
+            Assert.Equal(
+                "local-fake",
+                setDocument.RootElement.GetProperty("providerId").GetString());
+            Assert.True(setDocument.RootElement.GetProperty("apiKeySet").GetBoolean());
+            Assert.Equal(
+                "managed",
+                setDocument.RootElement.GetProperty("apiKeySource").GetString());
+            Assert.False(
+                setDocument.RootElement.GetProperty("restartRequired").GetBoolean());
+
+            var setRequest = Assert.Single(
+                runtime.Requests,
+                request => request.Method == HttpMethod.Put
+                    && request.Path.EndsWith("/credential", StringComparison.Ordinal));
+            using (var sent = JsonDocument.Parse(setRequest.Body))
+            {
+                var property = Assert.Single(sent.RootElement.EnumerateObject());
+                Assert.Equal("api_key", property.Name);
+                Assert.Equal(secret, property.Value.GetString());
+            }
+
+            using var removeResponse = await client.PutAsJsonAsync(
+                "/api/settings/providers/local-fake/credential",
+                new { apiKey = (string?)null });
+            Assert.Equal(HttpStatusCode.OK, removeResponse.StatusCode);
+            var removeBody = await removeResponse.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(secret, removeBody, StringComparison.Ordinal);
+            using var removeDocument = JsonDocument.Parse(removeBody);
+            Assert.False(removeDocument.RootElement.GetProperty("apiKeySet").GetBoolean());
+            Assert.Equal(
+                "unset",
+                removeDocument.RootElement.GetProperty("apiKeySource").GetString());
+
+            var removeRequest = runtime.Requests.Last(
+                request => request.Method == HttpMethod.Put
+                    && request.Path.EndsWith("/credential", StringComparison.Ordinal));
+            using (var sent = JsonDocument.Parse(removeRequest.Body))
+            {
+                var property = Assert.Single(sent.RootElement.EnumerateObject());
+                Assert.Equal("api_key", property.Name);
+                Assert.Equal(JsonValueKind.Null, property.Value.ValueKind);
+            }
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_refuses_invalid_credentials_without_forwarding_them()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+            const string secret = "sk-must-not-echo";
+
+            using var unknown = await client.PutAsJsonAsync(
+                "/api/settings/providers/local-fake/credential",
+                new { apiKey = secret, extra = true });
+            Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+            Assert.DoesNotContain(
+                secret,
+                await unknown.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            using var blank = await client.PutAsJsonAsync(
+                "/api/settings/providers/local-fake/credential",
+                new { apiKey = "   " });
+            Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+
+            using var missing = await client.PutAsJsonAsync(
+                "/api/settings/providers/local-fake/credential",
+                new { });
+            Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+
+            using var wrongType = await client.PutAsJsonAsync(
+                "/api/settings/providers/local-fake/credential",
+                new { apiKey = 42 });
+            Assert.Equal(HttpStatusCode.BadRequest, wrongType.StatusCode);
+
+            using var bodyless = await client.PutAsync(
+                "/api/settings/providers/local-fake/credential",
+                null);
+            Assert.Equal(HttpStatusCode.BadRequest, bodyless.StatusCode);
+
+            using var notJson = await client.PutAsync(
+                "/api/settings/providers/local-fake/credential",
+                new StringContent("{}", Encoding.UTF8, "text/plain"));
+            Assert.Equal(HttpStatusCode.BadRequest, notJson.StatusCode);
+
+            using var unknownProvider = await client.PutAsJsonAsync(
+                "/api/settings/providers/missing/credential",
+                new { apiKey = "sk-unknown-provider" });
+            Assert.Equal(HttpStatusCode.NotFound, unknownProvider.StatusCode);
+
+            Assert.DoesNotContain(
+                runtime.Requests,
+                request => request.Method == HttpMethod.Put
+                    && request.Path.EndsWith("/credential", StringComparison.Ordinal));
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public void Runtime_contract_has_the_field_names_the_client_reads()
     {
         using var document = JsonDocument.Parse(
@@ -542,7 +673,21 @@ public sealed class ProviderSettingsApiTests
             "IntegrationConfigView",
             "definition_id",
             "enabled",
-            "verified");
+            "verified",
+            "api_key_source",
+            "restart_required",
+            "warning");
+        AssertProperties(
+            schemas,
+            "IntegrationCredentialUpdateRequest",
+            "api_key");
+        AssertProperties(
+            schemas,
+            "IntegrationCredentialStatusResponse",
+            "api_key_set",
+            "api_key_source",
+            "restart_required",
+            "warning");
         AssertProperties(
             schemas,
             "IntegrationVerificationResponse",
@@ -560,7 +705,9 @@ public sealed class ProviderSettingsApiTests
             "MediaIntegrationConfigView",
             "definition_id",
             "api_key_set",
-            "api_key_source");
+            "api_key_source",
+            "restart_required",
+            "warning");
         AssertProperties(
             schemas,
             "RuntimeConfigResponse",
@@ -819,6 +966,34 @@ public sealed class ProviderSettingsApiTests
                 }
 
                 return Json("""{"restart_required":true,"updated_at":"2026-12-14T18:00:00Z"}""");
+            }
+
+            if (request.Method == HttpMethod.Put
+                && request.RequestUri.AbsolutePath
+                    == "/v1/admin/integrations/local-fake/credential")
+            {
+                using var document = JsonDocument.Parse(body);
+                var key = document.RootElement.GetProperty("api_key");
+                if (key.ValueKind == JsonValueKind.Null)
+                {
+                    return Json("""
+                        {
+                          "api_key_set": false,
+                          "api_key_source": "unset",
+                          "restart_required": false,
+                          "warning": null
+                        }
+                        """);
+                }
+
+                return Json("""
+                    {
+                      "api_key_set": true,
+                      "api_key_source": "managed",
+                      "restart_required": false,
+                      "warning": "A managed credential is in use; the environment credential is ignored."
+                    }
+                    """);
             }
 
             if (request.Method == HttpMethod.Post

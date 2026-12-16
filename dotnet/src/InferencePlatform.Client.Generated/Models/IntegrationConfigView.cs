@@ -23,6 +23,8 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>The api_key_set property</summary>
         public bool? ApiKeySet { get; set; }
+        /// <summary>The api_key_source property</summary>
+        public global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source? ApiKeySource { get; set; }
         /// <summary>The base_url property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -61,17 +63,29 @@ namespace InferencePlatform.Generated.Models
 #endif
         /// <summary>Where a provider runs. Never inferred from a URL.</summary>
         public global::InferencePlatform.Generated.Models.Locality? Locality { get; set; }
+        /// <summary>The restart_required property</summary>
+        public bool? RestartRequired { get; set; }
         /// <summary>The verified property</summary>
         public bool? Verified { get; set; }
         /// <summary>The verified_at property</summary>
         public DateTimeOffset? VerifiedAt { get; set; }
+        /// <summary>The warning property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? Warning { get; set; }
+#nullable restore
+#else
+        public string Warning { get; set; }
+#endif
         /// <summary>
         /// Instantiates a new <see cref="global::InferencePlatform.Generated.Models.IntegrationConfigView"/> and sets the default values.
         /// </summary>
         public IntegrationConfigView()
         {
             ApiKeySet = false;
+            ApiKeySource = global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source.Unset;
             EndpointConfigurable = false;
+            RestartRequired = false;
             Verified = false;
         }
         /// <summary>
@@ -94,6 +108,7 @@ namespace InferencePlatform.Generated.Models
             {
                 { "adapter", n => { Adapter = n.GetStringValue(); } },
                 { "api_key_set", n => { ApiKeySet = n.GetBoolValue(); } },
+                { "api_key_source", n => { ApiKeySource = n.GetEnumValue<global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source>(); } },
                 { "base_url", n => { BaseUrl = n.GetStringValue(); } },
                 { "definition_id", n => { DefinitionId = n.GetStringValue(); } },
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
@@ -101,8 +116,10 @@ namespace InferencePlatform.Generated.Models
                 { "endpoint_configurable", n => { EndpointConfigurable = n.GetBoolValue(); } },
                 { "health_route", n => { HealthRoute = n.GetStringValue(); } },
                 { "locality", n => { Locality = n.GetEnumValue<global::InferencePlatform.Generated.Models.Locality>(); } },
+                { "restart_required", n => { RestartRequired = n.GetBoolValue(); } },
                 { "verified", n => { Verified = n.GetBoolValue(); } },
                 { "verified_at", n => { VerifiedAt = n.GetDateTimeOffsetValue(); } },
+                { "warning", n => { Warning = n.GetStringValue(); } },
             };
         }
         /// <summary>
@@ -114,6 +131,7 @@ namespace InferencePlatform.Generated.Models
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteStringValue("adapter", Adapter);
             writer.WriteBoolValue("api_key_set", ApiKeySet);
+            writer.WriteEnumValue<global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source>("api_key_source", ApiKeySource);
             writer.WriteStringValue("base_url", BaseUrl);
             writer.WriteStringValue("definition_id", DefinitionId);
             writer.WriteStringValue("display_name", DisplayName);
@@ -121,8 +139,10 @@ namespace InferencePlatform.Generated.Models
             writer.WriteBoolValue("endpoint_configurable", EndpointConfigurable);
             writer.WriteStringValue("health_route", HealthRoute);
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.Locality>("locality", Locality);
+            writer.WriteBoolValue("restart_required", RestartRequired);
             writer.WriteBoolValue("verified", Verified);
             writer.WriteDateTimeOffsetValue("verified_at", VerifiedAt);
+            writer.WriteStringValue("warning", Warning);
         }
     }
 }

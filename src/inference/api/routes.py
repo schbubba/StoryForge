@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -60,6 +61,7 @@ from ..services.provider_verification import (
     probe_headers,
     probe_timeouts,
     provider_api_key,
+    provider_credential,
     routes_for,
     same_origin,
 )
@@ -67,7 +69,11 @@ from ..storage.config import (
     clean_runtime_secret_update,
     redact_runtime_view,
 )
-from ..storage.credentials import CredentialResolver
+from ..storage.credentials import (
+    CredentialResolver,
+    both_sources_warning,
+    environment_fallback_warning,
+)
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import (
@@ -87,6 +93,8 @@ from .schemas import (
     ApiKeyListResponse,
     ApiKeyView,
     IntegrationConfigView,
+    IntegrationCredentialStatusResponse,
+    IntegrationCredentialUpdateRequest,
     IntegrationVerificationRequest,
     IntegrationVerificationResponse,
     MediaIntegrationConfigView,
@@ -695,6 +703,8 @@ def _integration_views(
     container: ServiceContainer,
     catalog: IntegrationCatalog,
     settings_now: ServiceSettings,
+    *,
+    restart_required: bool,
 ) -> list[IntegrationConfigView] | None:
     """Each definition's stored-effective endpoint, route and verification."""
     configs = container.discovery.configs
@@ -709,15 +719,13 @@ def _integration_views(
             continue
         definition = loaded.definition
         enabled = effective_enabled(definition, settings_now)
-        api_key_set = (
-            provider_api_key(
-                definition,
-                settings_now,
-                os.environ,
-                credential_resolver=container.credential_resolver,
-            )
-            is not None
+        credential = provider_credential(
+            definition,
+            settings_now,
+            os.environ,
+            credential_resolver=container.credential_resolver,
         )
+        api_key_set = credential.api_key is not None
         try:
             state = endpoint_state(loaded, settings_now, verifications, os.environ)
             base_url = state.base_url or config.base_url
@@ -732,6 +740,13 @@ def _integration_views(
                 config,
                 enabled=enabled,
                 api_key_set=api_key_set,
+                api_key_source=credential.source,
+                restart_required=restart_required,
+                warning=(
+                    both_sources_warning()
+                    if credential.ignored_environment
+                    else None
+                ),
                 base_url=base_url,
                 health_route=f"{method} {path}",
                 endpoint_configurable=bool(
@@ -743,9 +758,36 @@ def _integration_views(
     return views
 
 
+def _credential_settings(container: ServiceContainer) -> ServiceSettings:
+    if container.config_store is None:
+        return container.settings
+    return _stored_settings(container, container.config_store.load())
+
+
+def _credential_definition(catalog: IntegrationCatalog, integration_id: str):
+    if len(integration_id) > 128 or _INTEGRATION_ID.fullmatch(integration_id) is None:
+        raise InvalidRequestError(
+            "The integration id is invalid",
+            details={"field": "integration_id"},
+        )
+    for kind in ("inference", "media"):
+        loaded = catalog.get(kind, integration_id)
+        if loaded is not None:
+            return loaded.definition
+    raise HTTPException(
+        status_code=404,
+        detail=f"Integration '{integration_id}' was not found",
+    )
+
+
+_INTEGRATION_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
 def _media_integration_views(
     catalog: IntegrationCatalog,
     credential_resolver: CredentialResolver | None = None,
+    *,
+    restart_required: bool = False,
 ) -> list[MediaIntegrationConfigView]:
     """Credential status of each keyed media definition, never its value."""
     views: list[MediaIntegrationConfigView] = []
@@ -765,6 +807,8 @@ def _media_integration_views(
                 display_name=definition.name,
                 api_key_set=status.api_key_set,
                 api_key_source=status.api_key_source,
+                restart_required=restart_required,
+                warning=status.warning,
             )
         )
     return views
@@ -843,7 +887,7 @@ def _check_verification(
                         f"Integration '{name}' has not passed a verification that "
                         "used its credential; "
                         + (
-                            "unset the environment key and restart before moving its endpoint"
+                            "remove or replace the credential before moving its endpoint"
                             if moved
                             else "test the endpoint with its credential before enabling it"
                         )
@@ -917,13 +961,21 @@ async def get_admin_config(
     document = _updated_document(container, stored, {})
     redacted, redacted_fields = redact_runtime_view(document, stored)
     settings_now = runtime_settings_from_document(container.settings, document)
+    credential_restart_required = container.credential_resolver.restart_required
     return RuntimeConfigResponse(
         config=_config_view(redacted),
         redacted_fields=redacted_fields,
         restart_required=document != runtime_document(container.settings),
-        integrations=_integration_views(container, catalog, settings_now),
+        integrations=_integration_views(
+            container,
+            catalog,
+            settings_now,
+            restart_required=credential_restart_required,
+        ),
         media_integrations=_media_integration_views(
-            catalog, container.credential_resolver
+            catalog,
+            container.credential_resolver,
+            restart_required=credential_restart_required,
         ),
     )
 
@@ -948,14 +1000,15 @@ async def put_admin_config(
         # setting it changes; the rest of the stored document is kept, field by
         # field, including inside a provider section. ``null`` clears a setting.
         raw_supplied = config.model_dump(mode="json", exclude_unset=True)
-        # Provider credentials come only from the process environment. A
-        # placeholder or null is a no-op; a plaintext key is rejected before it
-        # can reach the stored document.
+        # Provider credentials are not stored in this document. A placeholder
+        # or null is a no-op; a plaintext key is rejected and points the caller
+        # at the write-only credential endpoint instead of the environment.
         supplied, rejected_secrets = clean_runtime_secret_update(raw_supplied)
         if rejected_secrets:
             raise InvalidRequestError(
-                "Provider API keys are read from the environment only; "
-                "set the provider credential variable and restart",
+                "Provider API keys are not set through /v1/admin/config; use "
+                "PUT /v1/admin/integrations/{integration_id}/credential or set "
+                "the provider environment variable and restart",
                 details={"setting": rejected_secrets[0]},
             )
         # Persist the validated, complete document, so GET returns exactly what
@@ -1105,6 +1158,92 @@ async def verify_integration(
         status_code=check.status_code,
         latency_ms=check.latency_ms,
         verified_at=record.verified_at,
+    )
+
+
+@router.put(
+    "/admin/integrations/{integration_id}/credential",
+    response_model=IntegrationCredentialStatusResponse,
+    summary="Set or remove one integration credential",
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 503),
+)
+async def put_integration_credential(
+    integration_id: str,
+    request: IntegrationCredentialUpdateRequest,
+    container: ServiceContainer = Depends(get_container),
+    catalog: IntegrationCatalog = Depends(get_catalog),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> IntegrationCredentialStatusResponse:
+    """Write or remove one credential; the response never carries its value."""
+    definition = _credential_definition(catalog, integration_id)
+    if not any(
+        field.name == "api_key" and field.secret for field in definition.auth.fields
+    ):
+        raise InvalidRequestError(
+            f"Integration '{integration_id}' does not accept a credential",
+            details={"definition": integration_id},
+        )
+    store = container.secret_store
+    if store is None:
+        raise HTTPException(
+            status_code=503, detail="The credential vault is not available"
+        )
+
+    removed = False
+    if request.api_key is None:
+        removed = store.delete(integration_id)
+    else:
+        store.set(integration_id, request.api_key)
+
+    container.discovery.invalidate_health(integration_id)
+    if container.models is not None:
+        container.models.invalidate(integration_id)
+
+    status = media_credential_status(
+        definition,
+        environ=os.environ,
+        credential_resolver=container.credential_resolver,
+    ) if definition.kind == "media" else None
+    if status is not None:
+        api_key_set = status.api_key_set
+        api_key_source = status.api_key_source
+        warning = status.warning
+    else:
+        resolved = provider_credential(
+            definition,
+            _credential_settings(container),
+            os.environ,
+            credential_resolver=container.credential_resolver,
+        )
+        api_key_set = resolved.api_key is not None
+        api_key_source = resolved.source
+        warning = (
+            both_sources_warning() if resolved.ignored_environment else None
+        )
+    if removed and api_key_source == "environment":
+        warning = environment_fallback_warning()
+
+    restart_required = (
+        container.credential_resolver.restart_required
+        if container.credential_resolver is not None
+        else False
+    )
+    logger.info(
+        "Integration credential updated through the admin API",
+        extra={
+            **_actor(principal),
+            "integration_id": integration_id,
+            "credential_action": "removed" if request.api_key is None else "set",
+            "api_key_set": api_key_set,
+            "api_key_source": api_key_source,
+            "restart_required": restart_required,
+        },
+    )
+    return IntegrationCredentialStatusResponse(
+        api_key_set=api_key_set,
+        api_key_source=api_key_source,
+        restart_required=restart_required,
+        warning=warning,
     )
 
 

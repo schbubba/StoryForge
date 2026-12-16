@@ -68,6 +68,26 @@ export interface paths {
         patch: operations["updateProviderSettings"];
         trace?: never;
     };
+    "/api/settings/providers/{providerId}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or remove one provider credential
+         * @description Sets or removes a provider credential. The value is write-only: the host forwards only the apiKey field in memory and never returns, persists or logs it. Network mode also needs a CSRF token.
+         */
+        put: operations["updateProviderCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/providers/{providerId}/verify": {
         parameters: {
             query?: never;
@@ -2019,6 +2039,18 @@ export interface components {
         ProviderSettingsList: {
             providers: components["schemas"]["ProviderSettings"][];
         };
+        ProviderCredentialRequest: {
+            /** @description A non-blank key, or null to remove it. */
+            apiKey: string | null;
+        };
+        ProviderCredentialStatus: {
+            providerId: string;
+            apiKeySet: boolean;
+            /** @enum {string} */
+            apiKeySource: "managed" | "environment" | "unset";
+            restartRequired: boolean;
+            warning: string | null;
+        };
         ProviderUpdateRequest: {
             enabled?: boolean;
             baseUrl?: string;
@@ -2326,6 +2358,77 @@ export interface operations {
                 };
             };
             /** @description The host token lacks the runtime's admin scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The provider is unknown. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The inference service could not be reached or answered with an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The inference service did not answer in time. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProviderCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description The non-secret credential state after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCredentialStatus"];
+                };
+            };
+            /** @description The body or the provider id is invalid, or it has an unknown field. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The host token lacks the admin scope, or Network mode needs a CSRF token. */
             403: {
                 headers: {
                     [name: string]: unknown;

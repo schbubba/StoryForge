@@ -218,6 +218,56 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task Provider_credential_needs_csrf_and_admin_scope()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        const string secret = "sk-network-secret";
+
+        using var missing = new HttpRequestMessage(
+            HttpMethod.Put,
+            "/api/settings/providers/local-fake/credential")
+        {
+            Content = JsonContent.Create(new { apiKey = secret }),
+        };
+        var refused = await owner.SendAsync(missing);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.DoesNotContain(
+            secret,
+            await refused.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+
+        var readToken = await CreateTokenAsync(owner, csrf, ["read"]);
+        using var reader = Client(server);
+        reader.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", readToken);
+        using var scoped = new HttpRequestMessage(
+            HttpMethod.Put,
+            "/api/settings/providers/local-fake/credential")
+        {
+            Content = JsonContent.Create(new { apiKey = secret }),
+        };
+        var forbidden = await reader.SendAsync(scoped);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.DoesNotContain(
+            secret,
+            await forbidden.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+
+        using var invalid = new HttpRequestMessage(
+            HttpMethod.Put,
+            "/api/settings/providers/local-fake/credential")
+        {
+            Content = JsonContent.Create(new { }),
+        };
+        invalid.Headers.Add("X-CSRF-Token", csrf);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.SendAsync(invalid)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_paired_device_needs_csrf_and_a_bearer_token_does_not()
     {
         using var data = new TempDirectory();

@@ -227,6 +227,98 @@
         }
       }
     },
+    "/api/settings/providers/{providerId}/credential": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "updateProviderCredential",
+        "summary": "Set or remove one provider credential",
+        "description": "Sets or removes a provider credential. The value is write-only: the host forwards only the apiKey field in memory and never returns, persists or logs it. Network mode also needs a CSRF token.",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The non-secret credential state after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCredentialStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or the provider id is invalid, or it has an unknown field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the admin scope, or Network mode needs a CSRF token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The provider is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The inference service did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/providers/{providerId}/verify": {
       "post": {
         "tags": [
@@ -6080,6 +6172,38 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/ProviderSettings" }
           }
+        }
+      },
+      "ProviderCredentialRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["apiKey"],
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "nullable": true,
+            "description": "A non-blank key, or null to remove it."
+          }
+        }
+      },
+      "ProviderCredentialStatus": {
+        "type": "object",
+        "required": [
+          "providerId",
+          "apiKeySet",
+          "apiKeySource",
+          "restartRequired",
+          "warning"
+        ],
+        "properties": {
+          "providerId": { "type": "string" },
+          "apiKeySet": { "type": "boolean" },
+          "apiKeySource": {
+            "type": "string",
+            "enum": ["managed", "environment", "unset"]
+          },
+          "restartRequired": { "type": "boolean" },
+          "warning": { "type": "string", "nullable": true }
         }
       },
       "ProviderUpdateRequest": {

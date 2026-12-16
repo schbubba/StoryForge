@@ -236,10 +236,10 @@ A document written before version 6 could hold `colibri.api_key` or
 `openai.api_key` in clear text. A version 6 read removes every stored provider
 credential and saves the sanitized document only after validation. A current
 document that somehow contains a key is also sanitized on load, and a stored key
-never overrides the environment. Provider keys are never seeded into the
-database, the first document is validated before its first save, and the
-environment policy is checked before SQLite opens, so a failed start writes no
-runtime document. Removing a stored key is a logical change; old SQLite bytes
+never overrides the managed credential or the environment. Provider keys are
+never seeded into the database, the first document is validated before its first
+save, and the environment policy is checked before SQLite opens, so a failed
+start writes no runtime document. Removing a stored key is a logical change; old SQLite bytes
 can remain in free pages or WAL/sidecar files, so treat any previously stored
 key as exposed and rotate it. If validation fails, the sanitized document is
 not saved and the old document remains on disk.
@@ -280,13 +280,24 @@ constructed during startup.
 | `colibri.*` | definition defaults | Colibri adapter tuning: `base_url`, `display_name`, `locality`, timeouts, TLS, concurrency, capability model lists and wire settings. `enabled` is a fallback for the `providers` map |
 | `openai.*` | definition defaults | OpenAI adapter tuning: the same fields as `colibri.*`, with the hosted defaults |
 
-Provider API keys are not runtime settings. They are read only from the process
-environment; `/v1/admin/config` never stores a key and rejects a plaintext key
-value. The only integration values the environment supplies are credentials:
+Provider API keys are not runtime settings. `/v1/admin/config` never stores a
+key and rejects a plaintext key value. A credential resolves from the managed
+vault first, then from the process environment; the managed credential wins and
+a warning reports that the environment credential is ignored. Removing a managed
+credential falls back to the environment, with a warning when that happens; an
+unreadable vault fails closed. The environment supplies
 `INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
 `INFERENCE_INTEGRATIONS_<ID>__API_KEY`. Anthropic has no settings group, so its
-key comes only from the last form. Catalog media definitions, including
-`deepgram-aura-2` and the REST media engines, use the same per-definition form.
+key comes from the last form. Catalog media definitions, including
+`deepgram-aura-2` and the REST media engines, use the same precedence.
+
+A write-only `PUT /v1/admin/integrations/{integration_id}/credential` sets
+`{"api_key": "..."}` in the managed vault or removes it with
+`{"api_key": null}`. It requires the `admin` scope, returns only non-secret
+status (`api_key_set`, `api_key_source`, `restart_required`, `warning`), and
+takes effect on the next provider or media request without a restart. The host
+exposes the same operation as `PUT /api/settings/providers/{providerId}/credential`
+with `{"apiKey": "..."}` or `null`.
 
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
@@ -374,8 +385,9 @@ definition and the operator's values; enabling it again uses them unchanged.
 
 A provider key is sent only to the origin the provider is configured for: a test
 of a different scheme, host or port receives no key. A move that keeps the key
-needs a pass that used it. Provider keys come only from the environment; the
-move and rotation order is in
+needs a pass that used it. Provider keys resolve from the managed vault and then
+the environment; a vault credential rotates live without a restart, and the
+move order and SQLite residue notes are in
 [provider-credentials.md](design/provider-credentials.md). A new key is never
 set through `/v1/admin/config`.
 
@@ -530,44 +542,49 @@ remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 `http` to any other host at startup.
 
 `GET /v1/admin/config` shows `********` for a set `colibri.api_key` or
-`openai.api_key`, so a provider key is never returned. Provider keys come only
-from the environment; the stored document does not hold them.
+`openai.api_key`, so a provider key is never returned. Provider keys resolve from
+the managed vault and then the environment; the stored document does not hold
+them.
 
 The same response carries `integrations`: one read-only entry per inference
 definition, with the definition id, the adapter, the display name, whether it is
-enabled, its base URL, whether a key is set, and its locality. These values come
-from the definition, the managed `providers` map and the runtime document, so
-`PUT /v1/admin/config` does not take them; each entry says `api_key_set`, never
-the key itself.
+enabled, its base URL, whether a key is set, its source and locality. These
+values come from the definition, the managed `providers` map and the runtime
+document, so `PUT /v1/admin/config` does not take them; each entry says
+`api_key_set` and `api_key_source` (`managed`, `environment` or `unset`), never
+the key itself. Each entry also reports `restart_required` and a non-secret
+`warning` when a managed credential hides an environment credential. A vault
+credential change applies live and reports `restart_required: false`; a vault
+change made by another process reports `restart_required: true` until restart.
 
-The integration entries are the values resolved at startup. A changed runtime
-setting needs a restart, and neither the entries nor `restart_required` notice
-the change before then. `integrations` is `null` when the
-process was started with explicit providers instead of the catalog, because no
-definition settings were resolved; an empty list is therefore never a stand-in for
-"not known here".
+Endpoint and other runtime settings resolve at startup. A changed runtime setting
+needs a restart, and the entries do not notice the change before then.
+`integrations` is `null` when the process was started with explicit providers
+instead of the catalog, because no definition settings were resolved; an empty
+list is therefore never a stand-in for "not known here".
 
 The same response carries `media_integrations`: one read-only entry per keyed
 media definition (`deepgram-aura-2`, `openai-images`, `together-images`) with
-its definition id, adapter, display name, whether a key is set, and
-`api_key_source` (`environment` or `unset`; `managed` is reserved for the
-runtime vault). It never returns a key. Media entries stay separate from
-`integrations` because media definitions are not inference providers and have no
-`providers` enablement entry.
+its definition id, adapter, display name, whether a key is set, `api_key_source`
+(`managed`, `environment` or `unset`), `restart_required` and `warning`. It never
+returns a key. Media entries stay separate from `integrations` because media
+definitions are not inference providers and have no `providers` enablement
+entry.
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
 every level, so sending one provider setting leaves its siblings alone. `null` clears
 an optional setting. An unknown key inside a provider section or a price entry is
 rejected instead of silently dropped. A list, the free-form `pricing.models` map or
 the `providers` map is replaced whole, so removing an entry means sending the map
-without it. Provider keys are environment-only: a plaintext key value is rejected
-with `invalid_request` and the setting path; the placeholder and `null` are accepted
-as no-ops and never written. The validated result is stored complete, so `GET`
-immediately returns exactly what took effect and the environment cannot put a
-cleared setting back. Both operations require the `admin` scope; an update reports
-`restart_required` only when the persisted values differ from the running ones.
-Precedence stays: a stored value wins for non-secret settings, and provider keys come
-from their credential variables at startup. Concurrent updates are last-write-wins:
-there is no revision check, so read, change and write from one place.
+without it. Plaintext key values are still rejected in `/v1/admin/config` with
+`invalid_request` and the setting path; use the credential endpoint for managed
+keys. The placeholder and `null` are accepted as no-ops and never written. The
+validated result is stored complete, so `GET` immediately returns exactly what
+took effect and the environment cannot put a cleared setting back. Both
+operations require the `admin` scope; an update reports `restart_required` only
+when the persisted values differ from the running ones. Precedence stays: a stored
+value wins for non-secret settings, and provider keys come from the managed vault
+and then the environment. Concurrent updates are last-write-wins: there is no
+revision check, so read, change and write from one place.
 
 ## Contracts and capabilities
 
@@ -815,7 +832,8 @@ off.
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route and verification |
 | PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification and rejects plaintext provider keys |
-| POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
+| POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
+| PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status and applies live without a restart |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
 | DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |

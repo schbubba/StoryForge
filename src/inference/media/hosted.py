@@ -13,7 +13,7 @@ import base64
 import io
 import os
 import wave
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import httpx
@@ -59,6 +59,7 @@ class DeepgramCredential:
 
     api_key: str | None = field(default=None, repr=False)
     source: CredentialSource = "unset"
+    ignored_environment: bool = False
 
 
 def _warn_legacy_once() -> None:
@@ -105,7 +106,9 @@ def deepgram_credential(
     resolved = resolver.resolve(DEEPGRAM_DEFINITION_ID, environment_key)
     if resolved.source == "environment" and used_legacy and warn_legacy:
         _warn_legacy_once()
-    return DeepgramCredential(resolved.api_key, resolved.source)
+    return DeepgramCredential(
+        resolved.api_key, resolved.source, resolved.ignored_environment
+    )
 
 
 def deepgram_available(
@@ -144,17 +147,29 @@ class DeepgramSpeechEngine(MediaEngine):
         facts=None,
         secret_store: SecretStore | None = None,
         credential_resolver: CredentialResolver | None = None,
+        environ: Mapping[str, str] | None = None,
+        api_key_provider: Callable[[], str | None] | None = None,
     ) -> None:
         super().__init__(facts)
-        if api_key is None:
-            api_key = deepgram_credential(
-                warn_legacy=True,
-                secret_store=secret_store,
-                credential_resolver=credential_resolver,
-            ).api_key
-        self._api_key = (api_key or "").strip()
-        if not self._api_key:
-            raise InvalidRequestError(deepgram_unavailable_reason())
+        self._api_key_provider = api_key_provider
+        self._api_key = ""
+        if api_key_provider is None:
+            if api_key is None:
+                api_key = deepgram_credential(
+                    environ=environ,
+                    warn_legacy=True,
+                    secret_store=secret_store,
+                    credential_resolver=credential_resolver,
+                ).api_key
+            self._api_key = (api_key or "").strip()
+            if not self._api_key:
+                raise InvalidRequestError(deepgram_unavailable_reason())
+
+    def _current_api_key(self) -> str:
+        if self._api_key_provider is not None:
+            # The provider already applies its explicit environ and resolver.
+            return (self._api_key_provider() or "").strip()
+        return self._api_key
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         voice = request.voice_id or request.parameters.get("voice")
@@ -181,6 +196,9 @@ class DeepgramSpeechEngine(MediaEngine):
         if not text:
             raise InvalidRequestError("A speech request needs text to speak")
 
+        api_key = self._current_api_key()
+        if not api_key:
+            raise InvalidRequestError(deepgram_unavailable_reason())
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
                 response = await client.post(
@@ -192,7 +210,7 @@ class DeepgramSpeechEngine(MediaEngine):
                         "container": "wav",
                     },
                     headers={
-                        "Authorization": f"Token {self._api_key}",
+                        "Authorization": f"Token {api_key}",
                         "Content-Type": "application/json",
                     },
                     json={"text": text},

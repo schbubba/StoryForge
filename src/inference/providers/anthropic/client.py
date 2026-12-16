@@ -12,7 +12,7 @@ module repeats them.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -81,6 +81,7 @@ class AnthropicHTTPClient:
         base_url: str,
         api_key: str | None,
         messages_path: str,
+        api_key_provider: Callable[[], str | None] | None = None,
         models_path: str,
         health_path: str,
         api_version: str = API_VERSION,
@@ -110,8 +111,8 @@ class AnthropicHTTPClient:
             "User-Agent": "python-inference/0.1",
             "anthropic-version": api_version,
         }
-        if api_key:
-            headers["x-api-key"] = api_key
+        self._api_key = api_key
+        self._api_key_provider = api_key_provider
         self._client = httpx.AsyncClient(
             base_url=f"{self._base_url}/",
             headers=headers,
@@ -128,6 +129,15 @@ class AnthropicHTTPClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    def _auth_headers(self) -> dict[str, str]:
+        """The current credential header, resolved for this request."""
+        api_key = (
+            self._api_key_provider()
+            if self._api_key_provider is not None
+            else self._api_key
+        )
+        return {"x-api-key": api_key} if api_key else {}
+
     # -- transport ---------------------------------------------------------
     async def _get(
         self,
@@ -141,6 +151,7 @@ class AnthropicHTTPClient:
                 "GET",
                 path,
                 params=params,
+                headers=self._auth_headers(),
                 timeout=override or self._discovery_timeout,
             ) as response:
                 raw = await read_response_body(
@@ -176,7 +187,9 @@ class AnthropicHTTPClient:
 
     async def _post(self, path: str, payload: dict[str, Any]) -> HTTPResult:
         try:
-            async with self._client.stream("POST", path, json=payload) as response:
+            async with self._client.stream(
+                "POST", path, json=payload, headers=self._auth_headers()
+            ) as response:
                 raw = await read_response_body(
                     response,
                     name=self._name,
@@ -290,7 +303,10 @@ class AnthropicHTTPClient:
         """
         try:
             async with self._client.stream(
-                "POST", self._messages_path, json=payload
+                "POST",
+                self._messages_path,
+                json=payload,
+                headers=self._auth_headers(),
             ) as response:
                 if response.status_code >= 400:
                     raw = await read_response_body(

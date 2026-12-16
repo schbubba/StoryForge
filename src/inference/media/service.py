@@ -5,7 +5,7 @@ The service owns validation, admission and provenance. Engines only produce byte
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
@@ -34,6 +34,7 @@ class MediaService:
         availability: Sequence[MediaEngineAvailability] | None = None,
         *,
         admission: AdmissionController,
+        availability_provider: Callable[[], Sequence[MediaEngineAvailability]] | None = None,
     ) -> None:
         self.engines = engines
         #: One gate per engine, shared with text inference's queue settings.
@@ -50,13 +51,19 @@ class MediaService:
         self._availability = sorted(
             (row.model_copy() for row in rows), key=lambda row: row.engine_id
         )
+        self._availability_provider = availability_provider
 
     def descriptors(self) -> list[MediaEngineDescriptor]:
         return self.engines.descriptors()
 
     def availability(self) -> list[MediaEngineAvailability]:
         """Every engine this build ships, with the reason a missing one is absent."""
-        return [row.model_copy() for row in self._availability]
+        rows = (
+            self._availability_provider()
+            if self._availability_provider is not None
+            else self._availability
+        )
+        return [row.model_copy() for row in rows]
 
     async def generate(self, request: MediaRequest) -> MediaResponse:
         """Generate one response, holding one of the engine's slots throughout.
@@ -64,7 +71,10 @@ class MediaService:
         An unknown engine is a 404 before any slot is taken, and a busy engine
         answers 429 with ``Retry-After`` instead of loading another pipeline.
         """
-        engine = self.engines.resolve(request)
+        unavailable = frozenset(
+            row.engine_id for row in self.availability() if not row.available
+        )
+        engine = self.engines.resolve(request, unavailable=unavailable)
         lease = await self._admission.admit_media_engine(
             engine.engine_id, engine.max_concurrency
         )

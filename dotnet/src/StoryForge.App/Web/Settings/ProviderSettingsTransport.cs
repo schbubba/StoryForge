@@ -115,6 +115,28 @@ internal sealed class ProviderSettingsTransport : IDisposable
             cancellationToken);
     }
 
+    /// <summary>Sets or removes one credential. Only that field is sent.</summary>
+    public Task<IntegrationCredentialStatusResponse> UpdateCredentialAsync(
+        string providerId,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        // The wire body always carries api_key, including an explicit null that
+        // removes the managed key. System.Text.Json keeps null by default.
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["api_key"] = apiKey,
+            });
+        return SendWithContentAsync(
+            HttpMethod.Put,
+            $"/v1/admin/integrations/{Uri.EscapeDataString(providerId)}/credential",
+            payload,
+            IntegrationCredentialStatusResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
     /// <summary>The models one provider exposes, as the runtime reports them.</summary>
     public Task<ModelListResponse> ReadProviderModelsAsync(
         string providerId,
@@ -264,13 +286,13 @@ internal sealed class ProviderSettingsTransport : IDisposable
     private async Task<byte[]> SendCoreAsync(
         HttpMethod method,
         string path,
-        IParsable? body,
+        byte[]? content,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, path);
-        if (body is not null)
+        if (content is not null)
         {
-            request.Content = new ByteArrayContent(Serialize(body));
+            request.Content = new ByteArrayContent(content);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         }
 
@@ -327,15 +349,29 @@ internal sealed class ProviderSettingsTransport : IDisposable
         return payload;
     }
 
-    private async Task<T> SendAsync<T>(
+    private Task<T> SendAsync<T>(
         HttpMethod method,
         string path,
         IParsable? body,
         ParsableFactory<T> factory,
         CancellationToken cancellationToken)
+        where T : IParsable =>
+        SendWithContentAsync(
+            method,
+            path,
+            body is null ? null : Serialize(body),
+            factory,
+            cancellationToken);
+
+    private async Task<T> SendWithContentAsync<T>(
+        HttpMethod method,
+        string path,
+        byte[]? content,
+        ParsableFactory<T> factory,
+        CancellationToken cancellationToken)
         where T : IParsable
     {
-        var payload = await SendCoreAsync(method, path, body, cancellationToken)
+        var payload = await SendCoreAsync(method, path, content, cancellationToken)
             .ConfigureAwait(false);
 
         try

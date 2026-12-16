@@ -41,6 +41,16 @@ namespace InferencePlatform.Generated.Models
 #else
         public string DisplayName { get; set; }
 #endif
+        /// <summary>The restart_required property</summary>
+        public bool? RestartRequired { get; set; }
+        /// <summary>The warning property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? Warning { get; set; }
+#nullable restore
+#else
+        public string Warning { get; set; }
+#endif
         /// <summary>
         /// Instantiates a new <see cref="global::InferencePlatform.Generated.Models.MediaIntegrationConfigView"/> and sets the default values.
         /// </summary>
@@ -48,6 +58,7 @@ namespace InferencePlatform.Generated.Models
         {
             ApiKeySet = false;
             ApiKeySource = global::InferencePlatform.Generated.Models.MediaIntegrationConfigView_api_key_source.Unset;
+            RestartRequired = false;
         }
         /// <summary>
         /// Creates a new instance of the appropriate class based on discriminator value
@@ -72,6 +83,8 @@ namespace InferencePlatform.Generated.Models
                 { "api_key_source", n => { ApiKeySource = n.GetEnumValue<global::InferencePlatform.Generated.Models.MediaIntegrationConfigView_api_key_source>(); } },
                 { "definition_id", n => { DefinitionId = n.GetStringValue(); } },
                 { "display_name", n => { DisplayName = n.GetStringValue(); } },
+                { "restart_required", n => { RestartRequired = n.GetBoolValue(); } },
+                { "warning", n => { Warning = n.GetStringValue(); } },
             };
         }
         /// <summary>
@@ -86,6 +99,8 @@ namespace InferencePlatform.Generated.Models
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.MediaIntegrationConfigView_api_key_source>("api_key_source", ApiKeySource);
             writer.WriteStringValue("definition_id", DefinitionId);
             writer.WriteStringValue("display_name", DisplayName);
+            writer.WriteBoolValue("restart_required", RestartRequired);
+            writer.WriteStringValue("warning", Warning);
         }
     }
 }

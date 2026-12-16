@@ -14,7 +14,7 @@ error, never to an empty success.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -78,6 +78,7 @@ class OpenAIHTTPClient:
         base_url: str,
         api_key: str | None,
         chat_path: str,
+        api_key_provider: Callable[[], str | None] | None = None,
         models_path: str,
         health_path: str,
         timeout: float = 300.0,
@@ -106,8 +107,8 @@ class OpenAIHTTPClient:
             "Accept": "application/json",
             "User-Agent": "python-inference/0.1",
         }
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
+        self._api_key = api_key
+        self._api_key_provider = api_key_provider
         # The endpoint test sends the headers its own adapter uses, so this
         # client can carry a credential header that is not a bearer token.
         if extra_headers:
@@ -128,13 +129,25 @@ class OpenAIHTTPClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    def _auth_headers(self) -> dict[str, str]:
+        """The current credential header, resolved for this request."""
+        api_key = (
+            self._api_key_provider()
+            if self._api_key_provider is not None
+            else self._api_key
+        )
+        return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
     # -- transport ---------------------------------------------------------
     async def _get(
         self, path: str, *, override: httpx.Timeout | None = None
     ) -> HTTPResult:
         try:
             async with self._client.stream(
-                "GET", path, timeout=override or self._discovery_timeout
+                "GET",
+                path,
+                headers=self._auth_headers(),
+                timeout=override or self._discovery_timeout,
             ) as response:
                 raw = await read_response_body(
                     response,
@@ -169,7 +182,9 @@ class OpenAIHTTPClient:
 
     async def _post(self, path: str, payload: dict[str, Any]) -> HTTPResult:
         try:
-            async with self._client.stream("POST", path, json=payload) as response:
+            async with self._client.stream(
+                "POST", path, json=payload, headers=self._auth_headers()
+            ) as response:
                 raw = await read_response_body(
                     response,
                     name=self._name,
@@ -249,7 +264,10 @@ class OpenAIHTTPClient:
     ) -> AsyncIterator[dict[str, Any]]:
         try:
             async with self._client.stream(
-                "POST", self._chat_path, json=payload
+                "POST",
+                self._chat_path,
+                json=payload,
+                headers=self._auth_headers(),
             ) as response:
                 if response.status_code >= 400:
                     raw = await read_response_body(
