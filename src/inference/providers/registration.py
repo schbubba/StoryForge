@@ -46,6 +46,8 @@ from ..integrations.resolver import ResolvedIntegration, resolve_integration
 from ..integrations.routes import Routes
 from ..integrations.settings_groups import SETTINGS_GROUPS
 from ..monitoring.logging import get_logger
+from ..storage.credentials import CredentialResolver, override_api_key
+from ..storage.vault import SecretStore
 from .anthropic import AnthropicProvider
 from .anthropic.client import probe_headers as anthropic_probe_headers
 from .base import InferenceProvider
@@ -255,6 +257,8 @@ def resolve_provider_configs(
     catalog: IntegrationCatalog,
     *,
     environ: Mapping[str, str] | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
 ) -> list[ProviderConfig]:
     """Resolve every inference definition, in catalog order."""
     if environ is None:
@@ -264,6 +268,7 @@ def resolve_provider_configs(
     else:
         check_environment(environ)
         source = environ
+    resolver = credential_resolver or CredentialResolver(secret_store)
     _check_environment_names(catalog, source)
     check_managed_integrations(settings, catalog)
     configs: list[ProviderConfig] = []
@@ -276,6 +281,11 @@ def resolve_provider_configs(
         defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
+        environment_key = _first(
+            override_api_key(override),
+            group.api_key.get_secret_value() if group and group.api_key else None,
+        )
+        credential = resolver.resolve(definition.id, environment_key)
         endpoint = settings.integration_endpoints.get(definition.id)
         base_url = choose_endpoint(
             endpoint,
@@ -320,9 +330,7 @@ def resolve_provider_configs(
             or defaults.display_name,
             enabled=effective_enabled(definition, settings),
             base_url=base_url,
-            api_key=_first(
-                override.api_key, group.api_key if group else None
-            ),
+            api_key=_secret(credential.api_key),
             locality=derived_locality,
             resolved=resolved,
         )

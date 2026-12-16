@@ -67,6 +67,7 @@ from ..storage.config import (
     clean_runtime_secret_update,
     redact_runtime_view,
 )
+from ..storage.credentials import CredentialResolver
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import (
@@ -709,7 +710,13 @@ def _integration_views(
         definition = loaded.definition
         enabled = effective_enabled(definition, settings_now)
         api_key_set = (
-            provider_api_key(definition, settings_now, os.environ) is not None
+            provider_api_key(
+                definition,
+                settings_now,
+                os.environ,
+                credential_resolver=container.credential_resolver,
+            )
+            is not None
         )
         try:
             state = endpoint_state(loaded, settings_now, verifications, os.environ)
@@ -738,6 +745,7 @@ def _integration_views(
 
 def _media_integration_views(
     catalog: IntegrationCatalog,
+    credential_resolver: CredentialResolver | None = None,
 ) -> list[MediaIntegrationConfigView]:
     """Credential status of each keyed media definition, never its value."""
     views: list[MediaIntegrationConfigView] = []
@@ -745,7 +753,11 @@ def _media_integration_views(
         definition = loaded.definition
         if not any(field.secret for field in definition.auth.fields):
             continue
-        status = media_credential_status(definition, environ=os.environ)
+        status = media_credential_status(
+            definition,
+            environ=os.environ,
+            credential_resolver=credential_resolver,
+        )
         views.append(
             MediaIntegrationConfigView(
                 definition_id=definition.id,
@@ -792,8 +804,18 @@ def _check_verification(
         turned_on = enabled_after and not enabled_before
         # A key the request leaves unchanged would follow the endpoint. A key it
         # supplies, replaces or removes does not carry the old secret away.
-        key_before = provider_api_key(definition, before, os.environ)
-        key_after = provider_api_key(definition, after, os.environ)
+        key_before = provider_api_key(
+            definition,
+            before,
+            os.environ,
+            credential_resolver=container.credential_resolver,
+        )
+        key_after = provider_api_key(
+            definition,
+            after,
+            os.environ,
+            credential_resolver=container.credential_resolver,
+        )
         key_carried = key_after is not None and key_after == key_before
         verification = state_after.verification
         needs_pass = enabled_after and (
@@ -900,7 +922,9 @@ async def get_admin_config(
         redacted_fields=redacted_fields,
         restart_required=document != runtime_document(container.settings),
         integrations=_integration_views(container, catalog, settings_now),
-        media_integrations=_media_integration_views(catalog),
+        media_integrations=_media_integration_views(
+            catalog, container.credential_resolver
+        ),
     )
 
 
@@ -1021,7 +1045,12 @@ async def verify_integration(
     # A test must not turn admin access into a credential probe of another host:
     # the configured key is sent only to the host the definition is configured for.
     configured = effective_endpoint(loaded, settings_now, os.environ)
-    api_key = provider_api_key(definition, settings_now, os.environ)
+    api_key = provider_api_key(
+        definition,
+        settings_now,
+        os.environ,
+        credential_resolver=container.credential_resolver,
+    )
     if candidate is not None and (
         configured is None or not same_origin(base_url, configured)
     ):

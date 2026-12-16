@@ -33,6 +33,11 @@ public sealed class ExportApiTests
                 null,
                 "tester");
 
+            var secrets = Path.Combine(data, "secrets");
+            Directory.CreateDirectory(secrets);
+            File.WriteAllText(Path.Combine(secrets, "vault.json"), "VAULT-JSON-MARKER");
+            File.WriteAllText(Path.Combine(secrets, "vault.key"), "VAULT-KEY-MARKER");
+
             await using var server = await StartAsync(data);
             using var client = server.CreateClient();
 
@@ -62,6 +67,8 @@ public sealed class ExportApiTests
             Assert.Contains("Export test", text, StringComparison.Ordinal);
             Assert.Contains("{\"title\":\"A\"}", text, StringComparison.Ordinal);
             Assert.DoesNotContain(data, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("VAULT-JSON-MARKER", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("VAULT-KEY-MARKER", text, StringComparison.Ordinal);
         }
         finally
         {

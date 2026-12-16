@@ -11,11 +11,13 @@ report reads exactly what the probe decided.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from ..contracts.exceptions import ConfigurationError
 from ..contracts.responses import MediaEngineAvailability
+from ..storage.credentials import CredentialResolver
+from ..storage.vault import SecretStore
 from .availability import optional_engine_reason
 from .base import MediaEngine
 from .facts import (
@@ -31,7 +33,7 @@ from .fakes import (
     FakeSpeechEngine,
     FakeVideoEngine,
 )
-from .rest import RestMediaEngine, api_key_variable, needs_api_key, rest_api_key
+from .rest import RestMediaEngine, api_key_variable, needs_api_key, rest_credential
 
 
 def _create_kokoro(facts: MediaEngineFacts) -> MediaEngine:
@@ -46,17 +48,30 @@ def _create_ace_step(facts: MediaEngineFacts) -> MediaEngine:
     return AceStepMusicEngine(facts)
 
 
-def _create_deepgram(facts: MediaEngineFacts) -> MediaEngine:
+Environ = Mapping[str, str] | None
+
+
+def _create_deepgram(
+    facts: MediaEngineFacts,
+    resolver: CredentialResolver,
+    environ: Environ,
+) -> MediaEngine:
     from .hosted import DeepgramSpeechEngine, deepgram_credential  # noqa: PLC0415
 
-    credential = deepgram_credential(warn_legacy=True)
+    credential = deepgram_credential(
+        environ=environ, warn_legacy=True, credential_resolver=resolver
+    )
     return DeepgramSpeechEngine(credential.api_key or "", facts=facts)
 
 
-def _hosted_reason() -> str | None:
+def _hosted_reason(resolver: CredentialResolver, environ: Environ) -> str | None:
     from .hosted import deepgram_available, deepgram_unavailable_reason  # noqa: PLC0415
 
-    return None if deepgram_available() else deepgram_unavailable_reason()
+    return (
+        None
+        if deepgram_available(environ=environ, credential_resolver=resolver)
+        else deepgram_unavailable_reason()
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,21 +79,25 @@ class _OptionalEngine:
     """An engine that joins the catalog only when its availability check passes."""
 
     engine_id: str
-    create: Callable[[MediaEngineFacts], MediaEngine]
-    reason: Callable[[], str | None]
+    create: Callable[[MediaEngineFacts, CredentialResolver, Environ], MediaEngine]
+    reason: Callable[[CredentialResolver, Environ], str | None]
 
 
 _OPTIONAL_ENGINES = (
     _OptionalEngine(
         "kokoro",
-        _create_kokoro,
-        lambda: optional_engine_reason("kokoro", "kokoro", "KPipeline"),
+        lambda facts, _resolver, _environ: _create_kokoro(facts),
+        lambda _resolver, _environ: optional_engine_reason(
+            "kokoro", "kokoro", "KPipeline"
+        ),
     ),
     _OptionalEngine("deepgram-aura-2", _create_deepgram, _hosted_reason),
     _OptionalEngine(
         "ace-step",
-        _create_ace_step,
-        lambda: optional_engine_reason("ace-step", "diffusers", "AceStepPipeline"),
+        lambda facts, _resolver, _environ: _create_ace_step(facts),
+        lambda _resolver, _environ: optional_engine_reason(
+            "ace-step", "diffusers", "AceStepPipeline"
+        ),
     ),
 )
 
@@ -93,6 +112,9 @@ def media_catalog_and_availability(
     include_kokoro: bool | None = None,
     include_deepgram: bool | None = None,
     include_ace_step: bool | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> tuple[list[MediaEngine], list[MediaEngineAvailability]]:
     """Every engine this build ships, plus one availability row for each.
 
@@ -116,6 +138,7 @@ def media_catalog_and_availability(
     }
     source = catalog if catalog is not None else shipped_media_catalog()
     facts = media_facts_from_catalog(source)
+    resolver = credential_resolver or CredentialResolver(secret_store)
     engines: list[MediaEngine] = []
     availability: list[MediaEngineAvailability] = []
 
@@ -155,7 +178,10 @@ def media_catalog_and_availability(
         add(fake[0], fake[1])
 
     def join(spec: _OptionalEngine) -> None:
-        add(spec.engine_id, spec.create)
+        def build(row: MediaEngineFacts) -> MediaEngine:
+            return spec.create(row, resolver, environ)
+
+        add(spec.engine_id, build)
 
     for spec in _OPTIONAL_ENGINES:
         include = includes[spec.engine_id]
@@ -164,7 +190,7 @@ def media_catalog_and_availability(
         if include is True:
             join(spec)
             continue
-        reason = spec.reason()
+        reason = spec.reason(resolver, environ)
         if reason is None:
             join(spec)
         else:
@@ -175,9 +201,14 @@ def media_catalog_and_availability(
             )
 
     for definition, row in rest_media_definitions(source):
+        credential = rest_credential(
+            definition,
+            environ=environ,
+            credential_resolver=resolver,
+        )
         if (
             needs_api_key(definition)
-            and rest_api_key(definition) is None
+            and credential.api_key is None
             and "none" not in definition.auth.schemes
         ):
             availability.append(
@@ -189,7 +220,13 @@ def media_catalog_and_availability(
             )
             continue
         try:
-            engines.append(RestMediaEngine(row, definition))
+            engines.append(
+                RestMediaEngine(
+                    row,
+                    definition,
+                    api_key=credential.api_key,
+                )
+            )
             availability.append(
                 MediaEngineAvailability(engine_id=row.engine_id, available=True)
             )
@@ -204,10 +241,25 @@ def media_catalog_and_availability(
 
 
 def default_media_engines(
-    *, catalog=None, **options: bool | None
+    *,
+    catalog=None,
+    include_kokoro: bool | None = None,
+    include_deepgram: bool | None = None,
+    include_ace_step: bool | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> list[MediaEngine]:
     """Every engine this build can run; see ``media_catalog_and_availability``."""
-    engines, _ = media_catalog_and_availability(catalog=catalog, **options)
+    engines, _ = media_catalog_and_availability(
+        catalog=catalog,
+        include_kokoro=include_kokoro,
+        include_deepgram=include_deepgram,
+        include_ace_step=include_ace_step,
+        secret_store=secret_store,
+        credential_resolver=credential_resolver,
+        environ=environ,
+    )
     return engines
 
 

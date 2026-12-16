@@ -119,6 +119,7 @@ Rules:
 | --- | --- | --- | --- |
 | `.env` / process environment | Python runtime infrastructure, bootstrap token, provider/media API keys; host overrides under `STORYFORGE__*` and `STORYFORGE_CERT_PASSWORD` | Operator at process start | Not included in project or host backups; a copied `.env` or process environment copy carries secrets |
 | `data/inference.db` | Non-secret runtime config document (`runtime_config`), hashed inference API keys (`api_keys`), integration verification records | Python runtime admin API | Not copied by current host backup; treated as private application data |
+| `data/secrets/` | Runtime-owned encrypted provider/media vault (`vault.json`), protected vault key (`vault.key`), lock file (`vault.lock`) | Python runtime secret store (§6.2) | Explicitly excluded from host/project backups, exports, diagnostics and run artifacts |
 | `data/host-settings.json` | Security mode, bind host, port, body/upload limits | Host Settings API | Copied by host backup |
 | `data/app.db` | Owner password hash, owner sessions, host API token hashes, pairing codes, device sessions | Host auth API/UI | Copied by host backup |
 | `data/runs.db` | Projects, project settings, runs, steps, events, approvals, artifacts metadata, revisions, QA, batches | Host API/workflow engine | Copied by host backup |
@@ -128,9 +129,9 @@ Rules:
 
 Current host backup (`HostBackupService.cs`) copies `runs.db`, `app.db`,
 `host-settings.json`, and `projects/`. It does not copy `inference.db`, `.env`,
-`data/certs/`, or environment variables. A future vault must remain excluded
-from host backup, project backup, exports and diagnostics unless a separate
-explicit encrypted-backup design is accepted.
+`data/certs/`, `data/secrets/`, or environment variables. Project backups,
+exports and diagnostics also exclude the runtime vault; an explicit encrypted
+export needs a separate accepted design.
 
 Runtime document version 6 (`src/inference/configuration/runtime.py`) removes
 stored provider credentials from `inference.db` on load. The inference service
@@ -390,6 +391,90 @@ Storage rules for the recommended option:
   and casual disk inspection while the OS store is locked. It does not protect
   against malware running as the same user or a process that can read runtime
   memory. State this limit in operator documentation.
+
+#### 6.2.1 Implemented foundation (issue #703)
+
+The runtime foundation implements the decisions above without adding the admin
+API, host proxy, UI, environment import or live reload (those remain separate
+issues).
+
+- **Anchor and layout:** the vault is anchored to the directory of
+  `INFERENCE_DATABASE_PATH`: `<database directory>/secrets/vault.json`,
+  `<database directory>/secrets/vault.lock`, and (when key material is wrapped
+  in a local key file) `<database directory>/secrets/vault.key`. The `secrets/`
+  directory is owner-only (`0700` on POSIX; owner-only DACL on Windows). An empty
+  `INFERENCE_DATABASE_PATH` disables the managed vault and keeps environment-only
+  behavior with no files created.
+- **File format:** `vault.json` is a JSON envelope with only `format`
+  (`storyforge-secret-vault`), `version` (`1`), integer `revision`, `updated_at`,
+  `nonce`, `ciphertext` and `tag`. The encrypted plaintext is
+  `{"entries": {<definition id>: <secret>}}`. The payload is AES-256-GCM
+  (`cryptography`) with a fresh 96-bit nonce per write. The header fields
+  (`format`, `version`, `revision`, `updated_at`) are bound as AAD, so header
+  tampering fails authentication. The revision starts at 1 on the first mutation
+  and increments on every mutation. `SecretVault.revision` is the latest
+  revision known to that store, including its own writes; `startup_revision` is
+  the snapshot loaded when the store opened; `stored_revision()` reads the
+  persisted revision and `restart_required` is true when it differs from
+  `startup_revision`, so an in-process key change also requires a restart.
+  `SecretStatus.restart_required` and the `SecretStore` protocol's
+  `startup_revision`/`stored_revision()`/`restart_required` members expose the
+  same restart state to callers without downcasting.
+- **Key protection:** a random 256-bit key is generated on first write. The
+  preferred backends are Windows DPAPI (`CryptProtectData` via `ctypes`), macOS
+  Keychain (`security` CLI) and Linux Secret Service (`secret-tool` when
+  available). DPAPI wraps the key in `vault.key` with
+  `protection: "dpapi"`; Keychain and Secret Service keep the key in the OS
+  credential store and create no key file. If no OS backend is available or it
+  fails, the key is stored in `vault.key` with
+  `protection: "file_fallback"` and `0600`/owner-only DACL permissions; one
+  warning names the key-file path and fallback without the key. `vault.key` is
+  never included in the vault envelope. `SecretVault.key_protection` and
+  `SecretStatus` report `os` or `file_fallback`, or `None` for an empty store
+  with no key material yet. OS command arguments never contain the key:
+  Keychain uses `security -i` with the command on stdin and Secret Service uses
+  `secret-tool` stdin; both read back the key after storing it before trusting
+  the OS store.
+- **Writes and locking:** mutations take a cross-process lock on `vault.lock`
+  (plus an in-process lock), write a same-directory temporary file with
+  owner-only permissions, flush and `os.replace` it, and fsync the directory on
+  POSIX. Concurrent writers re-read the current revision under the lock.
+  Existing directory, vault, key and lock permissions/DACLs are tightened on
+  open, including orphan `vault.key` material when `vault.json` is absent; an
+  orphan key is validated so a corrupt key fails at startup and a valid key is
+  reused. Symbolic links and non-file vault/key paths fail closed. Drafts that
+  would exceed the vault file read limit are rejected before replacing the
+  current vault and before creating a new vault's key or lock files; deleting
+  from a missing vault creates no directory or lock file.
+- **Fail-closed behavior:** an existing vault that is unreadable, corrupt,
+  wrong-key, header-tampered or missing its key raises `SecretVaultError` naming
+  the vault path; secret values never appear in error text. Startup validates
+  and opens the vault before initializing the runtime database, so a corrupt
+  vault stops startup without writing runtime state and never falls back to
+  environment keys.
+- **Credential resolution:** `CredentialResolver` resolves managed > environment
+  > unset for provider and media definition ids. A managed entry wins and logs
+  one warning per definition id when an environment value is ignored; deleting
+  the managed entry exposes an environment fallback after restart. Environment
+  values are never copied into the vault automatically. Legacy Deepgram
+  `DEEPGRAM_API_KEY` remains an environment fallback after the canonical
+  definition variable and warns once only when it is actually used.
+- **Exclusions:** host backups, project backups, project exports and diagnostics
+  bundles do not read `data/secrets/`; tests place marker files there and verify
+  the artifacts omit both the files and their contents. Vault data is also
+  outside project/run artifact roots.
+- **Threat model:** the local owner and processes running as that user are
+  inside the boundary. Encryption protects a copied vault file or backup without
+  the key, and OS key-store wrapping protects against other local accounts and
+  casual disk inspection while the OS store is locked. It does not protect
+  against malware running as the same user or a process that can read runtime
+  memory.
+- **Evidence:** `src/inference/storage/vault.py`,
+  `src/inference/storage/key_protection.py`,
+  `src/inference/storage/credentials.py`,
+  `src/inference/storage/permissions.py`, `tests/unit/test_secret_vault.py`,
+  and the `data/secrets/` marker assertions in the C# backup, export and
+  diagnostics tests.
 
 ### 6.3 Why not just use the OS key store only?
 

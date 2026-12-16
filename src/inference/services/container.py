@@ -24,7 +24,9 @@ from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
 from ..security import AuthService
 from ..storage.config import RuntimeConfigStore
+from ..storage.credentials import CredentialResolver
 from ..storage.keys import ApiKeyStore
+from ..storage.vault import SecretStore
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import WorkflowArtifactStore, WorkflowStepService
 from .admission import AdmissionController
@@ -51,6 +53,13 @@ class ServiceContainer:
     api_keys: ApiKeyStore | None = None
     auth: AuthService | None = None
     verifications: IntegrationVerificationStore | None = None
+    credential_resolver: CredentialResolver | None = None
+
+    def __post_init__(self) -> None:
+        # Credential resolution has one container channel; the composition
+        # root derives it from the vault store when building the container.
+        if self.credential_resolver is None:
+            self.credential_resolver = CredentialResolver()
 
     async def describe_providers(self) -> list[ProviderInfo]:
         return await self.discovery.describe_all(self.providers.all())
@@ -92,10 +101,17 @@ async def build_container(
     api_keys: ApiKeyStore | None = None,
     auth: AuthService | None = None,
     verifications: IntegrationVerificationStore | None = None,
+    secret_store: SecretStore | None = None,
+    credential_resolver: CredentialResolver | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
     registry = ProviderRegistry()
-    discovery = ProviderDiscoveryService(settings)
+    resolver = credential_resolver or CredentialResolver(secret_store)
+    discovery = ProviderDiscoveryService(
+        settings,
+        secret_store=secret_store,
+        credential_resolver=resolver,
+    )
 
     # A caller that passes no explicit providers is registered from the catalog;
     # discovery refuses a missing one, so that rule has one owner.
@@ -113,7 +129,9 @@ async def build_container(
         media_catalog = MediaEngineCatalog(media_engines)
     else:
         resolved_engines, media_availability = media_catalog_and_availability(
-            catalog=catalog
+            catalog=catalog,
+            secret_store=secret_store,
+            credential_resolver=resolver,
         )
         media_catalog = MediaEngineCatalog(resolved_engines)
     # Text inference and media share one controller, so one pair of settings
@@ -161,6 +179,7 @@ async def build_container(
         api_keys=api_keys,
         auth=auth,
         verifications=verifications,
+        credential_resolver=resolver,
     )
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()

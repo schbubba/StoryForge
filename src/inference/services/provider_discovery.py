@@ -29,6 +29,8 @@ from ..providers.registration import (
     ProviderConfig,
     resolve_provider_configs,
 )
+from ..storage.credentials import CredentialResolver
+from ..storage.vault import SecretStore
 
 logger = get_logger(__name__)
 
@@ -40,6 +42,8 @@ class ProviderDiscoveryService:
         *,
         adapter_factories: Mapping[str, AdapterFactory] | None = None,
         health_clock: Callable[[], float] = time.monotonic,
+        secret_store: SecretStore | None = None,
+        credential_resolver: CredentialResolver | None = None,
     ) -> None:
         self._settings = settings
         self._adapter_factories: dict[str, AdapterFactory] = dict(
@@ -47,6 +51,8 @@ class ProviderDiscoveryService:
             if adapter_factories is None
             else adapter_factories
         )
+        self._secret_store = secret_store
+        self._credential_resolver = credential_resolver
         self._health_ttl = settings.provider_health_cache_seconds
         self._clock = health_clock
         self._health_cache: dict[str, tuple[float, HealthReport]] = {}
@@ -86,7 +92,13 @@ class ProviderDiscoveryService:
         self, catalog: IntegrationCatalog, environ: Mapping[str, str] | None
     ) -> list[InferenceProvider]:
         providers: list[InferenceProvider] = []
-        configs = resolve_provider_configs(self._settings, catalog, environ=environ)
+        configs = resolve_provider_configs(
+            self._settings,
+            catalog,
+            environ=environ,
+            secret_store=self._secret_store,
+            credential_resolver=self._credential_resolver,
+        )
         self._configs = list(configs)
         self._resolved = True
         for config in configs:

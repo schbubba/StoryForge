@@ -162,6 +162,44 @@ public sealed class DiagnosticsApiTests
     }
 
     [Fact]
+    public async Task Host_omits_vault_and_key_material_from_the_bundle()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var secrets = Path.Combine(data, "secrets");
+            Directory.CreateDirectory(secrets);
+            await File.WriteAllTextAsync(
+                Path.Combine(secrets, "vault.json"),
+                "VAULT-JSON-MARKER");
+            await File.WriteAllTextAsync(
+                Path.Combine(secrets, "vault.key"),
+                "VAULT-KEY-MARKER");
+
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+
+            using var created = await client.PostAsync("/api/settings/diagnostics", null);
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+            using var dto = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            var path = Path.Combine(
+                data,
+                "diagnostics",
+                dto.RootElement.GetProperty("bundleId").GetString() + ".json");
+            var text = await File.ReadAllTextAsync(path);
+
+            Assert.DoesNotContain("VAULT-JSON-MARKER", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("VAULT-KEY-MARKER", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("vault.json", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("vault.key", text, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Host_answers_404_for_an_unknown_bundle()
     {
         var data = TemporaryDirectory();

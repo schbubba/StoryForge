@@ -245,9 +245,36 @@ public sealed class ProjectStorageTests
             var content = before.Content(project.ProjectId, family.ArtifactId, 1);
             Assert.NotNull(content);
 
+            var secrets = Path.Combine(data, "secrets");
+            Directory.CreateDirectory(secrets);
+            File.WriteAllText(Path.Combine(secrets, "vault.json"), "VAULT-JSON-MARKER");
+            File.WriteAllText(Path.Combine(secrets, "vault.key"), "VAULT-KEY-MARKER");
             var archive = Path.Combine(root, "backup.zip");
             ProjectBackup.Create(store.DatabasePath, project.ProjectId, archive);
             Assert.True(File.Exists(archive));
+            using (var backupArchive = ZipFile.OpenRead(archive))
+            {
+                foreach (var entry in backupArchive.Entries)
+                {
+                    Assert.DoesNotContain(
+                        "secrets",
+                        entry.FullName,
+                        StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(
+                        "vault",
+                        entry.FullName,
+                        StringComparison.OrdinalIgnoreCase);
+                    if (entry.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    using var reader = new StreamReader(entry.Open());
+                    var entryText = await reader.ReadToEndAsync();
+                    Assert.DoesNotContain("VAULT-JSON-MARKER", entryText, StringComparison.Ordinal);
+                    Assert.DoesNotContain("VAULT-KEY-MARKER", entryText, StringComparison.Ordinal);
+                }
+            }
 
             var restoredRoot = Path.Combine(root, "restored");
             var restoredStore = new WorkflowRunStore(
@@ -257,6 +284,7 @@ public sealed class ProjectStorageTests
                 restoredStore.DatabasePath,
                 archive);
             Assert.Equal(project.ProjectId, restoredId);
+            Assert.False(Directory.Exists(Path.Combine(restoredRoot, "secrets")));
 
             Assert.NotNull(restoredProjects.Get(project.ProjectId));
             Assert.Single(restoredStore.ListRuns(500, 0, project.ProjectId));

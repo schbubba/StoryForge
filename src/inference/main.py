@@ -51,6 +51,7 @@ from .services.container import ServiceContainer, build_container
 from .storage.config import RuntimeConfigStore
 from .storage.database import Database
 from .storage.keys import ApiKeyStore
+from .storage.vault import SecretStore, open_secret_vault
 from .storage.verification import IntegrationVerificationStore
 
 logger = get_logger(__name__)
@@ -270,6 +271,7 @@ def create_app(
     config_store: RuntimeConfigStore | None = None,
     api_keys: ApiKeyStore | None = None,
     verifications: IntegrationVerificationStore | None = None,
+    secret_store: SecretStore | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -295,7 +297,12 @@ def create_app(
         resolved_config_store = config_store
         resolved_api_keys = api_keys
         resolved_verifications = verifications
+        resolved_secret_store = secret_store
         if enable_database and effective.database_path:
+            # Open and validate the vault before touching the database so a
+            # corrupt vault fails startup without writing runtime state.
+            if resolved_secret_store is None:
+                resolved_secret_store = open_secret_vault(effective.database_path)
             database = Database(effective.database_path)
             database.initialize()
             resolved_config_store = RuntimeConfigStore(database)
@@ -353,6 +360,7 @@ def create_app(
             api_keys=resolved_api_keys,
             auth=auth,
             verifications=resolved_verifications,
+            secret_store=resolved_secret_store,
         )
         app.state.container = container
         logger.info(
