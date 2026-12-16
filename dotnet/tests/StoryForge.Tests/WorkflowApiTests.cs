@@ -515,6 +515,54 @@ public sealed class WorkflowApiTests
         }
     }
 
+    [Fact]
+    public async Task Run_event_reconnect_sends_headers_before_the_next_event()
+    {
+        var parent = TemporaryDirectory();
+        try
+        {
+            var data = Path.Combine(parent, "data");
+            Directory.CreateDirectory(data);
+            var runs = Path.Combine(data, "runs.db");
+            _ = new WorkflowRunStore(runs);
+            SeedRunWithEvents(runs, "run_idle");
+            using (var connection = new SqliteConnection($"Data Source={runs}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE runs SET status = 'waiting_for_approval' WHERE run_id = 'run_idle';";
+                command.ExecuteNonQuery();
+            }
+            await using var server = await new WebCommand().StartAsync(new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                Port = 0,
+                DataDirectory = data,
+                WorkflowsDirectory = WorkflowsDirectory(),
+                UiDirectory = Path.Combine(parent, "no-ui"),
+            });
+            using var client = server.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/runs/run_idle/events");
+            request.Headers.Add("Last-Event-ID", "3");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+            using var response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeout.Token);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(
+                "text/event-stream",
+                response.Content.Headers.ContentType?.MediaType);
+        }
+        finally
+        {
+            Delete(parent);
+        }
+    }
+
     private static (long Sequence, string Type, string Payload, DateTimeOffset CreatedAt) ReadEventFrame(
         string frame)
     {

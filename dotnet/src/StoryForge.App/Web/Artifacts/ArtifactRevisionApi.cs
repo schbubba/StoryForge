@@ -95,8 +95,7 @@ public sealed class RuntimeArtifactReviser : IArtifactReviser
         "Rewrite the artifact so it follows the change request. Return only the complete replacement.";
 
     private const string Template =
-        "Rewrite this artifact so it follows the change request. Return only the complete replacement.\n\n"
-        + "Change request:\n{{instruction}}\n\nArtifact:\n{{content}}";
+        "Change request:\n{{request.instruction}}\n\nArtifact:\n{{context}}";
 
     private readonly IWorkflowStepRuntime _runtime;
 
@@ -131,6 +130,7 @@ public sealed class RuntimeArtifactReviser : IArtifactReviser
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["instruction"] = Instruction,
+                        ["system"] = Instruction,
                         ["template"] = Template,
                         ["format"] = format,
                     },

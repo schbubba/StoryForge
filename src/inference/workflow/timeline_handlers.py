@@ -135,7 +135,7 @@ async def timeline_build(
                 )
             clips.append(_clip(str(asset["artifactId"]), start, end))
             previous_end = end
-        tracks.append({"kind": "effects", "clips": clips})
+        tracks.append({"kind": "effect", "clips": clips})
 
     return _succeeded(
         request.output_name,

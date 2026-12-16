@@ -6,6 +6,8 @@ import asyncio
 import base64
 import json
 import shutil
+import subprocess
+import wave
 import zipfile
 from datetime import UTC, datetime
 
@@ -1199,6 +1201,78 @@ def test_render_writes_an_mp4(tmp_path):
     assert (tmp_path / video["path"]).is_file()
 
 
+@pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg is not installed",
+)
+def test_render_mixes_an_effect_track(tmp_path):
+    store = WorkflowArtifactStore(tmp_path)
+    still = store.put_bytes(PNG, "image/png")
+    effect_path = tmp_path / "effect.wav"
+    with wave.open(str(effect_path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(48000)
+        wav.writeframes(b"\x00\x00" * 2400)
+    effect = store.put_bytes(effect_path.read_bytes(), "audio/wav")
+    timeline = {
+        "fps": 24,
+        "width": 64,
+        "height": 36,
+        "sampleRateHz": 48000,
+        "durationFrames": 12,
+        "tracks": [
+            {
+                "kind": "video",
+                "clips": [
+                    {"artifactId": still.artifact_id, "startFrame": 0, "endFrame": 12}
+                ],
+            },
+            {
+                "kind": "effect",
+                "clips": [
+                    {"artifactId": effect.artifact_id, "startFrame": 0, "endFrame": 12}
+                ],
+            },
+        ],
+    }
+    service = WorkflowStepService(
+        inference=FakeInference(_response()),
+        media=FakeMedia(),
+        artifacts=store,
+    )
+
+    result = _run(
+        service,
+        _request(
+            "timeline.render",
+            inputs={"timeline": timeline},
+            output_name="video",
+        ),
+    )
+
+    assert result.status == "succeeded", result.diagnostics
+    video = result.outputs["video"]
+    probe = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            str(tmp_path / video["path"]),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.stdout.strip() == "audio", probe.stderr
+
+
 def test_voice_starts_with_its_shot(tmp_path):
     shots = {"shots": [{"id": "shot-01", "seconds": 1}, {"id": "shot-02", "seconds": 1}]}
     stills = {"assets": [_asset("shot-01", "a" * 64), _asset("shot-02", "b" * 64)]}
@@ -1244,7 +1318,8 @@ def test_an_effect_starts_with_its_shot(tmp_path):
 
     assert result.status == "succeeded"
     tracks = {track["kind"]: track for track in result.outputs["timeline"]["tracks"]}
-    assert tracks["effects"]["clips"][0]["startFrame"] == 24
+    assert tracks["effect"]["clips"][0]["startFrame"] == 24
+    assert "effects" not in tracks
 
 
 def test_an_empty_text_result_reports_the_provider(tmp_path):

@@ -247,6 +247,12 @@ public partial class WorkflowRunStore
             transaction,
             revision.ProjectId,
             revision.ArtifactId);
+        if (previous == revision.ResultVersion)
+        {
+            // The result was approved before its revision was accepted, so it
+            // cannot be its own rollback target.
+            previous = null;
+        }
         if (previous is null
             && string.Equals(
                 GetArtifactDecision(

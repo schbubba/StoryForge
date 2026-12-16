@@ -211,6 +211,41 @@ public sealed class ArtifactRevisionApiTests
     }
 
     [Fact]
+    public async Task Accept_does_not_use_an_already_active_result_as_its_rollback_version()
+    {
+        var root = RevisionFixture.TemporaryDirectory();
+        try
+        {
+            var (store, _, api, _, project) = Setup(root);
+            RevisionFixture.Seed(store, project.ProjectId, "run_a", "outline", "{\"title\":\"A\"}");
+            var outline = WorkflowRunStore.FamilyId("artifact-test", "outline");
+            store.RecordArtifactDecision(project.ProjectId, outline, 1, "approved", null, "tester");
+            var revision = await RequestAsync(api, outline, 1, project.ProjectId, "Use B.");
+            store.RecordArtifactDecision(project.ProjectId, outline, 2, "approved", null, "tester");
+
+            var accepted = api.Accept(
+                revision.RevisionId,
+                new ArtifactRevisionDecisionRequestDto("reviewer", null));
+            Assert.Equal(2, accepted!.ActiveVersion);
+
+            var rolledBack = api.Rollback(
+                revision.RevisionId,
+                new ArtifactRevisionDecisionRequestDto("reviewer", null));
+
+            Assert.NotNull(rolledBack);
+            Assert.Equal(ArtifactRevisionStatuses.RolledBack, rolledBack.Status);
+            Assert.Equal(1, rolledBack.ActiveVersion);
+            Assert.Equal(
+                ArtifactStatus.Approved,
+                store.GetProjectArtifact(project.ProjectId, outline, 1)!.Status);
+        }
+        finally
+        {
+            RevisionFixture.Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task A_text_revision_is_accepted_and_rolled_back()
     {
         var root = RevisionFixture.TemporaryDirectory();
@@ -557,6 +592,26 @@ public sealed class ArtifactRevisionApiTests
         Assert.Equal("qrev_x", request.RunId);
         Assert.Equal("text.generate", request.TypeId);
         Assert.Equal("json", request.Configuration["format"]);
+        Assert.Contains(
+            "Rewrite the artifact",
+            request.Configuration["instruction"],
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "Rewrite the artifact",
+            request.Configuration["system"],
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "{{request.instruction}}",
+            request.Configuration["template"],
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "{{context}}",
+            request.Configuration["template"],
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "{{instruction}}",
+            request.Configuration["template"],
+            StringComparison.Ordinal);
         Assert.Equal("model-a", request.Model);
         Assert.Equal("text", request.OutputName);
         Assert.Equal(
