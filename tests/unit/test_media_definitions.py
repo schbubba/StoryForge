@@ -10,7 +10,11 @@ from inference.contracts.exceptions import ConfigurationError
 from inference.integrations import AdapterSpec, load_text
 from inference.integrations.loader import IntegrationLoadError
 from inference.media import default_media_engines
-from inference.media.facts import media_facts_from_catalog, shipped_media_facts
+from inference.media.facts import (
+    media_facts_from_catalog,
+    shipped_media_catalog,
+    shipped_media_facts,
+)
 from inference.media.fakes import (
     FakeImageEngine,
     FakeMusicEngine,
@@ -50,6 +54,9 @@ DEFINITION = {
 def test_every_shipped_engine_has_one_definition(monkeypatch) -> None:
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", raising=False)
     monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__TOKEN", raising=False)
     facts = shipped_media_facts()
 
     classes = (
@@ -70,6 +77,20 @@ def test_every_shipped_engine_has_one_definition(monkeypatch) -> None:
         engine.engine_id for engine in classes[:5]
     }
     assert len(facts) == 10
+
+
+def test_deepgram_declares_its_secret_credential_metadata() -> None:
+    loaded = shipped_media_catalog().get("media", "deepgram-aura-2")
+    assert loaded is not None
+    auth = loaded.definition.auth
+
+    # The definition declares the secret field; the hosted adapter owns the
+    # Authorization: Token header format.
+    assert auth.schemes == ("none",)
+    assert auth.header is None
+    assert [(field.name, field.secret, field.required) for field in auth.fields] == [
+        ("api_key", True, False)
+    ]
 
 
 def test_a_descriptor_reads_the_definition() -> None:

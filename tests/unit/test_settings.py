@@ -76,6 +76,7 @@ def test_bootstrap_and_credential_variables_are_allowed():
             "INFERENCE_OPENAI_API_KEY": "key",
             "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "key",
             "INFERENCE_INTEGRATIONS_LMSTUDIO__TOKEN": "key",
+            "INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY": "key",
         }
     )
 

@@ -555,6 +555,17 @@ public sealed class ProviderSettingsApiTests
             "verified_at");
         AssertProperties(schemas, "ProviderCapabilityEntry", "provider_id", "model_count");
         AssertProperties(schemas, "RuntimeConfig", "providers", "integration_endpoints");
+        AssertProperties(
+            schemas,
+            "MediaIntegrationConfigView",
+            "definition_id",
+            "api_key_set",
+            "api_key_source");
+        AssertProperties(
+            schemas,
+            "RuntimeConfigResponse",
+            "integrations",
+            "media_integrations");
     }
 
     private static void AssertProperties(

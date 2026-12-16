@@ -3,8 +3,10 @@ kind: media
 id: deepgram-aura-2
 name: Deepgram Aura-2 (hosted)
 description: >-
-  Opt-in hosted quality pass. Requires DEEPGRAM_API_KEY and sends the dialogue
-  text to Deepgram; never selected implicitly.
+  Opt-in hosted quality pass. Requires
+  INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY (temporary fallback:
+  DEEPGRAM_API_KEY) and sends the dialogue text to Deepgram; never selected
+  implicitly.
 version: "1.0.0"
 
 adapter: built-in-media
@@ -12,6 +14,9 @@ protocol: none
 
 auth:
   schemes: [none]
+  fields:
+    - name: api_key
+      secret: true
 
 capabilities:
   - id: generate

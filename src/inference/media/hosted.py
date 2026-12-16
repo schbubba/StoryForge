@@ -2,9 +2,9 @@
 
 The local engine is the default because hosted free tiers are small or
 non-commercial. Deepgram Aura-2 is offered only as an explicit quality pass:
-the engine joins the catalog only when ``DEEPGRAM_API_KEY`` is set, it is never
-chosen for an unnamed request, and every result records that the audio was
-produced on a hosted service under Deepgram's terms.
+the engine joins the catalog only when its definition credential is set, it
+is never chosen for an unnamed request, and every result records that the audio
+was produced on a hosted service under Deepgram's terms.
 """
 
 from __future__ import annotations
@@ -13,16 +13,20 @@ import base64
 import io
 import os
 import wave
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Literal
 
 import httpx
 
+from ..configuration.settings import integration_env_prefix, read_integration_override
 from ..contracts.exceptions import InvalidRequestError, MediaGenerationFailedError
 from ..contracts.media import (
     MediaArtifact,
     MediaArtifactType,
     MediaRequest,
 )
+from ..monitoring.logging import get_logger
 from .base import MediaEngine
 from .speech import (
     DEFAULT_LOUDNESS_DBFS,
@@ -35,11 +39,66 @@ from .speech import (
 )
 
 DEEPGRAM_SPEAK_URL = "https://api.deepgram.com/v1/speak"
-DEEPGRAM_API_KEY_ENV = "DEEPGRAM_API_KEY"
+DEEPGRAM_DEFINITION_ID = "deepgram-aura-2"
+DEEPGRAM_API_KEY_ENV = f"{integration_env_prefix(DEEPGRAM_DEFINITION_ID)}API_KEY"
+#: Temporary compatibility fallback; remove after the #706 migration.
+DEEPGRAM_LEGACY_API_KEY_ENV = "DEEPGRAM_API_KEY"
+
+logger = get_logger(__name__)
+
+_legacy_warning_emitted = False
 
 
-def deepgram_available() -> bool:
-    return bool(os.environ.get(DEEPGRAM_API_KEY_ENV, "").strip())
+@dataclass(frozen=True, slots=True)
+class DeepgramCredential:
+    """The key the hosted engine would send, kept out of its representation."""
+
+    api_key: str | None = field(default=None, repr=False)
+    source: Literal["environment", "unset"] = "unset"
+
+
+def _warn_legacy_once() -> None:
+    """Warn once per process when the temporary legacy variable supplies a key."""
+    global _legacy_warning_emitted
+    if _legacy_warning_emitted:
+        return
+    _legacy_warning_emitted = True
+    logger.warning(
+        "DEEPGRAM_API_KEY is deprecated; set %s instead; the fallback "
+        "will be removed after the #706 migration",
+        DEEPGRAM_API_KEY_ENV,
+        extra={
+            "setting": DEEPGRAM_LEGACY_API_KEY_ENV,
+            "replacement": DEEPGRAM_API_KEY_ENV,
+        },
+    )
+
+
+def deepgram_credential(
+    environ: Mapping[str, str] | None = None, *, warn_legacy: bool = False
+) -> DeepgramCredential:
+    """Resolve the definition credential, then the temporary legacy variable.
+
+    The canonical ``INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`` (and its
+    ``__TOKEN`` alias) wins when both names are set. The legacy name still works
+    until the #706 migration; that path warns once at startup without the value.
+    """
+    source = os.environ if environ is None else environ
+    override = read_integration_override(DEEPGRAM_DEFINITION_ID, environ=source)
+    if override.api_key is not None:
+        return DeepgramCredential(override.api_key.get_secret_value(), "environment")
+    legacy = (source.get(DEEPGRAM_LEGACY_API_KEY_ENV) or "").strip()
+    if legacy:
+        if warn_legacy:
+            _warn_legacy_once()
+        return DeepgramCredential(legacy, "environment")
+    return DeepgramCredential()
+
+
+def deepgram_available(
+    environ: Mapping[str, str] | None = None, *, warn_legacy: bool = True
+) -> bool:
+    return deepgram_credential(environ, warn_legacy=warn_legacy).api_key is not None
 
 
 def deepgram_unavailable_reason() -> str:
@@ -55,7 +114,9 @@ class DeepgramSpeechEngine(MediaEngine):
 
     def __init__(self, api_key: str | None = None, *, facts=None) -> None:
         super().__init__(facts)
-        self._api_key = (api_key or os.environ.get(DEEPGRAM_API_KEY_ENV, "")).strip()
+        if api_key is None:
+            api_key = deepgram_credential(warn_legacy=True).api_key
+        self._api_key = (api_key or "").strip()
         if not self._api_key:
             raise InvalidRequestError(deepgram_unavailable_reason())
 
@@ -155,8 +216,12 @@ class DeepgramSpeechEngine(MediaEngine):
 
 __all__ = [
     "DEEPGRAM_API_KEY_ENV",
+    "DEEPGRAM_DEFINITION_ID",
+    "DEEPGRAM_LEGACY_API_KEY_ENV",
     "DEEPGRAM_SPEAK_URL",
+    "DeepgramCredential",
     "DeepgramSpeechEngine",
     "deepgram_available",
+    "deepgram_credential",
     "deepgram_unavailable_reason",
 ]

@@ -285,7 +285,8 @@ environment; `/v1/admin/config` never stores a key and rejects a plaintext key
 value. The only integration values the environment supplies are credentials:
 `INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
 `INFERENCE_INTEGRATIONS_<ID>__API_KEY`. Anthropic has no settings group, so its
-key comes only from the last form.
+key comes only from the last form. Catalog media definitions, including
+`deepgram-aura-2` and the REST media engines, use the same per-definition form.
 
 The OpenAI-compatible provider is off by default because a remote endpoint is
 metered. With a key it lists the account's models. A loopback endpoint may use
@@ -545,6 +546,14 @@ the change before then. `integrations` is `null` when the
 process was started with explicit providers instead of the catalog, because no
 definition settings were resolved; an empty list is therefore never a stand-in for
 "not known here".
+
+The same response carries `media_integrations`: one read-only entry per keyed
+media definition (`deepgram-aura-2`, `openai-images`, `together-images`) with
+its definition id, adapter, display name, whether a key is set, and
+`api_key_source` (`environment` or `unset`; `managed` is reserved for the
+runtime vault). It never returns a key. Media entries stay separate from
+`integrations` because media definitions are not inference providers and have no
+`providers` enablement entry.
 `PUT /v1/admin/config` accepts a partial document: only the fields you send change, at
 every level, so sending one provider setting leaves its siblings alone. `null` clears
 an optional setting. An unknown key inside a provider section or a price entry is
@@ -840,11 +849,15 @@ stays loaded per language code for the life of the engine, so a dialogue pays th
 model load once per language, not once per line.
 
 Deepgram Aura-2 is available as an explicit hosted quality pass only when
-`DEEPGRAM_API_KEY` is set. It joins the catalog as `deepgram-aura-2`, declares
-`execution: hosted` and records Deepgram's terms as the output licence; an
-unnamed speech request stays ambiguous rather than falling back to a paid service.
-It needs an explicit `voice_id` such as `aura-2-thalia-en`. The orchestrator must
-name the engine to use it.
+`INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` is set, or when the temporary
+legacy `DEEPGRAM_API_KEY` fallback is set. The definition credential wins when
+both are set. Using the legacy name logs one deprecation warning without the
+key value; remove it after the #706 migration. Deepgram joins the catalog as
+`deepgram-aura-2`, declares `execution: hosted` and records Deepgram's terms as
+the output licence; an unnamed speech request stays ambiguous rather than
+falling back to a paid service. It needs an explicit `voice_id` such as
+`aura-2-thalia-en`. The orchestrator must name the engine to use it. The
+hosted adapter sends `Authorization: Token <key>`.
 
 A hosted media provider can join the catalog from a definition alone. The
 `rest` adapter sends one synchronous POST, builds the body from a closed
@@ -861,7 +874,8 @@ Both local optional engines ask the same availability check. When one cannot
 run, the service logs the reason once, as the catalog is built: the package is
 not installed (`INFO`), or an installed package is missing its pipeline class or
 a dependency (`WARNING`). The hosted engine reports a missing
-`DEEPGRAM_API_KEY`. The same short reasons are returned in the `media_engines`
+`INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`. The same short reasons are
+returned in the `media_engines`
 list of `GET /v1/capabilities`; the underlying error text stays in the log, never
 on the wire. A missing engine is therefore visible in the log and in the report
 instead of only as a `404` when the first request names it. The check imports an

@@ -1770,6 +1770,67 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
     assert rejected.status_code == 422
 
 
+def test_the_admin_config_reports_media_credentials_without_a_key(
+    tmp_path, monkeypatch
+):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    _, token = keys.create(name="test", scopes=(ApiScope.ADMIN,))
+    settings = _secure_settings(tmp_path)
+    config.save(with_config_version(runtime_document(settings)))
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__TOKEN", raising=False)
+    monkeypatch.setenv(
+        "INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", "dg-definition-secret"
+    )
+    monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY", "images-secret")
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY", raising=False)
+    app = create_app(settings, config_store=config, api_keys=keys)
+
+    with TestClient(app) as client:
+        body = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    media = {entry["definition_id"]: entry for entry in body["media_integrations"]}
+    assert media["deepgram-aura-2"] == {
+        "definition_id": "deepgram-aura-2",
+        "adapter": "built-in-media",
+        "display_name": "Deepgram Aura-2 (hosted)",
+        "api_key_set": True,
+        "api_key_source": "environment",
+    }
+    assert media["openai-images"]["api_key_set"] is True
+    assert media["openai-images"]["api_key_source"] == "environment"
+    assert media["together-images"]["api_key_set"] is False
+    assert media["together-images"]["api_key_source"] == "unset"
+    # Unkeyed media definitions are not part of the credential report.
+    assert "fake-image" not in media
+    assert "dg-definition-secret" not in str(body)
+    assert "images-secret" not in str(body)
+    assert "media_integrations" not in body["config"]
+
+
+def test_the_admin_config_reports_the_legacy_deepgram_fallback(tmp_path, monkeypatch):
+    database = _database(tmp_path)
+    keys = ApiKeyStore(database)
+    config = RuntimeConfigStore(database)
+    _, token = keys.create(name="test", scopes=(ApiScope.ADMIN,))
+    settings = _secure_settings(tmp_path)
+    config.save(with_config_version(runtime_document(settings)))
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY", raising=False)
+    monkeypatch.delenv("INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__TOKEN", raising=False)
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "old-deepgram-secret")
+    app = create_app(settings, config_store=config, api_keys=keys)
+
+    with TestClient(app) as client:
+        body = client.get("/v1/admin/config", headers=_auth(token)).json()
+
+    media = {entry["definition_id"]: entry for entry in body["media_integrations"]}
+    assert media["deepgram-aura-2"]["api_key_set"] is True
+    assert media["deepgram-aura-2"]["api_key_source"] == "environment"
+    assert "old-deepgram-secret" not in str(body)
+
+
 def test_the_admin_config_says_when_no_definition_was_resolved(tmp_path):
     # Injected providers bypass the catalog, so there are no definition settings
     # to report. Null says so; an empty list would look like "no definitions".

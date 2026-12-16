@@ -7,7 +7,7 @@ only the list/summary envelopes the REST surface needs.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -176,6 +176,21 @@ class IntegrationConfigView(InferenceBaseModel):
         )
 
 
+class MediaIntegrationConfigView(InferenceBaseModel):
+    """One keyed media definition's credential status.
+
+    Media definitions are not inference providers, so they stay out of the
+    provider settings map and the inference ``integrations`` list. The key value
+    is never included, only whether one is set and its source.
+    """
+
+    definition_id: str
+    adapter: str
+    display_name: str
+    api_key_set: bool = False
+    api_key_source: Literal["managed", "environment", "unset"] = "unset"
+
+
 class RuntimeConfigResponse(InferenceBaseModel):
     config: RuntimeConfig
     redacted_fields: list[str] = Field(default_factory=list)
@@ -184,6 +199,9 @@ class RuntimeConfigResponse(InferenceBaseModel):
     #: restart will read them. None when no catalog was resolved, so an empty
     #: list never stands in for "not known here".
     integrations: list[IntegrationConfigView] | None = None
+    #: Credential status of every keyed media definition. Media definitions are
+    #: separate from inference providers; no entry ever includes a key value.
+    media_integrations: list[MediaIntegrationConfigView] | None = None
 
 
 class RuntimeConfigUpdateResponse(InferenceBaseModel):
@@ -260,6 +278,7 @@ __all__ = [
     "IntegrationConfigView",
     "IntegrationVerificationRequest",
     "IntegrationVerificationResponse",
+    "MediaIntegrationConfigView",
     "ModelListResponse",
     "PrincipalResponse",
     "ProviderHealthEntry",

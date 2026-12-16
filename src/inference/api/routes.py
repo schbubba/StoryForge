@@ -43,6 +43,7 @@ from ..contracts.responses import (
 )
 from ..contracts.version import CONTRACT_VERSION
 from ..integrations import IntegrationCatalog
+from ..media.credentials import media_credential_status
 from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
 from ..providers.openai_compatible.verification import check_endpoint
 from ..providers.registration import (
@@ -87,6 +88,7 @@ from .schemas import (
     IntegrationConfigView,
     IntegrationVerificationRequest,
     IntegrationVerificationResponse,
+    MediaIntegrationConfigView,
     ModelListResponse,
     PrincipalResponse,
     ProviderHealthEntry,
@@ -734,6 +736,28 @@ def _integration_views(
     return views
 
 
+def _media_integration_views(
+    catalog: IntegrationCatalog,
+) -> list[MediaIntegrationConfigView]:
+    """Credential status of each keyed media definition, never its value."""
+    views: list[MediaIntegrationConfigView] = []
+    for loaded in catalog.for_kind("media"):
+        definition = loaded.definition
+        if not any(field.secret for field in definition.auth.fields):
+            continue
+        status = media_credential_status(definition, environ=os.environ)
+        views.append(
+            MediaIntegrationConfigView(
+                definition_id=definition.id,
+                adapter=definition.adapter,
+                display_name=definition.name,
+                api_key_set=status.api_key_set,
+                api_key_source=status.api_key_source,
+            )
+        )
+    return views
+
+
 def _check_verification(
     container: ServiceContainer,
     catalog: IntegrationCatalog,
@@ -876,6 +900,7 @@ async def get_admin_config(
         redacted_fields=redacted_fields,
         restart_required=document != runtime_document(container.settings),
         integrations=_integration_views(container, catalog, settings_now),
+        media_integrations=_media_integration_views(catalog),
     )
 
 
