@@ -46,6 +46,10 @@ describe('BatchPage', () => {
       '/runs/run_2',
     );
     expect(screen.getByText('Cancel batch')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start batch' })).toHaveAttribute(
+      'href',
+      '/batches?create=1',
+    );
   });
 
   it('asks for confirmation and cancels a batch', async () => {

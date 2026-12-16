@@ -1,7 +1,9 @@
+import type { Ref } from 'react';
 import type { ArtifactVersionSummary } from '../api/client';
 import { ArtifactDetail, type ArtifactSelection } from './ArtifactDetail';
 
 interface ArtifactDetailPaneProps {
+  detailRef?: Ref<HTMLElement>;
   projectId: string;
   selectedArtifact: string;
   selectedVersion: number;
@@ -15,6 +17,7 @@ interface ArtifactDetailPaneProps {
 }
 
 export function ArtifactDetailPane({
+  detailRef,
   projectId,
   selectedArtifact,
   selectedVersion,
@@ -34,7 +37,13 @@ export function ArtifactDetailPane({
   return (
     <div className="artifacts-detail-pane">
       {hasSelection ? (
-        <section className="card artifact-browser-detail">
+        <section
+          ref={detailRef}
+          className="card artifact-browser-detail"
+          role="region"
+          aria-label="Artifact detail"
+          tabIndex={-1}
+        >
           <ArtifactDetail
             key={`${projectId}:${selectedArtifact}:${selectedVersion}`}
             projectId={projectId}

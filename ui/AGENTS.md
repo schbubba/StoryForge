@@ -59,8 +59,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     that shows the prompt, resolved input content and decision controls and
     reports the resulting run state and next step.
   - `BatchesPage` (`/batches`): batch list with project/status URL filters,
-    50-row load-more paging and active markers. `BatchPage` (`/batches/:batchId`):
-    batch details, child-run links, and cancel for queued children.
+    50-row load-more paging and active markers. `BatchCreateForm` opens from the
+    page header, the unfiltered empty state or `?create=1`, loads workflow
+    packages and detail, selects a project, workflow, version and optional
+    provider/model overrides, edits one batch item at a time with
+    `WorkflowInputEditor`, blocks duplicate submits and navigates to
+    `/batches/{batchId}` after success. `BatchPage` (`/batches/:batchId`):
+    batch details, child-run links, cancel for queued children, and a link to
+    start a new batch.
   - `SettingsPage` (`/settings`): host info/readiness, safe host settings,
     providers and models, TLS, backups, diagnostics, password change, document,
     API tokens, devices/pairing, API details, sign-out. `NotFoundPage`: `*` route
@@ -79,7 +85,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `HostSettingsPanel`, `ProviderSettingsPanel`, `HostTlsPanel`,
   `HostBackupsPanel`, `HostDiagnosticsPanel`, `ApiTokensPanel`, `RunHistory`,
   `RunDeliverables`, `QaBlockerList`, `ApprovalReviewPanel`,
-  `ApprovalOutcomeCard`). `RunHistory` is
+  `ApprovalOutcomeCard`, `BatchCreateForm`). `RunHistory` is
   presentational and renders step attempts and artifact references; the focused
   project children own their fetch, error, retry, and busy state; do not move
   that state back into `ProjectPage`. `ApprovalReviewPanel` owns approval
@@ -130,9 +136,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
   `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
   `ProjectQaPanel`, `ApprovalsPage`, `ApprovalReviewPanel`,
-  `ApprovalOutcomeCard`, `HostSettingsPanel`, `ProviderSettingsPanel`,
-  `HostTlsPanel`, `HostBackupsPanel`, `HostDiagnosticsPanel` and
-  `ApiTokensPanel` use `alive`/`active` refs or local flags.
+  `ApprovalOutcomeCard`, `BatchCreateForm`, `HostSettingsPanel`,
+  `ProviderSettingsPanel`, `HostTlsPanel`, `HostBackupsPanel`,
+  `HostDiagnosticsPanel` and `ApiTokensPanel` use `alive`/`active` refs or local
+  flags. `BatchCreateForm` owns workflow list/detail loading, item drafts,
+  validation, submit error retry with the latest values and the synchronous
+  duplicate-submit guard; `BatchesPage` keeps the form open state in the URL
+  (`create=1`) and clears that parameter when the form closes.
   Request counters invalidate old responses
   (`loadRequest`, `listRequest`, `refreshRequest`, `actionRequest`); cleanup
   increments them on unmount. Check the guard after every `await` and before
@@ -159,7 +169,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   shows 50, and appends the next page without duplicate run IDs. While any shown
   run is active, it refreshes the newest 50 rows in the background every 2000 ms
   and merges them by run ID without dropping loaded rows. `BatchesPage` uses the
-  same 51/50 paging with `project` and `status` filters and `api.listBatches`.
+  same 51/50 paging with `project` and `status` filters and `api.listBatches`;
+  `BatchCreateForm` sends `api.createBatch` with items shaped as `{ inputs }`,
+  keeps inputs on a failed create, exposes retry, and navigates to the new
+  batch after success.
 - `RunPage` owns initial load of the run, `/api/runs/{runId}/steps` and
   `/api/runs/{runId}/artifacts`; `run.steps` is the fallback when the steps
   request fails, without timing. Polling runs every 2000 ms while `run` is absent
@@ -212,8 +225,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   run; when the run or pending step moved on it switches to the closed result
   with the server error and request ID.
 - `BatchPage` polls while the batch is absent or `batchIsActive(status)`
-  (`queued`, `running`), shows child-run links, and cancels with a confirmation
-  dialog that explains only queued children are cancelled. It needs the `run`
+  (`queued`, `running`), shows child-run links, links to `/batches?create=1` to
+  start another batch, and cancels with a confirmation dialog that explains
+  only queued children are cancelled. It needs the `run`
   scope and explains why a finished batch cannot be cancelled. `batchCanCancel`
   matches the host: finished means `succeeded`, `failed`, `cancelled` or
   `partial`; `empty` still offers cancel. Batch statuses `partial` and `empty`
@@ -252,8 +266,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Run/batch client methods include `listRuns` (query object with
   `workflowId`, `workflowVersion`, `projectId`, `status`, `limit`, `offset`),
   `getRun`, `getRunSteps`, `getRunArtifacts`, `retryRun`, `retryStep`,
-  `resumeRun`, `cancelRun`, `decide`, `listBatches`, `getBatch` and
-  `cancelBatch`. `openapi.app.json` includes the `WorkflowRunArtifact` response
+  `resumeRun`, `cancelRun`, `decide`, `listBatches`, `createBatch`, `getBatch`
+  and `cancelBatch`. The exported `BatchCreateRequest`/`BatchItem` aliases
+  widen the generated `BatchItem.inputs` placeholder to a JSON object because
+  the OpenAPI schema omits `additionalProperties`. `openapi.app.json` includes
+  the `WorkflowRunArtifact` response
   schema for `/api/runs/{runId}/artifacts`. The UI shows artifact IDs and output
   names, not filesystem paths.
 - `request()` sends JSON `Accept`, adds `Content-Type: application/json` for
@@ -422,6 +439,12 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Focus-visible styling is a 3 px outline with 2 px offset on links, buttons,
   inputs, textareas, selects, and `[tabindex]`. Do not remove it; the main
   content's non-visible focus outline is intentional for skip-link focus.
+- Selecting a workflow in `CatalogPage` or a version in `ArtifactsPage` or the
+  Project artifact list moves focus to the named detail heading or region
+  (`tabIndex={-1}`) and scrolls it into view through `focusDetailElement` in
+  `src/lib/detailFocus.ts`. Smooth scrolling is skipped under
+  `prefers-reduced-motion`; initial load and URL history changes do not move
+  focus, and the detail stays in flow for the next Tab.
 - Pair labels with controls using `<label className="field"><span>…`; tests
   find inputs by label (`Password`, `Project`) and controls by role/name.
   Required auth inputs use a `.required-field` span whose CSS `::after` shows

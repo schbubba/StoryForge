@@ -19,6 +19,7 @@ import { PackageDiagnostics } from '../components/PackageDiagnostics';
 import { WorkflowPackageList } from '../components/WorkflowPackageList';
 import { WorkflowPackageReference } from '../components/WorkflowPackageReference';
 import { WorkflowRunForm } from '../components/WorkflowRunForm';
+import { focusDetailElement } from '../lib/detailFocus';
 
 export function CatalogPage() {
   const [search] = useSearchParams();
@@ -33,6 +34,8 @@ export function CatalogPage() {
   const uploadId = search.get('upload');
   const alive = useRef(true);
   const loadRequest = useRef(0);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusDetailOnOpen = useRef(false);
 
   const load = async () => {
     if (!alive.current) {
@@ -107,6 +110,7 @@ export function CatalogPage() {
       if (!alive.current) {
         return;
       }
+      focusDetailOnOpen.current = true;
       setSelected(detail);
     } catch (cause) {
       if (alive.current) {
@@ -118,6 +122,14 @@ export function CatalogPage() {
       }
     }
   };
+
+  useEffect(() => {
+    if (!selected || !focusDetailOnOpen.current) {
+      return;
+    }
+    focusDetailOnOpen.current = false;
+    focusDetailElement(detailHeadingRef.current);
+  }, [selected]);
 
   return (
     <section className="page">
@@ -153,7 +165,9 @@ export function CatalogPage() {
 
           {selected ? (
             <article className="card package-detail">
-              <h2>{selected.name}</h2>
+              <h2 ref={detailHeadingRef} tabIndex={-1}>
+                {selected.name}
+              </h2>
               <p className="muted">
                 {selected.id}@{selected.version} · {selected.schema} · {selected.runtimeContract}
               </p>

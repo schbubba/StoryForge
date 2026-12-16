@@ -18,6 +18,7 @@ import {
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
 import { loadProjectFamilies } from '../lib/artifactFamilies';
+import { focusDetailElement } from '../lib/detailFocus';
 
 export function ArtifactsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -39,9 +40,12 @@ export function ArtifactsPage() {
   const [families, setFamilies] = useState<ArtifactFamily[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ErrorState | null>(null);
+  const [selectionRequest, setSelectionRequest] = useState(0);
   const alive = useRef(true);
   const projectsRequest = useRef(0);
   const artifactsRequest = useRef(0);
+  const detailRef = useRef<HTMLElement>(null);
+  const handledSelectionRequest = useRef(0);
 
   const loadProjects = async () => {
     if (!alive.current) {
@@ -175,6 +179,7 @@ export function ArtifactsPage() {
     } else {
       next.delete('compare');
     }
+    setSelectionRequest((value) => value + 1);
     setSearchParams(next, { replace: true });
   };
 
@@ -188,9 +193,28 @@ export function ArtifactsPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const hasSelection =
+    Boolean(selectedArtifact) &&
+    Number.isFinite(selectedVersion) &&
+    selectedVersion > 0;
   const selectedFamily = families.find(
     (family) => family.artifactId === selectedArtifact,
   );
+  const selectionKey = hasSelection
+    ? `${projectId}:${selectedArtifact}:${selectedVersion}`
+    : '';
+
+  useEffect(() => {
+    if (
+      selectionRequest === 0 ||
+      !hasSelection ||
+      handledSelectionRequest.current === selectionRequest
+    ) {
+      return;
+    }
+    handledSelectionRequest.current = selectionRequest;
+    focusDetailElement(detailRef.current);
+  }, [selectionRequest, hasSelection, selectionKey]);
 
   return (
     <section className="page">
@@ -250,6 +274,7 @@ export function ArtifactsPage() {
           />
 
           <ArtifactDetailPane
+            detailRef={detailRef}
             projectId={projectId}
             selectedArtifact={selectedArtifact}
             selectedVersion={selectedVersion}

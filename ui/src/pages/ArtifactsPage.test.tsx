@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { reply } from '../test/reply';
 import { ArtifactsPage } from './ArtifactsPage';
@@ -570,5 +571,89 @@ describe('ArtifactsPage', () => {
           init?.method === 'POST',
       ),
     ).toBe(true);
+  });
+
+  it('focuses and scrolls the selected version detail and keeps it in view on another selection', async () => {
+    const versionOneDetail = {
+      ...versionOne,
+      parents: [],
+      children: [],
+      contentLink: versionOneLink,
+      diffLink: null,
+    };
+    stubFetch({
+      [artifactsUrl]: page([
+        {
+          artifactId: 'outline',
+          artifactType: 'step-output',
+          versions: [versionOne, versionTwo],
+        },
+      ]),
+      '/api/artifacts/outline/versions/1?projectId=project_1': versionOneDetail,
+      '/api/artifacts/outline/versions/2?projectId=project_1': versionTwoDetail,
+      [versionOneLink]: () =>
+        new Response('{"title":"A"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      [versionTwoLink]: () =>
+        new Response('{"title":"B"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: false })),
+    );
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderPage();
+
+      expect(await screen.findByText('outline')).toBeInTheDocument();
+      expect(document.activeElement).toBe(document.body);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Version 1' }));
+      const region = await screen.findByRole('region', {
+        name: 'Artifact detail',
+      });
+      await waitFor(() => expect(region).toHaveFocus());
+      expect(region).toHaveAttribute('tabindex', '-1');
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'start',
+        behavior: 'smooth',
+      });
+      expect(
+        await screen.findByRole('heading', { name: 'outline@1' }),
+      ).toBeInTheDocument();
+
+      scrollIntoView.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Version 2' }));
+      await waitFor(() =>
+        expect(scrollIntoView).toHaveBeenCalledWith({
+          block: 'start',
+          behavior: 'smooth',
+        }),
+      );
+      expect(
+        screen.getByRole('region', { name: 'Artifact detail' }),
+      ).toBe(region);
+      expect(document.activeElement).toBe(region);
+      expect(
+        await screen.findByRole('heading', { name: 'outline@2' }),
+      ).toBeInTheDocument();
+
+      await userEvent.tab();
+      expect(screen.getByRole('link', { name: 'Download' })).toHaveFocus();
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
   });
 });

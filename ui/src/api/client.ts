@@ -12,6 +12,15 @@ export type WorkflowRunSteps = components['schemas']['WorkflowRunSteps'];
 export type WorkflowRunArtifact = components['schemas']['WorkflowRunArtifact'];
 export type BatchSummary = components['schemas']['BatchSummary'];
 export type BatchDetail = components['schemas']['BatchDetail'];
+export type BatchItem = Omit<components['schemas']['BatchItem'], 'inputs'> & {
+  inputs?: Record<string, unknown> | null;
+};
+export type BatchCreateRequest = Omit<
+  components['schemas']['BatchCreateRequest'],
+  'items'
+> & {
+  items?: BatchItem[];
+};
 export type Diagnostic = components['schemas']['WorkflowDiagnostic'];
 export type StartRunRequest = components['schemas']['WorkflowRunStartRequest'];
 export type DecisionRequest = components['schemas']['WorkflowDecisionRequest'];
@@ -682,6 +691,12 @@ export const api = {
     }
     return request<BatchSummary[]>(`/api/batches?${params.toString()}`);
   },
+
+  createBatch: (batch: BatchCreateRequest) =>
+    request<BatchDetail>('/api/batches', {
+      method: 'POST',
+      body: JSON.stringify(batch),
+    }),
 
   getBatch: (batchId: string) =>
     request<BatchDetail>(`/api/batches/${encodeURIComponent(batchId)}`),

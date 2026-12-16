@@ -1242,6 +1242,16 @@ ul.outputs {
   min-width: 0;
 }
 
+.package-detail > h2,
+.artifact-browser-detail,
+.project-artifact-detail {
+  scroll-margin-top: 1rem;
+}
+
+.project-artifact-detail {
+  min-width: 0;
+}
+
 .artifacts-list {
   display: flex;
   flex-direction: column;
