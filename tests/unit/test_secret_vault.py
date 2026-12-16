@@ -202,7 +202,10 @@ def test_wrong_key_corrupt_and_tampered_vaults_fail_closed(
     key_document["key"] = original_key
     vault.key_path.write_text(json.dumps(key_document), encoding="utf-8")
     document = json.loads(vault.vault_path.read_text(encoding="utf-8"))
-    document["ciphertext"] = "A" + document["ciphertext"][1:]
+    ciphertext = vault_module._b64decode(document["ciphertext"], what="ciphertext")
+    document["ciphertext"] = vault_module._b64encode(
+        bytes([ciphertext[0] ^ 0xFF]) + ciphertext[1:]
+    )
     vault.vault_path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(SecretVaultError) as tampered:
         _vault(tmp_path)
