@@ -137,6 +137,9 @@ public sealed class BinaryWorkflowOutputTests
             videoHash,
             detail.RootElement.GetProperty("contentHash").GetString());
         Assert.Equal(
+            videoHash + ".mp4",
+            detail.RootElement.GetProperty("fileName").GetString());
+        Assert.Equal(
             $"/api/artifacts/{Uri.EscapeDataString(videoFamily)}"
             + $"/versions/1/content?projectId={projectId}",
             detail.RootElement.GetProperty("contentLink").GetString());
@@ -175,12 +178,28 @@ public sealed class BinaryWorkflowOutputTests
         Assert.Equal(HttpStatusCode.PartialContent, seek.StatusCode);
         Assert.Equal(Mp4[8..16], await seek.Content.ReadAsByteArrayAsync());
 
+        using var wavDetail = await GetJsonAsync(
+            host.Client,
+            $"/api/artifacts/{Uri.EscapeDataString(wavFamily)}/versions/1"
+            + $"?projectId={projectId}");
+        Assert.Equal(
+            Sha256(Wav) + ".wav",
+            wavDetail.RootElement.GetProperty("fileName").GetString());
+
         using var wavContent = await host.Client.GetAsync(
             $"/api/artifacts/{Uri.EscapeDataString(wavFamily)}/versions/1/content"
             + $"?projectId={projectId}");
         Assert.Equal(HttpStatusCode.OK, wavContent.StatusCode);
         Assert.Equal("audio/wav", wavContent.Content.Headers.ContentType?.MediaType);
         Assert.Equal(Wav, await wavContent.Content.ReadAsByteArrayAsync());
+
+        using var archiveDetail = await GetJsonAsync(
+            host.Client,
+            $"/api/artifacts/{Uri.EscapeDataString(zipFamily)}/versions/1"
+            + $"?projectId={projectId}");
+        Assert.Equal(
+            Sha256(Zip) + ".zip",
+            archiveDetail.RootElement.GetProperty("fileName").GetString());
 
         using var archiveContent = await host.Client.GetAsync(
             $"/api/artifacts/{Uri.EscapeDataString(zipFamily)}/versions/1/content"
@@ -190,6 +209,14 @@ public sealed class BinaryWorkflowOutputTests
             "application/zip",
             archiveContent.Content.Headers.ContentType?.MediaType);
         Assert.Equal(Zip, await archiveContent.Content.ReadAsByteArrayAsync());
+
+        using var jsonDetail = await GetJsonAsync(
+            host.Client,
+            $"/api/artifacts/{Uri.EscapeDataString(jsonFamily)}/versions/1"
+            + $"?projectId={projectId}");
+        Assert.True(
+            !jsonDetail.RootElement.TryGetProperty("fileName", out var jsonFileName)
+            || jsonFileName.ValueKind == JsonValueKind.Null);
 
         using var jsonContent = await host.Client.GetAsync(
             $"/api/artifacts/{Uri.EscapeDataString(jsonFamily)}/versions/1/content"
