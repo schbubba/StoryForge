@@ -20,15 +20,19 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { ProjectActions } from '../components/ProjectActions';
 import { ProjectEditForm } from '../components/ProjectEditForm';
+import { ProjectDeliverables } from '../components/ProjectDeliverables';
+import { ProjectExportPanel } from '../components/ProjectExportPanel';
 import { ProjectQaPanel } from '../components/ProjectQaPanel';
 import { ProjectUploads } from '../components/ProjectUploads';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   artifactVersionCount,
   loadProjectFamilies,
+  loadProjectFamilyPages,
   mergeArtifactFamilies,
 } from '../lib/artifactFamilies';
 import { when } from '../lib/format';
+import { loadProjectRuns } from '../lib/projectRuns';
 import { uploadFamilyFromResult } from '../lib/projectUploads';
 
 function Age(seconds: number) {
@@ -62,6 +66,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [actor, setActor] = useState<string | null>(null);
   const [qaRefresh, setQaRefresh] = useState(0);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
+  const [allArtifacts, setAllArtifacts] = useState<ArtifactFamily[]>([]);
   const [artifactOffset, setArtifactOffset] = useState(0);
   const [artifactTotal, setArtifactTotal] = useState(0);
   const [artifactHasMore, setArtifactHasMore] = useState(false);
@@ -85,10 +90,10 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [projectDetail, projectRuns, artifactPage, queue] = await Promise.all([
+      const [projectDetail, projectRuns, artifactPages, queue] = await Promise.all([
         api.getProject(projectId),
-        api.listProjectRuns(projectId),
-        api.listProjectArtifacts(projectId),
+        loadProjectRuns(projectId),
+        loadProjectFamilyPages(projectId),
         api.listProjectApprovals(projectId),
       ]);
       if (!alive.current || request !== loadRequest.current) {
@@ -98,10 +103,14 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       setEtag(projectDetail.etag);
       setRuns(projectRuns);
       setApprovals(queue);
-      setArtifacts(artifactPage.families);
-      setArtifactOffset(artifactPage.offset + artifactVersionCount(artifactPage.families));
-      setArtifactTotal(artifactPage.total);
-      setArtifactHasMore(artifactPage.hasMore);
+      setArtifacts(artifactPages.firstPage.families);
+      setAllArtifacts(artifactPages.families);
+      setArtifactOffset(
+        artifactPages.firstPage.offset +
+          artifactVersionCount(artifactPages.firstPage.families),
+      );
+      setArtifactTotal(artifactPages.firstPage.total);
+      setArtifactHasMore(artifactPages.firstPage.hasMore);
     } catch (cause) {
       if (alive.current && request === loadRequest.current) {
         setError(errorState(cause, () => void loadProject()));
@@ -151,6 +160,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
         (family) => family.artifactType === 'upload',
       ).length;
       setArtifacts(families);
+      setAllArtifacts(families);
       setArtifactOffset(artifactVersionCount(families));
       setArtifactTotal(artifactVersionCount(families) + uploads);
       setArtifactHasMore(false);
@@ -174,6 +184,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
         return;
       }
       setArtifacts((current) => mergeArtifactFamilies(current, page.families));
+      setAllArtifacts((current) => mergeArtifactFamilies(current, page.families));
       setArtifactOffset(page.offset + artifactVersionCount(page.families));
       setArtifactTotal(page.total);
       setArtifactHasMore(page.hasMore);
@@ -194,6 +205,10 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       (item) => item.artifactId === result.artifactId,
     );
     setArtifacts((current) => [
+      family,
+      ...current.filter((item) => item.artifactId !== result.artifactId),
+    ]);
+    setAllArtifacts((current) => [
       family,
       ...current.filter((item) => item.artifactId !== result.artifactId),
     ]);
@@ -360,6 +375,30 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
               </>
             )}
           </section>
+
+          <section
+            className="card project-section"
+            aria-labelledby="project-deliverables"
+          >
+            <h2 id="project-deliverables">Deliverables</h2>
+            <p className="muted small">
+              Final outputs declared by the project workflows and the artifact
+              versions they produced. Open a version to review it or a run to
+              see how it was made.
+            </p>
+            <ProjectDeliverables
+              projectId={projectId}
+              runs={runs}
+              artifacts={allArtifacts}
+            />
+          </section>
+
+          <ProjectExportPanel
+            projectId={projectId}
+            project={project}
+            scopes={scopes}
+            refreshToken={qaRefresh}
+          />
 
           <ProjectQaPanel
             projectId={projectId}

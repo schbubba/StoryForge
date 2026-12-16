@@ -32,12 +32,12 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `ProjectsPage` (`/projects`): project list with archived filter, creation,
     and offset load-more paging (50 rows shown per page).
   - `ProjectPage` (`/projects/:projectId`): coordinator for the overview,
-    edit/archive/restore actions, uploads, runs, approval queue, QA review,
-    artifact list/pagination and selected artifact; delegates actions, edit,
-    uploads, QA review, and artifact detail/preview/diff/review, and links to
-    the project's artifact browser. It loads the session actor and scopes for
-    review actions and refreshes artifacts plus `ProjectQaPanel` after review
-    changes.
+    edit/archive/restore actions, uploads, runs, approval queue, deliverables,
+    export, QA review, artifact list/pagination and selected artifact; delegates
+    actions, edit, uploads, deliverables, export, QA review, and artifact
+    detail/preview/diff/review, and links to the project's artifact browser. It
+    loads the session actor and scopes for review actions and refreshes
+    artifacts plus the QA and export panels after review changes.
   - `ArtifactsPage` (`/artifacts`): searchable artifact browser with URL query
     state (`project`, `q`, `artifact`, `version`, `compare`). A project selector
     defaults to the first project; it loads every artifact family page with
@@ -49,8 +49,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     it is a revision version with no run.
   - `RunsPage` (`/runs`): recent runs with project/workflow/status URL
     filters, 50-row load-more paging, active markers and error summaries.
-  - `RunPage` (`/runs/:runId`): run facts, ordered attempt history and output
-    references (`RunHistory`), polling, SSE events with reconnect state,
+  - `RunPage` (`/runs/:runId`): run facts, declared workflow deliverables and
+    produced artifact versions (`RunDeliverables`), ordered attempt history and
+    output references (`RunHistory`), polling, SSE events with reconnect state,
     approvals/decisions, cancel, and recovery actions.
   - `ApprovalsPage` (`/approvals`): approval inbox across active and archived
     projects, oldest first, with project/run links, `?run=...&step=...` deep
@@ -71,12 +72,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `src/components/` holds shared primitives (`Layout`, `PageHeader`,
   `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
   `ErrorBoundary`, `StatusBadge`) and focused project children
-  (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ProjectQaPanel`,
-  `ArtifactDetail`, `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
+  (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ProjectDeliverables`,
+  `DeliverableList`, `ProjectExportPanel`, `ProjectQaPanel`, `ArtifactDetail`,
+  `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
   `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
   `HostSettingsPanel`, `ProviderSettingsPanel`, `HostTlsPanel`,
   `HostBackupsPanel`, `HostDiagnosticsPanel`, `ApiTokensPanel`, `RunHistory`,
-  `ApprovalReviewPanel`, `ApprovalOutcomeCard`). `RunHistory` is
+  `RunDeliverables`, `QaBlockerList`, `ApprovalReviewPanel`,
+  `ApprovalOutcomeCard`). `RunHistory` is
   presentational and renders step attempts and artifact references; the focused
   project children own their fetch, error, retry, and busy state; do not move
   that state back into `ProjectPage`. `ApprovalReviewPanel` owns approval
@@ -87,8 +90,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ArtifactDecisionPanel`, `ArtifactRatingPanel` and `ArtifactRevisionPanel`,
   which own their own fetch, draft, confirmation, busy and error state; shared
   error-title, scope-message and revision-status helpers live in
-  `src/lib/reviewErrors.ts`. `ProjectQaPanel` owns QA status, report generation
-  and blocker links and is separate from the approval inbox. The settings panels
+  `src/lib/reviewErrors.ts`.   `ProjectQaPanel` owns QA status, report generation
+  and blocker links and is separate from the approval inbox; `QaBlockerList`
+  is the shared blocker list used by QA and export panels. The settings panels
   own their fetch, draft, action, confirm and error state; `useAsyncLoad` and
   `useAlive` in `src/lib/useAsyncLoad.ts` own settings resource reload/retry and
   stale-response guards. `src/lib/hostOperations.ts` owns permission wording,
@@ -338,9 +342,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `SettingsPage` hides admin settings controls, tokens, devices and password
   change and shows `PermissionDenied` plus per-section permission notes with
   the current scopes for network non-admins.
-  `ProjectActions` renders archive/restore only for admins and disables export
-  on archived projects. `ProjectEditForm` and `ProjectUploads` render only with
-  `run` scope; uploads show `PermissionDenied` without it.
+  `ProjectActions` renders archive/restore only for admins. `ProjectExportPanel`
+  shows export only with `run` scope, hides it while the review gate is open or
+  no artifact is approved, hides it for archived projects until restored, and
+  gates download on `read` scope. `ProjectEditForm` and `ProjectUploads` render
+  only with `run` scope; uploads show `PermissionDenied` without it.
 
 ## Errors, loading, busy, and confirmation
 
@@ -397,7 +403,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   artifact and version query values (built by `artifactBrowserUrl` in
   `src/lib/artifacts.ts`), stored reports and latest review/calibration; a
   blocked export names the open QA gate and lists its blockers with artifact
-  links.
+  links; `ProjectExportPanel` shows the same blocker links both before export
+  when the gate is open and from a 409 refusal.
 - `ErrorBoundary` is a class component at the app root. It catches render
   errors only, logs to the console, and shows Reload page / Go to workflows.
   Fetch failures stay local to pages.
@@ -564,6 +571,63 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   4. Check keyboard order and focus visibility in the real browser, including
      route transitions and dialogs.
 
+## Edge cases and lessons from #656
+
+- Declared workflow deliverables come from `WorkflowPackageDetail.outputs`
+  (`name`, relative `model` and `<step>.<output>` `from`). `ProjectPage` loads
+  every project run page with `loadProjectRuns` (offset paging with run-id
+  dedupe) so older workflow versions are not hidden by the 200-run page limit,
+  loads every artifact family page once with `loadProjectFamilyPages`, keeps the
+  first page for the paged Artifacts table and passes the complete family set
+  to deliverables. `ProjectExportPanel` loads a fresh complete family set before
+  each export so recorded lineage matches the request. The project view maps each output to the
+  latest family version produced by a matching workflow run or to the latest
+  accepted revision version in that source family (revision versions have a
+  revision id as `runId` and no run link). A run view maps the run's artifacts
+  (declared output names, then source step fallback) to project versions by run,
+  step and attempt. Missing outputs show "Not produced yet." Run views only
+  request project artifacts when the run has a `projectId` (the API requires
+  one for new runs). Legacy runs without a `projectId` still show declared
+  workflow outputs with run artifact IDs and attempts, without project-version
+  links or project artifact requests. Never render `WorkflowRunArtifact.path`, workflow package
+  `path`, or absolute paths.
+- The host has one export route, `POST /api/projects/{projectId}/exports` (run
+  scope), and one download route, `GET /api/exports/{exportId}` (read scope). It
+  renders one Markdown file and has no profile or format query, no export list,
+  and no artifact-specific export route. The format selector shows the single
+  available Markdown option and the client sends no unsupported parameter. The
+  project export action lives in `ProjectExportPanel`; `ProjectActions` now owns
+  only archive/restore. `EXPORT_FORMAT_LABEL` in `src/lib/exportStorage.ts` owns
+  the fixed format text.
+- Export is not offered while `/qa/status` reports an open gate (blockers link
+  to the artifact browser), while the gate reports no approved artifact, after
+  a 409 refusal (with or without blockers), or after a gate refresh fails. A
+  409 titles the alert `Export blocked` or `Export blocked by the QA gate`, keeps
+  the server message and request ID, links blockers or the artifact browser,
+  and has no retry; a failed gate refresh hides export controls until Try
+  again succeeds. Archived projects show a restore message instead of export.
+  A failed create shows an explicit titled error with retry and no download
+  action.
+- A successful create ignores `Export.downloadUrl` and builds the download link
+  from encoded `exportId`: `/api/exports/{exportId}` with `download` set to a
+  `baseName`-sanitized file name. The completed card shows `Export completed`,
+  file name, format, size, time, one `Download export` link, and source lineage
+  links to artifact versions and runs (latest family versions from a fresh
+  complete artifact load at create time, including uploads; upload and revision
+  versions have no run link).
+  Export response fields other than the safe metadata are not stored or
+  rendered.
+- Export history has no API route, so `src/lib/exportStorage.ts` keeps the last
+  completed export's safe metadata and lineage in `sessionStorage` under
+  `storivara.lastExport.v1.<projectId>` (never `downloadUrl`, paths or secrets).
+  The stored value is schema-validated, including the `export-` id pattern and
+  project id, and sessionStorage errors are ignored. A reload restores the
+  completed card and lineage while deliverables and the QA gate reload from the
+  API. Tests cover reload persistence, malformed stored state, progress state,
+  blocked gates, 409 with and without blockers, stale gate refresh failure,
+  failure retry, format selection, revision versions, later artifact pages,
+  later run pages and path refusal.
+
 ## Edge cases and lessons from #655
 
 - Host settings reads show only the safe settings API fields (`securityMode`,
@@ -631,7 +695,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `ProjectQaPanel` reads `/api/projects/{projectId}/qa/status` for the gate,
   summary, reports and latest review/calibration. Blocker links open
   `/artifacts?project=...&artifact=...&version=...`. `ApiError.blockers` keeps
-  the blocked-export blocker list for `ProjectActions`, so a refused export
+  the blocked-export blocker list for `ProjectExportPanel`, so a refused export
   names the open QA gate and links each blocker. Creating a QA report updates
   the list locally and reloads status so the gate and summary reconcile with
   the host. QA and artifact review never change run approval controls.
@@ -759,9 +823,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   and skip-link focus/activation. The extracted build and real Chromium
   Tab/Shift+Tab/Enter traversal remain unverified; the #645 run/batch pages,
   the #651 approval inbox, the #653 artifact browser, the #652 artifact review
-  and QA panels, and the #655 host settings panels were checked with jsdom tests
-  and a build only, not viewed in a browser. Media playback and range seeking
-  were not exercised in a real browser.
+  and QA panels, the #655 host settings panels, and the #656 deliverables and
+  export panels were checked with jsdom tests and a build only, not viewed in a
+  browser. Media playback and range seeking were not exercised in a real
+  browser.
   jsdom covers dialog Escape/focus trap/restoration and skip-link
   markup/existence, not full tab order or layout overflow.
 - **Unverified:** on-device Android/iOS behavior for the native QR scanner,

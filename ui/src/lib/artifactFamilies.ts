@@ -1,4 +1,4 @@
-import { api, type ArtifactFamily } from '../api/client';
+import { api, type ArtifactFamily, type ArtifactList } from '../api/client';
 
 /** The server pages artifact versions only; uploads do not advance the offset. */
 export const artifactVersionCount = (families: ArtifactFamily[]) =>
@@ -36,15 +36,24 @@ export const mergeArtifactFamilies = (
   return [...merged.values()];
 };
 
-/** Load every artifact family page the server offers. */
-export const loadProjectFamilies = async (
+export interface ProjectArtifactPages {
+  families: ArtifactFamily[];
+  firstPage: ArtifactList;
+}
+
+/** Load every artifact family page and keep the first page metadata. */
+export const loadProjectFamilyPages = async (
   projectId: string,
   pageSize = 200,
-): Promise<ArtifactFamily[]> => {
+): Promise<ProjectArtifactPages> => {
   let families: ArtifactFamily[] = [];
+  let firstPage: ArtifactList | null = null;
   let offset = 0;
   for (let page = 0; page < 50; page += 1) {
     const next = await api.listProjectArtifacts(projectId, pageSize, offset);
+    if (firstPage === null) {
+      firstPage = next;
+    }
     families = mergeArtifactFamilies(families, next.families);
     if (!next.hasMore) {
       break;
@@ -55,5 +64,21 @@ export const loadProjectFamilies = async (
     }
     offset = next.offset + versionCount;
   }
-  return families;
+  return {
+    families,
+    firstPage: firstPage ?? {
+      families: [],
+      offset: 0,
+      limit: pageSize,
+      total: 0,
+      hasMore: false,
+    },
+  };
 };
+
+/** Load every artifact family page the server offers. */
+export const loadProjectFamilies = async (
+  projectId: string,
+  pageSize = 200,
+): Promise<ArtifactFamily[]> =>
+  (await loadProjectFamilyPages(projectId, pageSize)).families;
