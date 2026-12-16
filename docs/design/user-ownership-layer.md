@@ -80,8 +80,8 @@ limit.
 
 ### 2.2 Projects have no owner or member
 
-`StoryForge.Conductor/Projects/ProjectStore.cs` creates `projects` and
-`project_locations` in `data/runs.db`. A project row has id, name, description,
+`StoryForge.Conductor/Projects/ProjectStore.cs` creates `projects` in
+`data/runs.db`. A project row has id, name, description,
 status, settings, root directory and timestamps; `ProjectRecord.cs` has no
 owner. Pre-project runs are backfilled into `project_unfiled_runs`.
 
@@ -484,7 +484,7 @@ introduced.
 - `data/app.db` is the **user and security layer**: users, owner login link,
   sessions, paired devices, API tokens, user preferences, connection metadata,
   project members and project connection grants.
-- `data/runs.db` is the **project and work layer**: projects, locations, runs,
+- `data/runs.db` is the **project and work layer**: projects, runs,
   steps, events, approvals, artifacts, revisions, QA, uploads and batches.
   `projects` gains `owner_user_id`.
 - `projects/<projectId>/` holds artifact files, manifests and package snapshots.

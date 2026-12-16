@@ -681,42 +681,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{projectId}/locations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List story-bible locations */
-        get: operations["listProjectLocations"];
-        put?: never;
-        /** Add a story-bible location */
-        post: operations["createProjectLocation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{projectId}/locations/{locationId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a story-bible location */
-        delete: operations["deleteProjectLocation"];
-        options?: never;
-        head?: never;
-        /** Change a story-bible location */
-        patch: operations["updateProjectLocation"];
-        trace?: never;
-    };
     "/openapi.app.json": {
         parameters: {
             query?: never;
@@ -1831,29 +1795,11 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        ProjectLocation: {
-            locationId: string;
-            name: string;
-            description: string | null;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-        };
-        ProjectLocationCreateRequest: {
-            name: string;
-            description?: string | null;
-        };
-        ProjectLocationUpdateRequest: {
-            name?: string | null;
-            description?: string | null;
-        };
         ArtifactVersionSummary: {
             artifactId: string;
             version: number;
             artifactType: string;
             status: string;
-            episodeId?: string | null;
             contentHash?: string | null;
             /** @description The run that produced this version. For a version produced by a revision, this is the revision id and no run exists under it. */
             runId: string;
@@ -1876,7 +1822,6 @@ export interface components {
         ArtifactFamily: {
             artifactId: string;
             artifactType: string;
-            episodeId?: string | null;
             versions: components["schemas"]["ArtifactVersionSummary"][];
         };
         ArtifactLink: {
@@ -2025,7 +1970,6 @@ export interface components {
             version: number;
             artifactType: string;
             status: string;
-            episodeId?: string | null;
             contentHash?: string | null;
             /** @description The run that produced this version. For a version produced by a revision, this is the revision id and no run exists under it. */
             runId: string;
@@ -3715,156 +3659,6 @@ export interface operations {
             };
             /** @description The If-Match value is stale. */
             412: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
-                };
-            };
-        };
-    };
-    listProjectLocations: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Locations by name. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectLocation"][];
-                };
-            };
-            /** @description The project was not found. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
-                };
-            };
-        };
-    };
-    createProjectLocation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProjectLocationCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description The new location. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectLocation"];
-                };
-            };
-            /** @description The name or description is invalid. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
-                };
-            };
-            /** @description The project was not found. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
-                };
-            };
-        };
-    };
-    deleteProjectLocation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: string;
-                locationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The location was deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The project or location was not found. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
-                };
-            };
-        };
-    };
-    updateProjectLocation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: string;
-                locationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProjectLocationUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description The changed location. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectLocation"];
-                };
-            };
-            /** @description The name or description is invalid. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowErrorResponse"];
-                };
-            };
-            /** @description The project or location was not found. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

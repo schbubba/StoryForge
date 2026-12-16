@@ -100,7 +100,6 @@ public sealed record ProjectArtifactRecord(
     int Version,
     string ArtifactType,
     string Status,
-    string? EpisodeId,
     string? ContentHash,
     string RunId,
     string StepId,

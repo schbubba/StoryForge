@@ -56,14 +56,12 @@ const projectArtifacts = {
     {
       artifactId: 'kit:bundle',
       artifactType: 'step-output',
-      episodeId: null,
       versions: [
         {
           artifactId: 'kit:bundle',
           version: 3,
           artifactType: 'step-output',
           status: 'draft',
-          episodeId: null,
           contentHash: 'sha256:abc123',
           runId: 'run_1',
           stepId: 'bundle',

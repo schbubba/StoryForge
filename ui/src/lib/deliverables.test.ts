@@ -50,14 +50,12 @@ const families: ArtifactFamily[] = [
   {
     artifactId: 'studio:render:video',
     artifactType: 'step-output',
-    episodeId: null,
     versions: [
       {
         artifactId: 'studio:render:video',
         version: 2,
         artifactType: 'step-output',
         status: 'draft',
-        episodeId: null,
         contentHash: 'b'.repeat(64),
         runId: 'run_1',
         stepId: 'render',
@@ -71,14 +69,12 @@ const families: ArtifactFamily[] = [
   {
     artifactId: 'studio:render',
     artifactType: 'step-output',
-    episodeId: null,
     versions: [
       {
         artifactId: 'studio:render',
         version: 1,
         artifactType: 'step-output',
         status: 'draft',
-        episodeId: null,
         contentHash: 'a'.repeat(64),
         runId: 'run_1',
         stepId: 'render',

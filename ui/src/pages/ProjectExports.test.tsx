@@ -54,7 +54,6 @@ const bundleVersion = {
   version: 2,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'b'.repeat(64),
   runId: 'run_inside',
   stepId: 'bundle',
@@ -68,7 +67,6 @@ const families = [
   {
     artifactId: 'kit:bundle',
     artifactType: 'step-output',
-    episodeId: null,
     versions: [
       { ...bundleVersion, version: 1, contentHash: 'a'.repeat(64) },
       bundleVersion,
@@ -530,7 +528,6 @@ describe('Project deliverables and exports', () => {
     const otherFamily = {
       artifactId: 'kit:other',
       artifactType: 'step-output',
-      episodeId: null,
       versions: [
         {
           ...bundleVersion,
@@ -704,7 +701,6 @@ describe('Project deliverables and exports', () => {
     const uploadFamily = {
       artifactId: 'upload_ref',
       artifactType: 'upload',
-      episodeId: null,
       versions: [
         {
           ...bundleVersion,

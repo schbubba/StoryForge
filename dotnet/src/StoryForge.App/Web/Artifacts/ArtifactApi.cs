@@ -72,7 +72,6 @@ public sealed class ArtifactApi
                 return new ArtifactFamilyDto(
                     group.Key,
                     versions[0].ArtifactType,
-                    versions[0].EpisodeId,
                     versions.Select(Summary).ToArray());
             })
             .ToArray();
@@ -253,7 +252,6 @@ public sealed class ArtifactApi
     private static ArtifactFamilyDto UploadFamily(ProjectUploadRecord upload) => new(
         upload.ArtifactId,
         UploadType,
-        null,
         [UploadVersion(upload)]);
 
     private static ArtifactVersionSummaryDto UploadVersion(ProjectUploadRecord upload) => new(
@@ -261,7 +259,6 @@ public sealed class ArtifactApi
         1,
         UploadType,
         "draft",
-        null,
         upload.ArtifactId,
         string.Empty,
         string.Empty,
@@ -278,7 +275,6 @@ public sealed class ArtifactApi
         1,
         UploadType,
         "draft",
-        null,
         upload.ArtifactId,
         string.Empty,
         string.Empty,
@@ -328,7 +324,6 @@ public sealed class ArtifactApi
         artifact.Version,
         artifact.ArtifactType,
         artifact.Status,
-        artifact.EpisodeId,
         artifact.ContentHash,
         artifact.RunId,
         artifact.StepId,
@@ -362,7 +357,6 @@ public sealed class ArtifactApi
             artifact.Version,
             artifact.ArtifactType,
             artifact.Status,
-            artifact.EpisodeId,
             artifact.ContentHash,
             artifact.RunId,
             artifact.StepId,

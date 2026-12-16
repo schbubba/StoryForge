@@ -7,7 +7,6 @@ const baseDetail = {
   version: 1,
   artifactType: 'step-output',
   status: 'draft',
-  episodeId: null,
   contentHash: 'c'.repeat(64),
   runId: 'run_media',
   stepId: 'render',

@@ -82,7 +82,7 @@ public sealed class QaStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
-                   a.episode_id, a.content_hash, a.run_id, a.step_id, a.attempt,
+                   a.content_hash, a.run_id, a.step_id, a.attempt,
                    a.created_at, r.media_type, r.byte_length, r.relative_path,
                    d.decision, d.comment, d.actor, d.decided_at
             FROM project_artifacts a
@@ -107,16 +107,16 @@ public sealed class QaStore
         while (reader.Read())
         {
             var artifact = ProjectArtifactRow.Read(reader);
-            var decision = reader.IsDBNull(14)
+            var decision = reader.IsDBNull(13)
                 ? null
                 : new ArtifactDecisionRecord(
                     artifact.ProjectId,
                     artifact.ArtifactId,
                     artifact.Version,
-                    reader.GetString(14),
-                    reader.IsDBNull(15) ? null : reader.GetString(15),
-                    reader.GetString(16),
-                    ParseTimestamp(reader.GetString(17)));
+                    reader.GetString(13),
+                    reader.IsDBNull(14) ? null : reader.GetString(14),
+                    reader.GetString(15),
+                    ParseTimestamp(reader.GetString(16)));
             rows.Add((artifact, decision));
         }
 

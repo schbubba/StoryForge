@@ -124,60 +124,6 @@ internal static class ProjectEndpoints
             })
             .WithMetadata(new RequiredScope("admin"));
 
-        app.MapGet(
-            "/api/projects/{projectId}/locations",
-            (string projectId) =>
-                projects.Locations(projectId) is { } locations
-                    ? Results.Ok(locations)
-                    : NotFound(projectId));
-
-        app.MapPost(
-            "/api/projects/{projectId}/locations",
-            (string projectId, ProjectLocationCreateRequestDto request) =>
-            {
-                try
-                {
-                    return projects.CreateLocation(projectId, request) is { } location
-                        ? Results.Created(
-                            $"/api/projects/{projectId}/locations",
-                            location)
-                        : NotFound(projectId);
-                }
-                catch (ArgumentException exception)
-                {
-                    return Results.BadRequest(new WorkflowErrorResponseDto(
-                        exception.Message,
-                        []));
-                }
-            })
-            .WithMetadata(new RequiredScope("run"));
-
-        app.MapPatch(
-            "/api/projects/{projectId}/locations/{locationId}",
-            (string projectId, string locationId, ProjectLocationUpdateRequestDto request) =>
-            {
-                try
-                {
-                    return projects.UpdateLocation(projectId, locationId, request) is { } location
-                        ? Results.Ok(location)
-                        : NotFound(projectId);
-                }
-                catch (ArgumentException exception)
-                {
-                    return Results.BadRequest(new WorkflowErrorResponseDto(
-                        exception.Message,
-                        []));
-                }
-            })
-            .WithMetadata(new RequiredScope("run"));
-
-        app.MapDelete(
-            "/api/projects/{projectId}/locations/{locationId}",
-            (string projectId, string locationId) =>
-                projects.DeleteLocation(projectId, locationId)
-                    ? Results.NoContent()
-                    : NotFound(projectId))
-            .WithMetadata(new RequiredScope("run"));
     }
 
     private static IResult WriteResult(

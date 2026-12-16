@@ -115,9 +115,7 @@ project id and no lineage edge.
 - `ProjectId`
 - `ArtifactRef` (artifact id and version)
 - `ArtifactType`
-- optional `EpisodeId`
 - `Status`
-- optional `RecordId`
 - optional `ContentHash`
 - `CreatedAt`
 
@@ -204,10 +202,8 @@ An artifact belongs to a project, not only to a run. The existing
 - project id;
 - artifact family id and version;
 - artifact type;
-- optional episode or scene scope;
 - status;
 - content hash;
-- optional record id;
 - creation time;
 - lineage edges to parent artifacts.
 

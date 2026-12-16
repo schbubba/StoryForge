@@ -163,12 +163,6 @@ export function ArtifactDetail({
             <dd>
               <code>{detail.contentHash ?? '—'}</code>
             </dd>
-            {detail.episodeId && (
-              <>
-                <dt>Episode</dt>
-                <dd>{detail.episodeId}</dd>
-              </>
-            )}
             {detail.decision && (
               <>
                 <dt>Decision</dt>

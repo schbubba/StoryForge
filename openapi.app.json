@@ -1852,218 +1852,6 @@
         }
       }
     },
-    "/api/projects/{projectId}/locations": {
-      "get": {
-        "tags": [
-          "projects"
-        ],
-        "operationId": "listProjectLocations",
-        "summary": "List story-bible locations",
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Locations by name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ProjectLocation"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The project was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "projects"
-        ],
-        "operationId": "createProjectLocation",
-        "summary": "Add a story-bible location",
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectLocationCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The new location.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectLocation"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name or description is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The project was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/projects/{projectId}/locations/{locationId}": {
-      "patch": {
-        "tags": [
-          "projects"
-        ],
-        "operationId": "updateProjectLocation",
-        "summary": "Change a story-bible location",
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectLocationUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The changed location.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectLocation"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name or description is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The project or location was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "projects"
-        ],
-        "operationId": "deleteProjectLocation",
-        "summary": "Delete a story-bible location",
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "The location was deleted."
-          },
-          "404": {
-            "description": "The project or location was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/openapi.app.json": {
       "get": {
         "tags": [
@@ -5778,40 +5566,6 @@
           }
         }
       },
-      "ProjectLocation": {
-        "type": "object",
-        "required": [
-          "locationId",
-          "name",
-          "description",
-          "createdAt",
-          "updatedAt"
-        ],
-        "properties": {
-          "locationId": { "type": "string" },
-          "name": { "type": "string" },
-          "description": { "type": "string", "nullable": true },
-          "createdAt": { "type": "string", "format": "date-time" },
-          "updatedAt": { "type": "string", "format": "date-time" }
-        }
-      },
-      "ProjectLocationCreateRequest": {
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "name": { "type": "string" },
-          "description": { "type": "string", "nullable": true }
-        }
-      },
-      "ProjectLocationUpdateRequest": {
-        "type": "object",
-        "properties": {
-          "name": { "type": "string", "nullable": true },
-          "description": { "type": "string", "nullable": true }
-        }
-      },
       "ArtifactVersionSummary": {
         "type": "object",
         "required": [
@@ -5831,7 +5585,6 @@
           "version": { "type": "integer", "minimum": 1 },
           "artifactType": { "type": "string" },
           "status": { "type": "string" },
-          "episodeId": { "type": "string", "nullable": true },
           "contentHash": { "type": "string", "nullable": true },
           "runId": {
             "type": "string",
@@ -5875,7 +5628,6 @@
         "properties": {
           "artifactId": { "type": "string" },
           "artifactType": { "type": "string" },
-          "episodeId": { "type": "string", "nullable": true },
           "versions": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/ArtifactVersionSummary" }
@@ -6239,7 +5991,6 @@
           "version": { "type": "integer", "minimum": 1 },
           "artifactType": { "type": "string" },
           "status": { "type": "string" },
-          "episodeId": { "type": "string", "nullable": true },
           "contentHash": { "type": "string", "nullable": true },
           "runId": {
             "type": "string",

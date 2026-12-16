@@ -149,63 +149,6 @@ public sealed class ProjectApi
             .ToArray();
     }
 
-    /// <summary>Locations of one project, or null when the project is absent.</summary>
-    public IReadOnlyList<ProjectLocationDto>? Locations(string projectId) =>
-        _projects.Get(projectId) is null
-            ? null
-            : _projects.ListLocations(projectId).Select(Location).ToArray();
-
-    /// <summary>Adds one location, or returns null when the project is absent.</summary>
-    public ProjectLocationDto? CreateLocation(
-        string projectId,
-        ProjectLocationCreateRequestDto request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        lock (WriteLock(projectId))
-        {
-            return _projects.CreateLocation(projectId, request.Name, request.Description) is { } location
-                ? Location(location)
-                : null;
-        }
-    }
-
-    /// <summary>Changes one location. Returns null when the project or location is absent.</summary>
-    public ProjectLocationDto? UpdateLocation(
-        string projectId,
-        string locationId,
-        ProjectLocationUpdateRequestDto request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        lock (WriteLock(projectId))
-        {
-            return _projects.UpdateLocation(
-                    projectId,
-                    locationId,
-                    request.Name,
-                    request.Description) is { } location
-                ? Location(location)
-                : null;
-        }
-    }
-
-    /// <summary>Deletes one location. False when the project or location is absent.</summary>
-    public bool DeleteLocation(string projectId, string locationId)
-    {
-        lock (WriteLock(projectId))
-        {
-            return _projects.DeleteLocation(projectId, locationId);
-        }
-    }
-
-    private static ProjectLocationDto Location(ProjectLocationRecord location) => new(
-        location.LocationId,
-        location.Name,
-        location.Description,
-        location.CreatedAt,
-        location.UpdatedAt);
-
     private ProjectWriteResult WriteUpdate(
         string projectId,
         ProjectRecord current,

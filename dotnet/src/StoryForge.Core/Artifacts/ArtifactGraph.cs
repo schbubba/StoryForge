@@ -210,8 +210,7 @@ public sealed class ArtifactGraph
                     group.Key,
                     head.Ref,
                     versions.Length,
-                    head.ArtifactType,
-                    head.EpisodeId);
+                    head.ArtifactType);
             })
             .OrderBy(family => family.ArtifactId, StringComparer.Ordinal)
             .ToArray();
@@ -235,8 +234,6 @@ public sealed class ArtifactGraph
                 .Append(node.Ref.Version.ToString(CultureInfo.InvariantCulture)).Append('\t')
                 .Append(node.ArtifactType).Append('\t')
                 .Append(node.Status).Append('\t')
-                .Append(node.EpisodeId ?? string.Empty).Append('\t')
-                .Append(node.RecordId ?? string.Empty).Append('\t')
                 .Append(node.ContentHash ?? string.Empty).Append('\t')
                 .Append(node.CreatedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))
                 .Append('\n');

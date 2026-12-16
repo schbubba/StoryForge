@@ -343,19 +343,21 @@ public static class ProjectBackup
             delete.ExecuteNonQuery();
         }
 
-        // The archive has the same column names. Read them from the archive so
-        // a column addition does not depend on physical order.
+        // An archive can come from an older host: it may carry columns this
+        // schema removed or lack columns added later. Insert only the columns
+        // shared by the archive and the target; target defaults fill the rest.
         foreach (var (table, _) in ProjectTables)
         {
             // An archive written before a table existed carries no rows for it.
-            if (TryColumns(connection, transaction, table, "backup") is not { } columns)
+            if (TryColumns(connection, transaction, table, "backup") is not { } archiveColumns)
             {
                 continue;
             }
 
+            var targetColumns = TryColumns(connection, transaction, table);
             // A target database written before the table existed gets the
             // archive's own statement, so keys and constraints return with it.
-            if (TryColumns(connection, transaction, table) is null)
+            if (targetColumns is null)
             {
                 using var read = connection.CreateCommand();
                 read.Transaction = transaction;
@@ -374,6 +376,17 @@ public static class ProjectBackup
                 create.Transaction = transaction;
                 create.CommandText = statement;
                 create.ExecuteNonQuery();
+                targetColumns = archiveColumns;
+            }
+
+            var targetSet = targetColumns.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var columns = archiveColumns
+                .Where(column => targetSet.Contains(column))
+                .ToList();
+            if (columns.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"The archive table '{table}' shares no columns with this host.");
             }
 
             var columnList = string.Join(", ", columns.Select(column => $"\"{column}\""));

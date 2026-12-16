@@ -8,11 +8,11 @@ using StoryForge.App.Web;
 
 namespace StoryForge.Tests;
 
-/// <summary>Batch-one routes: run steps, settings and project locations.</summary>
+/// <summary>Batch-one routes: run steps and settings.</summary>
 public sealed class BatchOneApiTests
 {
     [Fact]
-    public async Task Host_serves_settings_and_project_locations_without_paths()
+    public async Task Host_serves_settings_without_paths()
     {
         var data = TemporaryDirectory();
         try
@@ -77,67 +77,6 @@ public sealed class BatchOneApiTests
                 new { securityMode = "network" });
             Assert.Equal(HttpStatusCode.Conflict, network.StatusCode);
 
-            using var createdProject = await client.PostAsJsonAsync(
-                "/api/projects",
-                new { name = "Locations" });
-            Assert.Equal(HttpStatusCode.Created, createdProject.StatusCode);
-            using var project = JsonDocument.Parse(
-                await createdProject.Content.ReadAsStringAsync());
-            var projectId = project.RootElement.GetProperty("projectId").GetString()!;
-
-            using var empty = await GetJsonAsync(
-                client,
-                $"/api/projects/{projectId}/locations");
-            Assert.Equal(0, empty.RootElement.GetArrayLength());
-
-            using var created = await client.PostAsJsonAsync(
-                $"/api/projects/{projectId}/locations",
-                new { name = "  Radio room  ", description = "The tower." });
-            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-            Assert.Equal(
-                $"/api/projects/{projectId}/locations",
-                created.Headers.Location?.OriginalString);
-            using var location = JsonDocument.Parse(
-                await created.Content.ReadAsStringAsync());
-            var locationId = location.RootElement.GetProperty("locationId").GetString()!;
-            Assert.Equal("Radio room", location.RootElement.GetProperty("name").GetString());
-
-            using var listed = await GetJsonAsync(
-                client,
-                $"/api/projects/{projectId}/locations");
-            Assert.Single(listed.RootElement.EnumerateArray());
-
-            using var patched = await client.PatchAsJsonAsync(
-                $"/api/projects/{projectId}/locations/{locationId}",
-                new { description = "The relay tower." });
-            Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
-            using var changedLocation = JsonDocument.Parse(
-                await patched.Content.ReadAsStringAsync());
-            Assert.Equal(
-                "The relay tower.",
-                changedLocation.RootElement.GetProperty("description").GetString());
-
-            using var blank = await client.PostAsJsonAsync(
-                $"/api/projects/{projectId}/locations",
-                new { name = " " });
-            Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
-
-            using var deleted = await client.DeleteAsync(
-                $"/api/projects/{projectId}/locations/{locationId}");
-            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
-
-            using var patchDeleted = await client.PatchAsJsonAsync(
-                $"/api/projects/{projectId}/locations/{locationId}",
-                new { name = "Gone" });
-            Assert.Equal(HttpStatusCode.NotFound, patchDeleted.StatusCode);
-
-            using var missing = await client.DeleteAsync(
-                $"/api/projects/{projectId}/locations/{locationId}");
-            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-
-            using var unknownProject = await client.GetAsync(
-                "/api/projects/project_missing/locations");
-            Assert.Equal(HttpStatusCode.NotFound, unknownProject.StatusCode);
         }
         finally
         {

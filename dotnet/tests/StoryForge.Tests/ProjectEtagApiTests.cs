@@ -205,38 +205,6 @@ public sealed class ProjectEtagApiTests
         }
     }
 
-    [Fact]
-    public async Task A_location_change_makes_an_old_etag_stale()
-    {
-        var data = TemporaryDirectory();
-        try
-        {
-            await using var server = await StartAsync(data);
-            using var client = server.CreateClient();
-            var projectId = await CreateAsync(client);
-            using var read = await client.GetAsync($"/api/projects/{projectId}");
-            var etag = Assert.Single(read.Headers.GetValues("ETag"));
-
-            using var location = await client.PostAsJsonAsync(
-                $"/api/projects/{projectId}/locations",
-                new { name = "Radio room" });
-            Assert.Equal(HttpStatusCode.Created, location.StatusCode);
-
-            using var stale = await PatchAsync(client, projectId, "Changed", etag);
-            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
-
-            using var final = await client.GetAsync($"/api/projects/{projectId}");
-            Assert.NotEqual(etag, Assert.Single(final.Headers.GetValues("ETag")));
-            using var finalProject = JsonDocument.Parse(
-                await final.Content.ReadAsStringAsync());
-            Assert.Equal("One", finalProject.RootElement.GetProperty("name").GetString());
-        }
-        finally
-        {
-            Delete(data);
-        }
-    }
-
     private static async Task<string> CreateAsync(HttpClient client)
     {
         using var created = await client.PostAsJsonAsync("/api/projects", new { name = "One" });
