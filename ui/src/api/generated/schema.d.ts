@@ -2035,6 +2035,11 @@ export interface components {
             enabled: boolean;
             verified: boolean;
             modelCount: number;
+            apiKeySet: boolean;
+            /** @enum {string} */
+            apiKeySource: "managed" | "environment" | "unset";
+            restartRequired: boolean;
+            warning: string | null;
         };
         ProviderSettingsList: {
             providers: components["schemas"]["ProviderSettings"][];

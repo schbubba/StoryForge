@@ -449,6 +449,14 @@ def test_live_credential_rotation_is_used_by_verification_without_a_probe(
             )
             assert before.status_code == 200
             assert auth_headers[-1] == f"Bearer {env_secret}"
+            before_entry = next(
+                entry
+                for entry in client.get(
+                    "/v1/admin/config", headers=_auth(admin)
+                ).json()["integrations"]
+                if entry["definition_id"] == "openai"
+            )
+            assert before_entry["verified"] is True
 
             count_before_put = len(auth_headers)
             updated = client.put(
@@ -459,6 +467,14 @@ def test_live_credential_rotation_is_used_by_verification_without_a_probe(
             assert updated.status_code == 200
             assert updated.json()["restart_required"] is False
             assert len(auth_headers) == count_before_put
+            after_put_entry = next(
+                entry
+                for entry in client.get(
+                    "/v1/admin/config", headers=_auth(admin)
+                ).json()["integrations"]
+                if entry["definition_id"] == "openai"
+            )
+            assert after_put_entry["verified"] is False
 
             after = client.post(
                 "/v1/admin/integrations/openai/verify",
@@ -477,6 +493,14 @@ def test_live_credential_rotation_is_used_by_verification_without_a_probe(
             assert removed.status_code == 200
             assert removed.json()["api_key_source"] == "environment"
             assert removed.json()["restart_required"] is False
+            after_remove_entry = next(
+                entry
+                for entry in client.get(
+                    "/v1/admin/config", headers=_auth(admin)
+                ).json()["integrations"]
+                if entry["definition_id"] == "openai"
+            )
+            assert after_remove_entry["verified"] is False
 
             fallback = client.post(
                 "/v1/admin/integrations/openai/verify",

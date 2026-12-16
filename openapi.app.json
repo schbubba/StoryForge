@@ -6156,12 +6156,28 @@
       },
       "ProviderSettings": {
         "type": "object",
-        "required": ["providerId", "enabled", "verified", "modelCount"],
+        "required": [
+          "providerId",
+          "enabled",
+          "verified",
+          "modelCount",
+          "apiKeySet",
+          "apiKeySource",
+          "restartRequired",
+          "warning"
+        ],
         "properties": {
           "providerId": { "type": "string" },
           "enabled": { "type": "boolean" },
           "verified": { "type": "boolean" },
-          "modelCount": { "type": "integer" }
+          "modelCount": { "type": "integer" },
+          "apiKeySet": { "type": "boolean" },
+          "apiKeySource": {
+            "type": "string",
+            "enum": ["managed", "environment", "unset"]
+          },
+          "restartRequired": { "type": "boolean" },
+          "warning": { "type": "string", "nullable": true }
         }
       },
       "ProviderSettingsList": {

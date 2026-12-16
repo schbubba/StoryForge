@@ -34,10 +34,20 @@ public sealed class ProviderSettingsApiTests
             Assert.False(providers[0].GetProperty("enabled").GetBoolean());
             Assert.False(providers[0].GetProperty("verified").GetBoolean());
             Assert.Equal(0, providers[0].GetProperty("modelCount").GetInt32());
+            Assert.True(providers[0].GetProperty("apiKeySet").GetBoolean());
+            Assert.Equal("environment", providers[0].GetProperty("apiKeySource").GetString());
+            Assert.True(providers[0].GetProperty("restartRequired").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, providers[0].GetProperty("warning").ValueKind);
             Assert.Equal("local-fake", providers[1].GetProperty("providerId").GetString());
             Assert.True(providers[1].GetProperty("enabled").GetBoolean());
             Assert.True(providers[1].GetProperty("verified").GetBoolean());
             Assert.Equal(2, providers[1].GetProperty("modelCount").GetInt32());
+            Assert.True(providers[1].GetProperty("apiKeySet").GetBoolean());
+            Assert.Equal("managed", providers[1].GetProperty("apiKeySource").GetString());
+            Assert.False(providers[1].GetProperty("restartRequired").GetBoolean());
+            Assert.Equal(
+                "A managed credential is in use; the environment credential is ignored.",
+                providers[1].GetProperty("warning").GetString());
             Assert.DoesNotContain("sk-test-secret", body, StringComparison.Ordinal);
             Assert.DoesNotContain(data, body, StringComparison.Ordinal);
         }
@@ -203,6 +213,10 @@ public sealed class ProviderSettingsApiTests
                 .EnumerateArray()
                 .Single(entry => entry.GetProperty("providerId").GetString() == "local-fake");
             Assert.True(local.GetProperty("enabled").GetBoolean());
+            Assert.Equal("managed", local.GetProperty("apiKeySource").GetString());
+            Assert.Equal(
+                "A managed credential is in use; the environment credential is ignored.",
+                local.GetProperty("warning").GetString());
 
             using var empty = await client.PatchAsJsonAsync(
                 "/api/settings/providers/cloud-fake",
@@ -854,6 +868,9 @@ public sealed class ProviderSettingsApiTests
                         enabled = _providers.GetValueOrDefault("cloud-fake"),
                         verified = _verified.GetValueOrDefault("cloud-fake"),
                         api_key_set = true,
+                        api_key_source = "environment",
+                        restart_required = true,
+                        warning = (string?)null,
                         api_key = "sk-test-secret",
                         base_url = "http://127.0.0.1:8082",
                     },
@@ -862,6 +879,10 @@ public sealed class ProviderSettingsApiTests
                         definition_id = "local-fake",
                         enabled = true,
                         verified = _verified.GetValueOrDefault("local-fake"),
+                        api_key_set = true,
+                        api_key_source = "managed",
+                        restart_required = false,
+                        warning = "A managed credential is in use; the environment credential is ignored.",
                         base_url = "http://127.0.0.1:8081",
                     },
                 },

@@ -8,7 +8,11 @@ public sealed record ProviderSettingsDto(
     string ProviderId,
     bool Enabled,
     bool Verified,
-    int ModelCount);
+    int ModelCount,
+    bool ApiKeySet,
+    string ApiKeySource,
+    bool RestartRequired,
+    string? Warning);
 
 /// <summary>Every provider the runtime knows, enabled or not.</summary>
 public sealed record ProviderSettingsListDto(

@@ -1196,6 +1196,8 @@ async def put_integration_credential(
         store.set(integration_id, request.api_key)
 
     container.discovery.invalidate_health(integration_id)
+    if container.verifications is not None:
+        container.verifications.clear(integration_id)
     if container.models is not None:
         container.models.invalidate(integration_id)
 
