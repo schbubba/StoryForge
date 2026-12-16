@@ -22,7 +22,9 @@ export function ProjectOverviewSection({
 }: ProjectOverviewSectionProps) {
   return (
     <section className="card project-section" aria-labelledby="project-overview">
-      <h2 id="project-overview">Overview</h2>
+      <h2 id="project-overview" tabIndex={-1}>
+        Overview
+      </h2>
       <p className="muted small">
         Created {when(project.createdAt)} · Updated {when(project.updatedAt)}
       </p>

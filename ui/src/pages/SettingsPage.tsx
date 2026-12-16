@@ -15,6 +15,7 @@ import { HostTlsPanel } from '../components/HostTlsPanel';
 import { PageHeader } from '../components/PageHeader';
 import { PasswordChange } from '../components/PasswordChange';
 import { ProviderSettingsPanel } from '../components/ProviderSettingsPanel';
+import { SectionNav } from '../components/SectionNav';
 import { SettingsHostCard } from '../components/SettingsHostCard';
 import { useHostStatus } from '../lib/useHostStatus';
 
@@ -67,6 +68,26 @@ export function SettingsPage() {
     };
   }, []);
 
+  const sections = [
+    { id: 'settings-host', label: 'Host' },
+    { id: 'host-settings-heading', label: 'Host settings' },
+    { id: 'providers-heading', label: 'Providers' },
+    { id: 'host-tls-heading', label: 'TLS and certificates' },
+    { id: 'host-backups-heading', label: 'Backups' },
+    { id: 'host-diagnostics-heading', label: 'Diagnostics' },
+    ...(network && admin
+      ? [
+          { id: 'settings-password', label: 'Change password' },
+          { id: 'api-tokens-heading', label: 'API tokens' },
+          { id: 'settings-devices', label: 'Device access' },
+        ]
+      : []),
+    ...(document?.info
+      ? [{ id: 'settings-api', label: 'Application API' }]
+      : []),
+    { id: 'settings-data', label: 'Data' },
+  ];
+
   const logout = async () => {
     setLoggingOut(true);
     try {
@@ -84,6 +105,8 @@ export function SettingsPage() {
       />
 
       {documentError !== null && <ErrorNotice error={documentError} />}
+
+      <SectionNav label="Settings sections" items={sections} />
 
       <SettingsHostCard
         host={host}
@@ -117,8 +140,10 @@ export function SettingsPage() {
       {network && admin && <DeviceAccessPanel refreshToken={devicesRefresh} />}
 
       {document?.info && (
-        <section className="card">
-          <h2>Application API</h2>
+        <section className="card" aria-labelledby="settings-api">
+          <h2 id="settings-api" tabIndex={-1}>
+            Application API
+          </h2>
           <dl className="facts">
             <dt>Title</dt>
             <dd>{document.info.title}</dd>
@@ -129,8 +154,10 @@ export function SettingsPage() {
         </section>
       )}
 
-      <section className="card">
-        <h2>Data</h2>
+      <section className="card" aria-labelledby="settings-data">
+        <h2 id="settings-data" tabIndex={-1}>
+          Data
+        </h2>
         <p className="muted">
           Runs, steps and approvals are stored by the host in its data directory.
           Host backups and diagnostics use the controls above. This page never

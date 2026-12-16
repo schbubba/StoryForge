@@ -61,6 +61,16 @@ describe('responsive and accessibility styles', () => {
     expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*min-height:\s*2\.75rem[\s\S]*\.table a[\s\S]*min-height:\s*2\.75rem[\s\S]*\.scopes label,\s*\.field\.inline\s*\{[^}]*min-height:\s*2\.75rem/);
   });
 
+  it('provides compact primary navigation on narrow screens', () => {
+    expect(css).toMatch(/\.nav-menu-toggle\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(
+      /@media \(max-width: 800px\)[\s\S]*\.nav-menu-toggle\s*\{[^}]*display:\s*inline-flex/,
+    );
+    expect(css).toMatch(
+      /\.primary-nav nav\[data-open='true'\]\s*\{[^}]*display:\s*flex/,
+    );
+  });
+
   it('meets contrast targets in light and dark themes', () => {
     const lightBlock = css.match(/:root\s*\{([\s\S]*?)\}/)?.[1];
     const darkBlock = css.match(

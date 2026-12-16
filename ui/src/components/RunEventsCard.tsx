@@ -76,8 +76,10 @@ export function RunEventsCard({
     runStatus !== null && !isActive(runStatus) ? 'ended' : streamState;
 
   return (
-    <section className="card" aria-label="Events">
-      <h2>Events</h2>
+    <section className="card" aria-labelledby="run-events">
+      <h2 id="run-events" tabIndex={-1}>
+        Events
+      </h2>
       <p className="muted small" role="status">
         Stream: {STREAM_LABELS[streamDisplay]}
       </p>

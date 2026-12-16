@@ -72,7 +72,9 @@ export function RunDeliverables({
 
   return (
     <section className="card" aria-labelledby="run-deliverables">
-      <h2 id="run-deliverables">Deliverables</h2>
+      <h2 id="run-deliverables" tabIndex={-1}>
+        Deliverables
+      </h2>
       <p className="muted small">
         Declared outputs of {run.workflowId}@{run.workflowVersion} and the
         artifact versions this run produced for them.

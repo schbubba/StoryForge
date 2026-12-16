@@ -15,7 +15,9 @@ export function ProjectRunsSection({
 }: ProjectRunsSectionProps) {
   return (
     <section className="card project-section" aria-labelledby="project-runs">
-      <h2 id="project-runs">Runs</h2>
+      <h2 id="project-runs" tabIndex={-1}>
+        Runs
+      </h2>
       {runs.length === 0 ? (
         <EmptyState>
           No runs in this project yet.{' '}

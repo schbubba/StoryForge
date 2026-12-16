@@ -141,7 +141,9 @@ export function HostTlsPanel({
 
   return (
     <section className="card" aria-labelledby="host-tls-heading">
-      <h2 id="host-tls-heading">TLS and certificates</h2>
+      <h2 id="host-tls-heading" tabIndex={-1}>
+        TLS and certificates
+      </h2>
       {busy && data === null && <LoadingState label="Loading TLS status…" />}
       {error !== null && <ErrorNotice error={error} />}
       {data !== null && (

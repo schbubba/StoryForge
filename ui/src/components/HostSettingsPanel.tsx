@@ -94,7 +94,9 @@ export function HostSettingsPanel({
 
   return (
     <section className="card" aria-labelledby="host-settings-heading">
-      <h2 id="host-settings-heading">Host settings</h2>
+      <h2 id="host-settings-heading" tabIndex={-1}>
+        Host settings
+      </h2>
       {busy && data === null && <LoadingState label="Loading host settings…" />}
       {error !== null && <ErrorNotice error={error} />}
       {data !== null && (

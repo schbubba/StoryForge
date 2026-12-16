@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import type {
@@ -685,5 +685,53 @@ describe('RunPage', () => {
       }),
     );
     expect(await screen.findByText('new.event')).toBeInTheDocument();
+  });
+
+  it('provides section links for run sections and focuses the target heading', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(waiting)));
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true })),
+    );
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderRun();
+
+      const nav = await screen.findByRole('navigation', {
+        name: 'Run sections',
+      });
+      for (const [label, id] of [
+        ['Run details', 'run-summary'],
+        ['Approval', 'run-approval'],
+        ['Deliverables', 'run-deliverables'],
+        ['Steps and attempts', 'run-history'],
+        ['Events', 'run-events'],
+      ] as const) {
+        expect(within(nav).getByRole('link', { name: label })).toHaveAttribute(
+          'href',
+          `#${id}`,
+        );
+        expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+      }
+
+      await userEvent.click(
+        within(nav).getByRole('link', { name: 'Events' }),
+      );
+      expect(screen.getByRole('heading', { name: 'Events' })).toHaveFocus();
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'start',
+        behavior: 'auto',
+      });
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
   });
 });

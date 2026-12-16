@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { reply } from '../test/reply';
 import { SettingsPage } from './SettingsPage';
 
@@ -127,13 +128,21 @@ function settingsFetch(
   });
 }
 
+function renderSettings() {
+  return render(
+    <MemoryRouter>
+      <SettingsPage />
+    </MemoryRouter>,
+  );
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('SettingsPage', () => {
   it('shows host information and readiness', async () => {
     vi.stubGlobal('fetch', settingsFetch());
 
-    render(<SettingsPage />);
+    renderSettings();
 
     expect(await screen.findByText('StoryForge 1.0.0 · network access')).toBeInTheDocument();
     expect(await screen.findByText('Ready')).toBeInTheDocument();
@@ -153,7 +162,7 @@ describe('SettingsPage', () => {
       }),
     );
 
-    render(<SettingsPage />);
+    renderSettings();
 
     expect(await screen.findByText('Degraded: runtime')).toBeInTheDocument();
   });
@@ -162,7 +171,7 @@ describe('SettingsPage', () => {
     const fetchMock = settingsFetch();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<SettingsPage />);
+    renderSettings();
     await screen.findByText('Devices');
     await userEvent.click(screen.getByRole('button', { name: 'Pair a device' }));
 
@@ -195,7 +204,7 @@ describe('SettingsPage', () => {
       ]),
     );
 
-    render(<SettingsPage />);
+    renderSettings();
 
     expect(await screen.findByText(/read, run, approve/)).toBeInTheDocument();
   });
@@ -210,7 +219,7 @@ describe('SettingsPage', () => {
       }),
     );
 
-    render(<SettingsPage />);
+    renderSettings();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Host unavailable.');
     expect(alert).toHaveTextContent('req_settings');
@@ -223,7 +232,7 @@ describe('SettingsPage', () => {
   it('shows a device-list error with its request id', async () => {
     vi.stubGlobal('fetch', settingsFetch([], { failDevices: true }));
 
-    render(<SettingsPage />);
+    renderSettings();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Device list failed.');
     expect(alert).toHaveTextContent('req_devices');
@@ -238,7 +247,7 @@ describe('SettingsPage', () => {
       }),
     );
 
-    render(<SettingsPage />);
+    renderSettings();
     expect(await screen.findByText('Permission required')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Devices' })).not.toBeInTheDocument();
   });
@@ -256,7 +265,7 @@ describe('SettingsPage', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<SettingsPage />);
+    renderSettings();
     await screen.findByText('Devices');
     await userEvent.click(screen.getByRole('button', { name: 'Pair a device' }));
 
@@ -287,7 +296,7 @@ describe('SettingsPage', () => {
     const fetchMock = settingsFetch();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<SettingsPage />);
+    renderSettings();
     await screen.findByText('Devices');
     await userEvent.click(screen.getByLabelText('Approve runs'));
     await userEvent.click(screen.getByRole('button', { name: 'Pair a device' }));
@@ -310,7 +319,7 @@ describe('SettingsPage', () => {
     const fetchMock = settingsFetch();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<SettingsPage />);
+    renderSettings();
     await userEvent.type(
       await screen.findByLabelText('Current password'),
       'current-secret',
@@ -346,7 +355,7 @@ describe('SettingsPage', () => {
   it('shows a wrong current password and keeps the entered values', async () => {
     vi.stubGlobal('fetch', settingsFetch([], { failPassword: true }));
 
-    render(<SettingsPage />);
+    renderSettings();
     await userEvent.type(
       await screen.findByLabelText('Current password'),
       'wrong-secret',
@@ -373,7 +382,7 @@ describe('SettingsPage', () => {
     const fetchMock = settingsFetch();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<SettingsPage />);
+    renderSettings();
     await userEvent.type(
       await screen.findByLabelText('Current password'),
       'current-secret',
@@ -389,5 +398,64 @@ describe('SettingsPage', () => {
       'The new password and confirmation do not match.',
     );
     expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/password', expect.anything());
+  });
+
+  it('provides section links for settings sections and focuses the target heading', async () => {
+    vi.stubGlobal('fetch', settingsFetch());
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true })),
+    );
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderSettings();
+
+      const nav = await screen.findByRole('navigation', {
+        name: 'Settings sections',
+      });
+      await waitFor(
+        () =>
+          expect(screen.getAllByRole('link', { name: 'Application API' })).toHaveLength(1),
+        { timeout: 2000 },
+      );
+      const sections = [
+        ['Host', 'settings-host'],
+        ['Host settings', 'host-settings-heading'],
+        ['Providers', 'providers-heading'],
+        ['TLS and certificates', 'host-tls-heading'],
+        ['Backups', 'host-backups-heading'],
+        ['Diagnostics', 'host-diagnostics-heading'],
+        ['Change password', 'settings-password'],
+        ['API tokens', 'api-tokens-heading'],
+        ['Device access', 'settings-devices'],
+        ['Application API', 'settings-api'],
+        ['Data', 'settings-data'],
+      ] as const;
+      expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);
+      for (const [label, id] of sections) {
+        expect(within(nav).getByRole('link', { name: label })).toHaveAttribute(
+          'href',
+          `#${id}`,
+        );
+        expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+      }
+
+      await userEvent.click(
+        within(nav).getByRole('link', { name: 'Data' }),
+      );
+      expect(screen.getByRole('heading', { name: 'Data' })).toHaveFocus();
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'start',
+        behavior: 'auto',
+      });
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
   });
 });

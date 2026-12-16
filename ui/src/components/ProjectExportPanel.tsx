@@ -202,7 +202,9 @@ export function ProjectExportPanel({
       className="card project-section project-export"
       aria-labelledby="project-export-heading"
     >
-      <h2 id="project-export-heading">Export</h2>
+      <h2 id="project-export-heading" tabIndex={-1}>
+        Export
+      </h2>
       <p className="muted small">
         Export approved artifact versions and uploaded files as one file. This
         host offers one export format. The file includes source artifact

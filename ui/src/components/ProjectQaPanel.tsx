@@ -121,7 +121,9 @@ export function ProjectQaPanel({
 
   return (
     <section className="card project-section" aria-labelledby="project-qa">
-      <h2 id="project-qa">QA review</h2>
+      <h2 id="project-qa" tabIndex={-1}>
+        QA review
+      </h2>
       <p className="muted small">
         QA status, reports and the export gate. QA and artifact review do not
         release runs; run approval steps are decided in{' '}

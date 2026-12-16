@@ -66,8 +66,10 @@ export function PasswordChange({ onChanged }: { onChanged?: () => void }) {
   };
 
   return (
-    <section className="card" aria-busy={busy}>
-      <h2>Change password</h2>
+    <section className="card" aria-labelledby="settings-password" aria-busy={busy}>
+      <h2 id="settings-password" tabIndex={-1}>
+        Change password
+      </h2>
       <p className="muted">
         Your current session stays signed in. Other owner sessions and paired
         devices are signed out.

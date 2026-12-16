@@ -278,7 +278,9 @@ export function ProviderSettingsPanel({
 
   return (
     <section className="card" aria-labelledby="providers-heading">
-      <h2 id="providers-heading">Providers</h2>
+      <h2 id="providers-heading" tabIndex={-1}>
+        Providers
+      </h2>
       <p className="muted small">
         Provider settings come from the host API. The host never returns API
         keys or credentials.

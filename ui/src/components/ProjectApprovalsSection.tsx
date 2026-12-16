@@ -26,7 +26,9 @@ export function ProjectApprovalsSection({
 }: ProjectApprovalsSectionProps) {
   return (
     <section className="card project-section" aria-labelledby="project-approvals">
-      <h2 id="project-approvals">Approvals</h2>
+      <h2 id="project-approvals" tabIndex={-1}>
+        Approvals
+      </h2>
       <p className="muted small">
         <Link to="/approvals">Open the approval inbox</Link> to review
         approvals across projects.

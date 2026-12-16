@@ -132,7 +132,9 @@ export function ApiTokensPanel() {
 
   return (
     <section className="card" aria-labelledby="api-tokens-heading">
-      <h2 id="api-tokens-heading">API tokens</h2>
+      <h2 id="api-tokens-heading" tabIndex={-1}>
+        API tokens
+      </h2>
       <p className="muted small">
         Bearer tokens work for scripts and integrations. The full token is shown
         once when it is created. Only the prefix and metadata stay visible after

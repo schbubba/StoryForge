@@ -41,8 +41,10 @@ export function RunApprovalCard({
   };
 
   return (
-    <section className="card approval" aria-label="Approval" aria-busy={busy}>
-      <h2>Approval needed</h2>
+    <section className="card approval" aria-labelledby="run-approval" aria-busy={busy}>
+      <h2 id="run-approval" tabIndex={-1}>
+        Approval needed
+      </h2>
       <p>
         Step <strong>{pendingStepId}</strong> is waiting for a decision.{' '}
         <Link
