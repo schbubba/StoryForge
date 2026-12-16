@@ -70,8 +70,11 @@ has no enablement variable; a variable such as
 
 The endpoint and locality come from the definition, so no other value is
 needed. To use another address, add an override definition. A server started
-with `--api-key` needs `INFERENCE_INTEGRATIONS_LLAMACPP__API_KEY`; without that
-flag it needs no key.
+with `--api-key` needs a key in the managed vault (Settings → Providers or
+`PUT /v1/admin/integrations/llamacpp/credential`); the
+`INFERENCE_INTEGRATIONS_LLAMACPP__API_KEY` environment fallback is deprecated
+and a managed key wins over it. Without that flag it needs no key. The service
+never copies environment values into the vault.
 
 ## Capabilities and limits
 

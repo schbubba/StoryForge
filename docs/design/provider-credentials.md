@@ -1,7 +1,8 @@
-# Provider credentials: managed vault with environment fallback
+# Provider credentials: managed vault with deprecated environment fallback
 
 **Status:** Decided in issue #428; managed vault added in issue #703; write-only
-credential API and host proxy added in issue #705.
+credential API and host proxy added in issue #705; migration and deprecation
+guidance updated in issue #706.
 
 ## Decision
 
@@ -16,11 +17,19 @@ outputs and diagnostics, not runtime settings or provider keys.
 
 Runtime settings stay in `data/inference.db`. Environment credentials come from
 `INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY`. Environment fallback stays supported
-indefinitely. A managed credential wins over an environment credential; the
-service warns when both exist and warns again when removing the managed
-credential exposes the environment credential. An unreadable vault fails closed
-instead of falling back to the environment.
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY`; `INFERENCE_INTEGRATIONS_<ID>__TOKEN` is
+accepted as an alias at runtime and maps to `api_key`. Environment fallback
+remains a supported headless path, but it is deprecated after managed migration
+and will be removed in a future release. No removal date is fixed in issue
+#706. In the running service, using an environment credential logs one non-secret
+deprecation warning per definition; an operator should move the key into the
+managed vault, verify it, then unset the old variable. The service never copies
+environment values into the vault at startup. A managed credential wins over an environment
+credential; the service warns when both exist and warns again when removing the
+managed credential exposes the environment credential. An unreadable vault
+fails closed instead of falling back to the environment. The old
+`DEEPGRAM_API_KEY` variable was removed in issue #706; Deepgram reads only
+`INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` and its `__TOKEN` alias.
 
 A write-only `PUT /v1/admin/integrations/{integration_id}/credential` sets
 `{"api_key": "..."}` or removes the managed key with `{"api_key": null}`. It
@@ -30,11 +39,12 @@ returns only non-secret status (`api_key_set`, `api_key_source`,
 `restart_required`, `warning`). A credential change applies to providers and
 media on the next request without a restart, reports `restart_required: false`
 for the change, and verification uses the live credential immediately with no
-separate candidate-key probe. The host proxy
+separate candidate-key probe. For inference providers, the host proxy
 `PUT /api/settings/providers/{providerId}/credential` accepts `{"apiKey": ...}`
 or `{"apiKey": null}`, forwards only that field in memory with the runtime admin
 token, needs host `admin` scope and Network CSRF, and never persists, logs or
-echoes the value.
+echoes the value. Media definitions have no host-proxy or Settings → Providers
+credential route; use the runtime endpoint directly.
 
 ## Why
 
@@ -43,7 +53,7 @@ key was cleared, but a key on disk must be treated as exposed. Copies and
 backups carry it, and a failed start could save the environment key before
 validation failed. Keeping credentials out of SQLite removes that at-rest
 exposure. The managed vault gives operators rotation without a restart while
-keeping the environment fallback for existing deployments.
+keeping the environment fallback for existing deployments during migration.
 
 The other options were rejected:
 
@@ -51,6 +61,69 @@ The other options were rejected:
   backups.
 - OS key store: not portable across the supported Windows, Linux and macOS
   hosts, and it adds a platform dependency to the Python service.
+
+## Migration from environment
+
+Migration is manual re-entry only. There is no automatic startup copy and no
+new CLI, API or UI import action.
+
+1. Store the same key in the managed vault. For an inference provider, open
+   Settings → Providers and save the key, or call the host proxy
+   `PUT /api/settings/providers/{providerId}/credential` with
+   `{"apiKey": "..."}` or the runtime endpoint
+   `PUT /v1/admin/integrations/{integration_id}/credential` with
+   `{"api_key": "..."}`. Media definitions (`deepgram-aura-2`,
+   `openai-images`, `together-images`) have no Settings → Providers or
+   host-proxy credential route; use only the runtime admin endpoint directly.
+   The write is write-only and takes effect on the next provider or media
+   request without a restart. `api_key_source` becomes `managed`; an
+   environment value that is still set is ignored with a warning.
+2. Verify the live credential. For an inference provider, call
+   `POST /v1/admin/integrations/{integration_id}/verify` or use the Settings →
+   Providers Verify action; verification uses the managed credential with no
+   separate candidate-key probe. Media definitions have no network verification
+   route; check `api_key_source` and `api_key_set`, then make a test media
+   request or check `/v1/capabilities` availability.
+3. Unset the old environment variable and restart when convenient so the
+   process no longer receives it. The managed key stays active. A restart is
+   needed only for runtime-configuration changes, environment-only key changes
+   or when status reports `restart_required` (for example another process
+   changed the vault).
+
+The migration flow reports only non-secret integration id, status, source and
+warnings; it never displays or logs a key. The service never copies an
+environment value into the vault.
+
+## Precedence, fallback and failure
+
+- Managed credential > environment credential > unset. The admin and
+  integration views report `api_key_source` and never return the key.
+- When both a managed entry and an environment value exist, the managed entry
+  wins. The status carries a non-secret warning that the environment value is
+  ignored; the service logs one warning per definition id without the value.
+- Removing the managed entry applies live and reveals a remaining environment
+  value, with a non-secret warning. Environment fallback is deprecated; move
+  the key back to the vault or complete migration rather than relying on it.
+- A corrupt, unreadable or wrong-key vault fails closed at startup and on
+  reads. It never silently falls back to the environment, and errors name only
+  the vault path, never a secret value.
+- Legacy names: `INFERENCE_INTEGRATIONS_<ID>__TOKEN` remains an alias for
+  `INFERENCE_INTEGRATIONS_<ID>__API_KEY`. `DEEPGRAM_API_KEY` is no longer read.
+- Headless deployments with environment credentials still work without a
+  vault, with the deprecation warning, until the fallback is removed in a
+  future release.
+
+## Backup and export
+
+Vault data and key material under `data/secrets/` are excluded from host
+backups, project backups, project exports and diagnostics bundles. They are
+outside project and artifact roots and are not part of an exported
+configuration. Ordinary backups do not copy or restore managed keys. Do not
+copy or archive the vault files or the vault key as an ad-hoc backup.
+
+A future explicit encrypted vault export/restore feature is a documented
+follow-up only. It is not implemented in issue #706, has no route or CLI
+command, and is not an existing backup path.
 
 ## Behavior
 
@@ -68,7 +141,9 @@ The other options were rejected:
   accepted as no-ops and are never written.
 - Logs, run records, artifacts and exported configuration never contain a
   provider key. Logs do not include credential values, including when a stored
-  key is rejected or removed. The desktop host stores no provider key either.
+  key is rejected or removed. Environment credential resolution logs one
+  non-secret deprecation warning per definition, naming only the definition id.
+  The desktop host stores no provider key either.
 - The OpenAPI `RuntimeConfig` schema keeps the legacy key fields so a `GET` can
   show a placeholder and a client can echo it; only the placeholder or `null`
   is accepted on `PUT`, and a plaintext value is rejected with
@@ -91,12 +166,14 @@ vault through the credential endpoint or in the service environment. The next
 successful start removes the stored field after validation. Verify the host
 database contains no provider credential before closing the incident. A managed
 key rotates live on the next provider or media request; an environment-only key
-still needs an environment change and a service restart.
+still needs an environment change and a service restart, and environment keys
+are deprecated. Prefer the managed vault for rotated keys.
 
 ## Moving a keyed provider
 
-To move a provider whose key comes from the environment: disable it, stop the
-service, unset its environment key and start it, move the endpoint, stop and set
-the new environment key, start, test the new endpoint, then enable the provider.
-A managed key can stay in the vault across the same endpoint move rules.
+To move a provider whose key comes from the environment, migrate the key to the
+managed vault first with the sequence above, or disable it, stop the service,
+unset its environment key and start it, move the endpoint, stop and set the new
+environment key, start, test the new endpoint, then enable the provider. A
+managed key can stay in the vault across the same endpoint move rules.
 `PUT /v1/admin/config` rejects a plaintext key; use the credential endpoint.

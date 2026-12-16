@@ -5,8 +5,11 @@ Hosted adapter for the OpenAI chat-completions API.
 The endpoint defaults to `https://api.openai.com/v1` and is configurable. This
 is a remote, metered provider, so the adapter is off until an operator enables
 it and sets a key. The key is never written in this definition or runtime
-configuration; it comes only from `INFERENCE_OPENAI_API_KEY` in the service
-environment.
+configuration. Manage it in the managed vault (Settings → Providers or
+`PUT /v1/admin/integrations/openai/credential`), which wins over the
+environment. `INFERENCE_OPENAI_API_KEY` is a deprecated environment fallback;
+after moving the key, verify it and unset the old variable. The service never
+copies environment values into the vault.
 
 ## Enable
 
@@ -66,10 +69,11 @@ its status and message. It is never silently dropped.
 | `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: false. |
 | `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. |
 
-`api_key` is the only secret. It comes only from `INFERENCE_OPENAI_API_KEY` in
-the service environment and is never stored in runtime configuration or this
-definition. `/v1/admin/config` shows a placeholder when the environment key is
-set.
+`api_key` is the only secret. Manage it in the managed vault; the
+`INFERENCE_OPENAI_API_KEY` environment fallback is deprecated. The key is never
+stored in runtime configuration or this definition. `/v1/admin/config` never
+returns a key; integration status reports `api_key_set` and `api_key_source`,
+and a legacy configured key field is shown as a placeholder.
 
 ## Capabilities and limits
 

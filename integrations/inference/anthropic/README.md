@@ -12,11 +12,17 @@ The endpoint defaults to `https://api.anthropic.com` and can be replaced through
 
 ## Credential
 
-The key comes from one variable. It is the only value the environment supplies for this integration:
+Manage the key in the managed vault (Settings → Providers or
+`PUT /v1/admin/integrations/anthropic/credential`); a managed key wins over the
+environment. The environment variable is a deprecated fallback and is the only
+value the environment supplies for this integration:
 
 ```text
 INFERENCE_INTEGRATIONS_ANTHROPIC__API_KEY=sk-ant-...
 ```
+
+After moving the key to the vault, verify it and unset the old variable. The
+service never copies environment values into the vault.
 
 The adapter sends it in the `x-api-key` header and adds the `anthropic-version` header. An endpoint test uses the same headers.
 

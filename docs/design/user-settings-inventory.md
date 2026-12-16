@@ -60,30 +60,37 @@ to stay in process startup configuration rather than become user settings.
    source/restart status. No endpoint ever returns the key. The host forwards
    the write in memory and does not persist or log it.
 4. **Keep environment variables as an explicit fallback for headless and
-   existing deployments.** A managed vault entry wins over the environment; an
-   environment key is used only when the vault has no entry. Do not copy keys
-   from the environment into the vault silently. Provide an explicit import or
-   manual re-entry path.
-5. **Keep credential changes restart-required in the first slice.** The runtime
-   builds providers and media engines at startup. Existing config changes
-   already report `restart_required`; a key change should use the same model.
+   existing deployments, deprecated after migration.** A managed vault entry
+   wins over the environment; an environment key is used only when the vault has
+   no entry. Environment resolution logs one non-secret deprecation warning per
+   definition and will be removed in a future release. Do not copy keys from
+   the environment into the vault silently; migration is manual re-entry in
+   Settings → Providers (inference providers) or the runtime credential
+   endpoint (any definition), followed by verify and unsetting the old variable.
+5. **Apply managed credential changes live.** The runtime resolves credentials
+   per request, so setting, rotating or removing a managed key applies on the
+   next provider or media request without a restart (#705). A vault revision
+   written by another process still reports `restart_required` until restart;
+   environment-only key changes still need a restart.
 6. **Keep infrastructure, bootstrap, host connection, TLS and CLI settings in
    the environment/config/CLI.** They are installation-level values. They do not
    belong in the provider vault or user preferences.
 7. **Normalize the Deepgram media key into the same credential model.** It used
    `DEEPGRAM_API_KEY` directly and its definition declared no auth field.
-   Issue #704 moves it under the same storage, status and verification path
-   (see section 7.4).
+   Issue #704 moved it under the same storage, status and verification path;
+   issue #706 removed the old `DEEPGRAM_API_KEY` fallback (see section 7.4).
 8. **Do not implement multi-user connections in this step.** The vault should
    expose a secret reference shape that later aligns with the user service
    connections in [`user-ownership-layer.md`](user-ownership-layer.md).
 
-This document recommends the following decision change once accepted:
+This document records the accepted decision change:
 provider keys may live in a **runtime-owned encrypted vault** instead of only
 the process environment. The existing #428 restrictions that keep keys out of
 SQLite, logs, run records, artifacts, diagnostics, project backups, exported
 configuration and API responses remain in force. The host and UI may forward a
-write-only secret update but never store or read it back.
+write-only secret update but never store or read it back. The environment
+fallback is deprecated after migration; vault export/restore remains a future
+follow-up only.
 
 ## 2. Terms and ownership boundaries
 
@@ -207,10 +214,11 @@ integration credential path. It does not add another environment setting.
 
 ### 4.3 Provider and media credentials
 
-All provider/media keys currently come from the Python process environment or
-`.env`. Changing one needs an environment change and a runtime restart. None
-may be stored in `runtime_config`; `/v1/admin/config` never returns a key and
-reports `api_key_set` per integration.
+Provider/media keys resolve from the managed vault first, then from the
+deprecated environment fallback. Managed key changes apply live; environment
+changes need a runtime restart. None may be stored in `runtime_config`;
+`/v1/admin/config` never returns a key and reports `api_key_set` and
+`api_key_source` per integration.
 
 **Owner for every row in 4.3:** the installation default today, managed by the
 local operator through the runtime. #632 may assign a specific user connection
@@ -218,10 +226,10 @@ as the owner later, but the runtime stays the secret store owner.
 
 | Credential form | Current source | Applies to | Secret | Consumer | Proposed target |
 | --- | --- | --- | --- | --- | --- |
-| `INFERENCE_COLIBRI_API_KEY` | `.env` / process env | Legacy Colibri settings group (`colibri.api_key`); optional token for a Colibri engine that requires auth | Yes | Colibri adapter / provider | Runtime vault entry keyed to the `colibri` integration; env fallback remains |
-| `INFERENCE_OPENAI_API_KEY` | `.env` / process env | Legacy OpenAI settings group (`openai.api_key`); required for a remote hosted OpenAI-compatible endpoint | Yes | OpenAI-compatible adapter / `openai` provider | Runtime vault entry keyed to the `openai` integration; env fallback remains |
-| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` and `INFERENCE_INTEGRATIONS_<ID>__TOKEN` | `.env` / process env | Catalog definition credential. `<ID>` is the definition id uppercased with `-` replaced by `_`; `__TOKEN` is accepted as an alias at runtime and mapped to `api_key` | Yes | Registered inference providers and REST media engines | Runtime vault entry keyed to the definition id; env fallback remains |
-| `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (temporary fallback: `DEEPGRAM_API_KEY`) | `.env` / process env | `deepgram-aura-2` hosted speech engine; its definition declares a secret `api_key` field. The legacy `DEEPGRAM_API_KEY` fallback is removed after the #706 migration | Yes | `DeepgramSpeechEngine` | Runtime vault entry keyed to the `deepgram-aura-2` integration; env fallback remains |
+| `INFERENCE_COLIBRI_API_KEY` | `.env` / process env | Legacy Colibri settings group (`colibri.api_key`); optional token for a Colibri engine that requires auth | Yes | Colibri adapter / provider | Runtime vault entry keyed to the `colibri` integration; env fallback remains, deprecated after migration |
+| `INFERENCE_OPENAI_API_KEY` | `.env` / process env | Legacy OpenAI settings group (`openai.api_key`); required for a remote hosted OpenAI-compatible endpoint | Yes | OpenAI-compatible adapter / `openai` provider | Runtime vault entry keyed to the `openai` integration; env fallback remains, deprecated after migration |
+| `INFERENCE_INTEGRATIONS_<ID>__API_KEY` and `INFERENCE_INTEGRATIONS_<ID>__TOKEN` | `.env` / process env | Catalog definition credential. `<ID>` is the definition id uppercased with `-` replaced by `_`; `__TOKEN` is accepted as an alias at runtime and mapped to `api_key` | Yes | Registered inference providers and REST media engines | Runtime vault entry keyed to the definition id; env fallback remains, deprecated after migration |
+| `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` | `.env` / process env | `deepgram-aura-2` hosted speech engine; its definition declares a secret `api_key` field. The old `DEEPGRAM_API_KEY` fallback was removed in #706 and is ignored | Yes | `DeepgramSpeechEngine` | Runtime vault entry keyed to the `deepgram-aura-2` integration; env fallback remains, deprecated after migration |
 
 Catalog inference definitions and their declared auth:
 
@@ -235,8 +243,8 @@ Catalog inference definitions and their declared auth:
   `INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY` and
   `INFERENCE_INTEGRATIONS_TOGETHER_IMAGES__API_KEY`.
 - `deepgram-aura-2` declares a secret `api_key` field and uses
-  `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`, with the temporary
-  `DEEPGRAM_API_KEY` fallback removed after #706.
+  `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (and its `__TOKEN` alias);
+  the old `DEEPGRAM_API_KEY` variable was removed in #706 and is ignored.
 - Fake/local media engines (`fake-*`, `kokoro`, `ace-step`) need no provider key.
 
 Startup validation refuses unknown ids under `INFERENCE_INTEGRATIONS_` and
@@ -300,11 +308,11 @@ security data belongs to the host installation, not to a project or provider.
 1. **Most non-secret user choices are already out of the environment.** The
    remaining gap is mainly credential entry/rotation from the UI and a smaller
    set of installation connection settings.
-2. **There is no managed credential source for providers.** The Settings
-   Providers panel currently shows enable/disable, endpoint, verification,
-   models and model load/unload actions; it states that the host never returns
-   API keys or credentials and has no key entry. Provider keys require editing
-   `.env` or the process environment and restarting.
+2. **There was no managed credential source for providers (resolved by
+   #703–#707).** The Settings Providers panel now supports write-only key
+   set/remove and shows set/source/restart/warning without returning a key.
+   Provider keys resolve from the managed vault, then the deprecated environment
+   fallback; migration is manual re-entry in the UI or credential endpoint.
 3. **#428 is a deliberate security decision, not an oversight.**
    `data/inference.db` once stored `openai.api_key` in clear text. #428 moved
    keys to the environment because plain SQLite copies and backups carry keys
@@ -314,25 +322,24 @@ security data belongs to the host installation, not to a project or provider.
    environment secret source and rejects host-held vaults, database storage and
    project copies. A vault decision was explicitly left for later; this is that
    later decision.
-5. **Deepgram was outside the unified credential model (resolved by #704).**
-   It read `DEEPGRAM_API_KEY` directly, its definition declared
+5. **Deepgram was outside the unified credential model (resolved by #704 and
+   #706).** It read `DEEPGRAM_API_KEY` directly, its definition declared
    `auth.schemes: [none]`, and it was not covered by the definition credential
-   prefix or normal auth metadata. Issue #704 moves it onto the definition
-   credential path and keeps the `Authorization: Token <key>` format in the
-   hosted adapter.
+   prefix or normal auth metadata. Issue #704 moved it onto the definition
+   credential path; #706 removed the old `DEEPGRAM_API_KEY` fallback. The hosted
+   adapter keeps the `Authorization: Token <key>` format.
 6. **Host secrets and provider secrets are different classes.** The host TLS
    password and host-to-runtime bearer token protect the installation itself.
    They should not be placed in a user/provider credential vault simply because
    they also start in the environment.
-7. **There is documentation drift to resolve later.** `user-ownership-layer.md`
-   says the UI has no provider settings screen, but the current UI has a
-   Providers panel. The panel still has no credential entry. `architecture.md`
-   §5.8 says the runtime never receives a provider key from the UI or host proxy
-   and that the host stores raw admin/inference tokens in `app.db`; §5.8/§5.9
-   also state environment-only provider keys. Current host code instead reads
-   `StoryForge:Inference:BearerToken` from configuration. The provider-key rule
-   is part of the decision this document proposes to supersede; the host-token
-   storage drift is separate and stays out of scope.
+7. **Documentation drift (resolved for provider credentials; host token open).**
+   `user-ownership-layer.md` said the UI had no provider settings screen, but
+   the UI now has a Providers panel with write-only credential controls.
+   `architecture.md` §5.8/§5.9 previously described environment-only provider
+   keys and no host/UI credential path; #705–#706 updated those sections and
+   `provider-credentials.md`. The host-token storage drift
+   (`StoryForge:Inference:BearerToken` from configuration versus raw tokens in
+   `app.db`) remains separate and out of scope.
 
 ## 6. Storage options
 
@@ -340,7 +347,7 @@ security data belongs to the host installation, not to a project or provider.
 
 | Option | At-rest exposure | Cross-platform fit | Host isolation | UI/rotation | Backup/export behavior | Main risk | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Keep environment variables only (current) | Plain text in `.env`/process environment; owner-only file permissions are the only local control | Works everywhere | Runtime resolves; host can be unaware of provider keys | No UI key entry; edit file and restart | `.env` is outside project/host backups, but a copied `.env` exposes keys | Poor UX, easy to leak or misconfigure, no managed status beyond `api_key_set` | Keep as bootstrap/headless fallback; not sufficient as the primary user-managed path |
+| Keep environment variables only (previous) | Plain text in `.env`/process environment; owner-only file permissions are the only local control | Works everywhere | Runtime resolves; host can be unaware of provider keys | Edit file and restart; no UI key entry | `.env` is outside project/host backups, but a copied `.env` exposes keys | Poor UX, easy to leak or misconfigure, no managed status beyond `api_key_set` | Superseded by the vault; keep only as deprecated headless fallback |
 | Store keys in `inference.db`, `app.db`, `runs.db` or JSON config (rejected by #428) | Clear text in SQLite/JSON and copies/WAL/backups | Works everywhere | Host may see keys if host DB | Easy UI | Backups and copies carry keys; SQLite residue is hard to erase | Contradicts #428; repeated exposure risk | Reject |
 | Runtime-owned OS key store only (DPAPI, Keychain, Secret Service/libsecret) | Protected by OS user credential store; no app database row | Good on desktop sessions; Linux headless/containers may lack Secret Service | Runtime resolves; host can be unaware | UI can write through runtime | Backup portability depends on OS store; machine/user changes can lose keys | Platform dependency and unavailable/headless backends; #428 rejected it as the only answer | Use as optional wrapping/protection, not as the only backend |
 | Runtime-owned encrypted vault file with OS-protected key, owner-only key file fallback | Authenticated encrypted file outside SQLite/project dirs; key wrapped by OS store or separate owner-only file | Works on Windows, Linux and macOS, including headless | Runtime resolves and stores; host only forwards write-only updates | UI can set/remove key and show set/source/restart status | Vault excluded from host/project backups, exports and diagnostics; a copied vault without its key is useless | Fallback key file is readable by the same local user/process; local malware can still access runtime memory | Recommend baseline |
@@ -455,14 +462,19 @@ issues).
 - **Credential resolution:** `CredentialResolver` resolves managed > environment
   > unset for provider and media definition ids. A managed entry wins and logs
   one warning per definition id when an environment value is ignored; deleting
-  the managed entry exposes an environment fallback after restart. Environment
-  values are never copied into the vault automatically. Legacy Deepgram
-  `DEEPGRAM_API_KEY` remains an environment fallback after the canonical
-  definition variable and warns once only when it is actually used.
+  the managed entry exposes an environment fallback live, with a warning.
+  Environment values are never copied into the vault automatically, resolution
+  from the environment logs one non-secret deprecation warning per definition,
+  and the fallback is deprecated after migration. Legacy Deepgram
+  `DEEPGRAM_API_KEY` was removed in #706; only
+  `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (and its `__TOKEN` alias)
+  is read.
 - **Exclusions:** host backups, project backups, project exports and diagnostics
   bundles do not read `data/secrets/`; tests place marker files there and verify
   the artifacts omit both the files and their contents. Vault data is also
-  outside project/run artifact roots.
+  outside project/run artifact roots. There is no automatic vault backup or
+  restore; a future explicit encrypted vault export/restore is a design
+  follow-up only and is not implemented.
 - **Threat model:** the local owner and processes running as that user are
   inside the boundary. Encryption protects a copied vault file or backup without
   the key, and OS key-store wrapping protects against other local accounts and
@@ -517,8 +529,9 @@ protection where it exists.
 4. **Settings UI.** On each provider card, show set/not-set and whether the
    source is managed or environment. Provide a password input with Save and
    Remove actions; never prefill or return the current value. Clear the input
-   after Save. Show a restart-required notice and the existing Verify action
-   after restart. State clearly that removing a managed key exposes an
+   after Save. Show non-secret status including any restart-required notice;
+   the Verify action uses the live managed credential and needs no restart after
+   a managed update. State clearly that removing a managed key exposes an
    environment fallback if one is present.
 5. **Media credentials use the same store.** REST media definitions use the
    same definition-id key entry. Deepgram is normalized into the same path by
@@ -547,36 +560,39 @@ Additional rules:
   integration id, never the value. Do not fail startup merely because both
   exist, so an operator can rotate from environment to managed safely.
 - If a vault entry is removed and an environment key is still set, the
-  environment key becomes the source after restart. The UI must warn before
-  removal; the status response reports the resulting source. This is an
-  explicit fallback, not a silent fallback inside a selected connection (the
-  #632 connection model later forbids fallback between selected connections).
+  environment key becomes the source on the next request with a warning. The UI
+  must warn before removal; the status response reports the resulting source.
+  Environment fallback is deprecated after migration. This is an explicit
+  fallback, not a silent fallback inside a selected connection (the #632
+  connection model later forbids fallback between selected connections).
 - Do not auto-copy environment values into the vault during normal startup.
   Environment values may have been previously copied or exposed; writing them
-  to disk must be deliberate. Provide an explicit one-time import action or
-  manual re-entry in the UI, followed by restart/verify and then unsetting the
-  environment variable. Headless deployments can keep using environment
-  variables without using the vault.
+  to disk must be deliberate. Migration is manual re-entry in Settings →
+  Providers or the credential endpoint only; there is no import CLI/API action.
+  Set the managed key (it applies live), verify it, then unset the old variable
+  and restart when convenient. Headless deployments can keep using environment
+  variables without a vault, with a deprecation warning, until the fallback is
+  removed in a future release.
 - Do not silently use the environment if a vault exists but is corrupt,
   unreadable or cannot be unlocked. Fail clearly on the affected store, with no
   secret in the error message.
 
 ### 7.3 Restart and rotation
 
-- The first implementation keeps **restart required** for credential changes,
-  consistent with runtime configuration changes and provider construction at
-  startup. The vault records a non-secret revision/timestamp; the runtime keeps
-  the revision it loaded at startup. A `GET`/status response reports
-  `restart_required` when the store differs from the running state.
-- A key update is effective only after the runtime restarts and rebuilds the
-  provider or media engine. Verification should run against the runtime after
-  restart, or the UI should make the pending state clear until then.
-- Rotation procedure: set a new managed key, restart, verify, then unset the
-  old environment variable if one exists. Revocation/deletion follows the same
-  restart rule.
-- Live key reload without restart is a separate decision. It would require
-  adapters to resolve credentials per request or rebuild transport clients
-  safely; it is not part of the first slice.
+- Managed credential changes apply live. The runtime resolves credentials per
+  request, so setting, rotating or removing a managed key takes effect on the
+  next provider or media request and reports `restart_required: false`. The
+  vault records a non-secret revision; a revision written by another process
+  reports `restart_required: true` until the runtime restarts.
+- Verification uses the live managed credential immediately, with no separate
+  candidate-key probe. A runtime configuration change (endpoint, enablement or
+  other non-secret settings) still needs a restart because providers and media
+  engines are built at startup.
+- Rotation procedure: set a new managed key, verify it, then unset the old
+  environment variable if one exists and restart when convenient so the process
+  no longer receives it. Environment-only key changes still need an environment
+  change and a runtime restart, and environment keys are deprecated. Revocation
+  or deletion follows the same live rule as a managed update.
 
 ### 7.4 Deepgram credential normalization
 
@@ -588,45 +604,45 @@ resolved decisions:
 
 - the definition declares a secret `api_key` field and reads
   `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`;
-- `DEEPGRAM_API_KEY` remains a temporary compatibility fallback until the #706
-  migration completes; the canonical name wins when both are set and the
-  fallback warns once per process without printing the value;
+- `DEEPGRAM_API_KEY` was a temporary compatibility fallback and was removed in
+  issue #706; only `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (and its
+  `__TOKEN` alias) is read;
 - the dedicated hosted adapter preserves the Deepgram
   `Authorization: Token <key>` format, without changing the closed auth-scheme
   list or weakening `declarative-integrations.md`;
 - `/v1/admin/config` reports keyed media credential status in its
   `media_integrations` list (`api_key_set` and `api_key_source`, never the key);
-  Deepgram has no network verification probe in this issue and will use the
-  runtime vault once available.
+  Deepgram has no network verification probe, and uses the runtime vault and
+  deprecated environment fallback through the same resolver.
 
-### 7.5 Proposed update to the #428 decision
+### 7.5 Accepted update to the #428 decision
 
-If this recommendation is accepted, update or supersede
-[`provider-credentials.md`](provider-credentials.md) and the runtime
-security/secrets sections of [`architecture.md`](architecture.md) (§5.8 and
-§5.9) with these changes:
+Issues #703–#706 updated [`provider-credentials.md`](provider-credentials.md)
+and the runtime security/secrets sections of [`architecture.md`](architecture.md)
+(§5.8 and §5.9) with these changes:
 
 - Provider and media keys may live in a runtime-owned encrypted vault outside
   `inference.db`, `app.db`, `runs.db`, project files, logs, artifacts,
   diagnostics and backups.
-- The process environment remains a supported fallback for deployments without
-  a managed vault and for explicit migration, with precedence managed >
-  environment.
+- The process environment remains a fallback for deployments without a managed
+  vault and for migration, with precedence managed > environment. It is
+  deprecated after managed migration: using an environment key logs one
+  non-secret warning per definition, and the fallback will be removed in a
+  future release. No startup copy occurs; migration is manual re-entry only.
 - The host and UI may transmit a write-only credential update to the runtime
   admin API, but they never store, log or return the secret. The runtime remains
-  the sole resolver and owner.
-- `architecture.md` §5.8 says "the runtime never receives a provider key from the
-  UI or the host proxy," and §5.8/§5.9 say provider keys live only in the
-  process environment. Under this decision the host may forward a write-only
-  update in memory; it never persists or reads back the key. Update both
-  sections to match `provider-credentials.md`.
-- `architecture.md` §5.8 also says the host stores raw admin/inference tokens in
-  `app.db`, which does not match the current `StoryForge:Inference:BearerToken`
-  config path. That host-token drift is separate; this change does not resolve
-  it.
+  the sole resolver and owner. A managed credential update applies live without
+  a restart; a vault revision changed by another process reports
+  `restart_required: true`.
+- `architecture.md` §5.8/§5.9 now describe the managed vault and the write-only
+  host/UI path. The host-to-runtime bearer token storage described in §5.8 is
+  separate and remains out of scope for these changes.
 - The no-plaintext-SQLite and no-secret-in-logs/responses/backups rules remain.
-- A key change requires a restart in the first implementation; live rotation is
-  a separate decision.
+- Vault files and key material stay excluded from backups, exports and
+  diagnostics. A future explicit encrypted vault export/restore is a documented
+  follow-up only; it is not implemented.
+- The removed Deepgram `DEEPGRAM_API_KEY` fallback is documented; only the
+  canonical definition credential remains.
 - Existing stored provider keys are still removed from `inference.db` and
   treated as exposed; this design does not re-enable SQLite key storage.
 
@@ -640,7 +656,7 @@ security/secrets sections of [`architecture.md`](architecture.md) (§5.8 and
 | Host inference connection | `StoryForge:Inference:BaseAddress`, `RequestTimeout`, `StreamIdleTimeout`, `MaxResponseBodyBytes`, `Logging:LogLevel:Default` | Installation connection/tooling values; not provider account secrets |
 | Host-to-runtime bearer token | `StoryForge:Inference:BearerToken` | Installation service credential; keep in host config/secret source for now, with a separate future decision if the host should generate and store it in an owner-only host secret |
 | Host TLS password | `STORYFORGE_CERT_PASSWORD` or `--cert-password-file` | Installation TLS security material; generated certificates keep their owner-only password file |
-| Provider key fallback | Existing `INFERENCE_*_API_KEY` / definition credential variables | Keep for headless/automation and migration; primary UI-managed path becomes the vault |
+| Provider key fallback | Existing `INFERENCE_*_API_KEY` / definition credential variables | Deprecated fallback for headless/automation and migration; primary UI-managed path is the vault; the service never copies values and will remove the fallback in a future release |
 
 ## 8. Security invariants and validation expectations
 
@@ -663,9 +679,13 @@ Future implementation issues must prove these properties:
   falling back silently.
 - Existing provider verification, endpoint-move and enablement gates continue to
   use the effective credential with the same origin and credential-sent rules.
-- Headless deployments with environment keys keep working with no vault.
-- Deepgram compatibility tests cover the old and new variable names, status
-  reporting and header format.
+- Headless deployments with environment keys keep working with no vault, with a
+  deprecation warning.
+- Environment credential resolution logs one non-secret deprecation warning per
+  definition and never exposes the value.
+- Deepgram compatibility tests cover the canonical variable and alias, status
+  reporting and header format, and prove the removed `DEEPGRAM_API_KEY` name is
+  ignored.
 
 ## 9. Proposed implementation issues and dependencies
 
@@ -675,11 +695,11 @@ transport, UI and migration.
 
 | Proposed issue | Scope | Depends on | Notes |
 | --- | --- | --- | --- |
-| A. Normalize Deepgram credential metadata and variable | Move `deepgram-aura-2` onto the integration credential model and reporting; preserve temporary compatibility fallback | Acceptance of the credential-plan direction | Can run in parallel with vault work; no vault required for the normalization itself |
+| A. Normalize Deepgram credential metadata and variable | Move `deepgram-aura-2` onto the integration credential model and reporting; temporary compatibility fallback later removed in #706 | Acceptance of the credential-plan direction | Can run in parallel with vault work; no vault required for the normalization itself |
 | B. Runtime-owned encrypted secret vault | Vault file format/encryption, vault location anchor and filename, OS key wrapping with owner-only fallback, permissions, atomic writes, startup failure behavior, backup/diagnostic exclusion, read/write/delete/source/revision interface, tests | Acceptance of the recommendation | Security foundation; no host UI yet; anchor to `INFERENCE_DATABASE_PATH` data directory |
 | C. Write-only runtime credential API and host proxy | Admin credential routes, validation and redaction, OpenAPI/client regeneration, host proxy routes with admin scope and CSRF, status/restart fields, audit logs | B | Keep provider keys out of the general `/v1/admin/config` document |
-| D. Settings UI credential editing | Provider card password input, Save/Remove, set/source/restart display, warning on removal with environment fallback, no readback or browser persistence, accessible keyboard flow | C | Verify action guidance after restart |
-| E. Environment migration and compatibility docs | Explicit import/re-entry flow, precedence warning, compatibility/deprecation notes for legacy keys, environment fallback docs, update `provider-credentials.md`, `architecture.md` §5.8/§5.9 and provider guides | B, C (docs can start earlier) | No silent copy from environment; no automatic key rotation |
+| D. Settings UI credential editing | Provider card password input, Save/Remove, set/source/restart display, warning on removal with environment fallback, no readback or browser persistence, accessible keyboard flow | C | Verify action guidance uses the live managed credential |
+| E. Environment migration and compatibility docs | Manual re-entry migration flow, precedence warning, deprecation notes for environment and legacy keys, environment fallback docs, update `provider-credentials.md`, `architecture.md` §5.8/§5.9 and provider guides | B, C (docs can start earlier) | No silent copy from environment; no automatic key rotation |
 | F. Align vault references with #632 user connections | Map connection `secretRef` to vault entries for installation defaults and future user connections/grants | B and #632 phase 1/2 | Later user-layer work; do not store secrets in connection metadata |
 | G. Host runtime service credential management (optional) | Decide whether the host generates/stores its own runtime bearer tokens outside config/env | Separate installation-security decision | Not required for provider vault delivery |
 
@@ -687,35 +707,35 @@ Suggested order: accept this document and the #428 update → B → C → D, wit
 in parallel and E completed before external migration advice is published. F
 follows the #632 phases.
 
-## 10. Open decisions
+## 10. Decisions and open items
 
-1. **Accept the #428 change:** allow provider/media keys in a runtime-owned
-   encrypted vault, with environment fallback and write-only host/UI updates.
-2. **Vault protection details:** confirm the OS-wrapped key plus owner-only key
-   file fallback for headless hosts; confirm the exact status/warning when the
-   fallback is active.
-3. **Environment fallback lifetime:** keep environment variables supported
-   indefinitely for headless/automation, or deprecate them after managed
-   migration? Recommendation: keep them supported as an explicit fallback.
-4. **Explicit import:** whether to ship a one-time "import environment keys into
-   the vault" admin/CLI action or require re-entry in the UI. Recommendation:
-   explicit action or manual re-entry only; never silent copy.
-5. **Restart policy:** confirm restart-required is acceptable for the first
-   slice; live rotation stays a separate decision.
-6. **Deepgram:** confirm the new definition credential name, compatibility
-   fallback window and whether the existing `Authorization: Token` format stays
-   in the hosted adapter or is represented as declarative auth metadata.
-7. **Vault backup:** confirm vault and key material stay excluded from host and
-   project backups; decide separately whether an explicit encrypted export is
-   ever needed.
-8. **Host-to-runtime bearer token:** confirm it stays installation security
-   material outside the provider vault; decide later whether the host generates
-   and stores it itself as described in the architecture target. The current
+1. **Accept the #428 change (resolved #703–#706):** allow provider/media keys in
+   a runtime-owned encrypted vault, with deprecated environment fallback and
+   write-only host/UI updates.
+2. **Vault protection details (resolved #703):** OS-wrapped key plus owner-only
+   key file fallback for headless hosts.
+3. **Environment fallback lifetime (resolved #706):** deprecated after managed
+   migration; logs one non-secret warning per definition and will be removed in
+   a future release. The earlier recommendation to keep it indefinitely is
+   superseded.
+4. **Explicit import (resolved #706):** manual re-entry only in Settings →
+   Providers or the credential endpoint; no import CLI/API action and never a
+   silent copy.
+5. **Restart policy (resolved #705):** managed credential changes apply live;
+   a vault revision changed by another process reports `restart_required`.
+6. **Deepgram (resolved #704, #706):** canonical definition credential only;
+   the old `DEEPGRAM_API_KEY` fallback was removed in #706; the hosted adapter
+   keeps `Authorization: Token`.
+7. **Vault backup (resolved #706):** vault and key material stay excluded from
+   host/project backups, exports and diagnostics; a future explicit encrypted
+   export/restore is a follow-up only and is not implemented.
+8. **Host-to-runtime bearer token (open):** remains installation security
+   material outside the provider vault and out of scope for #706. The current
    architecture §5.8 token-storage text also needs alignment with current host
    config.
-9. **Future user connections:** confirm this vault becomes the secret source
-   behind #632 connection `secretRef`s, with no secret stored in connection rows
-   or project grants.
+9. **Future user connections (open):** confirm this vault becomes the secret
+   source behind #632 connection `secretRef`s, with no secret stored in
+   connection rows or project grants.
 
 ## 11. Evidence index
 
@@ -726,12 +746,12 @@ follows the #632 phases.
 | Runtime configuration fields and grouped settings are defined in the service settings model | `src/inference/configuration/settings.py`; `docs/inference-service.md` |
 | Inference runtime API-key hashes, scopes and one-time token creation live in SQLite admin routes | `src/inference/storage/keys.py`; `src/inference/security/__init__.py`; `src/inference/api/routes.py` |
 | Provider/media credential names and catalog definitions | `src/inference/configuration/settings.py`; `src/inference/media/rest.py`; `src/inference/media/hosted.py`; `integrations/inference/*/integration.yaml`; `integrations/media/*/integration.yaml` |
-| Deepgram uses `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` with a temporary `DEEPGRAM_API_KEY` fallback and declares secret `api_key` metadata | `src/inference/media/hosted.py`; `src/inference/media/credentials.py`; `integrations/media/deepgram-aura-2/integration.yaml` |
+| Deepgram uses `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (and its `__TOKEN` alias) only, ignores the removed `DEEPGRAM_API_KEY` name, and declares secret `api_key` metadata | `src/inference/media/hosted.py`; `src/inference/media/credentials.py`; `integrations/media/deepgram-aura-2/integration.yaml` |
 | Host reads inference connection settings from `appsettings.json`/environment and validates them | `dotnet/src/StoryForge.App/appsettings.json`; `dotnet/src/StoryForge.App/AppSetup.cs`; `dotnet/src/StoryForge.App/Application.cs`; `dotnet/src/InferencePlatform.Contracts/InferenceServiceOptions.cs` |
 | Host startup precedence and CLI options, TLS password sources and host settings storage | `dotnet/src/StoryForge.App/Web/WebCommand.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsModels.cs`; `docs/install-and-upgrade.md`; `docs/security-network-mode.md` |
 | Host TLS private key and password files are owner-only and managed through TLS status/generate/import | `dotnet/src/StoryForge.App/Web/Settings/TlsSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/TlsSettingsModels.cs`; `dotnet/src/StoryForge.App/Security/TlsCertificate.cs` |
-| Host provider settings proxy reads/writes runtime config and never handles keys | `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsTransport.cs` |
-| Settings UI has a Providers panel without credential entry | `ui/src/components/ProviderSettingsPanel.tsx`; `ui/src/pages/SettingsPage.tsx` |
+| Host provider settings proxy forwards write-only credential updates in memory and never stores or logs keys | `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsTransport.cs` |
+| Settings UI Providers panel supports write-only credential set/remove with non-secret status and no readback | `ui/src/components/ProviderSettingsPanel.tsx`; `ui/src/pages/SettingsPage.tsx` |
 | Host backup copies runs/app databases, host settings and projects only | `dotnet/src/StoryForge.App/Web/Settings/HostBackupService.cs` |
 | Project settings safe keys and user-layer plans | `dotnet/src/StoryForge.Core/Projects/ProjectSettings.cs`; `docs/design/user-ownership-layer.md`; `docs/design/project-model.md` |
 | #428 decision, architecture credential rules and host-token drift, and #632 deferred runtime vault | `docs/design/provider-credentials.md`; `docs/design/architecture.md` §5.8/§5.9; `docs/design/user-ownership-layer.md` |

@@ -25,7 +25,6 @@ from ..contracts.media import (
     MediaArtifactType,
     MediaRequest,
 )
-from ..monitoring.logging import get_logger
 from ..storage.credentials import (
     CredentialResolver,
     definition_environment_key,
@@ -45,12 +44,6 @@ from .speech import (
 DEEPGRAM_SPEAK_URL = "https://api.deepgram.com/v1/speak"
 DEEPGRAM_DEFINITION_ID = "deepgram-aura-2"
 DEEPGRAM_API_KEY_ENV = f"{integration_env_prefix(DEEPGRAM_DEFINITION_ID)}API_KEY"
-#: Temporary compatibility fallback; remove after the #706 migration.
-DEEPGRAM_LEGACY_API_KEY_ENV = "DEEPGRAM_API_KEY"
-
-logger = get_logger(__name__)
-
-_legacy_warning_emitted = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,50 +55,24 @@ class DeepgramCredential:
     ignored_environment: bool = False
 
 
-def _warn_legacy_once() -> None:
-    """Warn once per process when the temporary legacy variable supplies a key."""
-    global _legacy_warning_emitted
-    if _legacy_warning_emitted:
-        return
-    _legacy_warning_emitted = True
-    logger.warning(
-        "DEEPGRAM_API_KEY is deprecated; set %s instead; the fallback "
-        "will be removed after the #706 migration",
-        DEEPGRAM_API_KEY_ENV,
-        extra={
-            "setting": DEEPGRAM_LEGACY_API_KEY_ENV,
-            "replacement": DEEPGRAM_API_KEY_ENV,
-        },
-    )
-
-
 def deepgram_credential(
     environ: Mapping[str, str] | None = None,
     *,
-    warn_legacy: bool = False,
     secret_store: SecretStore | None = None,
     credential_resolver: CredentialResolver | None = None,
 ) -> DeepgramCredential:
-    """Resolve the managed credential, then the environment and legacy fallback.
+    """Resolve the managed credential, then the definition environment variable.
 
-    The canonical ``INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`` (and its
-    ``__TOKEN`` alias) wins when both names are set. The legacy name still works
-    until the #706 migration; that path warns once at startup without the value.
+    Only ``INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`` (and its
+    ``__TOKEN`` alias) is read. The old ``DEEPGRAM_API_KEY`` fallback was
+    removed in issue #706.
     """
     source = os.environ if environ is None else environ
     environment_key = definition_environment_key(
         DEEPGRAM_DEFINITION_ID, environ=source
     )
-    used_legacy = False
-    if environment_key is None:
-        legacy = (source.get(DEEPGRAM_LEGACY_API_KEY_ENV) or "").strip()
-        if legacy:
-            environment_key = legacy
-            used_legacy = True
     resolver = credential_resolver or CredentialResolver(secret_store)
     resolved = resolver.resolve(DEEPGRAM_DEFINITION_ID, environment_key)
-    if resolved.source == "environment" and used_legacy and warn_legacy:
-        _warn_legacy_once()
     return DeepgramCredential(
         resolved.api_key, resolved.source, resolved.ignored_environment
     )
@@ -114,14 +81,12 @@ def deepgram_credential(
 def deepgram_available(
     environ: Mapping[str, str] | None = None,
     *,
-    warn_legacy: bool = True,
     secret_store: SecretStore | None = None,
     credential_resolver: CredentialResolver | None = None,
 ) -> bool:
     return (
         deepgram_credential(
             environ,
-            warn_legacy=warn_legacy,
             secret_store=secret_store,
             credential_resolver=credential_resolver,
         ).api_key
@@ -157,7 +122,6 @@ class DeepgramSpeechEngine(MediaEngine):
             if api_key is None:
                 api_key = deepgram_credential(
                     environ=environ,
-                    warn_legacy=True,
                     secret_store=secret_store,
                     credential_resolver=credential_resolver,
                 ).api_key
@@ -271,7 +235,6 @@ class DeepgramSpeechEngine(MediaEngine):
 __all__ = [
     "DEEPGRAM_API_KEY_ENV",
     "DEEPGRAM_DEFINITION_ID",
-    "DEEPGRAM_LEGACY_API_KEY_ENV",
     "DEEPGRAM_SPEAK_URL",
     "DeepgramCredential",
     "DeepgramSpeechEngine",

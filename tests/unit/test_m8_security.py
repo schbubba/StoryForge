@@ -1812,7 +1812,7 @@ def test_the_admin_config_reports_media_credentials_without_a_key(
     assert "media_integrations" not in body["config"]
 
 
-def test_the_admin_config_reports_the_legacy_deepgram_fallback(tmp_path, monkeypatch):
+def test_the_admin_config_ignores_the_removed_deepgram_fallback(tmp_path, monkeypatch):
     database = _database(tmp_path)
     keys = ApiKeyStore(database)
     config = RuntimeConfigStore(database)
@@ -1828,8 +1828,8 @@ def test_the_admin_config_reports_the_legacy_deepgram_fallback(tmp_path, monkeyp
         body = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     media = {entry["definition_id"]: entry for entry in body["media_integrations"]}
-    assert media["deepgram-aura-2"]["api_key_set"] is True
-    assert media["deepgram-aura-2"]["api_key_source"] == "environment"
+    assert media["deepgram-aura-2"]["api_key_set"] is False
+    assert media["deepgram-aura-2"]["api_key_source"] == "unset"
     assert "old-deepgram-secret" not in str(body)
 
 

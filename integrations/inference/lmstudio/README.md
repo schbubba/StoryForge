@@ -66,8 +66,10 @@ has no enablement variable; a variable such as
 
 The endpoint and locality come from the definition, so no other value is
 needed. To use another address, add an override definition. A reverse proxy that
-adds a bearer token can use `INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY`; the
-server itself needs none.
+adds a bearer token can use the managed vault (Settings → Providers or
+`PUT /v1/admin/integrations/lmstudio/credential`); the
+`INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY` environment fallback is deprecated
+and a managed key wins over it. The server itself needs none.
 
 ## Capabilities and limits
 

@@ -122,7 +122,7 @@ The Operations column names the capabilities. Text rows use `chat`,
 | 14 | ComfyUI | `http://127.0.0.1:8188` | None by default | `generate_image`, `generate_video` | Workflow; checkpoint, e.g. `sd_xl_base_1.0.safetensors` | Workflow JSON; checkpoint installed |
 | 15 | fal.ai | `https://queue.fal.run` | `Authorization: Key` | `generate_image`, `generate_video` | `fal-ai/flux/schnell`, `fal-ai/kling-video/v3/pro/text-to-video` | API key; endpoint id |
 | 16 | Kokoro | In-process | None | `generate` (speech) | `kokoro-82m` | Optional `kokoro` and `soundfile` packages |
-| 17 | Deepgram | `https://api.deepgram.com/v1/speak` | `Authorization: Token` | `generate` (speech) | `aura-2`; voice `aura-2-thalia-en` | `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` (temporary `DEEPGRAM_API_KEY` fallback); voice id |
+| 17 | Deepgram | `https://api.deepgram.com/v1/speak` | `Authorization: Token` | `generate` (speech) | `aura-2`; voice `aura-2-thalia-en` | `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY`; voice id |
 | 18 | ACE-Step | In-process | None | `generate` (music) | `ACE-Step/ACE-Step-v1-5` | `diffusers` with `AceStepPipeline` |
 | 19 | ElevenLabs | `https://api.elevenlabs.io/v1` | `xi-api-key` | `generate` (speech, music, SFX) | `eleven_v3`, `eleven_v4` | API key; voice id |
 | 20 | Piper | `http://127.0.0.1:5000` | None | `generate` (speech) | `en_US-lessac-medium` | Piper server; voice id |
@@ -383,10 +383,10 @@ supplies values, tests the endpoint, then enables it.
 
 ### Rules
 
-- **No secrets in definitions.** The key comes from
-  `INFERENCE_INTEGRATIONS_<ID>__API_KEY` or the named settings group. Deepgram
-  uses the same definition credential; its temporary `DEEPGRAM_API_KEY`
-  fallback ends with the #706 migration.
+- **No secrets in definitions.** The key resolves from the managed vault or
+  the deprecated environment fallback `INFERENCE_INTEGRATIONS_<ID>__API_KEY`
+  (or the named settings group). Deepgram uses the same definition credential;
+  the old `DEEPGRAM_API_KEY` fallback was removed in #706.
 - **No user-specific endpoint or account id.** They are configuration values.
 - **Disabled by default.** The user tests the endpoint, then enables it.
 - **No free-tier claims in YAML.** Free tiers change; keep them in docs with a

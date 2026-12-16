@@ -6,16 +6,18 @@ new routes, storage changes or authentication changes. It answers issue #632.
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
 permissions and privileged step access, and
-[`provider-credentials.md`](provider-credentials.md) records the decision that
-provider keys live only in the Python runtime process environment.
+[`provider-credentials.md`](provider-credentials.md) records the current
+provider-credential decision: a runtime-owned managed vault with a deprecated
+environment fallback.
 
 ## 1. Summary
 
 StoryForge is local-first with one owner. Projects, runs and artifacts are
 project-scoped, but no user record sits between the API and a project: a
 project belongs to whoever can reach the host. Provider credentials are
-host-wide environment variables, not named user resources that a project can
-be granted, and one service cannot have two accounts.
+host-wide installation credentials (managed vault entries or deprecated
+environment fallback), not named user resources that a project can be granted,
+and one service cannot have two accounts.
 
 The recommendation adds a first-class **user layer** without becoming a
 multi-tenant cloud service:
@@ -33,9 +35,10 @@ multi-tenant cloud service:
 - Treat sessions, devices and tokens as credentials acting for a user, not as
   users. A project never owns a credential.
 - Keep secrets only in the Python runtime secret source, never in databases,
-  project files or backups, run records, artifacts, logs or API responses. The
-  first slice keeps the environment source from #428; a runtime vault is a
-  later decision.
+  project files or backups, run records, artifacts, logs or API responses.
+  Provider credentials now use the runtime managed vault with a deprecated
+  environment fallback; applying the vault to user connections is a later
+  decision.
 - Add membership and sharing only with more than one local user; reserve the
   shape now without exposing it.
 
@@ -109,18 +112,19 @@ and package snapshots only; they exclude `app.db`, `host-settings.json`,
 `data/host-settings.json` holds security mode, bind host, port and limits
 (`HostSettingsService.cs` refuses unknown keys). `data/inference.db` holds
 non-secret runtime configuration; `GET /v1/admin/config` masks legacy key
-fields and never returns a key. Per #428
-(`docs/design/provider-credentials.md`), provider API keys live only in the
-Python runtime process environment and never in `inference.db`,
+fields and never returns a key. Per [`provider-credentials.md`](provider-credentials.md),
+provider API keys resolve from the Python runtime managed vault first, then
+the deprecated process environment fallback, and never live in `inference.db`,
 `/v1/admin/config`, logs, run records, artifacts or exported configuration.
 `src/inference/configuration/settings.py` reads variables such as
 `INFERENCE_INTEGRATIONS_<ID>__API_KEY` and `INFERENCE_OPENAI_API_KEY`, per
-process or integration id, not per account.
+process or integration id, not per account; a managed vault entry wins over
+those values.
 
-The host proxies provider settings (`ProviderSettingsService.cs`) and never
-reads or returns a key. Separate host-to-runtime service keys with `read`,
-`inference` and `admin` scopes authenticate the installation, not a user
-connection.
+The host proxies provider settings (`ProviderSettingsService.cs`) and forwards
+write-only credential updates in memory; it never stores, logs or returns a
+key. Separate host-to-runtime service keys with `read`, `inference` and `admin`
+scopes authenticate the installation, not a user connection.
 
 ### 2.5 Integrations describe auth needs, not accounts
 
@@ -387,7 +391,8 @@ Secrets stay in the Python runtime, consistent with
 **Phase 1: process environment, one variable per connection.** The runtime
 reads a variable derived from the connection id, for example
 `INFERENCE_CONNECTIONS_<CONNECTION_ID>__API_KEY`. Existing
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY` variables remain for host defaults. The
+`INFERENCE_INTEGRATIONS_<ID>__API_KEY` variables remain as a deprecated
+environment fallback for host defaults. The
 connection metadata names the variable for the operator. The operator sets the
 value in the runtime environment and restarts; verification checks whether it
 is present without returning it. This keeps #428's properties: no secret in
@@ -399,9 +404,9 @@ and outside project data and project backups.
 rotated from the UI without a restart, the secret can live only in a
 runtime-owned store outside SQLite, project directories and backups, with
 owner-only permissions and optional OS key-store protection (DPAPI, Keychain,
-libsecret when available). That is a separate decision: it puts secrets at rest
-on the machine, where a local process or machine owner can still reach them.
-The host must still never hold or return them.
+libsecret when available). That was later accepted for provider credentials
+(#703–#706); applying the vault to user connections is still a separate future
+decision. The host must still never hold or return them.
 
 The rejection reasons for database storage, per-project copies, host-held
 vaults and one variable per service are in section 10. The connection API
@@ -410,7 +415,10 @@ the #428 provider config route. Placeholder or null values are not written.
 
 ### 5.3 Existing provider keys and lifecycle
 
-Existing provider environment keys stay where they are and need no migration.
+Existing provider environment keys remain supported as a deprecated fallback;
+migration to the managed vault is manual re-entry in Settings → Providers (for
+inference providers) or the runtime credential endpoint (for any definition),
+followed by verify and unsetting the old variable.
 They become installation-owned default connections for the local owner: the
 local owner's projects may use them without an explicit grant, preserving
 current behavior. They remain managed through provider configuration, not as a
@@ -591,9 +599,9 @@ operations against the service's declared capabilities.
 2. Add nullable `owner_user_id` to `projects`, backfill every project including
    `project_unfiled_runs`, and set it on new rows. Do not move directories or
    artifact files.
-3. Keep existing provider environment keys as installation defaults for the
-   local owner; write no secret to `app.db`. Existing runs and provider settings
-   keep working.
+3. Keep existing provider environment keys as a deprecated fallback for
+   installation defaults for the local owner; write no secret to `app.db`.
+   Existing runs and provider settings keep working.
 4. Keep existing routes, scopes and shapes. `userId` in `GET /api/auth/me` is
    additive. Request-body `actor` fields stay accepted but are ignored for new
    writes; the host records the resolved user id and credential actor.
@@ -804,7 +812,7 @@ multi-tenancy out of scope.
 | Run work is project-scoped directly or through `runs.project_id`; artifact, QA, upload and batch stores use `project_id`. | `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunRecords.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.Revisions.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/QaStore.cs`; `dotnet/src/StoryForge.App/Web/Batches/BatchStore.cs`; `dotnet/src/StoryForge.App/Web/Uploads/ProjectUploadStore.cs`. |
 | Human audit records store display actor strings, not user ids. | `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunRecords.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs`; `dotnet/src/StoryForge.App/Web/Artifacts/ArtifactReviewApi.cs`. |
 | Project backup copies project rows, files and snapshots, not `app.db` or runtime config. | `dotnet/src/StoryForge.Conductor/Projects/ProjectBackup.cs`; `dotnet/src/StoryForge.Conductor/Projects/ProjectStorage.cs`. |
-| Provider keys live only in the Python runtime environment and are never stored in SQLite config. | `docs/design/provider-credentials.md`; `src/inference/configuration/settings.py`; `src/inference/configuration/runtime.py`; `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsTransport.cs`. |
+| Provider keys resolve from the Python runtime managed vault, then the deprecated environment fallback, and are never stored in SQLite config. | `docs/design/provider-credentials.md`; `src/inference/storage/credentials.py`; `src/inference/configuration/settings.py`; `src/inference/configuration/runtime.py`; `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/ProviderSettingsTransport.cs`. |
 | Integration definitions declare capabilities and auth fields but no credentials or accounts. | `docs/design/declarative-integrations.md` §3 and §7; `src/inference/integrations/loader.py`; `src/inference/integrations/definition.py`. |
 | The current catalog has inference and media definitions; OAuth handshake is refused. | `integrations/inference/`; `integrations/media/`; `tests/unit/test_rest_definition.py` (`test_oauth2_is_refused`); `docs/design/declarative-integrations.md` §7. |
 | Host settings and runtime configuration are separate from project settings and secrets. | `dotnet/src/StoryForge.App/Web/Settings/HostSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsModels.cs`; `docs/design/architecture.md` §5.9. |

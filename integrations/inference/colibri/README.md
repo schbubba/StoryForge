@@ -71,10 +71,14 @@ does not advertise is rejected.
 | `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: true. |
 | `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. Default: none. |
 
-`api_key` is the only secret. It comes only from `INFERENCE_COLIBRI_API_KEY` in
-the service environment and is never stored in runtime configuration or this
-definition. `/v1/admin/config` shows a placeholder when the environment key is
-set.
+`api_key` is the only secret. Manage it in the managed vault (Settings →
+Providers or `PUT /v1/admin/integrations/colibri/credential`); a managed key
+wins over the environment. `INFERENCE_COLIBRI_API_KEY` is a deprecated
+environment fallback; after moving the key, verify it and unset the old
+variable. The service never copies environment values into the vault and never
+stores a key in runtime configuration or this definition. `/v1/admin/config`
+never returns a key; integration status reports `api_key_set` and
+`api_key_source`, and a legacy configured key field is shown as a placeholder.
 
 ## Capabilities and limits
 
