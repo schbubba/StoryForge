@@ -88,7 +88,8 @@ internal sealed class HostBackupService
                     Path.Combine(staging, "runs.db"));
                 CopyDatabase(
                     Path.Combine(_dataDirectory, "app.db"),
-                    Path.Combine(staging, "app.db"));
+                    Path.Combine(staging, "app.db"),
+                    scrubConnectionTables: true);
 
                 var settings = Path.Combine(_dataDirectory, "host-settings.json");
                 if (File.Exists(settings))
@@ -138,7 +139,10 @@ internal sealed class HostBackupService
         }
     }
 
-    private static void CopyDatabase(string source, string destination)
+    private static void CopyDatabase(
+        string source,
+        string destination,
+        bool scrubConnectionTables = false)
     {
         if (!File.Exists(source))
         {
@@ -149,6 +153,43 @@ internal sealed class HostBackupService
         using var from = Connect(source, SqliteOpenMode.ReadOnly);
         using var to = Connect(destination, SqliteOpenMode.ReadWriteCreate);
         from.BackupDatabase(to);
+        if (scrubConnectionTables)
+        {
+            ScrubConnectionTables(to);
+        }
+    }
+
+    /// <summary>
+    /// Grants and connection metadata belong to this installation and must not
+    /// travel in a host backup. Remove their rows and vacuum the copy so old
+    /// pages cannot carry labels or ids into the archive.
+    /// </summary>
+    private static void ScrubConnectionTables(SqliteConnection connection)
+    {
+        var removed = false;
+        foreach (var table in new[] { "project_connection_grants", "service_connections" })
+        {
+            using var exists = connection.CreateCommand();
+            exists.CommandText =
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $name";
+            exists.Parameters.AddWithValue("$name", table);
+            if (Convert.ToInt64(exists.ExecuteScalar()) == 0)
+            {
+                continue;
+            }
+
+            using var delete = connection.CreateCommand();
+            delete.CommandText = $"DELETE FROM {table}";
+            delete.ExecuteNonQuery();
+            removed = true;
+        }
+
+        if (removed)
+        {
+            using var vacuum = connection.CreateCommand();
+            vacuum.CommandText = "VACUUM";
+            vacuum.ExecuteNonQuery();
+        }
     }
 
     private static SqliteConnection Connect(string path, SqliteOpenMode mode)

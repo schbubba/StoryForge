@@ -104,6 +104,9 @@ public sealed class OpenApiContractTests
                     .ToPutRequestInformation(
                         new Generated.Models.IntegrationCredentialUpdateRequest()))
                 .Replace("__integration__", "{integration_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Connections["__connection__"].Credential
+                    .ToGetRequestInformation())
+                .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Workflow.Steps.Execute.ToPostRequestInformation(
                 new Generated.Models.WorkflowStepRequest())),
             ResolvePath(api.V1.Workflow.Artifacts.ToPostRequestInformation(

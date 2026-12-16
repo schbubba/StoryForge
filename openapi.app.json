@@ -11,6 +11,438 @@
     }
   ],
   "paths": {
+    "/api/connections": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "listConnections",
+        "summary": "List visible service connections",
+        "description": "Returns installation defaults and local user connection metadata. Secret values and secret references never appear.",
+        "responses": {
+          "200": {
+            "description": "Visible connections with non-secret status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionList"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "createConnection",
+        "summary": "Create user connection metadata",
+        "description": "Creates metadata and a vault secret reference. A secret field is refused; set the secret through the write-only credential route.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created connection metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or metadata is invalid, or it tries to carry a secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/connections/{connectionId}": {
+      "patch": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "updateConnection",
+        "summary": "Change connection metadata",
+        "description": "Changes non-secret metadata or disables a user connection. A secret change is refused with a rotation instruction.",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed connection metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or metadata is invalid, or it tries to change a secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The connection was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Installation defaults are managed through provider settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "disableConnection",
+        "summary": "Disable a user connection",
+        "description": "Disables the connection and revokes all of its project grants in one transaction. The record remains for audit.",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The connection is disabled."
+          },
+          "404": {
+            "description": "The connection was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Installation defaults are managed through provider settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/connections/{connectionId}/credential": {
+      "put": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "updateConnectionCredential",
+        "summary": "Set or remove one connection credential",
+        "description": "Writes or removes the vault secret for a user connection. The host forwards only apiKey in memory and never stores, logs or returns it.",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Non-secret credential status after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionCredentialStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or connection id is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The connection was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Installation defaults use provider settings credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The inference service could not be reached or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The runtime credential vault is not available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/connections": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "listProjectConnections",
+        "summary": "List active project connection grants",
+        "description": "Lists grants for one project with non-secret connection labels and operations. Another project's grants are never included.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active grants for the project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectionGrantList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/connections/{connectionId}": {
+      "put": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "grantProjectConnection",
+        "summary": "Grant connection operations to a project",
+        "description": "Creates or updates one active grant. Operations are validated against the connection service kind, and the connection must be active.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionGrantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The active grant, without a secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectionGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body, operation or connection state is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project or connection was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "operationId": "revokeProjectConnectionGrant",
+        "summary": "Revoke one project connection grant",
+        "description": "Revokes the active grant. The connection and its secret are unchanged.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The active grant is revoked."
+          },
+          "404": {
+            "description": "The project or active grant was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [
@@ -6152,6 +6584,154 @@
           "securityMode": { "type": "string", "enum": ["local", "network"] },
           "host": { "type": "string" },
           "port": { "type": "integer" }
+        }
+      },
+      "Connection": {
+        "type": "object",
+        "required": [
+          "connectionId",
+          "ownerUserId",
+          "serviceKind",
+          "label",
+          "accountLabel",
+          "status",
+          "secretSet",
+          "verifiedAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "connectionId": { "type": "string" },
+          "ownerUserId": { "type": "string", "nullable": true },
+          "serviceKind": { "type": "string" },
+          "label": { "type": "string" },
+          "accountLabel": { "type": "string", "nullable": true },
+          "status": { "type": "string", "enum": ["active", "disabled"] },
+          "secretSet": { "type": "boolean" },
+          "verifiedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ConnectionList": {
+        "type": "object",
+        "required": ["connections"],
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Connection" }
+          }
+        }
+      },
+      "ConnectionCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["serviceKind", "label"],
+        "properties": {
+          "serviceKind": { "type": "string" },
+          "label": { "type": "string" },
+          "accountLabel": { "type": "string", "nullable": true },
+          "publicConfig": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          }
+        }
+      },
+      "ConnectionUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string" },
+          "accountLabel": { "type": "string", "nullable": true },
+          "status": { "type": "string", "enum": ["active", "disabled"] },
+          "publicConfig": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          }
+        }
+      },
+      "ConnectionCredentialRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["apiKey"],
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "nullable": true,
+            "description": "A non-blank key, or null to remove it."
+          }
+        }
+      },
+      "ConnectionCredentialStatus": {
+        "type": "object",
+        "required": [
+          "connectionId",
+          "apiKeySet",
+          "apiKeySource",
+          "restartRequired",
+          "warning"
+        ],
+        "properties": {
+          "connectionId": { "type": "string" },
+          "apiKeySet": { "type": "boolean" },
+          "apiKeySource": {
+            "type": "string",
+            "enum": ["managed", "unset"]
+          },
+          "restartRequired": { "type": "boolean" },
+          "warning": { "type": "string", "nullable": true }
+        }
+      },
+      "ConnectionGrantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operations"],
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1
+          }
+        }
+      },
+      "ProjectConnectionGrant": {
+        "type": "object",
+        "required": [
+          "grantId",
+          "projectId",
+          "connectionId",
+          "serviceKind",
+          "label",
+          "connectionStatus",
+          "operations",
+          "grantedByUserId",
+          "createdAt"
+        ],
+        "properties": {
+          "grantId": { "type": "string" },
+          "projectId": { "type": "string" },
+          "connectionId": { "type": "string" },
+          "serviceKind": { "type": "string" },
+          "label": { "type": "string" },
+          "connectionStatus": { "type": "string", "enum": ["active", "disabled"] },
+          "operations": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "grantedByUserId": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ProjectConnectionGrantList": {
+        "type": "object",
+        "required": ["grants"],
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProjectConnectionGrant" }
+          }
         }
       },
       "ProviderSettings": {

@@ -13,6 +13,8 @@ namespace InferencePlatform.Generated.Models
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class IntegrationConfigView : IParsable
     {
+        /// <summary>The accepts_api_key property</summary>
+        public bool? AcceptsApiKey { get; set; }
         /// <summary>The adapter property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -82,6 +84,7 @@ namespace InferencePlatform.Generated.Models
         /// </summary>
         public IntegrationConfigView()
         {
+            AcceptsApiKey = false;
             ApiKeySet = false;
             ApiKeySource = global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source.Unset;
             EndpointConfigurable = false;
@@ -106,6 +109,7 @@ namespace InferencePlatform.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "accepts_api_key", n => { AcceptsApiKey = n.GetBoolValue(); } },
                 { "adapter", n => { Adapter = n.GetStringValue(); } },
                 { "api_key_set", n => { ApiKeySet = n.GetBoolValue(); } },
                 { "api_key_source", n => { ApiKeySource = n.GetEnumValue<global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source>(); } },
@@ -129,6 +133,7 @@ namespace InferencePlatform.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteBoolValue("accepts_api_key", AcceptsApiKey);
             writer.WriteStringValue("adapter", Adapter);
             writer.WriteBoolValue("api_key_set", ApiKeySet);
             writer.WriteEnumValue<global::InferencePlatform.Generated.Models.IntegrationConfigView_api_key_source>("api_key_source", ApiKeySource);

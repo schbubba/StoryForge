@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Batches;
+using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Logging;
 using StoryForge.App.Web.Projects;
@@ -621,13 +622,20 @@ public sealed class WebCommand
                 security.Mode,
                 host,
                 security.Certificate));
-        var providers = new ProviderSettingsService(new ProviderSettingsTransport(
+        var runtimeSettingsTransport = new ProviderSettingsTransport(
             options.InferenceBaseAddress,
             options.BearerToken,
             options.ProviderTimeout,
-            options.RuntimeHttpClient));
+            options.RuntimeHttpClient);
+        var providers = new ProviderSettingsService(runtimeSettingsTransport);
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
         ProviderSettingsEndpoints.Map(app, providers);
+        ConnectionEndpoints.Map(
+            app,
+            new ConnectionService(
+                new ConnectionStore(Path.Combine(options.DataDirectory, "app.db")),
+                runtimeSettingsTransport,
+                projects));
         ArtifactEndpoints.Map(
             app,
             new ArtifactApi(store, projects, uploads),

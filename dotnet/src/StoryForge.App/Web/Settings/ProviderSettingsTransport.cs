@@ -115,6 +115,40 @@ internal sealed class ProviderSettingsTransport : IDisposable
             cancellationToken);
     }
 
+    /// <summary>Reads whether one user connection has a managed vault secret.</summary>
+    public Task<IntegrationCredentialStatusResponse> ReadConnectionCredentialAsync(
+        string connectionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        return SendAsync(
+            HttpMethod.Get,
+            $"/v1/admin/connections/{Uri.EscapeDataString(connectionId)}/credential",
+            null,
+            IntegrationCredentialStatusResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
+    /// <summary>Sets or removes one user connection secret through the vault route.</summary>
+    public Task<IntegrationCredentialStatusResponse> UpdateConnectionCredentialAsync(
+        string connectionId,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["api_key"] = apiKey,
+            });
+        return SendWithContentAsync(
+            HttpMethod.Put,
+            $"/v1/admin/connections/{Uri.EscapeDataString(connectionId)}/credential",
+            payload,
+            IntegrationCredentialStatusResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
     /// <summary>Sets or removes one credential. Only that field is sent.</summary>
     public Task<IntegrationCredentialStatusResponse> UpdateCredentialAsync(
         string providerId,

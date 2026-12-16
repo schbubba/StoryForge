@@ -69,6 +69,11 @@ from ..storage.config import (
     clean_runtime_secret_update,
     redact_runtime_view,
 )
+from ..storage.connections import (
+    ConnectionSecretService,
+    ConnectionSecretStatus,
+    connection_secret_ref,
+)
 from ..storage.credentials import (
     CredentialResolver,
     both_sources_warning,
@@ -739,6 +744,10 @@ def _integration_views(
             IntegrationConfigView.from_config(
                 config,
                 enabled=enabled,
+                accepts_api_key=any(
+                    field.name == "api_key" and field.secret
+                    for field in definition.auth.fields
+                ),
                 api_key_set=api_key_set,
                 api_key_source=credential.source,
                 restart_required=restart_required,
@@ -762,6 +771,28 @@ def _credential_settings(container: ServiceContainer) -> ServiceSettings:
     if container.config_store is None:
         return container.settings
     return _stored_settings(container, container.config_store.load())
+
+
+def _connection_id(connection_id: str) -> str:
+    try:
+        connection_secret_ref(connection_id)
+    except ValueError as error:
+        raise InvalidRequestError(
+            "The connection id is invalid",
+            details={"connection_id": connection_id},
+        ) from error
+    return connection_id
+
+
+def _connection_credential_status(
+    status: ConnectionSecretStatus,
+) -> IntegrationCredentialStatusResponse:
+    return IntegrationCredentialStatusResponse(
+        api_key_set=status.secret_set,
+        api_key_source="managed" if status.secret_set else "unset",
+        restart_required=status.restart_required,
+        warning=status.warning,
+    )
 
 
 def _credential_definition(catalog: IntegrationCatalog, integration_id: str):
@@ -1247,6 +1278,58 @@ async def put_integration_credential(
         restart_required=restart_required,
         warning=warning,
     )
+
+
+@router.get(
+    "/admin/connections/{connection_id}/credential",
+    response_model=IntegrationCredentialStatusResponse,
+    summary="Read one user connection credential status",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def get_connection_credential(
+    connection_id: str,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> IntegrationCredentialStatusResponse:
+    """Report whether the vault holds a secret; never return its value."""
+    status = ConnectionSecretService(container.secret_store).status(
+        _connection_id(connection_id)
+    )
+    return _connection_credential_status(status)
+
+
+@router.put(
+    "/admin/connections/{connection_id}/credential",
+    response_model=IntegrationCredentialStatusResponse,
+    summary="Set or remove one user connection credential",
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 503),
+)
+async def put_connection_credential(
+    connection_id: str,
+    request: IntegrationCredentialUpdateRequest,
+    container: ServiceContainer = Depends(get_container),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> IntegrationCredentialStatusResponse:
+    """Write or remove one connection credential; the response never carries it."""
+    connection_id = _connection_id(connection_id)
+    if container.secret_store is None:
+        raise HTTPException(
+            status_code=503, detail="The credential vault is not available"
+        )
+    service = ConnectionSecretService(container.secret_store)
+    status = service.set(connection_id, request.api_key)
+    logger.info(
+        "Connection credential updated through the admin API",
+        extra={
+            **_actor(principal),
+            "connection_id": connection_id,
+            "secret_ref": status.secret_ref,
+            "credential_action": "removed" if request.api_key is None else "set",
+            "api_key_set": status.secret_set,
+            "restart_required": status.restart_required,
+        },
+    )
+    return _connection_credential_status(status)
 
 
 @router.get(

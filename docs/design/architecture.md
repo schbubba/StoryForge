@@ -75,10 +75,10 @@ The facts below come from the repository at this design.
 |---|---|---|
 | Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
 | Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, the approval inbox, batches, batch detail, settings, setup and login. Project detail shows an overview with edit and archive/restore, file uploads, runs, the approval queue, declared workflow deliverables with produced artifact versions, an export section with the review gate, the host's one Markdown format, progress and completion state, one download action and source artifact/run lineage, artifact versions, preview and diff; completed export metadata stays in session storage for reload consistency while the gate and deliverables reload from the API; the dedicated artifact browser at `/artifacts` searches families and versions, shows lineage and provenance with run/step links, previews text, JSON, image, audio and video content through the range-enabled content endpoint, compares versions with a line diff, and shows artifact decision controls with note and confirmation, human ratings, revision requests and revision accept/reject/rollback states; it keeps artifact review separate from the run approval gate. Project detail adds a QA review section with the export gate, blocker links to artifact versions, stored QA reports, latest QA review/calibration and a run-report action; a blocked export names the open QA gate and its blockers. The approval inbox at `/approvals` gathers waiting steps across active and archived projects, oldest first, with project/run links and `?run=...&step=...` deep links; its review panel shows the prompt and resolved subject, cover and README content next to a required Approve/Reject choice and optional note, blocks duplicate submits, keeps the note on failure, refreshes closed or already-decided approvals with a clear message, and shows the resulting run state and next step. Uploads on active projects link to the workflow catalog handoff; binary inputs are sent as an upload artifact reference and staged by the runtime, and markdown briefs map into object input fields. The catalog renders model-driven input forms with a JSON fallback, validates fields before start, and sends an idempotency key for an unchanged retry. Archived projects show download only. Unsaved edit drafts survive a project reload, and stale writes show a conflict with reload. The project list supports an archived filter, create and load-more paging. The runs list filters by project, workflow and status, refreshes active rows and uses load-more paging. Run detail shows declared workflow deliverables with produced artifact versions and lineage, attempt history with timing, diagnostics, request IDs and output references, live events, cancel confirmation, failed-step and failed-run retry, resume, and explanations for unavailable actions; active runs poll while SSE reconnects without duplicate or reordered events. Batch pages list and inspect batches, link child runs, and confirm cancel for queued children. Settings shows host mode and readiness, safe host settings with restart status, provider list with endpoint verification, enablement and model load/unload, TLS status with generate/import/CA download, backup listing and creation, diagnostics bundle creation and download, password change, API token creation with one-time reveal and revoke, devices and pairing, the API version and sign out. | Media playback depends on browser codec support; unsupported media shows a message and download. |
-| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; settings, providers, models, TLS, backups and diagnostics; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
+| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; settings, providers, models, TLS, backups and diagnostics; connection metadata, vault credential proxy and project connection grants; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
-| Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account and tokens. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
+| Storage | SQLite `runs.db` for projects, runs, steps, events, artifacts and approvals, and `app.db` for the owner account, tokens, connection metadata and project connection grants. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
 | Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF, login limits and device pairing. Bearer tokens have scopes. The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit and no multi-user role model. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
@@ -100,6 +100,7 @@ these route families today:
 | Artifacts and review | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff`; `/decision`; `/ratings`; `/revisions`; `GET /api/projects/{projectId}/revisions`; `POST /api/revisions/{revisionId}/accept`, `/reject` and `/rollback` |
 | QA | `GET /api/projects/{projectId}/qa` and `/qa/status`; `POST /api/projects/{projectId}/qa/reports`, `/qa/judgments`, `/qa/gate`, `/qa/calibration` and `/qa/reviews` |
 | Settings | `GET` and `PATCH /api/settings`; provider list, verify and change; models and model load and unload; `GET /api/settings/tls`, `/tls/ca`; `POST /api/settings/tls/generate` and `/tls/import`; backup list and create; diagnostics create and download |
+| Connections | `GET` and `POST /api/connections`; `PATCH` and `DELETE /api/connections/{connectionId}`; `PUT /api/connections/{connectionId}/credential`; `GET /api/projects/{projectId}/connections`; `PUT` and `DELETE /api/projects/{projectId}/connections/{connectionId}` |
 
 The target routes still missing are the project hierarchy, context, story bible,
 characters and canon routes, `GET /api/projects/{projectId}/reviews` and
@@ -143,7 +144,7 @@ There is no hard-delete route. That is the archive-only policy, not a gap.
 │                                                                      │
 │  Storage                                                             │
 │    ├── RunStore            sole writer: runs, steps, events, approvals│
-│    ├── data/app.db         owner, sessions, devices, host settings   │
+│    ├── data/app.db         owner, sessions, tokens, connections     │
 │    ├── projects/<projectId>/project.db   graph, runs, steps, approvals│
 │    ├── projects/<projectId>/artifacts/   append-only files and manifests│
 │    └── projects/<projectId>/runs/<run>/  temporary step workspaces  │
@@ -158,7 +159,7 @@ There is no hard-delete route. That is the archive-only policy, not a gap.
 │  ├── /v1/workflow/steps/execute     (new)                            │
 │  ├── /v1/providers, /v1/models, /v1/admin/*                          │
 │  ├── provider adapters and local engines                             │
-│  └── data/inference.db              provider config and keys         │
+│  └── data/inference.db              provider config; secrets in vault│
 └───────────────────────────────────┬──────────────────────────────────┘
                                     │ HTTPS
                                     ▼
@@ -468,6 +469,10 @@ import one; in Network mode a change needs a host restart.
   may forward a write-only credential update in memory through the runtime admin
   API, but never persist, log or echo the value. See
   [provider-credentials.md](provider-credentials.md).
+- User connection secrets use the same vault, vault only, under
+  `connection-<connectionId>` secret references; they have no environment
+  fallback. Installation defaults map additively to existing provider vault
+  entries and keep the deprecated provider environment fallback until migrated.
 - Credentials resolve from the managed vault first, then from the process
   environment. The environment fallback is deprecated after managed migration:
   an operator re-enters each key in the vault, verifies it, then unsets the old
@@ -475,7 +480,8 @@ import one; in Network mode a change needs a host restart.
   unreadable vault fails closed.
 - The host holds one `admin` runtime token for the provider settings proxy and
   one `inference` token for step execution. Both are per install.
-- The runtime has no route that lists or returns a provider secret.
+- The runtime has no route that lists or returns a provider secret or a user
+  connection secret.
 
 ### 5.9 Secrets and files
 
@@ -486,8 +492,11 @@ import one; in Network mode a change needs a host restart.
   diagnostics. No automatic vault backup/restore exists; a future explicit
   encrypted export/restore is a design follow-up only (see
   [provider-credentials.md](provider-credentials.md)).
-- The host session key, API token hashes and owner hash stay in
-  `data/app.db`.
+- The host session key, API token hashes, owner hash, connection metadata and
+  project connection grants stay in `data/app.db`; connection and grant rows
+  carry only opaque references and no secret value. A host backup removes
+  connection and grant rows from its `app.db` copy and vacuums it before
+  archiving.
 - Raw API tokens are shown once and never stored in clear text. Create the
   first CLI token in `LocalOwner`, or with an existing admin token.
 - Data directories and files are owner-only where the OS supports it.

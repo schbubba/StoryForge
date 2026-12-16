@@ -488,6 +488,37 @@ issues).
   and the `data/secrets/` marker assertions in the C# backup, export and
   diagnostics tests.
 
+### 6.2.2 Connection secret references (issue #708)
+
+User service connections use the same runtime vault with vault-only resolution.
+A user connection carries a non-secret `secretRef` derived from its connection
+id (`connection-<connectionId>`) in `app.db`; the secret value lives only in
+the encrypted runtime vault. The runtime exposes `GET` for non-secret status
+and write-only `PUT` at `/v1/admin/connections/{connectionId}/credential`, and
+the host proxies the write-only update at
+`PUT /api/connections/{connectionId}/credential`. User connections have no
+environment fallback, and the environment policy refuses an
+`INFERENCE_CONNECTIONS_*` variable.
+
+Installation defaults are additive `owner_user_id = NULL` connection rows whose
+`secretRef` is the existing integration or media definition id. They keep the
+managed-then-deprecated-environment provider credential path and are managed
+through provider settings; no secret is copied. Project access is stored in
+`project_connection_grants` as connection id, service kind and validated
+operation ids. Missing vault entries refuse use, revoked or disabled grants
+refuse use, an unavailable vault fails closed, and no response, grant, metadata
+row, log or host backup carries a secret. Host backup copies remove connection
+and grant rows from the archived `app.db` copy.
+
+Installation defaults are implicitly usable by the local owner's projects with
+no grant; user connections require an active project grant. The host guard
+refuses unknown operations, disabled connections, missing grants or secrets,
+and an unavailable vault. Issue #708 implements the minimal connection and grant
+tables, routes and guard/resolver contracts for this model. Run start and step
+dispatch do not yet select named connections or issue capability tokens; user
+records, membership, preferences, project connection defaults, the network
+verification route and runtime capability tokens remain future #632 phases.
+
 ### 6.3 Why not just use the OS key store only?
 
 An OS-only store is attractive but makes the Python runtime depend on a
@@ -700,7 +731,7 @@ transport, UI and migration.
 | C. Write-only runtime credential API and host proxy | Admin credential routes, validation and redaction, OpenAPI/client regeneration, host proxy routes with admin scope and CSRF, status/restart fields, audit logs | B | Keep provider keys out of the general `/v1/admin/config` document |
 | D. Settings UI credential editing | Provider card password input, Save/Remove, set/source/restart display, warning on removal with environment fallback, no readback or browser persistence, accessible keyboard flow | C | Verify action guidance uses the live managed credential |
 | E. Environment migration and compatibility docs | Manual re-entry migration flow, precedence warning, deprecation notes for environment and legacy keys, environment fallback docs, update `provider-credentials.md`, `architecture.md` §5.8/§5.9 and provider guides | B, C (docs can start earlier) | No silent copy from environment; no automatic key rotation |
-| F. Align vault references with #632 user connections | Map connection `secretRef` to vault entries for installation defaults and future user connections/grants | B and #632 phase 1/2 | Later user-layer work; do not store secrets in connection metadata |
+| F. Align vault references with #632 user connections | Map connection `secretRef` to vault entries for installation defaults and future user connections/grants | B and #632 phase 1/2 | Implemented in #708 with vault-only user connection secrets, additive installation defaults and minimal connection/grant persistence; no secret in connection metadata |
 | G. Host runtime service credential management (optional) | Decide whether the host generates/stores its own runtime bearer tokens outside config/env | Separate installation-security decision | Not required for provider vault delivery |
 
 Suggested order: accept this document and the #428 update → B → C → D, with A
@@ -733,9 +764,12 @@ follows the #632 phases.
    material outside the provider vault and out of scope for #706. The current
    architecture §5.8 token-storage text also needs alignment with current host
    config.
-9. **Future user connections (open):** confirm this vault becomes the secret
-   source behind #632 connection `secretRef`s, with no secret stored in
-   connection rows or project grants.
+9. **User connections (resolved #708):** the managed vault is the secret source
+   behind #632 connection `secretRef`s, with no environment fallback for user
+   connections and no secret stored in connection rows or project grants.
+   Installation defaults map additively to existing provider vault entries and
+   keep the deprecated environment fallback until migrated; minimal connection
+   and grant persistence was included in #708.
 
 ## 11. Evidence index
 
