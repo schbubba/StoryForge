@@ -1,86 +1,45 @@
 import type { WorkflowDetail } from '../api/client';
+import {
+  cloneValue,
+  fieldControl,
+  findInputModel,
+  findModelByPath,
+  isFormModel,
+  isRecord,
+  parseFiniteNumberText,
+  parseIntegerText,
+  parseJsonText,
+  parseStringListLines,
+  type InputDraft,
+  type InputErrorMap,
+  type InputValueResult,
+  type WorkflowInput,
+  type WorkflowModel,
+  type WorkflowModelField,
+} from './workflowInputFields';
+import { validateModelValue } from './workflowInputValidation';
 
-export type WorkflowInput = WorkflowDetail['inputs'][number];
-export type WorkflowModel = WorkflowDetail['models'][number];
-export type WorkflowModelField = WorkflowModel['fields'][number];
-
-export type FieldControl =
-  | 'string'
-  | 'integer'
-  | 'number'
-  | 'boolean'
-  | 'string-list'
-  | 'json';
-
-export type InputDraft =
-  | { mode: 'form'; values: Record<string, string>; extras: Record<string, unknown> }
-  | { mode: 'json'; text: string }
-  | { mode: 'text'; text: string };
-
-export type InputErrorMap = Record<string, string>;
-
-export interface InputValueResult {
-  present: boolean;
-  value?: unknown;
-  error?: string;
-  errors?: Record<string, string>;
-}
-
-export interface MarkdownMapping {
-  value: Record<string, unknown>;
-  fields: string[];
-  errors: Record<string, string>;
-}
-
-export interface UploadObjectMapping {
-  value: Record<string, unknown>;
-  source: 'json' | 'markdown';
-  fields: string[];
-  errors?: Record<string, string>;
-}
-
-export function findModelByPath(
-  selected: WorkflowDetail,
-  path: string,
-): WorkflowModel | undefined {
-  return selected.models.find((model) => model.path === path);
-}
-
-export function findInputModel(
-  selected: WorkflowDetail,
-  inputName: string,
-): WorkflowModel | undefined {
-  const input = selected.inputs.find((item) => item.name === inputName);
-  return input ? findModelByPath(selected, input.model) : undefined;
-}
-
-/** Which editor control best fits one model field. */
-export function fieldControl(field: WorkflowModelField): FieldControl {
-  if (field.type === 'string') {
-    return 'string';
-  }
-  if (field.type === 'integer') {
-    return 'integer';
-  }
-  if (field.type === 'number') {
-    return 'number';
-  }
-  if (field.type === 'boolean') {
-    return 'boolean';
-  }
-  if (
-    field.type === 'array' &&
-    field.items?.type === 'string' &&
-    !field.items.model
-  ) {
-    return 'string-list';
-  }
-  return 'json';
-}
-
-export function isFormModel(model: WorkflowModel | undefined): boolean {
-  return model?.kind === 'object' && model.fields.length > 0;
-}
+export {
+  fieldControl,
+  findInputModel,
+  findModelByPath,
+  isFormModel,
+} from './workflowInputFields';
+export type {
+  FieldControl,
+  InputDraft,
+  InputErrorMap,
+  InputValueResult,
+  WorkflowInput,
+  WorkflowModel,
+  WorkflowModelField,
+} from './workflowInputFields';
+export { validateModelValue } from './workflowInputValidation';
+export { mapMarkdownBrief, objectFromUpload } from './workflowInputMarkdown';
+export type {
+  MarkdownMapping,
+  UploadObjectMapping,
+} from './workflowInputMarkdown';
 
 export function createInputDraft(model: WorkflowModel | undefined): InputDraft {
   if (model?.kind === 'text') {
@@ -90,13 +49,6 @@ export function createInputDraft(model: WorkflowModel | undefined): InputDraft {
     return { mode: 'form', values: {}, extras: {} };
   }
   return { mode: 'json', text: '' };
-}
-
-function cloneValue<T>(value: T): T {
-  if (value === undefined) {
-    return value;
-  }
-  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 function fitsFormControl(field: WorkflowModelField, value: unknown): boolean {
@@ -192,28 +144,17 @@ export function formDraftToJsonText(
     if (control === 'string') {
       object[field.name] = text;
     } else if (control === 'integer') {
-      object[field.name] = /^-?\d+$/.test(text) ? Number(text) : text;
+      object[field.name] = parseIntegerText(text) ?? text;
     } else if (control === 'number') {
-      const number = Number(text);
-      object[field.name] = Number.isFinite(number) ? number : text;
+      object[field.name] = parseFiniteNumberText(text) ?? text;
     } else if (control === 'string-list') {
-      object[field.name] = (raw ?? '')
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
+      object[field.name] = parseStringListLines(raw ?? '');
     } else {
-      try {
-        object[field.name] = JSON.parse(text);
-      } catch {
-        object[field.name] = text;
-      }
+      const parsed = parseJsonText(text);
+      object[field.name] = parsed.ok ? parsed.value : text;
     }
   }
   return JSON.stringify(object, null, 2);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function convertFormField(
@@ -228,10 +169,7 @@ function convertFormField(
     return { present: true, value: raw === 'true' };
   }
   if (control === 'string-list') {
-    const items = (raw ?? '')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const items = parseStringListLines(raw ?? '');
     return items.length > 0
       ? { present: true, value: items }
       : { present: false };
@@ -245,253 +183,23 @@ function convertFormField(
     return { present: true, value: text };
   }
   if (control === 'integer') {
-    if (!/^-?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+    const value = parseIntegerText(text, { safe: true });
+    if (value === undefined) {
       return { present: false, error: `${field.name} must be an integer.` };
     }
-    return { present: true, value: Number(text) };
+    return { present: true, value };
   }
   if (control === 'number') {
-    const number = Number(text);
-    if (!Number.isFinite(number)) {
+    const value = parseFiniteNumberText(text);
+    if (value === undefined) {
       return { present: false, error: `${field.name} must be a number.` };
     }
-    return { present: true, value: number };
+    return { present: true, value };
   }
-
-  try {
-    return { present: true, value: JSON.parse(text) };
-  } catch {
-    return { present: false, error: `${field.name} is not valid JSON.` };
-  }
-}
-
-function constraintNumber(
-  field: WorkflowModelField,
-  key: string,
-): number | undefined {
-  const raw = field.constraints[key];
-  if (raw === undefined) {
-    return undefined;
-  }
-  const number = Number(raw);
-  return Number.isFinite(number) ? number : undefined;
-}
-
-function addError(
-  errors: Record<string, string>,
-  path: string,
-  suffix: string,
-) {
-  if (!(path in errors)) {
-    errors[path] = `${path || 'value'} ${suffix}`;
-  }
-}
-
-function validateScalarType(
-  type: string,
-  value: unknown,
-  path: string,
-  errors: Record<string, string>,
-) {
-  if (type === 'string' && typeof value !== 'string') {
-    addError(errors, path, 'must be a string.');
-  } else if (
-    type === 'integer' &&
-    (typeof value !== 'number' || !Number.isInteger(value))
-  ) {
-    addError(errors, path, 'must be an integer.');
-  } else if (
-    type === 'number' &&
-    (typeof value !== 'number' || !Number.isFinite(value))
-  ) {
-    addError(errors, path, 'must be a number.');
-  } else if (type === 'boolean' && typeof value !== 'boolean') {
-    addError(errors, path, 'must be a boolean.');
-  }
-}
-
-function validateFieldValue(
-  field: WorkflowModelField,
-  value: unknown,
-  models: Map<string, WorkflowModel>,
-  path: string,
-  errors: Record<string, string>,
-  visiting: Set<string>,
-) {
-  if (field.type === 'string') {
-    validateScalarType('string', value, path, errors);
-    if (typeof value !== 'string') {
-      return;
-    }
-    const min = constraintNumber(field, 'min-length');
-    if (min !== undefined && value.length < min) {
-      addError(errors, path, `must be at least ${min} characters.`);
-    }
-    const max = constraintNumber(field, 'max-length');
-    if (max !== undefined && value.length > max) {
-      addError(errors, path, `must be at most ${max} characters.`);
-    }
-    const pattern = field.constraints.pattern;
-    if (pattern) {
-      try {
-        if (!new RegExp(pattern).test(value)) {
-          addError(errors, path, `does not match pattern '${pattern}'.`);
-        }
-      } catch {
-        // The host remains the source of truth for an invalid package pattern.
-      }
-    }
-    return;
-  }
-
-  if (field.type === 'integer' || field.type === 'number') {
-    validateScalarType(field.type, value, path, errors);
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      return;
-    }
-    const min = constraintNumber(field, 'minimum');
-    if (min !== undefined && value < min) {
-      addError(
-        errors,
-        path,
-        `must be at least ${field.constraints.minimum}.`,
-      );
-    }
-    const max = constraintNumber(field, 'maximum');
-    if (max !== undefined && value > max) {
-      addError(
-        errors,
-        path,
-        `must be at most ${field.constraints.maximum}.`,
-      );
-    }
-    return;
-  }
-
-  if (field.type === 'boolean') {
-    validateScalarType('boolean', value, path, errors);
-    return;
-  }
-
-  if (field.type === 'array') {
-    if (!Array.isArray(value)) {
-      addError(errors, path, 'must be an array.');
-      return;
-    }
-    const min = constraintNumber(field, 'min-items');
-    if (min !== undefined && value.length < min) {
-      addError(errors, path, `must have at least ${min} items.`);
-    }
-    const max = constraintNumber(field, 'max-items');
-    if (max !== undefined && value.length > max) {
-      addError(errors, path, `must have at most ${max} items.`);
-    }
-    if (!field.items) {
-      return;
-    }
-    for (let index = 0; index < value.length; index += 1) {
-      const itemPath = `${path}[${index}]`;
-      if (field.items.type === 'reference') {
-        if (!isRecord(value[index])) {
-          addError(errors, itemPath, 'must be an object.');
-        } else if (field.items.model) {
-          const nested = models.get(field.items.model);
-          if (nested) {
-            validateModelValueAt(
-              nested,
-              value[index],
-              models,
-              itemPath,
-              errors,
-              visiting,
-            );
-          }
-        }
-      } else {
-        validateScalarType(field.items.type, value[index], itemPath, errors);
-      }
-    }
-    return;
-  }
-
-  if (field.type === 'object') {
-    if (!isRecord(value)) {
-      addError(errors, path, 'must be an object.');
-    }
-    return;
-  }
-
-  if (field.type === 'reference') {
-    if (!isRecord(value)) {
-      addError(errors, path, 'must be an object.');
-    } else if (field.model) {
-      const nested = models.get(field.model);
-      if (nested) {
-        validateModelValueAt(nested, value, models, path, errors, visiting);
-      }
-    }
-  }
-}
-
-function validateModelValueAt(
-  model: WorkflowModel,
-  value: unknown,
-  models: Map<string, WorkflowModel>,
-  path: string,
-  errors: Record<string, string>,
-  visiting: Set<string>,
-) {
-  if (visiting.has(model.path)) {
-    return;
-  }
-  visiting.add(model.path);
-  try {
-    if (model.kind === 'text') {
-      if (typeof value !== 'string') {
-        addError(errors, path, 'must be text.');
-      }
-      return;
-    }
-    if (!isRecord(value)) {
-      addError(errors, path, 'must be an object.');
-      return;
-    }
-    for (const field of model.fields) {
-      const fieldPath = path ? `${path}.${field.name}` : field.name;
-      if (
-        !(field.name in value) ||
-        value[field.name] === null ||
-        value[field.name] === undefined
-      ) {
-        if (field.required) {
-          addError(errors, fieldPath, 'is required.');
-        }
-        continue;
-      }
-      validateFieldValue(
-        field,
-        value[field.name],
-        models,
-        fieldPath,
-        errors,
-        visiting,
-      );
-    }
-  } finally {
-    visiting.delete(model.path);
-  }
-}
-
-/** Validate one JSON value against a package model. */
-export function validateModelValue(
-  selected: WorkflowDetail,
-  model: WorkflowModel,
-  value: unknown,
-): Record<string, string> {
-  const models = new Map(selected.models.map((item) => [item.path, item]));
-  const errors: Record<string, string> = {};
-  validateModelValueAt(model, value, models, '', errors, new Set());
-  return errors;
+  const parsed = parseJsonText(text);
+  return parsed.ok
+    ? { present: true, value: parsed.value }
+    : { present: false, error: `${field.name} is not valid JSON.` };
 }
 
 /** Convert one input draft to the JSON value sent with a run start. */
@@ -517,40 +225,38 @@ export function inputDraftToValue(
         ? { present: false, error: `Input "${input.name}" is required.` }
         : { present: false };
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
+    const parsed = parseJsonText(raw);
+    if (!parsed.ok) {
       return {
         present: false,
         error: `Input "${input.name}" is not valid JSON.`,
       };
     }
-    if (model?.kind === 'object' && !isRecord(parsed)) {
+    if (model?.kind === 'object' && !isRecord(parsed.value)) {
       return {
         present: false,
         error: `Input "${input.name}" must be a JSON object.`,
       };
     }
-    if (model?.kind === 'binary' && !isRecord(parsed)) {
+    if (model?.kind === 'binary' && !isRecord(parsed.value)) {
       return {
         present: false,
         error: `Input "${input.name}" must be a JSON object with an artifact reference.`,
       };
     }
-    if (model?.kind === 'text' && typeof parsed !== 'string') {
+    if (model?.kind === 'text' && typeof parsed.value !== 'string') {
       return {
         present: false,
         error: `Input "${input.name}" must be a JSON string.`,
       };
     }
     if (model && model.kind !== 'binary') {
-      const errors = validateModelValue(selected, model, parsed);
+      const errors = validateModelValue(selected, model, parsed.value);
       if (Object.keys(errors).length > 0) {
         return { present: false, errors };
       }
     }
-    return { present: true, value: parsed };
+    return { present: true, value: parsed.value };
   }
 
   if (!model || model.kind !== 'object') {
@@ -606,333 +312,4 @@ export function serverInputErrors(
     result[missing[1]] = message;
   }
   return result;
-}
-
-interface MarkdownBlock {
-  level: number;
-  title: string;
-  lines: string[];
-}
-
-const HEADING_PATTERN = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
-const LABEL_PATTERN =
-  /^\s*(?:[-*+]\s+)?(?:\*\*|__)?([A-Za-z][A-Za-z0-9 _-]{0,80}?)(?:\*\*|__)?\s*:\s*(.*)$/;
-const BULLET_PATTERN = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/;
-
-function normalizeLabel(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function parseBlocks(markdown: string): {
-  preamble: string[];
-  blocks: MarkdownBlock[];
-} {
-  const lines = markdown
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
-    .split('\n');
-  const preamble: string[] = [];
-  const blocks: MarkdownBlock[] = [];
-  let current: MarkdownBlock | null = null;
-  for (const line of lines) {
-    const heading = HEADING_PATTERN.exec(line.trim());
-    if (heading) {
-      if (current) {
-        blocks.push(current);
-      }
-      current = {
-        level: heading[1].length,
-        title: heading[2].trim(),
-        lines: [],
-      };
-    } else if (current) {
-      current.lines.push(line);
-    } else {
-      preamble.push(line);
-    }
-  }
-  if (current) {
-    blocks.push(current);
-  }
-  return { preamble, blocks };
-}
-
-function parseBoolean(text: string): boolean | undefined {
-  const value = text.trim().toLowerCase();
-  if (['true', 'yes', 'y', '1', 'on'].includes(value)) {
-    return true;
-  }
-  if (['false', 'no', 'n', '0', 'off'].includes(value)) {
-    return false;
-  }
-  return undefined;
-}
-
-function parseNumber(text: string, integer: boolean): number | undefined {
-  const value = Number(text.trim());
-  if (!Number.isFinite(value) || (integer && !Number.isInteger(value))) {
-    return undefined;
-  }
-  return value;
-}
-
-function parseBlockValue(
-  field: WorkflowModelField,
-  lines: string[],
-): unknown {
-  const control = fieldControl(field);
-  if (control === 'string-list') {
-    const bullets = lines
-      .map((line) => BULLET_PATTERN.exec(line))
-      .filter((match): match is RegExpExecArray => match !== null)
-      .map((match) => match[1].replace(/^\[[ xX]\]\s+/, '').trim())
-      .filter(Boolean);
-    const items =
-      bullets.length > 0
-        ? bullets
-        : lines.map((line) => line.trim()).filter(Boolean);
-    return items.length > 0 ? items : undefined;
-  }
-
-  const text = lines.join('\n').trim();
-  if (!text) {
-    return undefined;
-  }
-  if (control === 'string') {
-    return text;
-  }
-  if (control === 'integer' || control === 'number') {
-    return parseNumber(text, control === 'integer');
-  }
-  if (control === 'boolean') {
-    return parseBoolean(text);
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-function parseLabelValue(
-  field: WorkflowModelField,
-  raw: string,
-): unknown {
-  const control = fieldControl(field);
-  const text = raw.trim();
-  if (!text) {
-    return undefined;
-  }
-  if (control === 'string') {
-    return text;
-  }
-  if (control === 'integer' || control === 'number') {
-    return parseNumber(text, control === 'integer');
-  }
-  if (control === 'boolean') {
-    return parseBoolean(text);
-  }
-  if (control === 'string-list') {
-    const items = text
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean);
-    return items.length > 0 ? items : undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Map a markdown brief into object fields using the model metadata: headings or
- * `Field: value` lines that match a field name, bullets for text arrays, and a
- * leading level-one heading for a title or the only remaining required text.
- */
-export function mapMarkdownBrief(
-  model: WorkflowModel,
-  markdown: string,
-): MarkdownMapping {
-  const value: Record<string, unknown> = {};
-  const fields: string[] = [];
-  const errors: Record<string, string> = {};
-  const fieldsByName = new Map<string, WorkflowModelField>();
-  for (const field of model.fields) {
-    fieldsByName.set(normalizeLabel(field.name), field);
-  }
-  const setValue = (
-    field: WorkflowModelField,
-    entry: unknown,
-    raw: string | undefined,
-  ) => {
-    if (field.name in value) {
-      return;
-    }
-    if (entry === undefined) {
-      const control = fieldControl(field);
-      if (
-        raw?.trim() &&
-        (control === 'integer' || control === 'number' || control === 'boolean')
-      ) {
-        errors[field.name] =
-          control === 'boolean'
-            ? `${field.name} is not a valid boolean.`
-            : `${field.name} is not a valid number.`;
-      }
-      return;
-    }
-    value[field.name] = entry;
-    fields.push(field.name);
-  };
-
-  const { preamble, blocks } = parseBlocks(markdown);
-  const matchedBlocks = new Set<number>();
-  blocks.forEach((block, index) => {
-    let field: WorkflowModelField | undefined;
-    let inlineValue: string | undefined;
-    const colon = block.title.indexOf(':');
-    if (colon > 0) {
-      const candidate = fieldsByName.get(
-        normalizeLabel(block.title.slice(0, colon)),
-      );
-      if (candidate && !(candidate.name in value)) {
-        field = candidate;
-        inlineValue = block.title.slice(colon + 1).trim();
-      }
-    }
-    if (!field) {
-      const candidate = fieldsByName.get(normalizeLabel(block.title));
-      if (candidate && !(candidate.name in value)) {
-        field = candidate;
-      }
-    }
-    if (!field) {
-      return;
-    }
-    matchedBlocks.add(index);
-    const lines = inlineValue ? [inlineValue, ...block.lines] : block.lines;
-    setValue(field, parseBlockValue(field, lines), lines.join('\n'));
-  });
-
-  const scanLabels = (lines: string[]) => {
-    for (const line of lines) {
-      const match = LABEL_PATTERN.exec(line);
-      if (!match) {
-        continue;
-      }
-      const field = fieldsByName.get(normalizeLabel(match[1]));
-      if (!field || field.name in value) {
-        continue;
-      }
-      setValue(field, parseLabelValue(field, match[2]), match[2]);
-    }
-  };
-  scanLabels(preamble);
-  for (const block of blocks) {
-    scanLabels(block.lines);
-  }
-
-  if (fields.length === 0 && model.fields.length === 1) {
-    const only = model.fields[0];
-    if (fieldControl(only) === 'string') {
-      const text = markdown.trim();
-      if (text) {
-        setValue(only, text, text);
-      }
-      return { value, fields, errors };
-    }
-  }
-
-  if (!matchedBlocks.has(0) && blocks[0]?.level === 1) {
-    const first = blocks[0];
-    const remainingRequiredStrings = () =>
-      model.fields.filter(
-        (field) =>
-          fieldControl(field) === 'string' &&
-          field.required &&
-          !(field.name in value),
-      );
-    const titleField = model.fields.find(
-      (field) =>
-        field.name.toLowerCase() === 'title' &&
-        fieldControl(field) === 'string' &&
-        !(field.name in value),
-    );
-    const heading = first.title.trim();
-    if (heading) {
-      if (titleField) {
-        setValue(titleField, heading, heading);
-      } else {
-        const remaining = remainingRequiredStrings();
-        if (remaining.length === 1) {
-          setValue(remaining[0], heading, heading);
-        }
-      }
-    }
-    const body = first.lines.join('\n').trim();
-    if (body) {
-      const remaining = remainingRequiredStrings();
-      if (remaining.length === 1) {
-        setValue(remaining[0], body, body);
-      }
-    }
-  }
-
-  return { value, fields, errors };
-}
-
-/** Read an uploaded object file as JSON, or map a markdown brief to fields. */
-export function objectFromUpload(
-  selected: WorkflowDetail,
-  inputName: string,
-  text: string,
-): UploadObjectMapping | { error: string } {
-  let parsed: unknown;
-  let parsedJson = false;
-  try {
-    parsed = JSON.parse(text);
-    parsedJson = true;
-  } catch {
-    parsedJson = false;
-  }
-  if (parsedJson) {
-    if (!isRecord(parsed)) {
-      return {
-        error: `The uploaded file must contain a JSON object for the "${inputName}" input.`,
-      };
-    }
-    return { value: parsed, source: 'json', fields: [] };
-  }
-
-  const model = findInputModel(selected, inputName);
-  if (model?.kind === 'object') {
-    const mapping = mapMarkdownBrief(model, text);
-    if (mapping.fields.length > 0) {
-      return {
-        value: mapping.value,
-        source: 'markdown',
-        fields: mapping.fields,
-        errors: mapping.errors,
-      };
-    }
-    if (Object.keys(mapping.errors).length > 0) {
-      return { error: Object.values(mapping.errors).join(' ') };
-    }
-    if (model.fields.length > 0) {
-      return {
-        error:
-          `The uploaded markdown did not match any fields for the "${inputName}" input. ` +
-          `Use headings or "Field: value" lines named like: ${model.fields
-            .map((field) => field.name)
-            .join(', ')}.`,
-      };
-    }
-  }
-  return {
-    error:
-      `The uploaded file is not valid JSON for the "${inputName}" input. Add a JSON file ` +
-      'or enter the JSON value directly.',
-  };
 }
