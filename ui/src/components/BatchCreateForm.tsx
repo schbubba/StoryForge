@@ -15,71 +15,17 @@ import {
   messageError,
   type ErrorState,
 } from './Feedback';
-import { WorkflowInputEditor } from './WorkflowInputEditor';
+import { BatchItemsEditor } from './BatchItemsEditor';
 import {
-  createInputDraft,
-  draftFromObject,
-  findInputModel,
-  formDraftToJsonText,
-  inputDraftToValue,
-  isFormModel,
-  type InputDraft,
-  type WorkflowInput,
-} from '../lib/workflowInputs';
-
-const MAX_BATCH_ITEMS = 100;
-
-interface BatchItemDraft {
-  key: number;
-  drafts: Record<string, InputDraft>;
-  errors: Record<string, string>;
-}
+  createItemDraft,
+  validateBatchItem,
+  type BatchItemDraft,
+} from '../lib/batchCreate';
 
 interface BatchCreateFormProps {
   projects: ProjectSummary[];
   projectsLoading: boolean;
   onClose: () => void;
-}
-
-function createItemDraft(workflow: WorkflowDetail, key: number): BatchItemDraft {
-  return {
-    key,
-    drafts: Object.fromEntries(
-      workflow.inputs.map((input) => [
-        input.name,
-        createInputDraft(findInputModel(workflow, input.name)),
-      ]),
-    ),
-    errors: {},
-  };
-}
-
-function errorsForInput(
-  errors: Record<string, string>,
-  inputName: string,
-): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(errors)) {
-    if (key === inputName) {
-      result[''] = value;
-    } else if (key.startsWith(`${inputName}.`)) {
-      result[key.slice(inputName.length + 1)] = value;
-    }
-  }
-  return result;
-}
-
-function errorsWithoutInput(
-  errors: Record<string, string>,
-  inputName: string,
-): Record<string, string> {
-  const next: Record<string, string> = {};
-  for (const [key, value] of Object.entries(errors)) {
-    if (key !== inputName && !key.startsWith(`${inputName}.`)) {
-      next[key] = value;
-    }
-  }
-  return next;
 }
 
 export function BatchCreateForm({
@@ -202,133 +148,6 @@ export function BatchCreateForm({
         .map((item) => item.version),
     ),
   );
-  const activeItem =
-    items.find((item) => item.key === activeKey) ?? items[0] ?? null;
-  const activeIndex = activeItem
-    ? items.findIndex((item) => item.key === activeItem.key)
-    : -1;
-
-  const updateItem = (
-    itemKey: number,
-    updater: (item: BatchItemDraft) => BatchItemDraft,
-  ) => {
-    setItems((current) =>
-      current.map((item) => (item.key === itemKey ? updater(item) : item)),
-    );
-  };
-
-  const updateDraft = (inputName: string, draft: InputDraft) => {
-    if (!activeItem) {
-      return;
-    }
-    updateItem(activeItem.key, (item) => ({
-      ...item,
-      drafts: { ...item.drafts, [inputName]: draft },
-      errors: errorsWithoutInput(item.errors, inputName),
-    }));
-  };
-
-  const clearInputErrors = (inputName: string) => {
-    if (!activeItem) {
-      return;
-    }
-    updateItem(activeItem.key, (item) => ({
-      ...item,
-      errors: errorsWithoutInput(item.errors, inputName),
-    }));
-  };
-
-  const switchToJson = (input: WorkflowInput) => {
-    if (!workflow || !activeItem) {
-      return;
-    }
-    const draft = activeItem.drafts[input.name];
-    const selectedModel = findInputModel(workflow, input.name);
-    if (!draft || draft.mode !== 'form' || !selectedModel) {
-      return;
-    }
-    updateDraft(input.name, {
-      mode: 'json',
-      text: formDraftToJsonText(selectedModel, draft),
-    });
-  };
-
-  const switchToForm = (input: WorkflowInput) => {
-    if (!workflow || !activeItem) {
-      return;
-    }
-    const draft = activeItem.drafts[input.name];
-    const selectedModel = findInputModel(workflow, input.name);
-    if (
-      !draft ||
-      draft.mode !== 'json' ||
-      !selectedModel ||
-      !isFormModel(selectedModel)
-    ) {
-      return;
-    }
-    const raw = draft.text.trim();
-    if (!raw) {
-      updateDraft(input.name, createInputDraft(selectedModel));
-      return;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      updateItem(activeItem.key, (item) => ({
-        ...item,
-        errors: {
-          ...item.errors,
-          [input.name]: `Input "${input.name}" is not valid JSON.`,
-        },
-      }));
-      return;
-    }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      updateItem(activeItem.key, (item) => ({
-        ...item,
-        errors: {
-          ...item.errors,
-          [input.name]: `Input "${input.name}" must be a JSON object.`,
-        },
-      }));
-      return;
-    }
-    const next = draftFromObject(selectedModel, parsed as Record<string, unknown>);
-    if (next.mode !== 'form') {
-      updateItem(activeItem.key, (item) => ({
-        ...item,
-        errors: {
-          ...item.errors,
-          [input.name]:
-            'The JSON values do not fit the model form. Fix them in the JSON editor.',
-        },
-      }));
-      return;
-    }
-    updateDraft(input.name, next);
-  };
-
-  const addItem = () => {
-    if (!workflow || !alive.current || items.length >= MAX_BATCH_ITEMS) {
-      return;
-    }
-    const item = createItemDraft(workflow, nextItemKey.current++);
-    setItems((current) => [...current, item]);
-    setActiveKey(item.key);
-  };
-
-  const removeActiveItem = () => {
-    if (!activeItem || items.length <= 1) {
-      return;
-    }
-    const next = items.filter((item) => item.key !== activeItem.key);
-    const nextIndex = Math.min(Math.max(activeIndex, 0), next.length - 1);
-    setItems(next);
-    setActiveKey(next[nextIndex]?.key ?? null);
-  };
-
   const submit = async () => {
     if (busyRef.current || !alive.current) {
       return;
@@ -360,38 +179,11 @@ export function BatchCreateForm({
       return;
     }
 
-    const results = items.map((item, index) => {
-      const inputs: Record<string, unknown> = {};
-      const nextErrors: Record<string, string> = {};
-      for (const input of workflow.inputs) {
-        const inputModel = findInputModel(workflow, input.name);
-        const draft =
-          item.drafts[input.name] ?? createInputDraft(inputModel);
-        const result = inputDraftToValue(workflow, input, draft);
-        if (result.error) {
-          nextErrors[input.name] = result.error;
-        }
-        if (result.errors) {
-          for (const [path, message] of Object.entries(result.errors)) {
-            if (path === '') {
-              if (!nextErrors[input.name]) {
-                nextErrors[input.name] = message;
-              }
-            } else {
-              const top = path.split(/[.[]/)[0];
-              const key = `${input.name}.${top}`;
-              if (!nextErrors[key]) {
-                nextErrors[key] = message;
-              }
-            }
-          }
-        }
-        if (result.present) {
-          inputs[input.name] = result.value;
-        }
-      }
-      return { item, index, inputs, errors: nextErrors };
-    });
+    const results = items.map((item, index) => ({
+      item,
+      index,
+      ...validateBatchItem(workflow, item),
+    }));
 
     const invalid = results.find(
       (result) => Object.keys(result.errors).length > 0,
@@ -592,87 +384,15 @@ export function BatchCreateForm({
         {workflowError !== null && <ErrorNotice error={workflowError} />}
 
         {workflow && (
-          <div
-            className="batch-items"
-            role="group"
-            aria-labelledby="batch-items-heading"
-          >
-            <h3 id="batch-items-heading">Batch items</h3>
-            <p className="muted small">
-              Add one item per child run. The batch holds at most{' '}
-              {MAX_BATCH_ITEMS} items.
-            </p>
-            <div className="actions" role="group" aria-label="Batch item controls">
-              {items.map((item, index) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-pressed={item.key === activeItem?.key}
-                  disabled={busy}
-                  onClick={() => setActiveKey(item.key)}
-                >
-                  Item {index + 1}
-                </button>
-              ))}
-              <BusyButton
-                disabled={busy || items.length >= MAX_BATCH_ITEMS}
-                onClick={addItem}
-              >
-                Add item
-              </BusyButton>
-              <BusyButton
-                disabled={busy || items.length <= 1}
-                onClick={removeActiveItem}
-              >
-                Remove item {activeIndex + 1}
-              </BusyButton>
-            </div>
-
-            {activeItem && (
-              <>
-                <h3>Item {activeIndex + 1} inputs</h3>
-                {workflow.inputs.length === 0 ? (
-                  <p className="muted">
-                    This workflow takes no inputs. Each item starts one child
-                    run with no inputs.
-                  </p>
-                ) : (
-                  <div className="inputs">
-                    {workflow.inputs.map((input) => {
-                      const inputModel = findInputModel(
-                        workflow,
-                        input.name,
-                      );
-                      const draft =
-                        activeItem.drafts[input.name] ??
-                        createInputDraft(inputModel);
-                      return (
-                        <WorkflowInputEditor
-                          key={input.name}
-                          input={input}
-                          model={inputModel}
-                          draft={draft}
-                          errors={errorsForInput(
-                            activeItem.errors,
-                            input.name,
-                          )}
-                          disabled={busy}
-                          onDraftChange={(next) =>
-                            updateDraft(input.name, next)
-                          }
-                          onErrorClear={() =>
-                            clearInputErrors(input.name)
-                          }
-                          onSwitchToJson={() => switchToJson(input)}
-                          onSwitchToForm={() => switchToForm(input)}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+          <BatchItemsEditor
+            workflow={workflow}
+            items={items}
+            activeKey={activeKey}
+            busy={busy}
+            createKey={() => nextItemKey.current++}
+            onItemsChange={setItems}
+            onActiveKeyChange={setActiveKey}
+          />
         )}
 
         <div className="actions">
