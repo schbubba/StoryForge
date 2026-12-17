@@ -67,6 +67,33 @@ internal sealed class ConnectionDefaults
         connectionId.StartsWith(InferencePrefix, StringComparison.Ordinal)
         || connectionId.StartsWith(MediaPrefix, StringComparison.Ordinal);
 
+    public static bool IsUnboundDefault(ConnectionException exception, string connectionId) =>
+        exception.StatusCode == 404 && IsDefaultConnectionId(connectionId);
+
+    public static string DefaultConnectionId(string serviceKind)
+    {
+        var separator = serviceKind.IndexOf(':', StringComparison.Ordinal);
+        if (separator <= 0 || separator != serviceKind.LastIndexOf(':'))
+        {
+            throw new ConnectionException(
+                400,
+                $"Service kind '{serviceKind}' is invalid for a workflow connection.",
+                "workflow_connection_invalid");
+        }
+
+        var category = serviceKind[..separator];
+        var definitionId = serviceKind[(separator + 1)..];
+        return category switch
+        {
+            "inference" => InferencePrefix + definitionId,
+            "media" => MediaPrefix + definitionId,
+            _ => throw new ConnectionException(
+                400,
+                $"Service kind '{serviceKind}' is not a provider or media service.",
+                "workflow_connection_invalid"),
+        };
+    }
+
     public async Task<ConnectionCatalogSnapshot> SyncAsync(
         CancellationToken cancellationToken = default)
     {

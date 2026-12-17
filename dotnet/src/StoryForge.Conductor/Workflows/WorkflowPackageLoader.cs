@@ -654,7 +654,9 @@ public sealed class WorkflowPackageLoader
                     .Select(dependency => dependency.Trim())
                     .ToArray(),
                 LoadMetadata(step.Metadata),
-                string.IsNullOrWhiteSpace(step.When) ? null : step.When.Trim()));
+                string.IsNullOrWhiteSpace(step.When) ? null : step.When.Trim(),
+                string.IsNullOrWhiteSpace(step.ServiceKind) ? null : step.ServiceKind.Trim(),
+                string.IsNullOrWhiteSpace(step.Operation) ? null : step.Operation.Trim()));
         }
 
         return loaded;

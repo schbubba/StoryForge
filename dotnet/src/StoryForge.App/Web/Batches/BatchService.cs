@@ -98,6 +98,9 @@ internal sealed class BatchService
                 $"Project '{projectId}' is archived, so it cannot start a batch.");
         }
 
+        var connections = await _runs
+            .ResolveConnectionsAsync(projectId, package, request.Connections, cancellationToken)
+            .ConfigureAwait(false);
         var starts = new List<WorkflowBatchStart>(items.Count);
         for (var index = 0; index < items.Count; index++)
         {
@@ -113,7 +116,8 @@ internal sealed class BatchService
             starts,
             request.Provider,
             request.Model,
-            projectId);
+            projectId,
+            connections: connections);
         var batch = new BatchRecord(
             NewBatchId(),
             projectId,

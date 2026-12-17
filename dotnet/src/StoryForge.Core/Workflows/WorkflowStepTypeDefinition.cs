@@ -14,4 +14,6 @@ public sealed record WorkflowStepTypeDefinition(
     IReadOnlyList<WorkflowConfigurationDefinition> Configuration,
     WorkflowExecutionRequirement Execution,
     IReadOnlyList<WorkflowValidationRequirement> Validation,
-    IReadOnlyList<string>? TemplateNames = null);
+    IReadOnlyList<string>? TemplateNames = null,
+    string? ServiceKindPrefix = null,
+    string? Operation = null);

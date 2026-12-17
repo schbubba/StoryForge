@@ -37,7 +37,8 @@ public sealed record WorkflowRunRecord(
     string? OutPath = null,
     string? ProjectId = null,
     string? PackageHash = null,
-    string? PackageSnapshotPath = null)
+    string? PackageSnapshotPath = null,
+    string? ConnectionsJson = null)
 {
     /// <summary>
     /// The package directory to load for this run: the stored snapshot when it
@@ -63,7 +64,10 @@ public sealed record WorkflowRunStepRecord(
     string? RequestId,
     DateTimeOffset? StartedAt,
     DateTimeOffset? FinishedAt,
-    string? EvaluationJson = null);
+    string? EvaluationJson = null,
+    string? ServiceKind = null,
+    string? ConnectionId = null,
+    string? Operation = null);
 
 /// <summary>One immutable approval decision for one round of one step.</summary>
 public sealed record WorkflowApprovalRecord(

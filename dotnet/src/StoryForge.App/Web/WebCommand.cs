@@ -413,6 +413,7 @@ public sealed class WebCommand
         // The data folder holds the owner password hash, sessions, token hashes
         // and the provider key cache. Create it private before anything is written.
         HostPermissions.RestrictDirectory(options.DataDirectory);
+        var capabilityIssuer = CapabilityTokenIssuer.Ensure(options.DataDirectory);
         var securityStore = new SecurityStore(
             Path.Combine(options.DataDirectory, "app.db"));
         var saved = HostSettingsService.LoadSaved(
@@ -567,16 +568,38 @@ public sealed class WebCommand
         var runtime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
-            options.InferenceTimeout);
-        var runs = new WorkflowRunService(store, loader, runtime);
+            options.InferenceTimeout,
+            options.RuntimeHttpClient);
+        var runtimeSettingsTransport = new ProviderSettingsTransport(
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            options.ProviderTimeout,
+            options.RuntimeHttpClient);
+        var connectionService = new ConnectionService(
+            new ConnectionStore(Path.Combine(options.DataDirectory, "app.db")),
+            runtimeSettingsTransport,
+            projects);
+        var connectionAuthorizer = new WorkflowStepConnectionAuthorizer(
+            connectionService,
+            capabilityIssuer);
+        var runs = new WorkflowRunService(
+            store,
+            loader,
+            runtime,
+            connectionAuthorizer: connectionAuthorizer,
+            stepTimeout: options.InferenceTimeout > TimeSpan.Zero
+                ? options.InferenceTimeout
+                : null);
         app.Lifetime.ApplicationStopped.Register(runtime.Dispose);
+        app.Lifetime.ApplicationStopped.Register(capabilityIssuer.Dispose);
         // A revision owns its deadline. Its client must not time out first, or a
         // slow runtime would be reported as a runtime failure instead of a
         // timeout.
         var revisionRuntime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
-            Timeout.InfiniteTimeSpan);
+            Timeout.InfiniteTimeSpan,
+            options.RuntimeHttpClient);
         app.Lifetime.ApplicationStopped.Register(revisionRuntime.Dispose);
 
         WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
@@ -623,20 +646,10 @@ public sealed class WebCommand
                 security.Mode,
                 host,
                 security.Certificate));
-        var runtimeSettingsTransport = new ProviderSettingsTransport(
-            options.InferenceBaseAddress,
-            options.BearerToken,
-            options.ProviderTimeout,
-            options.RuntimeHttpClient);
         var providers = new ProviderSettingsService(runtimeSettingsTransport);
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
         ProviderSettingsEndpoints.Map(app, providers);
-        ConnectionEndpoints.Map(
-            app,
-            new ConnectionService(
-                new ConnectionStore(Path.Combine(options.DataDirectory, "app.db")),
-                runtimeSettingsTransport,
-                projects));
+        ConnectionEndpoints.Map(app, connectionService);
         ArtifactEndpoints.Map(
             app,
             new ArtifactApi(store, projects, uploads),
@@ -658,7 +671,8 @@ public sealed class WebCommand
             runs,
             loader,
             projects,
-            uploadResolver: new WorkflowUploadInputResolver(uploadService, runtime));
+            uploadResolver: new WorkflowUploadInputResolver(uploadService, runtime),
+            connections: connectionService);
         WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory);
         BatchEndpoints.Map(
             app,

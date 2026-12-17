@@ -16,7 +16,10 @@ from dataclasses import dataclass
 
 from ..contracts.exceptions import ConfigurationError
 from ..contracts.responses import MediaEngineAvailability
-from ..storage.credentials import CredentialResolver
+from ..storage.credentials import (
+    CredentialResolver,
+    active_connection_api_key,
+)
 from ..storage.vault import SecretStore
 from .availability import optional_engine_reason
 from .base import MediaEngine
@@ -62,9 +65,13 @@ def _create_deepgram(
     )
 
     def current_key() -> str | None:
-        return deepgram_credential(
-            environ=environ, credential_resolver=resolver
-        ).api_key
+        return active_connection_api_key(
+            f"media:{facts.engine_id}",
+            "generate",
+            lambda: deepgram_credential(
+                environ=environ, credential_resolver=resolver
+            ).api_key,
+        )
 
     return DeepgramSpeechEngine(facts=facts, api_key_provider=current_key)
 

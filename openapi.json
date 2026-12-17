@@ -3255,12 +3255,38 @@
         "additionalProperties": false,
         "description": "One resolved step sent by the conductor.",
         "properties": {
+          "attempt": {
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "capability_token": {
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Capability Token",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "configuration": {
             "additionalProperties": {
               "type": "string"
             },
             "title": "Configuration",
             "type": "object"
+          },
+          "connection_id": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Connection Id",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "feedback": {
             "anyOf": [
@@ -3284,11 +3310,29 @@
               "null"
             ]
           },
+          "operation": {
+            "maxLength": 32,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Operation",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "output_name": {
             "maxLength": 64,
             "minLength": 1,
             "title": "Output Name",
             "type": "string"
+          },
+          "project_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "provider": {
             "title": "Provider",
@@ -3310,6 +3354,15 @@
             "minLength": 1,
             "title": "Run Id",
             "type": "string"
+          },
+          "service_kind": {
+            "maxLength": 100,
+            "pattern": "^(inference|media):[a-z0-9][a-z0-9-]*$",
+            "title": "Service Kind",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "step_id": {
             "maxLength": 64,

@@ -82,7 +82,9 @@ public sealed class WorkflowApiService
                         type.Execution.Capabilities),
                     type.Validation.Select(requirement => new WorkflowValidationRequirementDto(
                         requirement.Id,
-                        requirement.Description)).ToArray()))
+                        requirement.Description)).ToArray(),
+                    type.ServiceKindPrefix,
+                    type.Operation))
                 .ToArray(),
             WorkflowCapabilityCatalog.Platform.Definitions
                 .Select(capability => new WorkflowCapabilityDto(
@@ -157,7 +159,9 @@ public sealed class WorkflowApiService
             output.Name,
             output.ModelPath)).ToArray(),
         step.DependsOn,
-        step.When);
+        step.When,
+        step.ServiceKind,
+        step.Operation);
 
     private static WorkflowPortDto Port(WorkflowPortDefinition port) => new(
         port.Name,

@@ -120,13 +120,16 @@ public sealed record ProjectConnectionGrantListDto(
 /// <summary>A connection route failure with its HTTP status.</summary>
 public sealed class ConnectionException : Exception
 {
-    public ConnectionException(int statusCode, string message)
+    public ConnectionException(int statusCode, string message, string? code = null)
         : base(message)
     {
         StatusCode = statusCode;
+        Code = code;
     }
 
     public int StatusCode { get; }
+
+    public string? Code { get; }
 
     public static ConnectionException BadPayload() =>
         new(

@@ -9,7 +9,8 @@ public sealed record WorkflowRunStartRequestDto(
     JsonElement? Inputs,
     string? Provider,
     string? Model,
-    string? ProjectId = null);
+    string? ProjectId = null,
+    IReadOnlyDictionary<string, string>? Connections = null);
 
 /// <summary>The run that was queued.</summary>
 public sealed record WorkflowRunStartResponseDto(string RunId, string Status);
@@ -34,7 +35,10 @@ public sealed record WorkflowRunStepDto(
     IReadOnlyList<string> Diagnostics,
     string? Provider,
     string? Model,
-    string? RequestId);
+    string? RequestId,
+    string? ServiceKind = null,
+    string? ConnectionId = null,
+    string? Operation = null);
 
 /// <summary>One step attempt with its timing and diagnostics.</summary>
 public sealed record WorkflowRunAttemptDto(
@@ -47,7 +51,10 @@ public sealed record WorkflowRunAttemptDto(
     string? Model,
     string? RequestId,
     DateTimeOffset? StartedAt,
-    DateTimeOffset? FinishedAt);
+    DateTimeOffset? FinishedAt,
+    string? ServiceKind = null,
+    string? ConnectionId = null,
+    string? Operation = null);
 
 /// <summary>A refused retry with the run state that caused it.</summary>
 public sealed record WorkflowRetryRefusedDto(string Error, string Status);
@@ -83,7 +90,8 @@ public sealed record WorkflowRunDetailDto(
     string? ProjectId = null,
     string? PackageHash = null,
     string? Provider = null,
-    string? Model = null);
+    string? Model = null,
+    IReadOnlyDictionary<string, string>? Connections = null);
 
 /// <summary>
 /// One content-addressed step result. Outputs names the declared workflow

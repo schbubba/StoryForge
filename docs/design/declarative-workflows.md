@@ -167,6 +167,16 @@ A later runtime must execute only after every dependency succeeds.
 `uses` is exactly `<step-type>@<version>`. A package cannot define a step type,
 and a package cannot refer to a version the conductor does not support.
 
+Provider and media step types may declare optional `service-kind` and
+`operation` fields. The pair names the runtime service kind a step needs, such
+as `service-kind: inference:openai` with `operation: chat` for a text step, or
+`service-kind: media:deepseek-images` with `operation: generate` for a media
+step. Both fields are optional on the step type; when present, both are
+required and must match the step type's category and operation. Deterministic
+and human step types declare neither. A package never names a connection id or
+credential: the host selects the project's granted user connection at run
+start, or keeps the installation-default path when no user grant exists.
+
 `inputs` bind a package model, an upstream step output, or both:
 
 - `model: models/brief.yaml` supplies a package data model.

@@ -10,10 +10,12 @@ environment value is ignored with a warning that names only the definition id.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 
 from ..configuration.settings import IntegrationOverride, read_integration_override
+from ..contracts.exceptions import ConfigurationError
 from .vault import CredentialSource, KeyProtection, SecretStore
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,81 @@ class CredentialStatus:
     api_key_set: bool
     api_key_source: CredentialSource = "unset"
     warning: str | None = None
+
+
+class ConnectionCredentialMismatchError(ConfigurationError):
+    """An active connection is not valid for the provider or media engine called."""
+
+    code = "connection_credential_mismatch"
+    http_status = 403
+    public_message = "The active connection cannot be used by this service"
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveConnectionCredential:
+    """The verified connection credential for the current step execution."""
+
+    service_kind: str
+    connection_id: str
+    operation: str
+    api_key: str | None = field(default=None, repr=False)
+    installation_default: bool = False
+
+
+_ACTIVE_CONNECTION: ContextVar[ActiveConnectionCredential | None] = ContextVar(
+    "active_connection_credential", default=None
+)
+
+
+def current_connection_credential() -> ActiveConnectionCredential | None:
+    """The verified connection credential of the running step, if any."""
+    return _ACTIVE_CONNECTION.get()
+
+
+def set_active_connection_credential(
+    credential: ActiveConnectionCredential,
+) -> Token[ActiveConnectionCredential | None]:
+    """Bind one verified connection credential to the current execution."""
+    return _ACTIVE_CONNECTION.set(credential)
+
+
+def reset_active_connection_credential(
+    token: Token[ActiveConnectionCredential | None],
+) -> None:
+    """Restore the previous connection credential after a step finishes."""
+    _ACTIVE_CONNECTION.reset(token)
+
+
+def require_active_connection(service_kind: str, operation: str) -> None:
+    """Refuse a provider or media call that does not match the active connection."""
+    active = current_connection_credential()
+    if active is None:
+        return
+    if active.service_kind != service_kind or active.operation != operation:
+        raise ConnectionCredentialMismatchError(
+            "The active connection cannot be used by this service"
+        )
+
+
+def active_connection_api_key(
+    service_kind: str,
+    operation: str,
+    fallback: Callable[[], str | None],
+) -> str | None:
+    """Use the verified user vault key, or the installation default fallback.
+
+    A user connection never falls back to the installation credential. An
+    installation-default connection keeps the existing provider/media path.
+    """
+    require_active_connection(service_kind, operation)
+    active = current_connection_credential()
+    if active is None or active.installation_default:
+        return fallback()
+    if not active.api_key:
+        raise ConnectionCredentialMismatchError(
+            "The active connection has no credential"
+        )
+    return active.api_key
 
 
 class CredentialResolver:
@@ -141,7 +218,14 @@ def environment_fallback_warning() -> str:
 
 
 __all__ = [
+    "ActiveConnectionCredential",
+    "ConnectionCredentialMismatchError",
     "CredentialResolver",
+    "active_connection_api_key",
+    "current_connection_credential",
+    "require_active_connection",
+    "reset_active_connection_credential",
+    "set_active_connection_credential",
     "CredentialStatus",
     "ResolvedCredential",
     "both_sources_warning",

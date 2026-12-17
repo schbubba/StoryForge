@@ -74,7 +74,9 @@ public sealed record WorkflowStepDto(
     IReadOnlyList<WorkflowStepInputDto> Inputs,
     IReadOnlyList<WorkflowStepOutputDto> Outputs,
     IReadOnlyList<string> DependsOn,
-    string? When);
+    string? When,
+    string? ServiceKind = null,
+    string? Operation = null);
 
 /// <summary>One input of a configured step.</summary>
 public sealed record WorkflowStepInputDto(
@@ -113,7 +115,8 @@ public sealed record WorkflowValidationResponseDto(
 /// <summary>An API error with any package diagnostics that explain it.</summary>
 public sealed record WorkflowErrorResponseDto(
     string Error,
-    IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
+    IReadOnlyList<WorkflowDiagnosticDto> Diagnostics,
+    string? Code = null);
 
 /// <summary>The supported step types and capabilities.</summary>
 public sealed record WorkflowContractsResponseDto(
@@ -130,7 +133,9 @@ public sealed record WorkflowStepTypeDto(
     IReadOnlyList<WorkflowPortDto> Outputs,
     IReadOnlyList<WorkflowConfigurationDto> Configuration,
     WorkflowExecutionDto Execution,
-    IReadOnlyList<WorkflowValidationRequirementDto> Validation);
+    IReadOnlyList<WorkflowValidationRequirementDto> Validation,
+    string? ServiceKindPrefix = null,
+    string? Operation = null);
 
 /// <summary>One input or output port of a step type.</summary>
 public sealed record WorkflowPortDto(

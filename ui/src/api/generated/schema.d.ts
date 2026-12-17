@@ -1716,6 +1716,10 @@ export interface components {
             dependsOn: string[];
             /** @description One constrained condition on the step. */
             when?: string | null;
+            /** @description Optional service kind required by a provider or media step. */
+            serviceKind?: string | null;
+            /** @description Optional operation required by a provider or media step. */
+            operation?: string | null;
         };
         WorkflowStepInput: {
             name: string;
@@ -1755,6 +1759,8 @@ export interface components {
         WorkflowErrorResponse: {
             error: string;
             diagnostics: components["schemas"]["WorkflowDiagnostic"][];
+            /** @description Stable problem code when the failure has one. */
+            code?: string | null;
         };
         WorkflowContractsResponse: {
             stepTypes: components["schemas"]["WorkflowStepType"][];
@@ -1770,6 +1776,10 @@ export interface components {
             configuration: components["schemas"]["WorkflowConfiguration"][];
             execution: components["schemas"]["WorkflowExecution"];
             validation: components["schemas"]["WorkflowValidationRequirement"][];
+            /** @description Inference or media prefix for step types that use a connection. */
+            serviceKindPrefix?: string | null;
+            /** @description Operation required for a step type that uses a connection. */
+            operation?: string | null;
         };
         WorkflowPort: {
             name: string;
@@ -1807,6 +1817,10 @@ export interface components {
             provider?: string | null;
             model?: string | null;
             projectId: string;
+            /** @description Optional service kind to connection id selections. */
+            connections?: {
+                [key: string]: string;
+            } | null;
         };
         WorkflowRunStartResponse: {
             runId: string;
@@ -1833,6 +1847,9 @@ export interface components {
             provider: string | null;
             model: string | null;
             requestId: string | null;
+            serviceKind?: string | null;
+            connectionId?: string | null;
+            operation?: string | null;
         };
         WorkflowRunAttempt: {
             stepId: string;
@@ -1847,6 +1864,9 @@ export interface components {
             startedAt: string | null;
             /** Format: date-time */
             finishedAt: string | null;
+            serviceKind?: string | null;
+            connectionId?: string | null;
+            operation?: string | null;
         };
         WorkflowRetryRefused: {
             error: string;
@@ -1888,6 +1908,10 @@ export interface components {
             packageHash?: string | null;
             provider?: string | null;
             model?: string | null;
+            /** @description Resolved service kind to connection id provenance. */
+            connections?: {
+                [key: string]: string;
+            } | null;
         };
         WorkflowRunArtifact: {
             stepId: string;
@@ -2446,6 +2470,9 @@ export interface components {
             items?: components["schemas"]["BatchItem"][];
             provider?: string | null;
             model?: string | null;
+            connections?: {
+                [key: string]: string;
+            } | null;
         };
         BatchItem: {
             inputs?: Record<string, never> | null;

@@ -48,6 +48,7 @@ from ..integrations.settings_groups import SETTINGS_GROUPS
 from ..monitoring.logging import get_logger
 from ..storage.credentials import (
     CredentialResolver,
+    active_connection_api_key,
     definition_environment_key,
     override_api_key,
 )
@@ -277,6 +278,10 @@ def resolve_provider_configs(
         check_environment(environ)
         source = environ
     resolver = credential_resolver or CredentialResolver(secret_store)
+    allow_user_connection_credentials = (
+        resolver.secret_store is not None
+        or bool(settings.capability_public_key_file)
+    )
     _check_environment_names(catalog, source)
     check_managed_integrations(settings, catalog)
     configs: list[ProviderConfig] = []
@@ -304,12 +309,17 @@ def resolve_provider_configs(
             resolver=resolver,
             group_key=group_key,
         ) -> str | None:
-            environment_now = definition_environment_key(
-                definition.id, environ=source
+            def installation_key() -> str | None:
+                environment_now = definition_environment_key(
+                    definition.id, environ=source
+                )
+                if environment_now is None:
+                    environment_now = group_key
+                return resolver.resolve(definition.id, environment_now).api_key
+
+            return active_connection_api_key(
+                f"inference:{definition.id}", "chat", installation_key
             )
-            if environment_now is None:
-                environment_now = group_key
-            return resolver.resolve(definition.id, environment_now).api_key
 
         endpoint = settings.integration_endpoints.get(definition.id)
         base_url = choose_endpoint(
@@ -361,14 +371,21 @@ def resolve_provider_configs(
             credential_provider=live_credential,
         )
         _reject_versioned_endpoint(definition, config)
-        _check_required_fields(definition, config)
+        _check_required_fields(
+            definition,
+            config,
+            allow_user_connection_credentials=allow_user_connection_credentials,
+        )
         tuning = _check_definition_tuning(config, definition, settings)
         configs.append(replace(config, tuning=tuning))
     return configs
 
 
 def _check_required_fields(
-    definition: IntegrationDefinition, config: ProviderConfig
+    definition: IntegrationDefinition,
+    config: ProviderConfig,
+    *,
+    allow_user_connection_credentials: bool = False,
 ) -> None:
     """Stop an enabled definition that a required field would break at work.
 
@@ -382,6 +399,9 @@ def _check_required_fields(
 
     - A required ``api_key`` is satisfied on a loopback endpoint, because the
       adapter sends no key to a server on this machine.
+    - A required ``api_key`` may also be supplied per request by a verified
+      user connection when a vault or capability enforcement is configured;
+      startup defers it and the provider fails closed if no credential arrives.
     - A field counts as supplied when the definition resolves it or the
       override block sets it, even when the adapter then leaves its value
       empty. A definition that can start without one of its settings marks it
@@ -394,7 +414,12 @@ def _check_required_fields(
     missing = [
         field.name
         for field in (*definition.auth.fields, *definition.config)
-        if field.required and not _supplied(field.name, config)
+        if field.required
+        and not _supplied(
+            field.name,
+            config,
+            allow_user_connection_credentials=allow_user_connection_credentials,
+        )
     ]
     if not missing:
         return
@@ -416,7 +441,12 @@ def _first(*values: _Value | None) -> _Value | None:
     return next((value for value in values if value is not None), None)
 
 
-def _supplied(name: str, config: ProviderConfig) -> bool:
+def _supplied(
+    name: str,
+    config: ProviderConfig,
+    *,
+    allow_user_connection_credentials: bool = False,
+) -> bool:
     """Whether any channel holds a value for one required field.
 
     Two channels can supply a required field, and this is the only place that
@@ -431,6 +461,8 @@ def _supplied(name: str, config: ProviderConfig) -> bool:
         return True
     if name == "api_key":
         if config.api_key is not None:
+            return True
+        if allow_user_connection_credentials:
             return True
         # The adapter sends no key to a server on this machine.
         return config.base_url is not None and is_loopback_host(

@@ -32,6 +32,7 @@ from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
 from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider, require_request_supported
 from ..providers.registry import ProviderRegistry
+from ..storage.credentials import require_active_connection
 from .admission import AdmissionController, AdmissionLease
 from .capability_service import CapabilityService
 from .model_registry import ModelRegistry
@@ -148,8 +149,13 @@ class InferenceService:
             retry_after_seconds=settings.admission_retry_after_seconds,
         )
 
+    @staticmethod
+    def _require_active_connection(provider: InferenceProvider) -> None:
+        require_active_connection(f"inference:{provider.provider_id}", "chat")
+
     async def infer(self, request: InferenceRequest) -> InferenceResponse:
         provider, model, selection = await self._resolve(request)
+        self._require_active_connection(provider)
         self._validate(model, request, streaming=False)
         lease = await self._admission.acquire(provider)
         try:
@@ -229,6 +235,7 @@ class InferenceService:
         )
         try:
             provider, model, selection = await self._resolve(request)
+            self._require_active_connection(provider)
             self._validate(model, request, streaming=True)
             lease = await self._admission.acquire(provider)
             try:

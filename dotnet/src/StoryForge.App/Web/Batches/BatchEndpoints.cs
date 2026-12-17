@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
@@ -43,6 +44,10 @@ internal static class BatchEndpoints
                         return Results.Json(
                             new WorkflowErrorResponseDto(exception.Message, []),
                             statusCode: exception.StatusCode);
+                    }
+                    catch (ConnectionException exception)
+                    {
+                        return ConnectionEndpoints.Failure(exception);
                     }
                     catch (ArgumentException exception)
                     {
