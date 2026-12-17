@@ -401,6 +401,7 @@ The built-in types are:
 | `template.render@1.0.0` | optional `data` object and `text` text | `text` text | `template` |
 | `svg.sanitize@1.0.0` | `svg` text | `svg` text, `replacements` object | none |
 | `foreach.generate@1.1.0` | `items` object, optional `context` object | `results` object | `template` |
+| `foreach.apply@1.0.0` | `items` object or array, optional `context` object | `result` object | `operation`, plus `fields` or `template` |
 | `data.select@1.0.0` | `source` object | `result` object | `fields` |
 | `data.collect@1.0.0` | `source` object with `items` | `result` object with `files` | `nameField`, `mediaType` |
 | `data.merge@1.0.0` | `base` object, `overlay` object | `result` object | none |
@@ -409,7 +410,7 @@ The built-in types are:
 | `timeline.render@1.0.0` | `timeline` object | `video` binary | none |
 | `export.package@1.0.0` | `video` binary | `video` binary, `manifest` binary | `fileName` |
 | `bundle.package@1.0.0` | `documents` object, optional `readme` text and `cover` text | `bundle` binary, `manifest` binary | none |
-| `evaluate@1.0.0` | `source` object | none | `conditions` |
+| `evaluate@1.0.0` | `source` object | none | `conditions` or `model` |
 | `human.approval@1.0.0` | `subject` object; optional `cover` and `readme` text | `decision` object | `prompt` |
 
 `human.approval` also accepts optional `allowChanges` (default true) and
@@ -493,16 +494,35 @@ A dot path reads a field or an array index, so `{{data.title}}` and
 `{{plan.items.0}}` work. `text.validate` checks word counts and regular
 expressions on one text or every file in a document set. `foreach.generate`
 runs the same text step once per item and returns an `items` array of
-`{id, text}`, in order. `data.collect` maps that array to a `files` array of
+`{id, text}`, in order. `foreach.apply` runs one deterministic operation per
+item: `select` reads `fields` from each item, while `template` renders a
+`template` with `{{item}}`, `{{index}}` and optional `{{context}}`. It returns
+one `{id, index, result}` entry per item in order, uses an item `id` or `name`
+when present, and stops with the failing item index and id on an error.
+`data.collect` maps a generated `items` array to a `files` array of
 `{name, mediaType, text}`.
 A text input renders as its own text. An object or array input renders as
 indented JSON. The loader rejects a placeholder that names no configuration
 value and no input, so a typo cannot reach the model.
 
 `format` is `json` or `text`. With `json`, the runtime strips an optional code
-fence, parses one JSON object and returns it as the step output. With `text`,
-it returns the trimmed prose. The output takes the first output name the step
-declares in `outputs`; the runtime does not choose the name.
+fence, parses one JSON object and returns it as the step output. The conductor
+also sends the declared output model as `output_schema` in the runtime request.
+JSON-capable providers receive that JSON Schema in `response_format`. When a
+provider rejects the schema shape, the runtime retries once without the schema
+and still parses the JSON object from the text. With `text`, it returns the
+trimmed prose. The output takes the first output name the step declares in
+`outputs`; the runtime does not choose the name.
+
+Provider retry policy is bounded. The runtime retries a retryable provider
+failure up to three times. A provider `retry_after_seconds` up to 120 seconds is
+used for the next retry; a delay above 120 seconds stops immediately without
+another try. When the error has no delay, successive retries wait 15, 45 and 90
+seconds. A model that is not found or another non-retryable failure stops at
+once. A failed step diagnostic includes the provider, model and request id when
+they are available, and credential-looking text is redacted. To use another
+provider or model, change the project connection or inference settings outside
+the package; package files never name a provider or model.
 
 `maxTokens` is optional. The text step contracts declare a default of 8192 and
 a range of 256 to 65536. The conductor fills the default when a package leaves
@@ -583,13 +603,20 @@ The step configuration defines what is checked and what happens on failure:
   literal value. Null comparisons need `==` or `!=`; `contains` applies to text
   or scalar arrays. Condition evaluation is deterministic and has no expression
   language.
-- `method` is optional and defaults to `deterministic`. This platform version
-  supports only `deterministic`; the runtime result contract keeps a `method`
-  field so a future model-assisted evaluator can return the same structured
-  result.
+- `model` names the package object model that the conductor validates against
+  the source value. A model-mode step must use the same model as the source
+  input and cannot also set `conditions`. Validation runs in the conductor,
+  where the package models live, and uses the same bounded retry and feedback
+  path as deterministic evaluation. The source producer defers its own output
+  model check when a downstream model-mode evaluate step reads that output, so
+  a bad output becomes retry feedback instead of an immediate hard failure.
+- `method` is optional. It defaults to `deterministic` with `conditions` and to
+  `model` with `model`. A package must set `method: deterministic` with
+  `conditions` and `method: model` (or leave it out) with `model`.
 - `retryStep` optionally names an upstream step that the source step depends on.
-  The runtime rejects an unknown step, the evaluate step itself, or a step that
-  cannot affect the evaluated source output.
+  Validation rejects an unknown step, the evaluate step itself, or a step that
+  cannot affect the evaluated source output. In model mode, a step that reads
+  the source connection directly must depend on the evaluate step.
 - `maxRetries` is optional, defaults to `0`, and is bounded from `0` to `20`. It
   must be at least `1` when `retryStep` is set, and `maxRetries` above zero needs
   a `retryStep`.
@@ -655,7 +682,7 @@ Validation covers:
 - the declared input model and the source output model agree;
 - dependency existence, self-dependency and cycles;
 - required, unknown and wrongly typed configuration;
-- evaluate condition JSON, operators, declared field paths/types and retry targets;
+- evaluate condition JSON, operators, declared field paths/types, model references and retry targets;
 - the `format` value and every `template` placeholder, including the internal `{{feedback}}` value;
 - required capabilities, their support and exact versions;
 - metadata keys, values and entry counts;

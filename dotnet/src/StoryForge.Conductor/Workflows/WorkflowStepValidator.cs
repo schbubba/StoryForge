@@ -131,12 +131,59 @@ internal static class WorkflowStepValidator
                 diagnostics);
         }
 
+        if (string.Equals(type.Id, "foreach.apply", StringComparison.Ordinal)
+            && string.Equals(type.Version, "1.0.0", StringComparison.Ordinal))
+        {
+            ValidateForeachApply(step, diagnostics);
+        }
+
         ValidateWhen(step, stepsById, modelsByPath, diagnostics);
         WorkflowValidatorSupport.ValidateMetadata(
             step.Metadata,
             $"Step '{step.Id}'",
             WorkflowPackageConstants.ManifestFileName,
             diagnostics);
+    }
+
+    private static void ValidateForeachApply(
+        WorkflowStepDefinition step,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        var operation = step.Configuration.TryGetValue("operation", out var raw)
+            ? raw?.Trim() ?? string.Empty
+            : string.Empty;
+        if (!string.Equals(operation, "select", StringComparison.Ordinal)
+            && !string.Equals(operation, "template", StringComparison.Ordinal))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                $"Step '{step.Id}' configuration 'operation' must be 'select' or 'template'.",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
+        }
+
+        if (operation == "select"
+            && (!step.Configuration.TryGetValue("fields", out var fields)
+                || string.IsNullOrWhiteSpace(fields)))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                $"Step '{step.Id}' configuration 'fields' is required when operation is 'select'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+
+        if (operation == "template"
+            && (!step.Configuration.TryGetValue("template", out var template)
+                || string.IsNullOrWhiteSpace(template)))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                $"Step '{step.Id}' configuration 'template' is required when operation is 'template'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
     }
 
     private static void ValidateService(
@@ -654,8 +701,13 @@ internal static class WorkflowStepValidator
 
         if (step.Configuration.TryGetValue("template", out var template))
         {
+            var templateInputs = string.Equals(type.Id, "foreach.apply", StringComparison.Ordinal)
+                ? step.Inputs
+                    .Where(input => string.Equals(input.Name, "context", StringComparison.Ordinal))
+                    .Select(input => input.Name)
+                : step.Inputs.Select(input => input.Name);
             var names = new HashSet<string>(
-                step.Configuration.Keys.Concat(step.Inputs.Select(input => input.Name)),
+                step.Configuration.Keys.Concat(templateInputs),
                 StringComparer.Ordinal);
             // Internal evaluation feedback is available to a retried step's
             // template without becoming a package input or data-model field.

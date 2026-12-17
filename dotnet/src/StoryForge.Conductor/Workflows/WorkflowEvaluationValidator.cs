@@ -27,16 +27,41 @@ internal static class WorkflowEvaluationValidator
         IReadOnlyDictionary<string, WorkflowStepDefinition> stepsById,
         List<WorkflowDiagnostic> diagnostics)
     {
-        var method = step.Configuration.TryGetValue("method", out var configuredMethod)
-            ? configuredMethod?.Trim() ?? string.Empty
-            : "deterministic";
-        if (!string.Equals(method, "deterministic", StringComparison.OrdinalIgnoreCase))
+        var hasModel = step.Configuration.TryGetValue("model", out var rawModel)
+            && !string.IsNullOrWhiteSpace(rawModel);
+        var modelPath = hasModel ? rawModel!.Trim() : null;
+        var hasConditions = step.Configuration.TryGetValue("conditions", out var rawConditions)
+            && !string.IsNullOrWhiteSpace(rawConditions);
+        var configuredMethod = step.Configuration.TryGetValue("method", out var methodValue)
+            ? methodValue?.Trim() ?? string.Empty
+            : string.Empty;
+        var method = string.IsNullOrEmpty(configuredMethod)
+            ? (hasModel && !hasConditions ? "model" : "deterministic")
+            : configuredMethod;
+        if (!string.Equals(method, "deterministic", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(method, "model", StringComparison.OrdinalIgnoreCase))
         {
             Add(
                 diagnostics,
                 WorkflowDiagnosticCodes.StepConfigType,
                 step,
-                $"configuration 'method' must be 'deterministic'; this platform version supports no other evaluator.");
+                "configuration 'method' must be 'deterministic' or 'model'.");
+        }
+        else if (hasConditions && !string.Equals(method, "deterministic", StringComparison.OrdinalIgnoreCase))
+        {
+            Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                step,
+                "configuration 'method' must be 'deterministic'; this platform version supports no other evaluator.");
+        }
+        else if (hasModel && !hasConditions && !string.Equals(method, "model", StringComparison.OrdinalIgnoreCase))
+        {
+            Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                step,
+                "configuration 'method' must be 'model' when model validation is used.");
         }
 
         var sourceInput = step.Inputs.FirstOrDefault(input =>
@@ -87,13 +112,96 @@ internal static class WorkflowEvaluationValidator
                 "configuration 'maxRetries' needs a 'retryStep'.");
         }
 
-        if (!step.Configuration.TryGetValue("conditions", out var rawConditions)
-            || string.IsNullOrWhiteSpace(rawConditions))
+        if (hasModel && hasConditions)
         {
-            return;
+            Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                step,
+                "configuration must use either 'conditions' or 'model', not both.");
+        }
+        else if (!hasModel && !hasConditions)
+        {
+            Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepConfigType,
+                step,
+                "configuration needs 'conditions' or 'model'.");
         }
 
-        ValidateConditions(step, rawConditions, sourceModel, modelsByPath, diagnostics);
+        if (hasModel)
+        {
+            if (step.When is not null)
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConfigType,
+                    step,
+                    "model validation step cannot use 'when'; it must always validate its source output.");
+            }
+
+            if (!modelsByPath.TryGetValue(modelPath!, out var validationModel))
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConfigType,
+                    step,
+                    $"configuration 'model' references missing model '{modelPath}'.");
+            }
+            else if (validationModel.Kind != WorkflowDataKind.Object)
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConfigType,
+                    step,
+                    "configuration 'model' must name an object model.");
+            }
+
+            if (sourceModel is not null
+                && !string.Equals(sourceModel.SourcePath, modelPath, StringComparison.Ordinal))
+            {
+                Add(
+                    diagnostics,
+                    WorkflowDiagnosticCodes.StepConfigType,
+                    step,
+                    $"configuration 'model' must match source model '{sourceModel.SourcePath}'.");
+            }
+
+            if (sourceInput?.From is { } connection
+                && !connection.StartsWith("inputs.", StringComparison.Ordinal))
+            {
+                var connectionDot = connection.IndexOf('.', StringComparison.Ordinal);
+                var producerStepId = connectionDot > 0
+                    ? connection[..connectionDot]
+                    : connection;
+                foreach (var other in stepsById.Values.Where(candidate =>
+                    !string.Equals(candidate.Id, step.Id, StringComparison.Ordinal)
+                    && (candidate.Inputs.Any(input =>
+                            string.Equals(input.From, connection, StringComparison.Ordinal))
+                        || (candidate.When is not null
+                            && WorkflowWhenCondition.TryParse(
+                                candidate.When,
+                                out var when,
+                                out _)
+                            && string.Equals(
+                                when!.SourceStep,
+                                producerStepId,
+                                StringComparison.Ordinal)))
+                    && !DependsOnOrIs(candidate.Id, step.Id, stepsById)))
+                {
+                    Add(
+                        diagnostics,
+                        WorkflowDiagnosticCodes.StepConfigType,
+                        step,
+                        $"step '{other.Id}' reads '{connection}' but does not depend on evaluate step '{step.Id}'.");
+                }
+            }
+        }
+
+        if (hasConditions)
+        {
+            ValidateConditions(step, rawConditions!, sourceModel, modelsByPath, diagnostics);
+        }
     }
 
     private static string? ResolveSource(

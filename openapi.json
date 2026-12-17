@@ -3160,6 +3160,14 @@
             "title": "Output Name",
             "type": "string"
           },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "Output Schema",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "project_id": {
             "maxLength": 128,
             "minLength": 1,

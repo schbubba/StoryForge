@@ -10,6 +10,7 @@ against explicit criteria, and writes a Markdown research report.
 |---|---|---|
 | `plan` | `plan.generate@1.0.0` | Defines research questions, evaluation criteria and search areas from the brief. |
 | `ideate` | `plan.generate@1.0.0` | Generates candidate workflow packages with inputs, outputs, steps, capabilities, value, risks and effort. |
+| `quality` | `evaluate@1.0.0` | Validates the idea set against `models/workflow-idea-set.yaml` and retries `ideate` once with feedback when the shape is wrong. |
 | `review` | `text.review@1.1.0` | Scores and ranks the candidate ideas against the brief and the plan's evaluation criteria. |
 | `dossier` | `data.merge@1.0.0` | Combines the candidate idea set and the review into one research dossier. |
 | `report` | `text.generate@1.0.0` | Writes the final Markdown report with the top recommendations and next workflow to build. |

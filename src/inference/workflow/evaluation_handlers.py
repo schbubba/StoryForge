@@ -232,6 +232,10 @@ async def evaluate(
     request: WorkflowStepRequest, context: StepContext
 ) -> WorkflowStepResult:
     """Evaluate deterministic conditions against an earlier step output."""
+    if (request.configuration.get("model") or "").strip():
+        return _failed(
+            "Model validation runs in the conductor; the runtime handles conditions only."
+        )
     method = (request.configuration.get("method") or "deterministic").strip().lower()
     if method != "deterministic":
         return _failed(

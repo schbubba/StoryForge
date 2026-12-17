@@ -173,8 +173,12 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Single(package.Inputs);
         Assert.Equal("brief", package.Inputs[0].Name);
         Assert.Equal(9, package.Models.Count);
-        Assert.Equal(5, package.Steps.Count);
+        Assert.Equal(6, package.Steps.Count);
         Assert.Equal(2, package.Outputs.Count);
+        var quality = package.Steps.Single(step => step.Id == "quality");
+        Assert.Equal("evaluate", quality.TypeId);
+        Assert.Equal("models/workflow-idea-set.yaml", quality.Configuration["model"]);
+        Assert.Equal("ideate", quality.Configuration["retryStep"]);
         Assert.Contains(
             package.Outputs,
             output => output.Name == "report" && output.From == "report.text");

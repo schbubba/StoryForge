@@ -43,7 +43,8 @@ public sealed class WorkflowEvaluationTests
         Assert.Equal(WorkflowDataKind.Object, source.Kind);
         Assert.True(source.Required);
         Assert.Empty(definition.Outputs);
-        Assert.Contains(definition.Configuration, field => field.Name == "conditions" && field.Required);
+        Assert.Contains(definition.Configuration, field => field.Name == "conditions" && !field.Required);
+        Assert.Contains(definition.Configuration, field => field.Name == "model" && !field.Required);
         Assert.Contains(definition.Configuration, field => field.Name == "retryStep");
         Assert.Contains(definition.Configuration, field => field.Name == "maxRetries");
         Assert.Equal("0", definition.Configuration.Single(field => field.Name == "maxRetries").Default);
@@ -104,7 +105,18 @@ public sealed class WorkflowEvaluationTests
                 conditionsJson:
                     "[{\"id\":\"score\",\"field\":\"score\",\"operator\":\">=\",\"value\":[4]}]"),
             "must be a string, number, boolean or null");
-        AssertInvalid(Manifest(method: "model"), "'method' must be 'deterministic'");
+        AssertInvalid(
+            Manifest(method: "model"),
+            "'method' must be 'deterministic'");
+        AssertInvalid(
+            Manifest(
+                conditionsJson: null,
+                method: null,
+                modelPath: "models/brief.yaml"),
+            "must match source model");
+        AssertInvalid(
+            Manifest(conditionsJson: null, method: "deterministic"),
+            "configuration needs 'conditions' or 'model'");
         AssertInvalid(Manifest(retryStep: "ghost"), "names missing step 'ghost'");
         AssertInvalid(Manifest(retryStep: "quality"), "must not name the evaluate step itself");
         AssertInvalid(
@@ -698,6 +710,67 @@ public sealed class WorkflowEvaluationTests
         Assert.Equal(4, condition.Expected!.GetValue<int>());
     }
 
+    [Fact]
+    public async Task Model_validation_retries_the_generator_with_feedback()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = Load(Manifest(
+                conditionsJson: null,
+                method: null,
+                modelPath: "models/note.yaml"));
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new DelegateRuntime(request =>
+            {
+                if (request.StepId == "draft")
+                {
+                    if (request.Feedback is null)
+                    {
+                        return new WorkflowStepResponse(
+                            WorkflowRunStatuses.Succeeded,
+                            new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
+                            {
+                                ["plan"] = new JsonObject { ["title"] = "Draft" },
+                            },
+                            []);
+                    }
+
+                    return Draft(request, 5);
+                }
+
+                throw new InvalidOperationException(
+                    "Model validation must run in the conductor.");
+            });
+            var service = new WorkflowRunService(store, Loader, runtime);
+            var runId = service.Start(package, Inputs(), projectId: "project_test");
+
+            await service.ExecuteAsync(runId);
+
+            Assert.Equal(WorkflowRunStatuses.Succeeded, store.GetRun(runId)!.Status);
+            var draftRequests = runtime.Requests
+                .Where(request => request.StepId == "draft")
+                .ToArray();
+            Assert.Equal(2, draftRequests.Length);
+            Assert.NotNull(draftRequests[1].Feedback);
+            Assert.Contains(
+                "score",
+                draftRequests[1].Feedback!.Conditions[0].Explanation,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(runtime.Requests, request => request.StepId == "quality");
+            var quality = store.GetStep(runId, "quality")!;
+            Assert.Equal(WorkflowRunStatuses.Succeeded, quality.Status);
+            Assert.Contains("\"method\":\"model\"", quality.EvaluationJson, StringComparison.Ordinal);
+            Assert.Equal(
+                2,
+                store.GetStepAttempts(runId).Count(attempt => attempt.StepId == "quality"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
     private static WorkflowStepResponse Draft(WorkflowStepRequest request, int score) => new(
         WorkflowRunStatuses.Succeeded,
         new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
@@ -836,13 +909,14 @@ public sealed class WorkflowEvaluationTests
 
     private static string Manifest(
         string? conditionsJson = DefaultConditions,
-        string method = "deterministic",
+        string? method = "deterministic",
         string? retryStep = "draft",
         string? maxRetries = "1",
         string sourceFrom = "draft.plan",
         bool includeOtherStep = false,
         bool includeEnhanceStep = false,
-        bool includeApprovalStep = false)
+        bool includeApprovalStep = false,
+        string? modelPath = null)
     {
         var previousStep = includeApprovalStep
             ? "signoff"
@@ -943,11 +1017,17 @@ public sealed class WorkflowEvaluationTests
             lines.Add("      - draft");
         }
 
-        lines.AddRange(
-        [
-            "    config:",
-            "      method: " + method,
-        ]);
+        lines.Add("    config:");
+        if (method is not null)
+        {
+            lines.Add("      method: " + method);
+        }
+
+        if (modelPath is not null)
+        {
+            lines.Add("      model: " + modelPath);
+        }
+
         if (conditionsJson is not null)
         {
             lines.Add("      conditions: |");

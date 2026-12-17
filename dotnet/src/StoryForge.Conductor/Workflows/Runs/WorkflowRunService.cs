@@ -955,37 +955,44 @@ public sealed class WorkflowRunService
                 selectedConnectionId,
                 step.Operation);
             WorkflowStepResponse response;
-            try
+            if (WorkflowModelEvaluator.IsModelValidationStep(step))
             {
-                response = await _runtime.ExecuteAsync(request, cancellationToken)
-                    .ConfigureAwait(false);
+                response = WorkflowModelEvaluator.Evaluate(package, step, request);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            else
             {
-                _store.FinishStep(
-                    runId,
-                    step.Id,
-                    nextAttempt,
-                    WorkflowRunStatuses.Cancelled,
-                    null,
-                    ["The run was cancelled."],
-                    null,
-                    null,
-                    null);
-                _store.Transition(
-                    runId,
-                    WorkflowRunStatuses.Cancelled,
-                    "cancelled",
-                    "run.cancelled",
-                    new { stepId = step.Id });
-                throw;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                response = new WorkflowStepResponse(
-                    WorkflowRunStatuses.Failed,
-                    new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
-                    [exception.Message]);
+                try
+                {
+                    response = await _runtime.ExecuteAsync(request, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    _store.FinishStep(
+                        runId,
+                        step.Id,
+                        nextAttempt,
+                        WorkflowRunStatuses.Cancelled,
+                        null,
+                        ["The run was cancelled."],
+                        null,
+                        null,
+                        null);
+                    _store.Transition(
+                        runId,
+                        WorkflowRunStatuses.Cancelled,
+                        "cancelled",
+                        "run.cancelled",
+                        new { stepId = step.Id });
+                    throw;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    response = new WorkflowStepResponse(
+                        WorkflowRunStatuses.Failed,
+                        new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
+                        [exception.Message]);
+                }
             }
 
             if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))

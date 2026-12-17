@@ -79,6 +79,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public string OutputName { get; set; }
 #endif
+        /// <summary>The output_schema property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::InferencePlatform.Generated.Models.WorkflowStepRequest_output_schema? OutputSchema { get; set; }
+#nullable restore
+#else
+        public global::InferencePlatform.Generated.Models.WorkflowStepRequest_output_schema OutputSchema { get; set; }
+#endif
         /// <summary>The project_id property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -186,6 +194,7 @@ namespace InferencePlatform.Generated.Models
                 { "model", n => { Model = n.GetStringValue(); } },
                 { "operation", n => { Operation = n.GetStringValue(); } },
                 { "output_name", n => { OutputName = n.GetStringValue(); } },
+                { "output_schema", n => { OutputSchema = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_output_schema>(global::InferencePlatform.Generated.Models.WorkflowStepRequest_output_schema.CreateFromDiscriminatorValue); } },
                 { "project_id", n => { ProjectId = n.GetStringValue(); } },
                 { "provider", n => { Provider = n.GetStringValue(); } },
                 { "request_id", n => { RequestId = n.GetStringValue(); } },
@@ -214,6 +223,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteStringValue("model", Model);
             writer.WriteStringValue("operation", Operation);
             writer.WriteStringValue("output_name", OutputName);
+            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_output_schema>("output_schema", OutputSchema);
             writer.WriteStringValue("project_id", ProjectId);
             writer.WriteStringValue("provider", Provider);
             writer.WriteStringValue("request_id", RequestId);

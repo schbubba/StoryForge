@@ -45,6 +45,16 @@ def _run(tmp_path, request: WorkflowStepRequest):
     return asyncio.run(service.execute(request))
 
 
+def test_evaluate_rejects_model_validation_in_the_runtime(tmp_path):
+    result = _run(
+        tmp_path,
+        _request("evaluate", configuration={"model": "models/note.yaml"}),
+    )
+
+    assert result.status == "failed"
+    assert "conductor" in result.diagnostics[0]
+
+
 def test_evaluate_returns_structured_pass_results(tmp_path):
     result = _run(
         tmp_path,

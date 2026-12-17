@@ -127,6 +127,18 @@ public sealed class WorkflowRunSession
         var outputName = step.Outputs.FirstOrDefault()?.Name
             ?? contract?.Outputs.FirstOrDefault()?.Name
             ?? "result";
+        JsonObject? outputSchema = null;
+        var output = step.Outputs.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, outputName, StringComparison.Ordinal));
+        if (output is not null
+            && IsJsonTextStep(step)
+            && configuration.TryGetValue("format", out var format)
+            && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+            && _modelsByPath.TryGetValue(output.ModelPath, out var outputModel))
+        {
+            outputSchema = WorkflowJsonSchemaBuilder.Build(outputModel, _modelsByPath);
+        }
+
         return new WorkflowStepRequest(
             runId,
             _package.Id,
@@ -145,8 +157,14 @@ public sealed class WorkflowRunSession
             connectionId,
             capabilityToken,
             attempt,
-            projectId);
+            projectId,
+            outputSchema);
     }
+
+    private static bool IsJsonTextStep(WorkflowStepDefinition step) =>
+        string.Equals(step.TypeId, "text.generate", StringComparison.Ordinal)
+        || string.Equals(step.TypeId, "plan.generate", StringComparison.Ordinal)
+        || string.Equals(step.TypeId, "text.review", StringComparison.Ordinal);
 
     /// <summary>Reads a recorded output for a condition on a later step.</summary>
     public bool TryGetOutput(string stepId, string outputName, out JsonNode? value)
@@ -181,9 +199,15 @@ public sealed class WorkflowRunSession
                 continue;
             }
 
-            diagnostics.AddRange(WorkflowValueValidator
+            var validationErrors = WorkflowValueValidator
                 .Validate(definition, value, _modelsByPath)
-                .Select(error => $"Step '{step.Id}' output '{output.Name}': {error}"));
+                .Select(error => $"Step '{step.Id}' output '{output.Name}': {error}")
+                .ToArray();
+            if (validationErrors.Length > 0 && !HasModelValidationConsumer(step, output.Name))
+            {
+                diagnostics.AddRange(validationErrors);
+            }
+
             stepOutputs[output.Name] = value.DeepClone();
         }
 
@@ -193,6 +217,17 @@ public sealed class WorkflowRunSession
         }
 
         return diagnostics;
+    }
+
+    /// <summary>
+    /// A model-validation evaluate step reads the raw producer output so it can
+    /// return retry feedback. Defer the model check to that step in that case.
+    /// </summary>
+    private bool HasModelValidationConsumer(WorkflowStepDefinition step, string outputName)
+    {
+        var connection = $"{step.Id}.{outputName}";
+        return _package.Steps.Any(candidate =>
+            WorkflowModelEvaluator.ConsumesConnection(candidate, connection));
     }
 
     private List<string> ValidateInputs()

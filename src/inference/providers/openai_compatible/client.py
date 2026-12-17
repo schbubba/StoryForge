@@ -23,6 +23,7 @@ import httpx
 from ...contracts.exceptions import (
     ContextLengthExceededError,
     InvalidRequestError,
+    ModelNotFoundError,
     ProviderAuthenticationError,
     ProviderExecutionError,
     ProviderProtocolError,
@@ -31,6 +32,11 @@ from ...contracts.exceptions import (
     ResourceExhaustedError,
 )
 from ...monitoring.logging import get_logger
+from ..client_support import (
+    is_missing_model_error,
+    model_id_from_payload,
+    parse_retry_after,
+)
 from ..limits import (
     MAX_MODEL_ENTRIES,
     MAX_MODEL_ENTRY_BYTES,
@@ -69,6 +75,8 @@ class HTTPResult:
     status_code: int
     body: dict[str, Any] = field(default_factory=dict)
     text: str = ""
+    headers: dict[str, str] = field(default_factory=dict)
+    retry_after_seconds: float | None = None
 
 
 class OpenAIHTTPClient:
@@ -250,7 +258,9 @@ class OpenAIHTTPClient:
     async def chat_completion(self, payload: dict[str, Any]) -> dict[str, Any]:
         result = await self._post(self._chat_path, payload)
         if result.status_code >= 400:
-            self._raise_for_result(result)
+            self._raise_for_result(
+                result, model_id=model_id_from_payload(payload)
+            )
         if not result.body:
             raise ProviderProtocolError(
                 f"{self._name} returned an empty chat completion body",
@@ -276,7 +286,10 @@ class OpenAIHTTPClient:
                         provider_id=self._provider_id,
                         limit=MAX_RESPONSE_BODY_BYTES,
                     )
-                    self._raise_for_result(self._result(response, raw))
+                    self._raise_for_result(
+                        self._result(response, raw),
+                        model_id=model_id_from_payload(payload),
+                    )
                 async for line in iter_sse_lines(
                     response,
                     name=self._name,
@@ -340,9 +353,18 @@ class OpenAIHTTPClient:
                     body = parsed
             except json.JSONDecodeError:
                 body = {}
-        return HTTPResult(status_code=response.status_code, body=body, text=text)
+        headers = {key.lower(): value for key, value in response.headers.items()}
+        return HTTPResult(
+            status_code=response.status_code,
+            body=body,
+            text=text,
+            headers=headers,
+            retry_after_seconds=parse_retry_after(headers.get("retry-after")),
+        )
 
-    def _raise_for_result(self, result: HTTPResult) -> None:
+    def _raise_for_result(
+        self, result: HTTPResult, *, model_id: str | None = None
+    ) -> None:
         status = result.status_code
         error = result.body.get("error") if isinstance(result.body, dict) else None
         if isinstance(error, dict):
@@ -359,6 +381,8 @@ class OpenAIHTTPClient:
             "upstream_status": status,
             "upstream_code": upstream_code or None,
         }
+        if result.retry_after_seconds is not None:
+            details["retry_after"] = result.retry_after_seconds
         logger.warning(
             f"{self._name} request rejected",
             extra={
@@ -368,6 +392,14 @@ class OpenAIHTTPClient:
             },
         )
 
+        if model_id and is_missing_model_error(status, upstream_code, message):
+            raise ModelNotFoundError(
+                f"{self._name} model '{model_id}' is not available: {message}",
+                provider_id=self._provider_id,
+                model_id=model_id,
+                details=details,
+                retryable=False,
+            )
         if status in (401, 403):
             raise ProviderAuthenticationError(
                 f"{self._name} rejected this service's credentials: {message}",
@@ -379,18 +411,21 @@ class OpenAIHTTPClient:
                 f"{self._name} is saturated: {message}",
                 provider_id=self._provider_id,
                 details=details,
+                retry_after_seconds=result.retry_after_seconds,
             )
         if status == 503:
             raise ProviderUnavailableError(
                 f"{self._name} is unavailable: {message}",
                 provider_id=self._provider_id,
                 details=details,
+                retry_after_seconds=result.retry_after_seconds,
             )
         if status == 504:
             raise ProviderTimeoutError(
                 f"{self._name} timed out: {message}",
                 provider_id=self._provider_id,
                 details=details,
+                retry_after_seconds=result.retry_after_seconds,
             )
         if status == 400 and upstream_code == "context_length_exceeded":
             raise ContextLengthExceededError(
@@ -409,4 +444,5 @@ class OpenAIHTTPClient:
             provider_id=self._provider_id,
             details=details,
             retryable=status >= 500,
+            retry_after_seconds=result.retry_after_seconds,
         )

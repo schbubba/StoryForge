@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 from typing import Any
 
-from ..contracts.exceptions import InferenceError
+from ..contracts.exceptions import (
+    CapabilityNotSupportedError,
+    InferenceError,
+    InvalidRequestError,
+)
 from ..contracts.models import (
     ChatMessage,
     FinishReason,
@@ -20,15 +23,28 @@ from ..contracts.models import (
 from ..contracts.requests import InferenceRequest
 from ..json_output import JsonObjectParseError, parse_json_object
 from .contracts import WorkflowStepRequest, WorkflowStepResult
-from .step_support import _MISSING, StepContext, _path_get
+from .step_support import StepContext, failed_from_error, render_template
 from .step_support import failed as _failed
 from .step_support import succeeded as _succeeded
 
-_PLACEHOLDER = re.compile(
-    r"\{\{([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*)\}\}"
-)
 _MIN_OUTPUT_TOKENS = 256
 _MAX_OUTPUT_TOKENS = 65536
+_MAX_RETRIES = 3
+_MAX_RETRY_DELAY = 120.0
+_DEFAULT_RETRY_DELAYS = (15.0, 45.0, 90.0)
+
+
+def _schema_retryable(exc: InferenceError) -> bool:
+    """Whether a provider rejected the structured-output schema itself."""
+    if isinstance(exc, CapabilityNotSupportedError):
+        return True
+    if not isinstance(exc, InvalidRequestError):
+        return False
+    message = exc.message.lower()
+    return any(
+        phrase in message
+        for phrase in ("capability", "does not support", "schema", "response_format")
+    )
 
 
 def _max_tokens(request: WorkflowStepRequest) -> tuple[int | None, str | None]:
@@ -50,39 +66,6 @@ def _max_tokens(request: WorkflowStepRequest) -> tuple[int | None, str | None]:
 # ---------------------------------------------------------------------------
 
 
-def _render(template: str, request: WorkflowStepRequest) -> str:
-    """Fill each placeholder from configuration first, then from inputs."""
-
-    def replace(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if name in request.configuration:
-            return request.configuration[name]
-        root, _, rest = name.partition(".")
-        if root == "feedback":
-            if request.feedback is None:
-                return ""
-            value = request.feedback.model_dump(mode="json")
-            if rest:
-                value = _path_get(value, rest)
-                if value is _MISSING:
-                    raise ValueError(f"Placeholder '{{{{{name}}}}}' names no value.")
-            if isinstance(value, str):
-                return value
-            return json.dumps(value, indent=2, ensure_ascii=False)
-        if root not in request.inputs or request.inputs[root] is None:
-            return ""
-        value = request.inputs[root]
-        if rest:
-            value = _path_get(value, rest)
-            if value is _MISSING:
-                raise ValueError(f"Placeholder '{{{{{name}}}}}' names no value.")
-        if isinstance(value, str):
-            return value
-        return json.dumps(value, indent=2, ensure_ascii=False)
-
-    return _PLACEHOLDER.sub(replace, template)
-
-
 async def _text_step(
     request: WorkflowStepRequest, context: StepContext
 ) -> WorkflowStepResult:
@@ -101,7 +84,7 @@ async def _text_step(
     if system.strip():
         messages.append(ChatMessage(role=MessageRole.SYSTEM, content=system))
     try:
-        prompt = _render(template, request)
+        prompt = render_template(template, request)
     except ValueError as exc:
         return _failed(str(exc))
     messages.append(ChatMessage(role=MessageRole.USER, content=prompt))
@@ -117,7 +100,11 @@ async def _text_step(
         response_format=(
             ResponseFormat(
                 type=ResponseFormatType.JSON_SCHEMA,
-                json_schema={"type": "object", "additionalProperties": True},
+                json_schema=(
+                    request.output_schema
+                    if isinstance(request.output_schema, dict)
+                    else {"type": "object", "additionalProperties": True}
+                ),
             )
             if response_format == "json"
             else None
@@ -140,10 +127,7 @@ async def _text_step(
             if (
                 response_format == "json"
                 and not schema_dropped
-                and (
-                    "capability" in exc.message.lower()
-                    or "does not support" in exc.message.lower()
-                )
+                and _schema_retryable(exc)
             ):
                 # Some chat providers cannot constrain a response to a JSON
                 # schema. Keep the package portable: ask again without the
@@ -159,13 +143,23 @@ async def _text_step(
                 )
                 continue
             delay = exc.retry_after_seconds
-            if exc.retryable and attempts < 2 and (delay is None or delay <= 60):
-                # A rate limit is a provider pause, not a bad package. Wait for
-                # the provider's own delay, then try the same step up to twice.
+            if delay is None:
+                delay = _DEFAULT_RETRY_DELAYS[min(attempts, len(_DEFAULT_RETRY_DELAYS) - 1)]
+            if (
+                exc.retryable
+                and attempts < _MAX_RETRIES
+                and delay <= _MAX_RETRY_DELAY
+            ):
+                # A rate limit or temporary outage is a provider pause, not a
+                # bad package. Honor the provider delay when it fits the bound.
                 attempts += 1
-                await asyncio.sleep(min(delay if delay is not None else 15.0, 60.0))
+                await asyncio.sleep(max(0.0, delay))
                 continue
-            return _failed(exc.message)
+            return failed_from_error(
+                exc,
+                request,
+                request_id=inference.request_id,
+            )
         except Exception as exc:  # noqa: BLE001 - provider failures are step failures
             return _failed(f"Step '{request.step_id}' could not call inference: {exc}")
 
@@ -245,7 +239,7 @@ async def template_render(
     if not template.strip():
         return _failed(f"Step '{request.step_id}' has no 'template' configuration.")
     try:
-        text = _render(template, request).strip()
+        text = render_template(template, request).strip()
     except ValueError as exc:
         return _failed(str(exc))
     if not text:

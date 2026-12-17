@@ -72,14 +72,16 @@ attempt, then `Fail` (`WorkflowRunService.cs:715`) moves the run to `failed`.
 `ExecuteCoreAsync` returns early for a terminal run (`WorkflowRunService.cs:214`),
 so a failed run is not executed again. The only retry is a new run.
 
-One text step handler retries (`src/inference/workflow/text_handlers.py:129-155`):
+One text step handler retries (`src/inference/workflow/text_handlers.py`):
 
-- A retryable `InferenceError` is retried up to two times.
-- The delay is the error's `retry_after_seconds`, or 15 seconds when the error
-  has none, capped at 60 seconds.
-- An error whose delay is above 60 seconds is not retried.
-- After the last try, the handler returns a failed step response. The host sees
-  a diagnostic string, not a resource error.
+- A retryable `InferenceError` is retried up to three times.
+- The delay is the error's `retry_after_seconds` when it is at most 120 seconds.
+  When the error has no delay, successive retries wait 15, 45 and 90 seconds.
+- An error whose delay is above 120 seconds is not retried. A non-retryable
+  error, such as an unavailable model, fails at once.
+- After the last try, the handler returns a failed step response with the
+  provider, model and request id when available. The host sees a diagnostic
+  string, not a resource error.
 
 The transport client has no retry policy by design.
 `dotnet/src/InferencePlatform.Contracts/InferenceServiceOptions.cs:7-11` states
@@ -98,14 +100,16 @@ The Python runtime normalises provider failures into typed errors
 | `ProviderTimeoutError` (`exceptions.py:216`) | `provider_timeout` | 504 | Yes | None |
 | `AdmissionRejectedError` (`exceptions.py:260`) | `admission_rejected` | 429 | Yes | The admission setting |
 
-Provider clients map a 429 to `ResourceExhaustedError` without reading the
-upstream `Retry-After` header
-(`src/inference/providers/openai_compatible/client.py:359` and
-`src/inference/providers/anthropic/client.py:393`). The error therefore carries
-no reset time unless the caller supplies one. Admission rejection supplies a
+Provider clients map a 429 to `ResourceExhaustedError`, a 503 to
+`ProviderUnavailableError`, and a 504 to `ProviderTimeoutError`, and copy the
+upstream `Retry-After` header (seconds or HTTP date) into
+`retry_after_seconds` and `details.retry_after`
+(`src/inference/providers/openai_compatible/client.py` and
+`src/inference/providers/anthropic/client.py`). A 404 or missing-model error
+becomes a non-retryable `ModelNotFoundError`. Admission rejection supplies a
 delay: `services/admission.py` sets `retry_after_seconds` from the admission
-configuration, and `src/inference/main.py:491-492` turns it into an HTTP
-`Retry-After` header.
+configuration, and `src/inference/main.py` turns it into an HTTP `Retry-After`
+header.
 
 ### 2.6 Where the signal is lost
 

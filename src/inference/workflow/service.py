@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..contracts.exceptions import InferenceError
+from ..monitoring.logging import redact
 from ..security.capabilities import CapabilityError, WorkflowCapabilityVerifier
 from ..storage.connections import (
     ConnectionSecretError,
@@ -25,6 +26,7 @@ from ..storage.vault import SecretStore, SecretVaultError
 from .artifacts import ArtifactReference, WorkflowArtifactStore
 from .contracts import WorkflowStepRequest, WorkflowStepResult
 from .handlers import HANDLERS, StepContext
+from .step_support import failed_from_error
 
 _PROVIDER_STEP_TYPES = frozenset(
     {"text.generate", "plan.generate", "text.review", "foreach.generate"}
@@ -139,11 +141,11 @@ class WorkflowStepService:
         try:
             return await handler(request, context)
         except InferenceError as exc:
-            return WorkflowStepResult(status="failed", diagnostics=[exc.message])
+            return failed_from_error(exc, request)
         except Exception as exc:  # noqa: BLE001 - keep the run record usable
             return WorkflowStepResult(
                 status="failed",
-                diagnostics=[f"Step '{request.step_id}' failed: {exc}"],
+                diagnostics=[redact(f"Step '{request.step_id}' failed: {exc}")],
             )
         finally:
             if token is not None:
@@ -187,7 +189,7 @@ class WorkflowStepService:
                 status="failed",
                 diagnostics=[
                     f"Step '{request.step_id}' could not use connection "
-                    f"'{connection_id}': {exc.code}: {exc.message}"
+                    f"'{connection_id}': {exc.code}: {redact(exc.message)}"
                 ],
             )
         return ActiveConnectionCredential(

@@ -62,6 +62,7 @@ class WorkflowStepRequest(InferenceBaseModel):
         default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"
     )
     feedback: WorkflowEvaluationFeedback | None = None
+    output_schema: dict[str, Any] | None = None
     service_kind: str | None = Field(
         default=None,
         max_length=100,
