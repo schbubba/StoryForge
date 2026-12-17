@@ -181,6 +181,29 @@ public static class WorkflowStepTypes
                 new("svg-document", "The input must contain one complete SVG document.")
             ]),
         new(
+            "foreach.apply",
+            "1.0.0",
+            "Apply a deterministic operation to each item in a list.",
+            "The runtime runs the configured operation once per item and returns one result per item in order, with the item index and id where available. Operations are select and template.",
+            [
+                new("items", WorkflowDataKind.Object, true, "Array of items, or an object with an items or files array."),
+                new("context", WorkflowDataKind.Object, false, "Optional shared context for every item.")
+            ],
+            [
+                new("result", WorkflowDataKind.Object, true, "Object with an items array of {id, index, result}, one per item.")
+            ],
+            [
+                new("operation", WorkflowFieldType.String, true, "Deterministic operation: select or template."),
+                new("fields", WorkflowFieldType.String, false, "Comma-separated dot paths for select."),
+                new("template", WorkflowFieldType.String, false, "Template with {{item}}, {{index}} and optional {{context}} placeholders for template.")
+            ],
+            new("python", ["deterministic-transform"]),
+            [
+                new("foreach-items", "items must be a non-empty array of objects."),
+                new("foreach-operation", "operation must be select or template, with fields for select or template for template.")
+            ],
+            new[] { "item", "index" }),
+        new(
             "foreach.generate",
             "1.1.0",
             "Generate one text result per item.",
@@ -391,8 +414,9 @@ public static class WorkflowStepTypes
             ],
             [],
             [
-                new("conditions", WorkflowFieldType.String, true, "JSON array of conditions. Each has id, field, operator, value and optional explanation."),
-                new("method", WorkflowFieldType.String, false, "Evaluation method; this platform version supports deterministic.", "deterministic"),
+                new("conditions", WorkflowFieldType.String, false, "JSON array of conditions. Each has id, field, operator, value and optional explanation. Use this or model."),
+                new("model", WorkflowFieldType.String, false, "Package model path to validate the source object against. Use this or conditions."),
+                new("method", WorkflowFieldType.String, false, "Evaluation method: deterministic for conditions or model for model validation."),
                 new("retryStep", WorkflowFieldType.String, false, "Upstream step to run again when evaluation fails."),
                 new("maxRetries", WorkflowFieldType.Integer, false, "Maximum automatic retries after a failed evaluation; default 0, at most 20.", "0", 0, 20)
             ],

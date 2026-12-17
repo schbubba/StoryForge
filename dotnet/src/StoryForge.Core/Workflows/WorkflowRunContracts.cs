@@ -21,7 +21,8 @@ public sealed record WorkflowStepRequest(
     string? ConnectionId = null,
     string? CapabilityToken = null,
     int? Attempt = null,
-    string? ProjectId = null);
+    string? ProjectId = null,
+    JsonObject? OutputSchema = null);
 
 /// <summary>One step result returned by a workflow runtime.</summary>
 public sealed record WorkflowStepResponse(

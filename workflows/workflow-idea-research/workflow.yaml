@@ -15,6 +15,7 @@ requirements:
   capabilities:
     - text-generation@1.0.0
     - deterministic-transform@1.0.0
+    - evaluation@1.0.0
 inputs:
   - name: brief
     model: models/research-brief.yaml
@@ -89,6 +90,9 @@ steps:
         Research plan:
         {{context}}
 
+        Revision feedback from an earlier validation (empty on the first attempt):
+        {{feedback}}
+
         Generate between 3 and 12 workflow ideas. Use candidateCount in the brief
         when it is set, otherwise use 6. Do not duplicate an existing workflow
         listed in the brief. Each idea must solve a recurring problem, have clear inputs and
@@ -115,6 +119,22 @@ steps:
       - name: plan
         model: models/workflow-idea-set.yaml
 
+  - id: quality
+    uses: evaluate@1.0.0
+    description: Validate candidate ideas against the idea-set model and retry ideate once with feedback.
+    metadata:
+      role: validation
+    depends-on:
+      - ideate
+    config:
+      model: models/workflow-idea-set.yaml
+      retryStep: ideate
+      maxRetries: "1"
+    inputs:
+      - name: source
+        model: models/workflow-idea-set.yaml
+        from: ideate.plan
+
   - id: review
     uses: text.review@1.1.0
     description: Score and rank the candidate ideas against the research criteria.
@@ -123,6 +143,7 @@ steps:
     depends-on:
       - plan
       - ideate
+      - quality
     config:
       rubric: Score each workflow idea against the evaluation criteria in the research plan, including their weights, and against the brief.
       format: json

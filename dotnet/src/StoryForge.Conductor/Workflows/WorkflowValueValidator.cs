@@ -11,11 +11,27 @@ public static class WorkflowValueValidator
     public static IReadOnlyList<string> Validate(
         WorkflowModelDefinition model,
         JsonNode? value,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath) =>
+        ValidateDetailed(model, value, modelsByPath)
+            .Select(error => error.Message)
+            .ToArray();
+
+    public static IReadOnlyList<WorkflowValueError> ValidateDetailed(
+        WorkflowModelDefinition model,
+        JsonNode? value,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath)
     {
-        var errors = new List<string>();
+        var errors = new List<WorkflowValueError>();
         ValidateModel(model, value, modelsByPath, string.Empty, errors, new HashSet<string>(StringComparer.Ordinal));
         return errors;
+    }
+
+    private static void AddError(
+        List<WorkflowValueError> errors,
+        string path,
+        string rule)
+    {
+        errors.Add(new(path, rule, $"{Label(path)} {rule}"));
     }
 
     private static void ValidateModel(
@@ -23,12 +39,12 @@ public static class WorkflowValueValidator
         JsonNode? value,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
         string path,
-        List<string> errors,
+        List<WorkflowValueError> errors,
         HashSet<string> visiting)
     {
         if (!visiting.Add(model.SourcePath))
         {
-            errors.Add($"{Label(path)} has a recursive model reference.");
+            AddError(errors, path, "has a recursive model reference.");
             return;
         }
 
@@ -39,7 +55,7 @@ public static class WorkflowValueValidator
                 case WorkflowDataKind.Text:
                     if (value is not JsonValue text || !text.TryGetValue<string>(out _))
                     {
-                        errors.Add($"{Label(path)} must be text.");
+                        AddError(errors, path, "must be text.");
                     }
 
                     return;
@@ -50,7 +66,7 @@ public static class WorkflowValueValidator
 
             if (value is not JsonObject obj)
             {
-                errors.Add($"{Label(path)} must be an object.");
+                AddError(errors, path, "must be an object.");
                 return;
             }
 
@@ -61,7 +77,7 @@ public static class WorkflowValueValidator
                 {
                     if (field.Required)
                     {
-                        errors.Add($"{Label(fieldPath)} is required.");
+                        AddError(errors, fieldPath, "is required.");
                     }
 
                     continue;
@@ -80,11 +96,14 @@ public static class WorkflowValueValidator
     /// A binary value is an artifact reference, never bytes in a run record.
     /// The runtime writes the file and returns its identity and location.
     /// </summary>
-    private static void ValidateBinary(JsonNode? value, string path, List<string> errors)
+    private static void ValidateBinary(
+        JsonNode? value,
+        string path,
+        List<WorkflowValueError> errors)
     {
         if (value is not JsonObject reference)
         {
-            errors.Add($"{Label(path)} must be an artifact reference object.");
+            AddError(errors, path, "must be an artifact reference object.");
             return;
         }
 
@@ -98,7 +117,7 @@ public static class WorkflowValueValidator
             || sha256.Length != 64
             || !sha256.All(character => char.IsAsciiHexDigitLower(character)))
         {
-            errors.Add($"{Label(path)} 'sha256' must be 64 lowercase hex characters.");
+            AddError(errors, path, "'sha256' must be 64 lowercase hex characters.");
         }
 
         if (!reference.TryGetPropertyValue("byteLength", out var length)
@@ -106,7 +125,7 @@ public static class WorkflowValueValidator
             || !TryGetInteger(length, out var bytes)
             || bytes <= 0)
         {
-            errors.Add($"{Label(path)} 'byteLength' must be a positive integer.");
+            AddError(errors, path, "'byteLength' must be a positive integer.");
         }
     }
 
@@ -114,14 +133,14 @@ public static class WorkflowValueValidator
         JsonObject reference,
         string name,
         string path,
-        List<string> errors)
+        List<WorkflowValueError> errors)
     {
         if (!reference.TryGetPropertyValue(name, out var node)
             || node is not JsonValue value
             || !value.TryGetValue<string>(out var text)
             || string.IsNullOrWhiteSpace(text))
         {
-            errors.Add($"{Label(path)} '{name}' must be a non-empty string.");
+            AddError(errors, path, $"'{name}' must be a non-empty string.");
         }
     }
 
@@ -130,7 +149,7 @@ public static class WorkflowValueValidator
         JsonNode value,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
         string path,
-        List<string> errors,
+        List<WorkflowValueError> errors,
         HashSet<string> visiting)
     {
         switch (field.Type)
@@ -141,7 +160,7 @@ public static class WorkflowValueValidator
             case WorkflowFieldType.Integer:
                 if (!TryGetInteger(value, out _))
                 {
-                    errors.Add($"{Label(path)} must be an integer.");
+                    AddError(errors, path, "must be an integer.");
                 }
                 else
                 {
@@ -152,7 +171,7 @@ public static class WorkflowValueValidator
             case WorkflowFieldType.Number:
                 if (!TryGetNumber(value, out _))
                 {
-                    errors.Add($"{Label(path)} must be a number.");
+                    AddError(errors, path, "must be a number.");
                 }
                 else
                 {
@@ -163,7 +182,7 @@ public static class WorkflowValueValidator
             case WorkflowFieldType.Boolean:
                 if (value is not JsonValue boolean || !boolean.TryGetValue<bool>(out _))
                 {
-                    errors.Add($"{Label(path)} must be a boolean.");
+                    AddError(errors, path, "must be a boolean.");
                 }
 
                 break;
@@ -176,7 +195,7 @@ public static class WorkflowValueValidator
             case WorkflowFieldType.Object:
                 if (value is not JsonObject)
                 {
-                    errors.Add($"{Label(path)} must be an object.");
+                    AddError(errors, path, "must be an object.");
                 }
 
                 break;
@@ -187,11 +206,11 @@ public static class WorkflowValueValidator
         WorkflowModelField field,
         JsonNode value,
         string path,
-        List<string> errors)
+        List<WorkflowValueError> errors)
     {
         if (value is not JsonValue text || !text.TryGetValue<string>(out var content))
         {
-            errors.Add($"{Label(path)} must be a string.");
+            AddError(errors, path, "must be a string.");
             return;
         }
 
@@ -199,20 +218,20 @@ public static class WorkflowValueValidator
             && long.TryParse(min, out var minimum)
             && content.Length < minimum)
         {
-            errors.Add($"{Label(path)} must be at least {minimum} characters.");
+            AddError(errors, path, $"must be at least {minimum} characters.");
         }
 
         if (field.Constraints.TryGetValue("max-length", out var max)
             && long.TryParse(max, out var maximum)
             && content.Length > maximum)
         {
-            errors.Add($"{Label(path)} must be at most {maximum} characters.");
+            AddError(errors, path, $"must be at most {maximum} characters.");
         }
 
         if (field.Constraints.TryGetValue("pattern", out var pattern)
             && !Regex.IsMatch(content, pattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
         {
-            errors.Add($"{Label(path)} does not match pattern '{pattern}'.");
+            AddError(errors, path, $"does not match pattern '{pattern}'.");
         }
     }
 
@@ -220,26 +239,26 @@ public static class WorkflowValueValidator
         WorkflowModelField field,
         JsonNode value,
         string path,
-        List<string> errors,
+        List<WorkflowValueError> errors,
         bool integer)
     {
         if (field.Constraints.TryGetValue("minimum", out var min)
             && double.TryParse(min, out var minimum)
             && GetNumber(value) < minimum)
         {
-            errors.Add($"{Label(path)} must be at least {min}.");
+            AddError(errors, path, $"must be at least {min}.");
         }
 
         if (field.Constraints.TryGetValue("maximum", out var max)
             && double.TryParse(max, out var maximum)
             && GetNumber(value) > maximum)
         {
-            errors.Add($"{Label(path)} must be at most {max}.");
+            AddError(errors, path, $"must be at most {max}.");
         }
 
         if (integer && !TryGetInteger(value, out _))
         {
-            errors.Add($"{Label(path)} must be an integer.");
+            AddError(errors, path, "must be an integer.");
         }
     }
 
@@ -248,12 +267,12 @@ public static class WorkflowValueValidator
         JsonNode value,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
         string path,
-        List<string> errors,
+        List<WorkflowValueError> errors,
         HashSet<string> visiting)
     {
         if (value is not JsonArray array)
         {
-            errors.Add($"{Label(path)} must be an array.");
+            AddError(errors, path, "must be an array.");
             return;
         }
 
@@ -261,14 +280,14 @@ public static class WorkflowValueValidator
             && long.TryParse(min, out var minimum)
             && array.Count < minimum)
         {
-            errors.Add($"{Label(path)} must have at least {minimum} items.");
+            AddError(errors, path, $"must have at least {minimum} items.");
         }
 
         if (field.Constraints.TryGetValue("max-items", out var max)
             && long.TryParse(max, out var maximum)
             && array.Count > maximum)
         {
-            errors.Add($"{Label(path)} must have at most {maximum} items.");
+            AddError(errors, path, $"must have at most {maximum} items.");
         }
 
         if (field.Items is null)
@@ -296,7 +315,7 @@ public static class WorkflowValueValidator
                 new Dictionary<string, string>());
             if (item is null)
             {
-                errors.Add($"{Label(itemPath)} must not be null.");
+                AddError(errors, itemPath, "must not be null.");
                 continue;
             }
 
@@ -309,18 +328,18 @@ public static class WorkflowValueValidator
         JsonNode? value,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
         string path,
-        List<string> errors,
+        List<WorkflowValueError> errors,
         HashSet<string> visiting)
     {
         if (reference is null || !modelsByPath.TryGetValue(reference, out var model))
         {
-            errors.Add($"{Label(path)} references a missing model.");
+            AddError(errors, path, "references a missing model.");
             return;
         }
 
         if (value is null)
         {
-            errors.Add($"{Label(path)} must not be null.");
+            AddError(errors, path, "must not be null.");
             return;
         }
 
@@ -375,3 +394,6 @@ public static class WorkflowValueValidator
     private static string Label(string path) =>
         string.IsNullOrEmpty(path) ? "value" : $"'{path}'";
 }
+
+/// <summary>One validation failure with its field path, expected rule and message.</summary>
+public sealed record WorkflowValueError(string Path, string Rule, string Message);

@@ -13,7 +13,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from inference.contracts.exceptions import ResourceExhaustedError
+from inference.contracts.exceptions import (
+    CapabilityNotSupportedError,
+    ModelNotFoundError,
+    ProviderUnavailableError,
+    ResourceExhaustedError,
+)
 from inference.contracts.media import (
     MediaArtifact,
     MediaExecution,
@@ -152,6 +157,7 @@ def test_every_declared_step_type_has_a_handler():
         "template.render@1.0.0",
         "svg.sanitize@1.0.0",
         "foreach.generate@1.1.0",
+        "foreach.apply@1.0.0",
         "data.select@1.0.0",
         "data.collect@1.0.0",
         "data.merge@1.0.0",
@@ -538,6 +544,271 @@ def test_text_parses_json_and_strips_a_fence(tmp_path):
     assert service.inference.requests[0].parameters.response_format.type.value == (
         "json_schema"
     )
+
+
+def test_text_json_uses_the_declared_output_schema(tmp_path):
+    inference = FakeInference(_response(structured={"score": 4}))
+    schema = {
+        "type": "object",
+        "properties": {"score": {"type": "integer"}},
+        "required": ["score"],
+    }
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "text.generate",
+            configuration={"template": "{{request}}", "format": "json"},
+            inputs={"request": {"brief": "a"}},
+            output_schema=schema,
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs == {"result": {"score": 4}}
+    assert inference.requests[0].parameters.response_format.json_schema == schema
+
+
+def test_text_json_falls_back_when_a_provider_rejects_the_schema(tmp_path):
+    class SchemaRejectingInference:
+        def __init__(self) -> None:
+            self.requests = []
+
+        async def infer(self, request):
+            self.requests.append(request)
+            if len(self.requests) == 1:
+                raise CapabilityNotSupportedError(
+                    "Provider does not support json_schema response_format."
+                )
+            return _response('{"score": 4}')
+
+    inference = SchemaRejectingInference()
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "text.generate",
+            configuration={"template": "{{request}}", "format": "json"},
+            inputs={"request": {"brief": "a"}},
+            output_schema={"type": "object"},
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert result.outputs == {"result": {"score": 4}}
+    assert len(inference.requests) == 2
+    assert inference.requests[0].parameters.response_format is not None
+    assert inference.requests[1].parameters.response_format is None
+
+
+def test_text_json_does_not_drop_schema_for_an_unavailable_model(tmp_path):
+    class MissingModelInference:
+        def __init__(self) -> None:
+            self.requests = []
+
+        async def infer(self, request):
+            self.requests.append(request)
+            raise ModelNotFoundError(
+                "Model schema-model is not available.",
+                provider_id="fake-provider",
+                model_id="schema-model",
+            )
+
+    inference = MissingModelInference()
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "text.generate",
+            configuration={"template": "{{request}}", "format": "json"},
+            inputs={"request": {"brief": "a"}},
+            output_schema={"type": "object"},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert len(inference.requests) == 1
+    assert inference.requests[0].parameters.response_format is not None
+    assert "model=schema-model" in result.diagnostics[0]
+
+
+def test_text_retries_up_to_the_bound_and_includes_error_context(tmp_path):
+    class AlwaysBusyInference:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def infer(self, request):
+            self.calls += 1
+            raise ProviderUnavailableError(
+                "Provider is busy.",
+                provider_id="fake-provider",
+                model_id="fake-model",
+                retry_after_seconds=0,
+            )
+
+    inference = AlwaysBusyInference()
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "text.generate",
+            configuration={"template": "x", "format": "text"},
+            inputs={"request": {"brief": "a"}},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert inference.calls == 4
+    assert "provider=fake-provider" in result.diagnostics[0]
+    assert "model=fake-model" in result.diagnostics[0]
+    assert result.request_id is not None
+    assert f"request_id={result.request_id}" in result.diagnostics[0]
+    assert result.provider == "fake-provider"
+
+
+def test_text_redacts_secrets_in_provider_diagnostics(tmp_path):
+    class SecretInference:
+        async def infer(self, request):
+            raise ProviderUnavailableError(
+                "rejected api_key=abc123 and sk-supersecret1234567890",
+                provider_id="fake-provider",
+                model_id="fake-model",
+                retryable=False,
+            )
+
+    result = _run(
+        _service(tmp_path, inference=SecretInference()),
+        _request(
+            "text.generate",
+            configuration={"template": "x", "format": "text"},
+            inputs={},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "abc123" not in result.diagnostics[0]
+    assert "sk-supersecret" not in result.diagnostics[0]
+    assert "***" in result.diagnostics[0]
+    assert "provider=fake-provider" in result.diagnostics[0]
+
+
+def test_text_fails_fast_for_an_unavailable_model(tmp_path):
+    class MissingModelInference:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def infer(self, request):
+            self.calls += 1
+            raise ModelNotFoundError(
+                "Model was not found.",
+                provider_id="fake-provider",
+                model_id="missing-model",
+            )
+
+    inference = MissingModelInference()
+    result = _run(
+        _service(tmp_path, inference=inference),
+        _request(
+            "text.generate",
+            configuration={"template": "x", "format": "text"},
+            inputs={},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert inference.calls == 1
+    assert "model=missing-model" in result.diagnostics[0]
+
+
+def test_foreach_apply_select_returns_one_result_per_item(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "foreach.apply",
+            configuration={"operation": "select", "fields": "id,title"},
+            inputs={
+                "items": {
+                    "items": [
+                        {"id": "a", "title": "Alpha", "hidden": 1},
+                        {"id": "b", "title": "Beta", "hidden": 2},
+                    ]
+                }
+            },
+        ),
+    )
+
+    assert result.status == "succeeded", result.diagnostics
+    assert result.outputs == {
+        "result": {
+            "items": [
+                {"id": "a", "index": 0, "result": {"id": "a", "title": "Alpha"}},
+                {"id": "b", "index": 1, "result": {"id": "b", "title": "Beta"}},
+            ]
+        }
+    }
+
+
+def test_foreach_apply_template_renders_item_and_context(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "foreach.apply",
+            configuration={
+                "operation": "template",
+                "template": "{{operation}}: {{context.style}}: {{item.title}}",
+            },
+            inputs={
+                "context": {"style": "short"},
+                "items": [{"name": "one", "title": "First"}, {"name": "two", "title": "Second"}],
+            },
+        ),
+    )
+
+    assert result.status == "succeeded", result.diagnostics
+    assert result.outputs["result"]["items"] == [
+        {"id": "one", "index": 0, "result": "template: short: First"},
+        {"id": "two", "index": 1, "result": "template: short: Second"},
+    ]
+
+
+def test_foreach_apply_rejects_unknown_template_placeholder(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "foreach.apply",
+            configuration={"operation": "template", "template": "{{items}}"},
+            inputs={"items": [{"id": "a", "title": "Alpha"}]},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "{{items}}" in result.diagnostics[0]
+    assert "names no configuration value, item, index or context" in result.diagnostics[0]
+
+
+def test_foreach_apply_reports_the_failing_item(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "foreach.apply",
+            configuration={"operation": "select", "fields": "title"},
+            inputs={"items": [{"id": "ok", "title": "Good"}, {"id": "bad"}]},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "Item 1 ('bad')" in result.diagnostics[0]
+    assert "title" in result.diagnostics[0]
+
+
+def test_foreach_apply_rejects_empty_items(tmp_path):
+    result = _run(
+        _service(tmp_path),
+        _request(
+            "foreach.apply",
+            configuration={"operation": "template", "template": "{{item}}"},
+            inputs={"items": []},
+        ),
+    )
+
+    assert result.status == "failed"
+    assert "non-empty items array" in result.diagnostics[0]
 
 
 def test_text_validate_checks_each_file_and_pattern(tmp_path):

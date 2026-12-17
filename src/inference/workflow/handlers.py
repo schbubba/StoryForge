@@ -10,7 +10,7 @@ Handler areas live in their own modules. This file only holds the registry.
 from __future__ import annotations
 
 from .contracts import WorkflowStepRequest, WorkflowStepResult
-from .data_handlers import data_collect, data_merge, data_select
+from .data_handlers import data_collect, data_merge, data_select, foreach_apply
 from .evaluation_handlers import evaluate
 from .media_handlers import media_generate
 from .packaging_handlers import bundle_package, export_package, svg_sanitize
@@ -41,6 +41,7 @@ HANDLERS = {
     "text.review@1.1.0": text_review,
     "text.validate@1.0.0": text_validate,
     "template.render@1.0.0": template_render,
+    "foreach.apply@1.0.0": foreach_apply,
     "foreach.generate@1.1.0": foreach_generate,
     "data.select@1.0.0": data_select,
     "data.collect@1.0.0": data_collect,

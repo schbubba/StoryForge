@@ -105,6 +105,11 @@ public sealed class WorkflowStepRuntimeClient
             body["project_id"] = request.ProjectId;
         }
 
+        if (request.OutputSchema is not null)
+        {
+            body["output_schema"] = request.OutputSchema.DeepClone();
+        }
+
         HttpResponseMessage response;
         try
         {

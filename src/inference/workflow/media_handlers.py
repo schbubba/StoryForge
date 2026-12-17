@@ -9,7 +9,7 @@ from ..contracts.exceptions import InferenceError
 from ..contracts.media import MediaInput, MediaModality, MediaRequest
 from ..contracts.models import new_request_id
 from .contracts import WorkflowStepRequest, WorkflowStepResult
-from .step_support import StepContext
+from .step_support import StepContext, failed_from_error
 from .step_support import artifact_of as _artifact_of
 from .step_support import failed as _failed
 from .step_support import integer as _integer
@@ -137,7 +137,11 @@ async def media_generate(
         try:
             response = await context.media.generate(media_request)
         except InferenceError as exc:
-            return _failed(exc.message)
+            return failed_from_error(
+                exc,
+                request,
+                request_id=media_request.request_id,
+            )
         except Exception as exc:  # noqa: BLE001 - engine failures are step failures
             return _failed(f"Media generation failed for item '{item_id}': {exc}")
 

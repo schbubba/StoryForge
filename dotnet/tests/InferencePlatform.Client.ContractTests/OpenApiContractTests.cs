@@ -270,7 +270,7 @@ public sealed class OpenApiContractTests
             "_structured", "_metadata", "_details", "_arguments", "_parameters",
             "_json_schema", "_extra", "_model_scores", "_models", "_providers",
             "_integration_endpoints", "_configuration", "_inputs", "_outputs",
-            "_status",
+            "_output_schema", "_status",
         };
 
         var extra = ModelTypes().Keys
