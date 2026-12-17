@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ from inference.media.facts import shipped_media_catalog
 from inference.media.hosted import deepgram_available, deepgram_credential
 from inference.media.rest import rest_credential
 from inference.providers.registration import resolve_provider_configs
-from inference.services.container import ServiceContainer
+from inference.services.container import ServiceContainer, build_container
 from inference.services.provider_verification import provider_api_key
 from inference.storage import key_protection
 from inference.storage import vault as vault_module
@@ -799,6 +800,40 @@ def test_manual_container_uses_one_credential_resolver_channel(
     )
     assert empty.credential_resolver is not None
     assert empty.credential_resolver.resolve("openai", None).source == "unset"
+
+
+def test_build_container_uses_the_resolver_store_over_a_separate_secret_store(
+    tmp_path: Path,
+) -> None:
+    resolver_store = _vault(tmp_path)
+    resolver_store.set("openai", "managed-resolver-secret")
+    other_store = SecretVault(tmp_path / "other.db")
+    resolver = CredentialResolver(resolver_store)
+    container = asyncio.run(
+        build_container(
+            make_settings(),
+            [],
+            media_engines=[],
+            secret_store=other_store,
+            credential_resolver=resolver,
+        )
+    )
+    assert container.credential_resolver is resolver
+    assert container.secret_store is resolver_store
+    assert container.secret_store is not other_store
+
+    empty_resolver = CredentialResolver()
+    empty_container = asyncio.run(
+        build_container(
+            make_settings(),
+            [],
+            media_engines=[],
+            secret_store=other_store,
+            credential_resolver=empty_resolver,
+        )
+    )
+    assert empty_container.credential_resolver is empty_resolver
+    assert empty_container.secret_store is None
 
 
 def test_startup_fails_closed_on_corrupt_vault_without_environment_fallback(

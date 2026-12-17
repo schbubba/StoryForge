@@ -115,63 +115,28 @@ async def build_container(
     capability_verifier: WorkflowCapabilityVerifier | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
-    registry = ProviderRegistry()
     resolver = credential_resolver or CredentialResolver(secret_store)
-    resolved_secret_store = secret_store or (
-        credential_resolver.secret_store if credential_resolver is not None else None
-    )
+    resolved_secret_store = resolver.secret_store
     if capability_verifier is None and settings.capability_public_key_file:
         capability_verifier = WorkflowCapabilityVerifier.from_file(
             settings.capability_public_key_file
         )
     discovery = ProviderDiscoveryService(
         settings,
-        secret_store=secret_store,
+        secret_store=resolved_secret_store,
         credential_resolver=resolver,
     )
-
-    # A caller that passes no explicit providers is registered from the catalog;
-    # discovery refuses a missing one, so that rule has one owner.
-    resolved = (
-        list(providers) if providers is not None else discovery.build(catalog)
+    registry = await _build_providers(
+        providers,
+        catalog=catalog,
+        discovery=discovery,
     )
-    for provider in resolved:
-        registry.register(provider)
-    await registry.startup_all()
-
     models = ModelRegistry(registry, cache_ttl_seconds=settings.model_cache_ttl_seconds)
-    media_availability = None
-    if media_engines is not None:
-        # Explicit engines are a test or embedding decision: all can run.
-        media_catalog = MediaEngineCatalog(media_engines)
-    else:
-        resolved_engines, media_availability = media_catalog_and_availability(
-            catalog=catalog,
-            secret_store=secret_store,
-            credential_resolver=resolver,
-            live_credentials=True,
-        )
-        media_catalog = MediaEngineCatalog(resolved_engines)
-    # Text inference and media share one controller, so one pair of settings
-    # controls the queue in front of both kinds of engine.
-    admission = AdmissionController(
-        queue_depth=settings.admission_queue_depth,
-        wait_seconds=settings.admission_wait_seconds,
-        retry_after_seconds=settings.admission_retry_after_seconds,
-    )
-    availability_provider = None
-    if media_engines is None:
-        availability_provider = lambda: media_engine_availability(  # noqa: E731
-            resolved_engines,
-            catalog=catalog,
-            credential_resolver=resolver,
-            base=media_availability,
-        )
-    media = MediaService(
-        media_catalog,
-        media_availability,
-        admission=admission,
-        availability_provider=availability_provider,
+    media, admission = _build_media(
+        settings,
+        catalog=catalog,
+        media_engines=media_engines,
+        credential_resolver=resolver,
     )
     capabilities = CapabilityService(registry, models, media)
     selection = ModelSelectionService(
@@ -218,3 +183,64 @@ async def build_container(
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()
     return container
+
+
+async def _build_providers(
+    providers: Sequence[InferenceProvider] | None,
+    *,
+    catalog: IntegrationCatalog | None,
+    discovery: ProviderDiscoveryService,
+) -> ProviderRegistry:
+    """Register and start explicit providers or build them from the catalog."""
+    registry = ProviderRegistry()
+    # A caller that passes no explicit providers is registered from the catalog;
+    # discovery refuses a missing one, so that rule has one owner.
+    resolved = (
+        list(providers) if providers is not None else discovery.build(catalog)
+    )
+    for provider in resolved:
+        registry.register(provider)
+    await registry.startup_all()
+    return registry
+
+
+def _build_media(
+    settings: ServiceSettings,
+    *,
+    catalog: IntegrationCatalog | None,
+    media_engines: Sequence[MediaEngine] | None,
+    credential_resolver: CredentialResolver,
+) -> tuple[MediaService, AdmissionController]:
+    """Wire media engines, availability refresh and the shared admission controller."""
+    media_availability = None
+    availability_provider = None
+    if media_engines is not None:
+        # Explicit engines are a test or embedding decision: all can run.
+        media_catalog = MediaEngineCatalog(media_engines)
+    else:
+        resolved_engines, media_availability = media_catalog_and_availability(
+            catalog=catalog,
+            credential_resolver=credential_resolver,
+            live_credentials=True,
+        )
+        media_catalog = MediaEngineCatalog(resolved_engines)
+        availability_provider = lambda: media_engine_availability(  # noqa: E731
+            resolved_engines,
+            catalog=catalog,
+            credential_resolver=credential_resolver,
+            base=media_availability,
+        )
+    # Text inference and media share one controller, so one pair of settings
+    # controls the queue in front of both kinds of engine.
+    admission = AdmissionController(
+        queue_depth=settings.admission_queue_depth,
+        wait_seconds=settings.admission_wait_seconds,
+        retry_after_seconds=settings.admission_retry_after_seconds,
+    )
+    media = MediaService(
+        media_catalog,
+        media_availability,
+        admission=admission,
+        availability_provider=availability_provider,
+    )
+    return media, admission
