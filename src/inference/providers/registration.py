@@ -210,65 +210,15 @@ def resolve_provider_configs(
         defaults = _definition_defaults(definition, resolved.endpoint)
         override = read_integration_override(definition.id, environ=source)
         _reject_in_process_overrides(definition, override)
-        environment_key = _first(
-            override_api_key(override),
-            group.api_key.get_secret_value() if group and group.api_key else None,
-        )
-        credential = resolver.resolve(definition.id, environment_key)
         group_key = (
             group.api_key.get_secret_value() if group and group.api_key else None
         )
+        environment_key = _first(override_api_key(override), group_key)
+        credential = resolver.resolve(definition.id, environment_key)
 
-        def live_credential(
-            definition=definition,
-            source=source,
-            resolver=resolver,
-            group_key=group_key,
-        ) -> str | None:
-            def installation_key() -> str | None:
-                environment_now = definition_environment_key(
-                    definition.id, environ=source
-                )
-                if environment_now is None:
-                    environment_now = group_key
-                return resolver.resolve(definition.id, environment_now).api_key
-
-            return active_connection_api_key(
-                f"inference:{definition.id}", "chat", installation_key
-            )
-
-        endpoint = settings.integration_endpoints.get(definition.id)
-        base_url = choose_endpoint(
-            endpoint,
-            group.base_url if group else None,
-            defaults.base_url,
+        base_url, derived_locality = _resolve_base_url_and_locality(
+            definition, settings, group, defaults.base_url
         )
-        if (
-            base_url is not None
-            and definition.endpoint is not None
-            and definition.endpoint.local
-            and not is_loopback_host(urlsplit(base_url).hostname)
-        ):
-            raise ConfigurationError(
-                f"Integration '{definition.id}' declares a local endpoint but "
-                "resolves to a non-loopback address",
-                details={"definition": definition.id, "field": "endpoint.default"},
-            )
-        derived_locality = (
-            Locality.LOCAL
-            if base_url is None or is_loopback_host(urlsplit(base_url).hostname)
-            else Locality.CLOUD
-        )
-        if (
-            group is not None
-            and group.locality is Locality.LOCAL
-            and derived_locality is Locality.CLOUD
-        ):
-            raise ConfigurationError(
-                f"Integration '{definition.id}' declares locality local but "
-                "resolves to a remote endpoint",
-                details={"definition": definition.id, "field": "locality"},
-            )
         config = ProviderConfig(
             definition_id=definition.id,
             adapter=definition.adapter,
@@ -284,7 +234,9 @@ def resolve_provider_configs(
             api_key=_secret(credential.api_key),
             locality=derived_locality,
             resolved=resolved,
-            credential_provider=live_credential,
+            credential_provider=_live_credential_provider(
+                definition, source, resolver, group_key
+            ),
         )
         _reject_versioned_endpoint(definition, config)
         _check_required_fields(
@@ -295,6 +247,66 @@ def resolve_provider_configs(
         tuning = _check_definition_tuning(config, definition, settings)
         configs.append(replace(config, tuning=tuning))
     return configs
+
+
+def _live_credential_provider(
+    definition: IntegrationDefinition,
+    source: Mapping[str, str],
+    resolver: CredentialResolver,
+    group_key: str | None,
+) -> Callable[[], str | None]:
+    """Build the closure that reads the current credential for each request."""
+
+    def installation_key() -> str | None:
+        environment_now = definition_environment_key(definition.id, environ=source)
+        if environment_now is None:
+            environment_now = group_key
+        return resolver.resolve(definition.id, environment_now).api_key
+
+    return lambda: active_connection_api_key(
+        f"inference:{definition.id}", "chat", installation_key
+    )
+
+
+def _resolve_base_url_and_locality(
+    definition: IntegrationDefinition,
+    settings: ServiceSettings,
+    group: _Defaults | None,
+    default_base_url: str | None,
+) -> tuple[str | None, Locality]:
+    """Resolve the endpoint precedence and check endpoint and locality rules."""
+    base_url = choose_endpoint(
+        settings.integration_endpoints.get(definition.id),
+        group.base_url if group else None,
+        default_base_url,
+    )
+    if (
+        base_url is not None
+        and definition.endpoint is not None
+        and definition.endpoint.local
+        and not is_loopback_host(urlsplit(base_url).hostname)
+    ):
+        raise ConfigurationError(
+            f"Integration '{definition.id}' declares a local endpoint but "
+            "resolves to a non-loopback address",
+            details={"definition": definition.id, "field": "endpoint.default"},
+        )
+    derived_locality = (
+        Locality.LOCAL
+        if base_url is None or is_loopback_host(urlsplit(base_url).hostname)
+        else Locality.CLOUD
+    )
+    if (
+        group is not None
+        and group.locality is Locality.LOCAL
+        and derived_locality is Locality.CLOUD
+    ):
+        raise ConfigurationError(
+            f"Integration '{definition.id}' declares locality local but "
+            "resolves to a remote endpoint",
+            details={"definition": definition.id, "field": "locality"},
+        )
+    return base_url, derived_locality
 
 
 def _check_required_fields(
