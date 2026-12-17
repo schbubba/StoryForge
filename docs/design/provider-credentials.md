@@ -3,7 +3,9 @@
 **Status:** Decided in issue #428; managed vault added in issue #703; write-only
 credential API and host proxy added in issue #705; migration and deprecation
 guidance updated in issue #706; vault-only user connection secret references
-and additive installation-default mappings added in issue #708.
+and additive installation-default mappings added in issue #708; project
+connection defaults added in issue #719; run-start connection selection and
+per-attempt capability authorization added in issue #715.
 
 ## Decision
 
@@ -72,14 +74,18 @@ row per keyed integration whose `secretRef` is the existing definition id. They
 keep the managed-then-deprecated-environment provider credential path and remain
 managed through provider settings; no secret is copied. Project grants store
 only connection id, service kind and allowed operations, and disabling a user
-connection revokes its grants. Host backups remove connection and grant rows
-from the archived `app.db` copy; the vault and its key stay excluded. The
-runtime `ConnectionSecretService.resolve` provides vault-only resolution for
-connection ids, but run start and step dispatch do not yet select named user
-connections or issue capability tokens; those #632 phase-3 items remain future,
-so existing runs continue using installation defaults through provider
-settings. A future explicit encrypted vault export/restore remains a documented
-follow-up only.
+connection revokes its grants. Host backups remove connection, grant and
+project-default rows from the archived `app.db` copy; the vault and its key
+stay excluded. The runtime `ConnectionSecretService.resolve` provides
+vault-only resolution for connection ids. Run start resolves each declared step
+service to a project connection grant or an installation default, the host
+re-checks the grant before each attempt and issues a capability token, and the
+runtime resolves the vault secret only inside the runtime. For a user
+connection, a missing or revoked grant, an unavailable vault or a failed
+connection refuses use; there is no fallback to another connection or
+installation default. Project connection defaults select the connection for a
+service kind when a run does not name one. A future explicit encrypted vault
+export/restore remains a documented follow-up only.
 
 ## Why
 

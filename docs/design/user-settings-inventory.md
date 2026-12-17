@@ -1,14 +1,17 @@
 # User-specific settings inventory and storage recommendation
 
-Status: research and design only. This document answers issue #701. It does not
-implement storage, API, UI or migration changes. It proposes a change to part of
-the decision in [`provider-credentials.md`](provider-credentials.md) (#428); that
-decision stays in force until this recommendation is accepted.
+Status: historical research and design record for issue #701. Later issues
+implemented its recommendations: managed vault (#703), write-only credential
+API (#705), user record and safe preferences API (#716), preferences UI (#718),
+and user connections, grants and defaults (#708, #719). See the current READMEs
+and design docs for implemented behavior; this document keeps the original
+inventory and proposal as its source record. It proposed a change to the
+decision in [`provider-credentials.md`](provider-credentials.md) (#428).
 
 Related research:
 
-- [`provider-credentials.md`](provider-credentials.md): provider credentials live
-  in the Python runtime process environment only.
+- [`provider-credentials.md`](provider-credentials.md): provider credentials use
+  a managed runtime vault with a deprecated environment fallback.
 - [`user-ownership-layer.md`](user-ownership-layer.md): user, connection and
   project ownership research (#632).
 - [`declarative-integrations.md`](declarative-integrations.md): integration
@@ -300,7 +303,7 @@ security data belongs to the host installation, not to a project or provider.
 | Setting | Owner | Current source/store | Secret | Consumer | Restart behavior | Proposed target |
 | --- | --- | --- | --- | --- | --- | --- |
 | Project settings: `version`, `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`, `retentionPolicy` | The project, managed by the local owner through the project API/UI | `projects.settings` JSON in `data/runs.db`; project API/UI | No; credential-like and unknown keys are refused | Project workflow behavior and hints | Live in the project store; existing runs keep the values they recorded; no process restart | Keep in project store; no credentials or endpoints there |
-| User preferences (locale, timezone, UI theme, default provider/model hint, default reviewer label) | The user | `app.db` `user_preferences` safe versioned JSON through `/api/user/preferences` (#716) | No; credential-like and unknown keys are refused | User layer; no UI yet | Live; no process restart | Keep safe allowlist; no secrets or host settings |
+| User preferences (locale, timezone, UI theme, default provider/model hint, default reviewer label) | The user | `app.db` `user_preferences` safe versioned JSON through `/api/user/preferences` (#716) | No; credential-like and unknown keys are refused | User layer; Settings Preferences UI (#718) | Live; no process restart | Keep safe allowlist; no secrets or host settings |
 | Workflow package configuration and input defaults | The workflow package/package author | Workflow package files | No credentials; protocol/package rules apply | Package loader and run engine | Read when the package is loaded or a run starts; no process restart | Keep package-defined, not user settings |
 
 ## 5. Findings and gaps
@@ -522,9 +525,10 @@ tables, routes and guard/resolver contracts for this model. Issue #717
 implements connection verification and definition-declared `publicConfig`
 validation. Issue #715 adds run-start connection resolution, per-attempt
 capability tokens and runtime secret enforcement. Issue #719 adds project
-connection defaults and default grant selection. User membership, automatic
-background verification and a preferences UI remain future #632 phases. Issue
-#716 implements the user record, credential links and safe preferences API.
+connection defaults and default grant selection. Issue #718 implements the
+Settings UI for connections, preferences and project grants. User membership
+and automatic background verification remain future #632 phases. Issue #716
+implements the user record, credential links and safe preferences API.
 
 ### 6.3 Why not just use the OS key store only?
 
@@ -734,7 +738,7 @@ transport, UI and migration.
 | Proposed issue | Scope | Depends on | Notes |
 | --- | --- | --- | --- |
 | A. Normalize Deepgram credential metadata and variable | Move `deepgram-aura-2` onto the integration credential model and reporting; temporary compatibility fallback later removed in #706 | Acceptance of the credential-plan direction | Can run in parallel with vault work; no vault required for the normalization itself |
-| B. Runtime-owned encrypted secret vault | Vault file format/encryption, vault location anchor and filename, OS key wrapping with owner-only fallback, permissions, atomic writes, startup failure behavior, backup/diagnostic exclusion, read/write/delete/source/revision interface, tests | Acceptance of the recommendation | Security foundation; no host UI yet; anchor to `INFERENCE_DATABASE_PATH` data directory |
+| B. Runtime-owned encrypted secret vault | Vault file format/encryption, vault location anchor and filename, OS key wrapping with owner-only fallback, permissions, atomic writes, startup failure behavior, backup/diagnostic exclusion, read/write/delete/source/revision interface, tests | Acceptance of the recommendation | Security foundation; Settings UI supports provider and connection credentials (#718); anchor to `INFERENCE_DATABASE_PATH` data directory |
 | C. Write-only runtime credential API and host proxy | Admin credential routes, validation and redaction, OpenAPI/client regeneration, host proxy routes with admin scope and CSRF, status/restart fields, audit logs | B | Keep provider keys out of the general `/v1/admin/config` document |
 | D. Settings UI credential editing | Provider card password input, Save/Remove, set/source/restart display, warning on removal with environment fallback, no readback or browser persistence, accessible keyboard flow | C | Verify action guidance uses the live managed credential |
 | E. Environment migration and compatibility docs | Manual re-entry migration flow, precedence warning, deprecation notes for environment and legacy keys, environment fallback docs, update `provider-credentials.md`, `architecture.md` §5.8/§5.9 and provider guides | B, C (docs can start earlier) | No silent copy from environment; no automatic key rotation |
