@@ -122,7 +122,9 @@ public sealed class WorkflowPackageLoader
             outputs,
             models,
             steps,
-            LoadMetadata(manifest.Metadata));
+            LoadMetadata(manifest.Metadata),
+            manifest.Category?.Trim(),
+            manifest.Subcategory?.Trim());
 
         _validator.Validate(package, diagnostics);
         return diagnostics.Count == 0

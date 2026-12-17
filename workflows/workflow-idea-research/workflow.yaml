@@ -5,6 +5,8 @@ version: 1.0.0
 description: >
   Researches candidate workflow packages for the platform, reviews and ranks the
   ideas against explicit criteria, and writes a Markdown research report.
+category: platform
+subcategory: research
 metadata:
   domain: platform-research
   purpose: Find and prioritize new workflow ideas that use the existing step types.

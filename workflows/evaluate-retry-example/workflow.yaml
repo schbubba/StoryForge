@@ -5,6 +5,8 @@ version: 1.0.0
 description: >
   Drafts a product note, evaluates its fields against deterministic conditions,
   and routes back to the draft with structured feedback while retries remain.
+category: example
+subcategory: evaluation-retry
 metadata:
   domain: example
   purpose: Show the generic evaluate step with bounded retry routing.

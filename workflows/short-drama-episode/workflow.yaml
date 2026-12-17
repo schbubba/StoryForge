@@ -3,6 +3,8 @@ id: short-drama-episode
 name: Short-drama episode
 version: 1.0.0
 description: Plans one short-drama episode from a brief and context, drafts it and reviews the draft.
+category: video
+subcategory: short-drama
 metadata:
   domain: short-drama
   purpose: Draft and review one short-drama episode.

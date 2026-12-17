@@ -898,6 +898,8 @@ The target adds workflow-level I/O.
 schema: storyforge.workflow/v2
 id: short-drama-episode
 version: 2.0.0
+category: video
+subcategory: short-drama
 inputs:
   - name: brief
     model: models/episode-brief.yaml

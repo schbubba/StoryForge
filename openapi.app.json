@@ -5018,6 +5018,16 @@
           "description": {
             "type": "string"
           },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional package-defined category slug."
+          },
+          "subcategory": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional package-defined subcategory slug."
+          },
           "path": {
             "type": "string",
             "description": "Package directory relative to the workflow root."
@@ -5059,6 +5069,16 @@
           },
           "description": {
             "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional package-defined category slug."
+          },
+          "subcategory": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional package-defined subcategory slug."
           },
           "schema": {
             "type": "string"

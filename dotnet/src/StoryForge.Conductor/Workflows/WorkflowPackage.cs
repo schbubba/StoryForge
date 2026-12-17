@@ -14,4 +14,6 @@ public sealed record WorkflowPackage(
     IReadOnlyList<WorkflowOutputDefinition> Outputs,
     IReadOnlyList<WorkflowModelDefinition> Models,
     IReadOnlyList<WorkflowStepDefinition> Steps,
-    IReadOnlyDictionary<string, string> Metadata);
+    IReadOnlyDictionary<string, string> Metadata,
+    string? Category = null,
+    string? Subcategory = null);

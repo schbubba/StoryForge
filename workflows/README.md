@@ -24,6 +24,10 @@ routes back to the draft with structured feedback once before failing.
 `workflow-idea-research` turns a research brief into ranked ideas for additional
 platform workflows and writes a research report.
 
+Packages may declare optional `category` and `subcategory` slugs at the top of
+`workflow.yaml` for catalog grouping and future filtering. They are descriptive
+metadata only and do not change execution.
+
 All packages use general platform step types and package-local data models; the
 old C# project and its commands are removed.
 
