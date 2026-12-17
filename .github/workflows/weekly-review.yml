@@ -1,17 +1,18 @@
 name: Weekly review cycle
 
 # Opens the six review tracking issues once a week and checks their state the
-# next day. The cycle starts on Thursday at 22:00 UTC, so the results are ready
-# by Friday morning. The Friday check reports the tracks that are still open
-# and any week with no tracking issues. See docs/design/weekly-review-cycle.md.
+# same night. The cycle starts on Thursday at 22:00 UTC, so the results are
+# ready by Friday morning. The Thursday night check reports the tracks that are
+# still open and any week with no tracking issues.
+# See docs/design/weekly-review-cycle.md.
 #
 # A manual run must start from main: github.sha is the commit the reviews use.
 on:
   schedule:
     # Thursday 22:00 UTC: open the cycle.
     - cron: "0 22 * * 4"
-    # Friday 12:00 UTC: check the cycle that should exist this week.
-    - cron: "0 12 * * 5"
+    # Thursday 23:59 UTC: check the cycle that should exist this week.
+    - cron: "59 23 * * 4"
   workflow_dispatch:
     inputs:
       cycle:
@@ -65,7 +66,7 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
           INPUT_MODE: ${{ inputs.mode || 'open' }}
         run: |
-          if [ "$SCHEDULE" = "0 12 * * 5" ]; then
+          if [ "$SCHEDULE" = "59 23 * * 4" ]; then
             echo "mode=check" >> "$GITHUB_OUTPUT"
           else
             mode="$INPUT_MODE"
@@ -78,8 +79,8 @@ jobs:
       # open, and sends the dispatch only after all six issues exist. In check
       # mode it writes the status and fails when this week's issues are missing.
       # In check mode a missing issue fails the run, so a week with no cycle is
-      # a red run on Friday. The open run treats the same state as a warning,
-      # because a blocked cycle is expected.
+      # a red run on Thursday night. The open run treats the same state as a
+      # warning, because a blocked cycle is expected.
       - name: Open the cycle or check its status
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

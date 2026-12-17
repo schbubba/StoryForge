@@ -153,7 +153,8 @@ def test_a_failed_hand_off_says_the_issues_exist() -> None:
         weekly_review.open_cycle(backend, CYCLE, SHA)
 
     assert len(backend.titles) == 6
-    # No marker is recorded, so the Friday check reports the missing hand-off.
+    # No marker is recorded, so the Thursday night check reports the missing
+    # hand-off.
     assert backend.markers == []
 
 
@@ -589,8 +590,8 @@ def test_issue_bodies_state_the_documentation_gate() -> None:
     code = weekly_review.issue_body(CYCLE, SHA, weekly_review.REVIEWS[0], 1)
 
     assert "start this documentation review only after the five audit" in documentation
-    assert "Closing this issue early fails the Friday check." in documentation
-    assert "Closing this issue early fails the Friday check." not in code
+    assert "Closing this issue early fails the Thursday night check." in documentation
+    assert "Closing this issue early fails the Thursday night check." not in code
 
 
 def test_the_maintainability_track_requires_evidence_and_a_fingerprint() -> None:
@@ -816,8 +817,9 @@ def test_the_workflow_opens_and_checks() -> None:
     schedule = document[True]["schedule"]
     text = WORKFLOW.read_text(encoding="utf-8")
 
-    assert schedule == [{"cron": "0 22 * * 4"}, {"cron": "0 12 * * 5"}]
-    assert '"0 12 * * 5"' in text
+    assert schedule == [{"cron": "0 22 * * 4"}, {"cron": "59 23 * * 4"}]
+    assert '"59 23 * * 4"' in text
+    assert 'if [ "$SCHEDULE" = "59 23 * * 4" ]; then' in text
     assert "--mode" in text
     assert "mode=check" in text
 

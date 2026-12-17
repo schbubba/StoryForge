@@ -18,7 +18,7 @@ nightly report that feeds it are described in
 |---|---|
 | Workflow | `Weekly review cycle` |
 | Open run | `0 22 * * 4` (Thursday 22:00 UTC) |
-| Check run | `0 12 * * 5` (Friday 12:00 UTC) |
+| Check run | `59 23 * * 4` (Thursday 23:59 UTC) |
 | Timezone | UTC. GitHub schedules use UTC and ignore daylight saving. |
 | Goal | The reviews are ready for review on Friday morning. |
 | Manual run | `workflow_dispatch`, mode `open` or `check`, optional cycle id, from `main`. |
@@ -27,11 +27,11 @@ A manual run from a branch is refused: the workflow exits 1 with an error when
 `github.ref` is not `refs/heads/main`. Run it from `main` for a normal cycle. A
 scheduled run uses the tip of the default branch, which is the snapshot commit.
 
-The Friday check is the earliest automatic signal that this week has no cycle.
-It reads the issues and their comments and does not create them. If the open
-run failed before it created the six issues, the Friday run is red and says
-which tracks are missing. The check also reads the hand-off marker: a cycle
-with six issues and no marker is red on Friday.
+The Thursday night check is the earliest automatic signal that this week has no
+cycle. It reads the issues and their comments and does not create them. If the
+open run failed before it created the six issues, the Thursday night run is red
+and says which tracks are missing. The check also reads the hand-off marker: a
+cycle with six issues and no marker is red on Thursday night.
 
 ## 2. Cycle id and snapshot
 
@@ -91,9 +91,9 @@ The script acts in this order:
    then add the hand-off marker comment to each issue. This step is reached
    only when all six issues exist or were found.
 
-A dispatch failure records no marker, so the Friday check reports the missing
-hand-off instead of a false green. A retry sends the dispatch again and adds no
-second marker.
+A dispatch failure records no marker, so the Thursday night check reports the
+missing hand-off instead of a false green. A retry sends the dispatch again and
+adds no second marker.
 
 A retry for the same cycle reuses the existing issues. It never creates a
 duplicate, and it does not reopen a closed review.
@@ -125,15 +125,17 @@ issue states are the record.
 
 - A failed GitHub call exits non-zero and adds an `::error::` annotation.
 - A skipped open run prints the open earlier cycle, writes it to the step
-  summary and exits 0. The Friday check reports the same cycle with detail.
+  summary and exits 0. The Thursday night check reports the same cycle with
+  detail.
 - Each issue says to keep it open until the review is done or reported as
   incomplete.
-- A run that never starts cannot report itself. The Friday check is the first
-  signal. After the first recorded cycle, the next run reports the missed week
-  in the gap list.
+- A run that never starts cannot report itself. The Thursday night check is the
+  first signal. After the first recorded cycle, the next run reports the missed
+  week in the gap list.
 - A week before the earliest recorded cycle has no reference point. The gap list
   starts at the earliest cycle, so it cannot say whether that earlier week should
-  have had a run. The Friday check covers a failed Thursday of the same week.
+  have had a run. The Thursday night check covers a failed Thursday of the same
+  week.
 
 The workflow has a 10-minute timeout and a `weekly-review` concurrency group
 with `cancel-in-progress: false`, so a second run waits instead of replacing the
@@ -155,20 +157,20 @@ proof that Freebuff started. Do not record a cycle as dispatched to Freebuff
 when no listener exists.
 
 - A dispatch failure records no marker. The open run fails with the six issue
-  numbers, and the Friday check fails on the missing hand-off record.
+  numbers, and the Thursday night check fails on the missing hand-off record.
 - The marker is written once per issue. A retry adds no second comment and
   fills any issue that lacks the marker. A retry also sends the same dispatch
   event again, so a later listener must be idempotent per cycle id and issue
   number.
-- The Friday check looks for the marker on all six issues of the current
-  cycle. A cycle with an incomplete marker record fails the check.
+- The Thursday night check looks for the marker on all six issues of the
+  current cycle. A cycle with an incomplete marker record fails the check.
 
 ## 6.1 Documentation track order
 
-The documentation track starts after the five audit tracks close. The Friday
-check enforces the order: a closed documentation issue while any audit track is
-still open is an error, and the run names the late order. The issue body also
-states the order.
+The documentation track starts after the five audit tracks close. The Thursday
+night check enforces the order: a closed documentation issue while any audit
+track is still open is an error, and the run names the late order. The issue
+body also states the order.
 
 ## 7. Permissions and secrets
 
@@ -183,7 +185,8 @@ stores no new secret.
 - Checking that a review produced good findings. A human review of the cycle
   results remains the gate.
 - A run that never reaches GitHub Actions, such as a disabled workflow. The
-  Friday check covers a failed or skipped open run, not a disabled workflow.
+  Thursday night check covers a failed or skipped open run, not a disabled
+  workflow.
 
 ## Open questions
 
