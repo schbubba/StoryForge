@@ -105,7 +105,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   security mode labels, model state labels and safe endpoint display using only
   protocol, host and path. `src/lib/download.ts` saves downloaded text as a
   browser file.
-- `src/api/client.ts` is the main-app API layer; `src/lib/` holds formatting,
+- `src/api/client.ts` is the main-app API facade: it composes domain modules
+  (`authApi`, `settingsApi`, `connectionsApi`, `workflowsApi`, `runsApi`,
+  `projectsApi`, `artifactsApi`, `batchesApi`) and re-exports API types.
+  Transport and shared error handling live in `src/api/http.ts`; type aliases
+  live in `src/api/types.ts`. `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
   host probing, and saved-host recovery. `src/connect.tsx` is the separate
   Capacitor shell entry; it imports only the connect screen.
@@ -257,12 +261,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 ## API client and generated types
 
-- Main-app calls use relative same-origin URLs through `request()` or
-  `requestText()` in `src/api/client.ts`; path IDs use `encodeURIComponent`.
-  The UI never calls Python or reads project files.
+- Main-app calls use relative same-origin URLs through the domain modules in
+  `src/api/`; `request()` and `requestText()` in `src/api/http.ts` handle
+  transport and share one error builder. `client.ts` composes the domain objects
+  as `api` and re-exports the aliases from `src/api/types.ts`. Path IDs use
+  `encodeURIComponent`. The UI never calls Python or reads project files.
 - Types come from committed `src/api/generated/schema.d.ts`, generated from
   `../openapi.app.json` by `npm run generate`. CI regenerates it and fails on
-  drift. Export aliases from `client.ts`; never hand-edit generated types.
+  drift. Define aliases in `src/api/types.ts` and re-export them from
+  `client.ts`; never hand-edit generated types.
 - Run/batch client methods include `listRuns` (query object with
   `workflowId`, `workflowVersion`, `projectId`, `status`, `limit`, `offset`),
   `getRun`, `getRunSteps`, `getRunArtifacts`, `retryRun`, `retryStep`,
@@ -303,7 +310,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `api.readinessSummary()` reads the public `/api/health/ready/summary`; setup, login,
   password change, devices, pairing, projects, runs, approvals, artifacts,
   content, diff, and export use `api`.
-- `request()`/`requestText()` notify `onSessionExpired` on a protected 401.
+- `request()`/`requestText()` in `src/api/http.ts` share one error builder and
+  notify `onSessionExpired` on a protected 401.
   `App.tsx` subscribes and switches to `LoginPage` with an expiry notice. A
   login, setup, `/api/auth/me`, or the exact wrong-current-password 401 does not
   notify. `api.me()` stores the current scopes for `errorMessage()`; a 403
