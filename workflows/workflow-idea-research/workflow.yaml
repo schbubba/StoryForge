@@ -100,9 +100,10 @@ steps:
         Each idea has id (a lowercase slug), name, domain, problem, audience,
         inputs (an array of strings), outputs (an array of strings), steps (an
         array of short strings), capabilities (an array of platform capability
-        names), effort ("small", "medium" or "large"), value and risks (an array
-        of strings). notes is a short string or omitted. Return compact JSON
-        only, with no markdown.
+        names), effort ("small", "medium" or "large"), value (one string that
+        explains why the idea is worth building) and risks (an array of
+        strings). notes is a short string or omitted. Return compact JSON only,
+        with no markdown.
     inputs:
       - name: request
         model: models/research-brief.yaml

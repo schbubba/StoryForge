@@ -86,7 +86,7 @@ fields:
   - name: value
     type: string
     required: true
-    description: Why the workflow is worth building.
+    description: One string that explains why the workflow is worth building.
     constraints:
       min-length: 1
       max-length: 4000
