@@ -412,6 +412,183 @@ public sealed class ConnectionApiTests
     }
 
     [Fact]
+    public async Task Host_sets_and_clears_project_defaults_and_clears_them_on_revoke_and_disable()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+            var projectId = await CreateProjectAsync(client, "Defaults project");
+            var firstId = await CreateConnectionAsync(client, "inference:openai");
+            var secondId = await CreateConnectionAsync(client, "inference:openai");
+
+            using var firstDefault = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{firstId}",
+                new { operations = new[] { "chat" }, @default = true });
+            Assert.Equal(HttpStatusCode.OK, firstDefault.StatusCode);
+            using (var body = JsonDocument.Parse(
+                       await firstDefault.Content.ReadAsStringAsync()))
+            {
+                Assert.True(body.RootElement.GetProperty("isDefault").GetBoolean());
+            }
+
+            using var secondDefault = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{secondId}",
+                new { operations = new[] { "chat" }, @default = true });
+            Assert.Equal(HttpStatusCode.OK, secondDefault.StatusCode);
+            using (var list = JsonDocument.Parse(
+                       await client.GetStringAsync($"/api/projects/{projectId}/connections")))
+            {
+                var grants = list.RootElement.GetProperty("grants")
+                    .EnumerateArray()
+                    .ToArray();
+                Assert.False(grants.Single(grant =>
+                        grant.GetProperty("connectionId").GetString() == firstId)
+                    .GetProperty("isDefault").GetBoolean());
+                Assert.True(grants.Single(grant =>
+                        grant.GetProperty("connectionId").GetString() == secondId)
+                    .GetProperty("isDefault").GetBoolean());
+            }
+
+            using var updateFirst = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{firstId}",
+                new { operations = new[] { "chat", "list_models" } });
+            Assert.Equal(HttpStatusCode.OK, updateFirst.StatusCode);
+            using (var body = JsonDocument.Parse(
+                       await updateFirst.Content.ReadAsStringAsync()))
+            {
+                Assert.False(body.RootElement.GetProperty("isDefault").GetBoolean());
+            }
+
+            using (var list = JsonDocument.Parse(
+                       await client.GetStringAsync($"/api/projects/{projectId}/connections")))
+            {
+                Assert.True(list.RootElement.GetProperty("grants")
+                    .EnumerateArray()
+                    .Single(grant =>
+                        grant.GetProperty("connectionId").GetString() == secondId)
+                    .GetProperty("isDefault").GetBoolean());
+            }
+
+            using var clearFirst = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{firstId}",
+                new { operations = new[] { "chat" }, @default = false });
+            Assert.Equal(HttpStatusCode.OK, clearFirst.StatusCode);
+            using (var list = JsonDocument.Parse(
+                       await client.GetStringAsync($"/api/projects/{projectId}/connections")))
+            {
+                Assert.True(list.RootElement.GetProperty("grants")
+                    .EnumerateArray()
+                    .Single(grant =>
+                        grant.GetProperty("connectionId").GetString() == secondId)
+                    .GetProperty("isDefault").GetBoolean());
+            }
+
+            using var clearSecond = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{secondId}",
+                new { operations = new[] { "chat" }, @default = false });
+            Assert.Equal(HttpStatusCode.OK, clearSecond.StatusCode);
+            using (var body = JsonDocument.Parse(
+                       await clearSecond.Content.ReadAsStringAsync()))
+            {
+                Assert.False(body.RootElement.GetProperty("isDefault").GetBoolean());
+            }
+
+            using var setFirstDefault = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{firstId}",
+                new { operations = new[] { "chat" }, @default = true });
+            Assert.Equal(HttpStatusCode.OK, setFirstDefault.StatusCode);
+            using var revoke = await client.DeleteAsync(
+                $"/api/projects/{projectId}/connections/{firstId}");
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+            Assert.Equal(0, CountDefaults(data));
+
+            using var setSecondDefault = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{secondId}",
+                new { operations = new[] { "chat" }, @default = true });
+            Assert.Equal(HttpStatusCode.OK, setSecondDefault.StatusCode);
+            using var disable = await client.DeleteAsync($"/api/connections/{secondId}");
+            Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
+            Assert.Equal(0, CountDefaults(data));
+
+            var thirdId = await CreateConnectionAsync(client, "inference:openai");
+            using var disableThird = await client.DeleteAsync($"/api/connections/{thirdId}");
+            Assert.Equal(HttpStatusCode.NoContent, disableThird.StatusCode);
+            using var disabledDefault = await client.PutAsJsonAsync(
+                $"/api/projects/{projectId}/connections/{thirdId}",
+                new { operations = new[] { "chat" }, @default = true });
+            Assert.Equal(HttpStatusCode.BadRequest, disabledDefault.StatusCode);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public void Store_refuses_default_for_disabled_connection_or_service_kind_mismatch()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var store = new ConnectionStore(Path.Combine(data, "app.db"));
+            var now = DateTimeOffset.UtcNow;
+            var connectionId = "conn-default-check";
+            store.CreateUserConnection(new ConnectionRecord(
+                connectionId,
+                ConnectionService.LocalOwnerUserId,
+                "inference:openai",
+                "Default check",
+                null,
+                "bearer",
+                "{}",
+                "connection-" + connectionId,
+                "active",
+                now,
+                now,
+                null));
+
+            var mismatch = Assert.Throws<ConnectionException>(() =>
+                store.UpsertGrant(
+                    "project-default-check",
+                    connectionId,
+                    "inference:anthropic",
+                    ["chat"],
+                    ConnectionService.LocalOwnerUserId,
+                    now,
+                    isDefault: true));
+            Assert.Equal(400, mismatch.StatusCode);
+
+            store.UpdateUserConnection(
+                connectionId,
+                "Default check",
+                null,
+                "disabled",
+                "{}",
+                now,
+                revokeGrants: false);
+            var disabled = Assert.Throws<ConnectionException>(() =>
+                store.UpsertGrant(
+                    "project-default-check",
+                    connectionId,
+                    "inference:openai",
+                    ["chat"],
+                    ConnectionService.LocalOwnerUserId,
+                    now,
+                    isDefault: true));
+            Assert.Equal(400, disabled.StatusCode);
+            Assert.Null(store.FindDefault("project-default-check", "inference:openai"));
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Host_syncs_installation_defaults_before_grant_and_use_and_refreshes_disabled_state()
     {
         var data = TemporaryDirectory();
@@ -563,6 +740,7 @@ public sealed class ConnectionApiTests
             Assert.NotNull(legacy);
             Assert.Null(legacy!.VerificationJson);
             Assert.Null(legacy.VerifiedAt);
+            Assert.Null(store.FindDefault("project-legacy", "inference:openai"));
 
             var checkedAt = DateTimeOffset.Parse("2026-12-16T19:00:00+00:00");
             var updated = store.RecordVerification(
@@ -594,7 +772,7 @@ public sealed class ConnectionApiTests
             var connectionId = await CreateConnectionAsync(client, "inference:openai");
             using var grant = await client.PutAsJsonAsync(
                 $"/api/projects/{projectId}/connections/{connectionId}",
-                new { operations = new[] { "chat" } });
+                new { operations = new[] { "chat" }, @default = true });
             Assert.Equal(HttpStatusCode.OK, grant.StatusCode);
 
             using var created = await client.PostAsync("/api/settings/backups", null);
@@ -619,12 +797,14 @@ public sealed class ConnectionApiTests
             command.CommandText = """
                 SELECT
                     (SELECT COUNT(*) FROM service_connections),
-                    (SELECT COUNT(*) FROM project_connection_grants)
+                    (SELECT COUNT(*) FROM project_connection_grants),
+                    (SELECT COUNT(*) FROM project_connection_defaults)
                 """;
             using var reader = command.ExecuteReader();
             Assert.True(reader.Read());
             Assert.Equal(0, reader.GetInt64(0));
             Assert.Equal(0, reader.GetInt64(1));
+            Assert.Equal(0, reader.GetInt64(2));
             var copiedBytes = Encoding.UTF8.GetString(await File.ReadAllBytesAsync(copied));
             Assert.DoesNotContain(connectionId, copiedBytes, StringComparison.Ordinal);
             Assert.DoesNotContain("Test connection", copiedBytes, StringComparison.Ordinal);
@@ -812,6 +992,21 @@ public sealed class ConnectionApiTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("connectionId").GetString()!;
+    }
+
+    private static long CountDefaults(string data)
+    {
+        using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(data, "app.db"),
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+            }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM project_connection_defaults";
+        return Convert.ToInt64(command.ExecuteScalar());
     }
 
     private static async Task<WebServerHandle> StartAsync(string data, HttpMessageHandler http)

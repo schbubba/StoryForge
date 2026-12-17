@@ -122,7 +122,7 @@ export interface paths {
         get?: never;
         /**
          * Grant connection operations to a project
-         * @description Creates or updates one active grant. Operations are validated against the connection service kind, and the connection must be active.
+         * @description Creates or updates one active grant. Operations are validated against the connection service kind, and the connection must be active. The optional default flag sets or clears the project default for the service kind in the same transaction; omitting it keeps the current default.
          */
         put: operations["grantProjectConnection"];
         post?: never;
@@ -2300,6 +2300,8 @@ export interface components {
         };
         ConnectionGrantRequest: {
             operations: string[];
+            /** @description Set or clear this connection as the project default for its service kind. Omit to keep the current default. */
+            default?: boolean | null;
         };
         ProjectConnectionGrant: {
             grantId: string;
@@ -2310,6 +2312,7 @@ export interface components {
             /** @enum {string} */
             connectionStatus: "active" | "disabled";
             operations: string[];
+            isDefault: boolean;
             grantedByUserId: string;
             /** Format: date-time */
             createdAt: string;

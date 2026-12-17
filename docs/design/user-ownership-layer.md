@@ -6,9 +6,9 @@ Status: accepted design. Phase 1 is implemented in issue #716: `users`,
 subset. Issue #717 adds definition-declared connection `publicConfig`
 validation and explicit user connection verification. Issue #715 adds step
 service declarations, run-start connection resolution, per-attempt capability
-tokens and runtime secret enforcement. Membership, project connection defaults
-and multi-user authentication remain future phases. The original design answers
-issue #632.
+tokens and runtime secret enforcement. Issue #719 adds project connection
+defaults and default grant selection. Membership and multi-user authentication
+remain future phases. The original design answers issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -544,8 +544,9 @@ project backups and project deliverables out of the security database.
 Sketch only; implementation issues finalize names. Issue #716 implements
 `users`, `user_preferences`, the credential `user_id` columns and
 `projects.owner_user_id`. Issue #708 implements `service_connections`,
-`project_connection_grants` and the active grant unique index.
-`project_connection_defaults` and `project_members` remain future phases.
+`project_connection_grants` and the active grant unique index. Issue #719
+implements `project_connection_defaults`; `project_members` remains a future
+phase.
 
 ```sql
 -- app.db (user and security layer)
@@ -733,9 +734,15 @@ declarations while refusing secret-like and endpoint fields.
 
 Issue #708 implements the project grant routes and stores only connection id,
 service kind and validated operation ids in `project_connection_grants`. A
-project sees only its own active grants. The optional default flag and
-`project_connection_defaults` remain future work; a project grant can name an
-installation default or a local user connection. The host-side
+project sees only its own active grants. Issue #719 implements the optional
+`default` flag and `project_connection_defaults`: one default per project and
+service kind, written in the same transaction as an active grant, refused for a
+disabled connection or a service-kind mismatch, and cleared when its grant is
+revoked or its connection is disabled. Grant reads include `isDefault`. A
+project grant can name an installation default or a local user connection.
+Run-start selection uses an explicit connection, then the project default when
+its grant covers the operation, then the single active grant, then the existing
+installation-default path. The host-side
 `RequireUseAsync` check refuses a disabled connection, an operation outside the
 service allowlist, an active grant with an excluded operation, and a missing
 vault credential before any provider call. Installation defaults remain
@@ -851,11 +858,11 @@ request resolves one user.
 - Add connection, grant and default tables; expose provider keys as additive
   installation defaults without storing secrets; map user connection `secretRef`s
   to vault entries with `secretSet`/verify reporting. Issue #708 implements
-  connections, grants and additive defaults; project defaults, preference UI
-  and automatic/background verification remain future.
+  connections, grants and additive defaults; issue #719 implements project
+  defaults; preference UI and automatic/background verification remain future.
 - Add connection and grant routes with refusals, allowlists and audit; prove no
   secret enters host/project databases, project files or backups, logs or API
-  responses and backups exclude grants and connections; update docs. User
+  responses and backups exclude grants, defaults and connections; update docs. User
   connection secrets are vault-only; installation defaults keep the deprecated
   provider environment fallback until migration.
 

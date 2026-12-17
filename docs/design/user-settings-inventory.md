@@ -511,8 +511,8 @@ through provider settings; no secret is copied. Project access is stored in
 `project_connection_grants` as connection id, service kind and validated
 operation ids. Missing vault entries refuse use, revoked or disabled grants
 refuse use, an unavailable vault fails closed, and no response, grant, metadata
-row, log or host backup carries a secret. Host backup copies remove connection
-and grant rows from the archived `app.db` copy.
+row, log or host backup carries a secret. Host backup copies remove connection,
+grant and project-default rows from the archived `app.db` copy.
 
 Installation defaults are implicitly usable by the local owner's projects with
 no grant; user connections require an active project grant. The host guard
@@ -520,11 +520,11 @@ refuses unknown operations, disabled connections, missing grants or secrets,
 and an unavailable vault. Issue #708 implements the minimal connection and grant
 tables, routes and guard/resolver contracts for this model. Issue #717
 implements connection verification and definition-declared `publicConfig`
-validation. Run start and step dispatch do not yet select named connections or
-issue capability tokens; user membership, project connection defaults,
-automatic background verification and runtime capability tokens remain future
-#632 phases. Issue #716 implements the user record, credential links and safe
-preferences API.
+validation. Issue #715 adds run-start connection resolution, per-attempt
+capability tokens and runtime secret enforcement. Issue #719 adds project
+connection defaults and default grant selection. User membership, automatic
+background verification and a preferences UI remain future #632 phases. Issue
+#716 implements the user record, credential links and safe preferences API.
 
 ### 6.3 Why not just use the OS key store only?
 

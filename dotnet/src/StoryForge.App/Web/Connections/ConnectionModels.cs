@@ -29,6 +29,11 @@ internal sealed record ConnectionGrantRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset? RevokedAt);
 
+internal sealed record ConnectionDefaultRecord(
+    string ProjectId,
+    string ServiceKind,
+    string ConnectionId);
+
 /// <summary>One connection as an API caller sees it. It never carries a secret.</summary>
 public sealed record ConnectionDto(
     string ConnectionId,
@@ -97,6 +102,8 @@ public sealed class ConnectionGrantRequestDto
 {
     public IReadOnlyList<string>? Operations { get; init; }
 
+    public bool? Default { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Additional { get; init; }
 }
@@ -110,6 +117,7 @@ public sealed record ProjectConnectionGrantDto(
     string Label,
     string ConnectionStatus,
     IReadOnlyList<string> Operations,
+    bool IsDefault,
     string GrantedByUserId,
     DateTimeOffset CreatedAt);
 
