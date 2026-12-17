@@ -47,7 +47,7 @@ def test_load_and_unload_warm_and_release_a_model():
         assert provider.load_calls == 2
 
 
-def test_unprefetched_model_refusal_is_actionable_over_http():
+def test_unloaded_model_refusal_is_actionable_over_http():
     provider = MockProvider(models=[make_model(state=ModelState.NOT_LOADED)])
     with make_client([provider]) as client:
         response = client.post(
@@ -60,7 +60,8 @@ def test_unprefetched_model_refusal_is_actionable_over_http():
     assert error["code"] == "model_load_failed"
     # The caller must be able to act without reading the service log.
     assert error["details"]["setting"] == "auto_load_models"
-    assert "--download-models" in error["details"]["install"]
+    assert error["provider_id"] == "mock"
+    assert error["model_id"] == "mock-7b"
     assert provider.load_calls == 0
 
 

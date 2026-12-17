@@ -1,7 +1,7 @@
 """Serve the inference API with the deterministic in-process mock provider.
 
 The .NET live boundary test needs a real HTTP and SSE service, but it must not
-require a GPU, a downloaded model or Colibri. This script starts the
+require a GPU or a downloaded model. This script starts the
 real FastAPI application with the mock provider the Python test suite already
 uses, so the C# client is exercised against the real routes, serialisers and SSE
 encoder:

@@ -41,8 +41,11 @@ RUNTIME_FIELDS: tuple[str, ...] = tuple(
 #: supplies them unless the operator chose a value. Version 5 does the same for
 #: the five tuning values that moved into the definition's ``config`` section.
 #: Version 6 removes stored provider credentials: keys come from the managed
-#: vault or the environment instead, and are never written to SQLite.
-CONFIG_DOCUMENT_VERSION = 6
+#: vault or the environment instead, and are never written to SQLite. Version 7
+#: drops unrecognised top-level object sections, such as a provider section for
+#: a removed integration, so an old document would otherwise fail validation at
+#: startup.
+CONFIG_DOCUMENT_VERSION = 7
 CONFIG_VERSION_FIELD = "config_version"
 
 
@@ -68,11 +71,6 @@ def with_config_version(document: dict[str, Any]) -> dict[str, Any]:
 #: value another operator chose deliberately is different, so it stays. Remove
 #: this table together with the legacy settings groups it describes.
 _LEGACY_IDENTITY_DEFAULTS: dict[str, dict[str, object]] = {
-    "colibri": {
-        "base_url": None,
-        "display_name": "Colibri",
-        "locality": "local",
-    },
     "openai": {
         "base_url": "https://api.openai.com/v1",
         "display_name": "OpenAI",
@@ -86,13 +84,6 @@ _LEGACY_IDENTITY_DEFAULTS: dict[str, dict[str, object]] = {
 #: supplies the same value. A custom one stays. Remove this table with the
 #: legacy settings groups.
 _LEGACY_TUNING_DEFAULTS: dict[str, dict[str, object]] = {
-    "colibri": {
-        "max_tokens_field": "max_tokens",
-        "json_schema_supported": False,
-        "degraded_on_503": True,
-        "per_model_capabilities": True,
-        "excluded_model_patterns": [],
-    },
     "openai": {
         "max_tokens_field": "max_completion_tokens",
         "json_schema_supported": True,
@@ -198,6 +189,23 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
                     "Returned a seeded tuning value to its definition",
                     extra={"setting": section, "document_version": version},
                 )
+    # Version 7 drops unrecognised top-level object sections, such as a retired
+    # provider section that no longer maps to a settings group. Only a top-level
+    # object section is dropped; an unknown scalar still reaches validation and
+    # fails.
+    if version < 7:
+        known = set(RUNTIME_FIELDS) | {CONFIG_VERSION_FIELD}
+        retired = sorted(
+            key
+            for key, value in migrated.items()
+            if key not in known and isinstance(value, dict)
+        )
+        for key in retired:
+            migrated.pop(key)
+            logger.info(
+                "Removed an unrecognised top-level section",
+                extra={"setting": key, "document_version": version},
+            )
     # Version 6 removes stored provider credentials. A key that sat on disk is
     # treated as exposed; the managed vault and the environment are the
     # credential sources now.

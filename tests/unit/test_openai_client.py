@@ -17,18 +17,18 @@ from inference.providers.openai_compatible.client import (
     OpenAIHTTPClient,
     _parse_sse_line,
 )
-from tests.support import COLIBRI_ROUTES
+from tests.support import OPENAI_ROUTES
 
 
 def _client(handler, **kwargs) -> OpenAIHTTPClient:
     return OpenAIHTTPClient(
-        base_url="http://127.0.0.1:8000",
-        chat_path=COLIBRI_ROUTES.chat,
-        models_path=COLIBRI_ROUTES.models,
-        health_path=COLIBRI_ROUTES.health,
+        base_url="https://openai.test/v1",
+        chat_path=OPENAI_ROUTES.chat,
+        models_path=OPENAI_ROUTES.models,
+        health_path=OPENAI_ROUTES.health,
         api_key="secret",
-        provider_id="colibri",
-        provider_name="Colibri",
+        provider_id="openai",
+        provider_name="OpenAI",
         transport=httpx.MockTransport(handler),
         **kwargs,
     )
@@ -43,7 +43,7 @@ async def test_list_models_sends_bearer_token_and_parses_data():
             200,
             json={
                 "object": "list",
-                "data": [{"id": "glm-5.2-colibri", "context_length": 65536}],
+                "data": [{"id": "gpt-4.1", "context_length": 65536}],
             },
         )
 
@@ -53,13 +53,13 @@ async def test_list_models_sends_bearer_token_and_parses_data():
     finally:
         await client.aclose()
 
-    assert models == [{"id": "glm-5.2-colibri", "context_length": 65536}]
+    assert models == [{"id": "gpt-4.1", "context_length": 65536}]
 
 
 @pytest.mark.asyncio
 async def test_chat_completion_returns_json_body():
     def handler(request: httpx.Request) -> httpx.Response:
-        assert json.loads(request.content)["model"] == "glm"
+        assert json.loads(request.content)["model"] == "gpt-4.1"
         return httpx.Response(
             200,
             json={
@@ -70,7 +70,7 @@ async def test_chat_completion_returns_json_body():
 
     client = _client(handler)
     try:
-        body = await client.chat_completion({"model": "glm", "messages": []})
+        body = await client.chat_completion({"model": "gpt-4.1", "messages": []})
     finally:
         await client.aclose()
 
@@ -96,7 +96,7 @@ async def test_streaming_parses_sse_frames_and_stops_at_done():
 
     client = _client(handler)
     try:
-        frames = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+        frames = [frame async for frame in client.stream_chat_completion({"model": "gpt-4.1"})]
     finally:
         await client.aclose()
 
@@ -135,11 +135,11 @@ async def test_http_errors_are_normalized(status, payload, expected):
     client = _client(handler)
     try:
         with pytest.raises(expected) as excinfo:
-            await client.chat_completion({"model": "glm"})
+            await client.chat_completion({"model": "gpt-4.1"})
     finally:
         await client.aclose()
 
-    assert excinfo.value.provider_id == "colibri"
+    assert excinfo.value.provider_id == "openai"
 
 
 @pytest.mark.asyncio
@@ -154,8 +154,8 @@ async def test_unreachable_endpoint_is_provider_unavailable():
     finally:
         await client.aclose()
 
-    assert "colibri.test" not in excinfo.value.message
-    assert "colibri.test" not in str(excinfo.value.details)
+    assert "openai.test" not in excinfo.value.message
+    assert "openai.test" not in str(excinfo.value.details)
 
 
 @pytest.mark.asyncio
@@ -166,7 +166,7 @@ async def test_malformed_sse_frame_is_a_protocol_error():
     client = _client(handler)
     try:
         with pytest.raises(ProviderProtocolError):
-            _ = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+            _ = [frame async for frame in client.stream_chat_completion({"model": "gpt-4.1"})]
     finally:
         await client.aclose()
 
@@ -196,7 +196,7 @@ async def test_an_oversized_sse_line_is_rejected(monkeypatch):
     client = _client(handler)
     try:
         with pytest.raises(ProviderProtocolError):
-            _ = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+            _ = [frame async for frame in client.stream_chat_completion({"model": "gpt-4.1"})]
     finally:
         await client.aclose()
 
@@ -211,7 +211,7 @@ async def test_an_oversized_stream_is_rejected(monkeypatch):
     client = _client(handler)
     try:
         with pytest.raises(ProviderProtocolError):
-            _ = [frame async for frame in client.stream_chat_completion({"model": "glm"})]
+            _ = [frame async for frame in client.stream_chat_completion({"model": "gpt-4.1"})]
     finally:
         await client.aclose()
 

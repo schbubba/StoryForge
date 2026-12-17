@@ -22,7 +22,7 @@ from inference.configuration.runtime import (
     runtime_settings_from_document,
     with_config_version,
 )
-from inference.configuration.settings import ColibriSettings, OpenAISettings, ServiceSettings
+from inference.configuration.settings import OpenAISettings, ServiceSettings
 from inference.contracts.exceptions import ConfigurationError
 from inference.main import (
     _host_header_is_loopback,
@@ -119,10 +119,10 @@ def test_config_store_strips_provider_keys_on_save_and_update(tmp_path):
     )
 
     assert "api_key" not in store.load().get("openai", {})
-    store.update(lambda _: ({"colibri": {"api_key": "updated-secret"}}, None))
+    store.update(lambda _: ({"openai": {"api_key": "updated-secret"}}, None))
     stored = store.load()
 
-    assert "api_key" not in stored.get("colibri", {})
+    assert "api_key" not in stored.get("openai", {})
     assert "saved-secret" not in json.dumps(stored)
     assert "updated-secret" not in json.dumps(stored)
 
@@ -296,11 +296,6 @@ def test_version_4_returns_seeded_identity_values_to_the_definition(tmp_path):
                 "locality": "cloud",
                 "api_key": "sk-kept",
             },
-            "colibri": {
-                "base_url": None,
-                "display_name": "Colibri",
-                "locality": "local",
-            },
         }
     )
 
@@ -310,11 +305,55 @@ def test_version_4_returns_seeded_identity_values_to_the_definition(tmp_path):
     assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
     for name in ("base_url", "display_name", "locality"):
         assert name not in stored["openai"]
-    # Every Colibri key was a seeded identity value, so the section is gone.
-    assert "colibri" not in stored
     # Stored provider keys are removed by version 6; the environment is the
     # only credential source.
     assert "api_key" not in stored["openai"]
+
+
+def test_version_7_drops_a_retired_provider_section(tmp_path):
+    database = _database(tmp_path)
+    store = RuntimeConfigStore(database)
+    _store_raw_config(
+        database,
+        {
+            "config_version": 6,
+            "service_name": "stored",
+            "retired_provider": {"enabled": True},
+        },
+    )
+
+    load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    stored = store.load()
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
+    assert stored["service_name"] == "stored"
+    assert "retired_provider" not in stored
+
+
+def test_version_7_keeps_a_custom_section_while_dropping_a_retired_one(tmp_path):
+    database = _database(tmp_path)
+    store = RuntimeConfigStore(database)
+    _store_raw_config(
+        database,
+        {
+            "config_version": 4,
+            "openai": {
+                "max_tokens_field": "max_completion_tokens",
+                "json_schema_supported": True,
+                "degraded_on_503": False,
+                "per_model_capabilities": False,
+                "verify_tls": False,
+            },
+            "retired_provider": {"enabled": True},
+        },
+    )
+
+    load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
+
+    stored = store.load()
+    assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
+    assert stored["openai"] == {"verify_tls": False}
+    assert "retired_provider" not in stored
 
 
 def test_version_5_returns_seeded_tuning_values_to_the_definition(tmp_path):
@@ -350,14 +389,6 @@ def test_version_5_returns_seeded_tuning_values_to_the_definition(tmp_path):
                 ],
                 "api_key": "sk-kept",
             },
-            "colibri": {
-                "max_tokens_field": "max_tokens",
-                "json_schema_supported": False,
-                "degraded_on_503": True,
-                "per_model_capabilities": True,
-                "excluded_model_patterns": [],
-                "verify_tls": False,
-            },
         }
     )
 
@@ -373,10 +404,7 @@ def test_version_5_returns_seeded_tuning_values_to_the_definition(tmp_path):
         "excluded_model_patterns",
     ):
         assert name not in stored["openai"]
-        assert name not in stored["colibri"]
     assert "api_key" not in stored["openai"]
-    # A custom deployment value stays.
-    assert stored["colibri"] == {"verify_tls": False}
 
 
 def test_version_4_keeps_a_custom_identity_value(tmp_path):
@@ -1070,8 +1098,7 @@ def test_a_store_name_failure_is_a_client_error(tmp_path, monkeypatch):
 def test_config_read_redacts_secrets(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["colibri"]["api_key"] = "provider-secret"
-    document["openai"]["api_key"] = "openai-secret"
+    document["openai"]["api_key"] = "provider-secret"
     _store_raw_config(_database(tmp_path), document)
 
     with client:
@@ -1079,11 +1106,9 @@ def test_config_read_redacts_secrets(tmp_path):
 
     body = response.json()
     assert response.status_code == 200
-    assert body["config"]["colibri"]["api_key"] == REDACTED_SECRET
     assert body["config"]["openai"]["api_key"] == REDACTED_SECRET
-    assert set(body["redacted_fields"]) == {"colibri.api_key", "openai.api_key"}
+    assert set(body["redacted_fields"]) == {"openai.api_key"}
     assert "provider-secret" not in response.text
-    assert "openai-secret" not in response.text
 
 
 def test_config_update_survives_restart_and_drops_a_legacy_stored_secret(tmp_path):
@@ -1096,7 +1121,7 @@ def test_config_update_survives_restart_and_drops_a_legacy_stored_secret(tmp_pat
         database,
         {
             "service_name": "python-inference",
-            "colibri": {"api_key": "keep-me"},
+            "openai": {"api_key": "keep-me"},
         },
     )
 
@@ -1111,7 +1136,7 @@ def test_config_update_survives_restart_and_drops_a_legacy_stored_secret(tmp_pat
     assert updated.json()["restart_required"] is True
     stored = config.load()
     assert stored["service_name"] == "renamed"
-    assert "api_key" not in stored.get("colibri", {})
+    assert "api_key" not in stored.get("openai", {})
     assert "keep-me" not in str(stored)
 
     with TestClient(
@@ -1127,7 +1152,7 @@ def test_managed_provider_enablement_round_trips_through_the_admin_config(tmp_pa
 
     with client:
         payload = client.get("/v1/admin/config", headers=_auth(token)).json()["config"]
-        payload["providers"] = {"colibri": True, "lmstudio": True}
+        payload["providers"] = {"lmstudio": True, "llamacpp": True}
         first = client.put("/v1/admin/config", headers=_auth(token), json=payload)
         # A second partial update sends the map alone. The map is replaced whole,
         # so the entry left out is removed, as the docs state.
@@ -1150,7 +1175,7 @@ def test_invalid_config_update_does_not_overwrite_the_store(tmp_path):
 
     with client:
         payload = client.get("/v1/admin/config", headers=_auth(token)).json()["config"]
-        payload["colibri"]["request_timeout_seconds"] = -1
+        payload["openai"]["request_timeout_seconds"] = -1
         response = client.put("/v1/admin/config", headers=_auth(token), json=payload)
 
     assert response.status_code == 422
@@ -1161,7 +1186,7 @@ def test_invalid_config_update_does_not_overwrite_the_store(tmp_path):
 def test_a_partial_config_update_keeps_every_other_setting(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["colibri"]["request_timeout_seconds"] = 123.0
+    document["openai"]["request_timeout_seconds"] = 123.0
     config.save(document)
 
     with client:
@@ -1173,8 +1198,8 @@ def test_a_partial_config_update_keeps_every_other_setting(tmp_path):
     assert updated.status_code == 200
     stored = config.load()
     assert stored["service_name"] == "renamed"
-    assert stored["colibri"]["request_timeout_seconds"] == 123.0
-    assert after["config"]["colibri"]["request_timeout_seconds"] == 123.0
+    assert stored["openai"]["request_timeout_seconds"] == 123.0
+    assert after["config"]["openai"]["request_timeout_seconds"] == 123.0
 
 
 def test_admin_config_update_logs_the_acting_key(tmp_path, caplog):
@@ -1228,7 +1253,7 @@ def test_a_nested_config_update_logs_the_exact_setting(tmp_path, caplog):
         response = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"colibri": {"display_name": "Renamed"}},
+            json={"openai": {"display_name": "Renamed"}},
         )
 
     assert response.status_code == 200
@@ -1237,7 +1262,7 @@ def test_a_nested_config_update_logs_the_exact_setting(tmp_path, caplog):
         for item in caplog.records
         if item.getMessage() == "Runtime configuration updated through the admin API"
     )
-    assert record.changed_settings == ["colibri.display_name"]
+    assert record.changed_settings == ["openai.display_name"]
 
 
 def test_admin_key_revocation_logs_the_acting_key(tmp_path, caplog):
@@ -1358,7 +1383,6 @@ def test_a_stored_provider_key_is_dropped_on_load_and_the_environment_key_wins(
         {
             "config_version": 5,
             "openai": {"api_key": "stored-openai-key"},
-            "colibri": {"api_key": "stored-colibri-key"},
         },
     )
     settings = _secure_settings(
@@ -1372,13 +1396,9 @@ def test_a_stored_provider_key_is_dropped_on_load_and_the_environment_key_wins(
     assert document == stored
     assert stored["config_version"] == CONFIG_DOCUMENT_VERSION
     assert "api_key" not in stored["openai"]
-    assert "api_key" not in stored["colibri"]
     assert "stored-openai-key" not in str(stored)
-    assert "stored-colibri-key" not in str(stored)
     assert "stored-openai-key" not in caplog.text
-    assert "stored-colibri-key" not in caplog.text
     assert effective.openai.api_key == "env-key"
-    assert effective.colibri.api_key is None
 
 
 def test_a_current_document_with_a_stray_provider_key_is_sanitized_on_load(tmp_path):
@@ -1389,7 +1409,7 @@ def test_a_current_document_with_a_stray_provider_key_is_sanitized_on_load(tmp_p
         {
             "config_version": CONFIG_DOCUMENT_VERSION,
             "service_name": "stored",
-            "colibri": {"api_key": "stray-secret"},
+            "openai": {"api_key": "stray-secret"},
         },
     )
 
@@ -1400,15 +1420,15 @@ def test_a_current_document_with_a_stray_provider_key_is_sanitized_on_load(tmp_p
     stored = config.load()
     assert document == stored
     assert stored["service_name"] == "stored"
-    assert "api_key" not in stored.get("colibri", {})
+    assert "api_key" not in stored.get("openai", {})
     assert "stray-secret" not in str(stored)
-    assert effective.colibri.api_key is None
+    assert effective.openai.api_key is None
 
 
 def test_a_non_lifespan_stray_key_is_ignored_and_removed_on_update(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["colibri"]["api_key"] = "stray-secret"
+    document["openai"]["api_key"] = "stray-secret"
     _store_raw_config(_database(tmp_path), document)
 
     with client:
@@ -1418,16 +1438,16 @@ def test_a_non_lifespan_stray_key_is_ignored_and_removed_on_update(tmp_path):
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
-    assert before["config"]["colibri"]["api_key"] == REDACTED_SECRET
-    assert before["redacted_fields"] == ["colibri.api_key"]
+    assert before["config"]["openai"]["api_key"] == REDACTED_SECRET
+    assert before["redacted_fields"] == ["openai.api_key"]
     assert before["restart_required"] is False
     assert "stray-secret" not in json.dumps(before)
     assert updated.status_code == 200
     assert updated.json()["restart_required"] is False
     stored = config.load()
-    assert "api_key" not in stored.get("colibri", {})
+    assert "api_key" not in stored.get("openai", {})
     assert "stray-secret" not in json.dumps(stored)
-    assert after["config"]["colibri"]["api_key"] is None
+    assert after["config"]["openai"]["api_key"] is None
     assert after["redacted_fields"] == []
 
 
@@ -1477,7 +1497,7 @@ def test_non_placeholder_provider_keys_are_rejected_without_being_logged(
 def test_a_null_secret_update_removes_a_legacy_stored_secret(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["colibri"]["api_key"] = "stored-secret"
+    document["openai"]["api_key"] = "stored-secret"
     _store_raw_config(_database(tmp_path), document)
 
     with client:
@@ -1485,24 +1505,24 @@ def test_a_null_secret_update_removes_a_legacy_stored_secret(tmp_path):
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"colibri": {"api_key": None}},
+            json={"openai": {"api_key": None}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
-    assert before["config"]["colibri"]["api_key"] == REDACTED_SECRET
-    assert "colibri.api_key" in before["redacted_fields"]
+    assert before["config"]["openai"]["api_key"] == REDACTED_SECRET
+    assert "openai.api_key" in before["redacted_fields"]
     assert updated.status_code == 200
     stored = config.load()
-    assert "api_key" not in stored["colibri"]
+    assert "api_key" not in stored["openai"]
     assert "stored-secret" not in str(stored)
-    assert after["config"]["colibri"]["api_key"] is None
-    assert "colibri.api_key" not in after["redacted_fields"]
+    assert after["config"]["openai"]["api_key"] is None
+    assert "openai.api_key" not in after["redacted_fields"]
 
 
 def test_a_partial_config_update_removes_a_legacy_stored_secret(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["colibri"]["api_key"] = "keep-me"
+    document["openai"]["api_key"] = "keep-me"
     _store_raw_config(_database(tmp_path), document)
 
     with client:
@@ -1512,9 +1532,9 @@ def test_a_partial_config_update_removes_a_legacy_stored_secret(tmp_path):
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     stored = config.load()
-    assert "api_key" not in stored["colibri"]
+    assert "api_key" not in stored["openai"]
     assert "keep-me" not in str(stored)
-    assert after["config"]["colibri"]["api_key"] is None
+    assert after["config"]["openai"]["api_key"] is None
 
 
 def test_a_partial_config_update_rejects_an_unknown_setting(tmp_path):
@@ -1533,7 +1553,7 @@ def test_a_partial_config_update_rejects_an_unknown_setting(tmp_path):
 def test_a_partial_section_update_keeps_the_other_fields_of_that_section(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
-    document["colibri"].update(
+    document["openai"].update(
         {
             "api_key": "keep-me",
             "base_url": "http://127.0.0.1:8000",
@@ -1547,27 +1567,27 @@ def test_a_partial_section_update_keeps_the_other_fields_of_that_section(tmp_pat
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"colibri": {"display_name": "Renamed"}},
+            json={"openai": {"display_name": "Renamed"}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     assert updated.status_code == 200
-    stored = config.load()["colibri"]
+    stored = config.load()["openai"]
     assert stored["display_name"] == "Renamed"
     # One supplied field must not reset its siblings or keep a legacy secret.
     assert "api_key" not in stored
     assert "keep-me" not in str(stored)
     assert stored["base_url"] == "http://127.0.0.1:8000"
     assert stored["enabled"] is False
-    assert after["config"]["colibri"]["api_key"] is None
+    assert after["config"]["openai"]["api_key"] is None
 
 
 def test_a_price_book_entry_is_removed_by_sending_the_map_without_it(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
     document["pricing"]["models"] = {
-        "colibri:a": {"input_per_million_tokens": 1.0},
-        "colibri:b": {"input_per_million_tokens": 2.0},
+        "openai:a": {"input_per_million_tokens": 1.0},
+        "openai:b": {"input_per_million_tokens": 2.0},
     }
     config.save(document)
 
@@ -1575,14 +1595,14 @@ def test_a_price_book_entry_is_removed_by_sending_the_map_without_it(tmp_path):
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"pricing": {"models": {"colibri:a": {"input_per_million_tokens": 1.0}}}},
+            json={"pricing": {"models": {"openai:a": {"input_per_million_tokens": 1.0}}}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     assert updated.status_code == 200
     # A free-form map is replaced whole, so the entry that was left out is gone.
-    assert set(config.load()["pricing"]["models"]) == {"colibri:a"}
-    assert set(after["config"]["pricing"]["models"]) == {"colibri:a"}
+    assert set(config.load()["pricing"]["models"]) == {"openai:a"}
+    assert set(after["config"]["pricing"]["models"]) == {"openai:a"}
 
 
 def test_an_unknown_key_in_a_price_entry_is_rejected(tmp_path):
@@ -1595,14 +1615,14 @@ def test_an_unknown_key_in_a_price_entry_is_rejected(tmp_path):
             headers=_auth(token),
             json={
                 "pricing": {
-                    "models": {"colibri:x": {"input_per_milliion_tokens": 9.0}}
+                    "models": {"openai:x": {"input_per_milliion_tokens": 9.0}}
                 }
             },
         )
 
     # A typo must not rewrite the entry from defaults, which would read as free.
     assert response.status_code == 422
-    assert "pricing.models[colibri:x].input_per_milliion_tokens" in response.text
+    assert "pricing.models[openai:x].input_per_milliion_tokens" in response.text
     assert config.load() == before
 
 
@@ -1610,7 +1630,7 @@ def test_a_price_entry_is_replaced_as_sent(tmp_path):
     client, token, _, config = _admin_client(tmp_path)
     document = config.load()
     document["pricing"]["models"] = {
-        "colibri:x": {"input_per_million_tokens": 1.0, "output_per_million_tokens": 2.0}
+        "openai:x": {"input_per_million_tokens": 1.0, "output_per_million_tokens": 2.0}
     }
     config.save(document)
 
@@ -1618,16 +1638,16 @@ def test_a_price_entry_is_replaced_as_sent(tmp_path):
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"pricing": {"models": {"colibri:x": {"input_per_million_tokens": 3.0}}}},
+            json={"pricing": {"models": {"openai:x": {"input_per_million_tokens": 3.0}}}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     assert updated.status_code == 200
     # The map is replaced whole, so the entry is what was sent: the unset price is
     # its default rather than the previous value, which is stated in the docs.
-    entry = config.load()["pricing"]["models"]["colibri:x"]
+    entry = config.load()["pricing"]["models"]["openai:x"]
     assert entry == {"input_per_million_tokens": 3.0, "output_per_million_tokens": 0.0}
-    assert after["config"]["pricing"]["models"]["colibri:x"] == entry
+    assert after["config"]["pricing"]["models"]["openai:x"] == entry
 
 
 def test_a_partial_section_update_keeps_the_environment_value_it_never_stored(tmp_path):
@@ -1637,7 +1657,7 @@ def test_a_partial_section_update_keeps_the_environment_value_it_never_stored(tm
     _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
     settings = _secure_settings(tmp_path)
     stored = runtime_document(settings)
-    del stored["colibri"]
+    del stored["openai"]
     config.save(with_config_version(stored))
     app = create_app(settings, [MockProvider()], config_store=config, api_keys=keys)
 
@@ -1645,14 +1665,14 @@ def test_a_partial_section_update_keeps_the_environment_value_it_never_stored(tm
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"colibri": {"request_timeout_seconds": 12.5}},
+            json={"openai": {"request_timeout_seconds": 12.5}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
     assert updated.status_code == 200
     # The section was never stored, so its other fields still come from the env.
-    assert after["config"]["colibri"]["enabled"] is False
-    assert after["config"]["colibri"]["request_timeout_seconds"] == 12.5
+    assert after["config"]["openai"]["enabled"] is False
+    assert after["config"]["openai"]["request_timeout_seconds"] == 12.5
 
 
 def test_an_unknown_nested_setting_is_rejected(tmp_path):
@@ -1661,12 +1681,12 @@ def test_an_unknown_nested_setting_is_rejected(tmp_path):
 
     with client:
         response = client.put(
-            "/v1/admin/config", headers=_auth(token), json={"colibri": {"nope": 1}}
+            "/v1/admin/config", headers=_auth(token), json={"openai": {"nope": 1}}
         )
 
     # A typo inside a provider section must not look like a successful save.
     assert response.status_code == 422
-    assert "colibri.nope" in response.text
+    assert "openai.nope" in response.text
     assert config.load() == before
 
 
@@ -1679,7 +1699,7 @@ def test_clearing_a_setting_with_null_persists_and_the_environment_cannot_restor
     _, token = keys.create(name="admin", scopes=(ApiScope.ADMIN,))
     settings = _secure_settings(
         tmp_path,
-        colibri=ColibriSettings(
+        openai=OpenAISettings(
             _env_file=None, enabled=False, base_url="http://127.0.0.1:8000"
         ),
     )
@@ -1691,16 +1711,16 @@ def test_clearing_a_setting_with_null_persists_and_the_environment_cannot_restor
         updated = client.put(
             "/v1/admin/config",
             headers=_auth(token),
-            json={"colibri": {"base_url": None}},
+            json={"openai": {"base_url": None}},
         )
         after = client.get("/v1/admin/config", headers=_auth(token)).json()
 
-    assert before["config"]["colibri"]["base_url"] == "http://127.0.0.1:8000"
+    assert before["config"]["openai"]["base_url"] == "http://127.0.0.1:8000"
     assert before["restart_required"] is False
     assert updated.status_code == 200
     # The environment must not put back a setting the stored document cleared.
-    assert config.load()["colibri"]["base_url"] is None
-    assert after["config"]["colibri"]["base_url"] is None
+    assert config.load()["openai"]["base_url"] is None
+    assert after["config"]["openai"]["base_url"] is None
     assert after["restart_required"] is True
 
 
@@ -1738,7 +1758,7 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
     config = RuntimeConfigStore(database)
     _, token = keys.create(name="test", scopes=(ApiScope.ADMIN,))
     settings = _secure_settings(
-        tmp_path, providers={"openai": True, "colibri": True}
+        tmp_path, providers={"openai": True}
     )
     config.save(with_config_version(runtime_document(settings)))
     monkeypatch.setenv("INFERENCE_INTEGRATIONS_OPENAI__API_KEY", "sk-definition-secret")
@@ -1753,14 +1773,13 @@ def test_the_admin_config_shows_each_definition_and_never_a_key(
 
     integrations = {entry["definition_id"]: entry for entry in body["integrations"]}
     # Every inference definition is listed, not only the enabled ones.
-    assert {"colibri", "llamacpp", "openai", "lmstudio"} <= set(integrations)
+    assert {"llamacpp", "openai", "lmstudio"} <= set(integrations)
     assert integrations["openai"]["enabled"] is True
     assert integrations["openai"]["adapter"] == "openai-compatible"
     assert integrations["openai"]["display_name"] == "OpenAI"
     assert integrations["openai"]["locality"] == "cloud"
     assert integrations["openai"]["base_url"] == "https://api.openai.com/v1"
     assert integrations["openai"]["api_key_set"] is True
-    assert integrations["colibri"]["enabled"] is True
     # A disabled definition is still part of the report, with its state.
     assert integrations["lmstudio"]["enabled"] is False
     # The value is never returned, only the fact that one is set.

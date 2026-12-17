@@ -2,7 +2,7 @@
 
 Status: schema version 2 is implemented. The catalog has three network adapters
 (`openai-compatible`, `anthropic`, `rest`) plus `built-in-media` for in-process
-engines, with 12 inference definitions and 10 media definitions.
+engines, with 11 inference definitions and 10 media definitions.
 `openai-images` is the first `rest` definition. Startup loading and
 definition-driven provider registration are unchanged. §12 records two cases
 from shipped code and three decisions; §14 records the version 2 change.
@@ -71,9 +71,6 @@ keeps the shape and removes that repetition.
 ```
 integrations/
   inference/
-    colibri/
-      integration.yaml
-      README.md
     openai/
       integration.yaml
       README.md
@@ -277,8 +274,8 @@ field. The adapter does not fork into a whole second adapter for one difference,
 which would duplicate it. There is no "best effort" fallback, because a silent
 fallback hides lost data.
 
-One adapter can serve several providers when the difference is data. Colibri,
-OpenAI, LM Studio and llama.cpp all speak the chat contract, so they share
+One adapter can serve several providers when the difference is data. OpenAI,
+LM Studio and llama.cpp all speak the chat contract, so they share
 `openai-compatible`; the definition names the adapter and the paths, and the
 settings hold the wire facts that differ - the output-token field, whether a
 JSON schema is verified, the meaning of a 503 on the health route, and the
@@ -309,10 +306,10 @@ Fields the contract must keep, or the integration must declare as unsupported:
 - reasoning metadata.
 
 The Python service ships two HTTP adapters: `openai-compatible`, used by
-`colibri`, `openai`, `lmstudio` and `llamacpp`, and `anthropic` for the Messages
-API. Step 4 of §11 added the first; a later issue added the second. Colibri kept
-no adapter of its own: its engine facts are settings, as §4 describes. The catalog
-loader still accepts in-process (endpoint-less) definitions; no shipped
+`openai`, `lmstudio` and `llamacpp` (and other OpenAI-compatible definitions),
+and `anthropic` for the Messages API. Step 4 of §11 added the first; a later issue
+added the second. Provider engine facts stay in settings, as §4 describes. The
+catalog loader still accepts in-process (endpoint-less) definitions; no shipped
 definition uses one.
 
 ### Media
@@ -393,7 +390,7 @@ Each enabled `kind: inference` definition registers one provider at startup:
   other field under the prefix, is a startup error.
 
 A shipped definition that names a legacy settings group (`legacySettings:
-colibri`) keeps that group, so existing deployments and adapter tuning behave as
+openai`) keeps that group, so existing deployments and adapter tuning behave as
 before. The group supplies its enablement flag and tuning in the runtime
 document; its address and display name apply only when the operator set them,
 because the definition is the default owner of those facts. Locality follows
@@ -423,10 +420,10 @@ rule existed keeps starting, and startup never calls a provider to decide
 whether to start.
 
 The catalog is the only registration path: a provider that no definition names
-is never built. The shipped `colibri` and `openai` definitions name their
-settings group as a compatibility source for enablement and adapter tuning in
-`/v1/admin/config`. Its address and display name apply only when the operator
-set them; otherwise the definition supplies them. Locality follows the effective
+is never built. The shipped `openai` definition names its settings group as a
+compatibility source for enablement and adapter tuning in `/v1/admin/config`.
+Its address and display name apply only when the operator set them; otherwise
+the definition supplies them. Locality follows the effective
 endpoint. Which values a group
 supplies is a small table keyed by group name, not by definition id, so no Python
 module switches on an id. Removing the table is a deployment migration, not a
@@ -475,8 +472,7 @@ Versioning:
   `degraded_on_503`, `per_model_capabilities` and `excluded_model_patterns`.
   The adapter reads them as values. An existing definition without them fails
   at startup with the definition and the missing names; add the fields under
-  `config`. The shipped `openai`, `colibri`, `lmstudio` and `llamacpp` files are
-  examples.
+  `config`. The shipped `openai`, `lmstudio` and `llamacpp` files are examples.
 - `version` covers the integration.
 - The content hash covers the file bytes. Results that depend on a provider
   record the hash, as music and sfx results record their sheet and plan hashes.
@@ -769,17 +765,17 @@ describe it.
 
 ### 12.2 Models and model metadata
 
-Case. `openai` and `colibri` discover models from `GET /models`. Neither
-definition lists a model. The OpenAI list contains non-chat entries. The
-shipped definition hides them with `excluded_model_patterns`, a `config`
-default; an operator who sets the group value replaces that list.
+Case. `openai` discovers models from `GET /models`. The definition does not
+list a model. The OpenAI list contains non-chat entries. The shipped definition
+hides them with `excluded_model_patterns`, a `config` default; an operator who
+sets the group value replaces that list.
 
 Decision. A definition never enumerates models. It names the discovery
 capability (`list_models`), and the adapter turns the provider list into
 `ModelInfo`. A `config` default is adapter input and not a catalog entry. Each adapter maps only the fields it
-understands: OpenAI maps id, family and context window; Colibri also maps
-display name and max output tokens; Anthropic maps id and display name from its
-model list. All keep unread fields in `ModelInfo.metadata.raw`. The non-chat denylist is a `config` default in the
+understands: the OpenAI-compatible adapter maps id, family, display name, context
+window and max output tokens when present; Anthropic maps id and display name
+from its model list. All keep unread fields in `ModelInfo.metadata.raw`. The non-chat denylist is a `config` default in the
 shipped definition; an operator who sets the group value replaces it.
 
 Consequence. The catalog and its hash do not change when a provider adds or
@@ -866,9 +862,9 @@ A reference may be the whole value or part of it:
 
 ```yaml
 endpoint:
-  default: "${settings.colibri.base_url}"
+  default: "${settings.openai.base_url}"
 config:
-  - {name: request_timeout_seconds, default: "${settings.colibri.request_timeout_seconds}"}
+  - {name: request_timeout_seconds, default: "${settings.openai.request_timeout_seconds}"}
 ```
 
 A `$` that does not start `${` is literal text. There is no default, no
@@ -916,9 +912,9 @@ referenced value are applied over the adapter's settings group, unless the
 operator set that field explicitly; a stored null counts as unset. An operator's
 setting therefore always wins over a definition's own opinion. A group-less
 definition takes its tuning from the definition and its adapter's settings
-model; the `openai` section does not tune it. A group that a definition names (`colibri`, `openai`) is the source for
-adapter tuning, and a reference fills a name only where the definition already
-declares it.
+model; the `openai` section does not tune it. A group that a definition names
+(`openai`) is the source for adapter tuning, and a reference fills a name only
+where the definition already declares it.
 
 ### 13.4 Failure
 
@@ -926,8 +922,8 @@ A declared reference that has no value stops startup. The error names the
 definition, the field and the reference, and never repeats a value:
 
 ```
-Integration 'engine' cannot resolve '${settings.colibri.base_url}' in endpoint.default:
-setting 'colibri.base_url' is not set
+Integration 'engine' cannot resolve '${settings.openai.base_url}' in endpoint.default:
+setting 'openai.base_url' is not set
 ```
 
 The same applies to a setting path that does not exist, a setting that is unset
@@ -942,7 +938,7 @@ inside the provider factory where the failure would only be logged.
 ### 13.5 Boundaries of this first slice
 
 - A reference yields one value. A list-valued setting, such as
-  `colibri.tool_capable_models`, cannot be referenced; it takes a literal list
+  `openai.tool_capable_models`, cannot be referenced; it takes a literal list
   default instead. A reference to one is refused at startup, not ignored.
 - Every reference must have an effect. A name the adapter has no scalar setting
   for - a list, or a misspelling - is a startup error, because a value that

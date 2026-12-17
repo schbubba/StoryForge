@@ -103,7 +103,7 @@ public sealed class InferenceMappingTests
               "usage": { "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15 },
               "latency_ms": 12.5,
               "created_at": "2026-01-01T00:00:00+00:00",
-              "metadata": { "engine": { "name": "colibri", "version": 2 } },
+              "metadata": { "engine": { "name": "openai", "version": 2 } },
               "contract_version": "1.0.0",
               "an_additive_field": { "ignored": true }
             }
@@ -125,7 +125,7 @@ public sealed class InferenceMappingTests
         Assert.NotNull(call.Arguments);
         Assert.Equal("Paris", call.Arguments!.Value.GetProperty("city").GetString());
 
-        Assert.Equal("colibri", result.Metadata["engine"].GetProperty("name").GetString());
+        Assert.Equal("openai", result.Metadata["engine"].GetProperty("name").GetString());
     }
 
     [Fact]

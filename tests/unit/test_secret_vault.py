@@ -245,7 +245,7 @@ def test_fallback_warning_is_once_per_vault_without_the_key(
     with caplog.at_level(logging.WARNING, logger="inference.storage.vault"):
         vault.set("openai", "fallback-secret")
         # A second write and a fresh open must not warn again for this store.
-        vault.set("colibri", "fallback-secret-two")
+        vault.set("lmstudio", "fallback-secret-two")
         reopened = _vault(tmp_path)
         assert reopened.read("openai") == "fallback-secret"
 

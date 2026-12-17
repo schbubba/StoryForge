@@ -29,7 +29,6 @@ _PUBLIC_DETAIL_KEYS = frozenset(
         "errors",
         "exclusions",
         "finish_reason_raw",
-        "install",
         "height",
         "json_type",
         "known_providers",

@@ -438,8 +438,7 @@ class InferenceService:
             raise ModelLoadError(
                 (
                     f"Model '{model.model_id}' is not loaded, and on-demand loading "
-                    "is disabled. Prefetch its weights with `scripts/engines.py "
-                    "install <engine> --download-models`, load it explicitly with "
+                    "is disabled. Load it explicitly with "
                     f"`POST /v1/providers/{provider.provider_id}/models/"
                     f"{model.model_id}/load`, or set "
                     "auto_load_models in /v1/admin/config to allow loading (and "
@@ -447,10 +446,7 @@ class InferenceService:
                 ),
                 provider_id=provider.provider_id,
                 model_id=model.model_id,
-                details={
-                    "setting": "auto_load_models",
-                    "install": "scripts/engines.py install <engine> --download-models",
-                },
+                details={"setting": "auto_load_models"},
             )
         logger.info(
             "Loading model for inference",

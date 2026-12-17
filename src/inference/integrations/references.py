@@ -5,7 +5,7 @@ A definition may point at a deployment value instead of holding it:
     endpoint:
       default: https://${REGION}.example.test/v1
     config:
-      - {name: timeout, default: "${settings.colibri.request_timeout_seconds}"}
+      - {name: timeout, default: "${settings.openai.request_timeout_seconds}"}
 
 Two forms exist and no third:
 
@@ -101,7 +101,7 @@ def _parse_span(text: str, inner: str) -> Reference:
     if inner.startswith("settings."):
         raise ReferenceSyntaxError(
             f"'{text}' is not a setting path; use dotted identifiers, e.g. "
-            "'${settings.colibri.request_timeout_seconds}'"
+            "'${settings.openai.request_timeout_seconds}'"
         )
     raise ReferenceSyntaxError(
         f"'{text}' is not a reference; use '${{NAME}}' for an environment "

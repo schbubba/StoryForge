@@ -13,13 +13,11 @@ production state, story/character data, episode management or workflow orchestra
 model discovery, capability advertisement and model selection, endpoint
 verification with a gated enablement, pricing and cost reporting, scoped API keys
 and media generation. The automated test suite needs no GPU and no inference
-engine. Colibri, OpenAI, Gemini, Groq, OpenRouter, Together, DeepSeek, Ollama,
-LocalAI, LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter;
-Anthropic has its own Messages API adapter; Colibri's engine facts live in its
-settings group, not in a second adapter. Colibri
-and the shared adapter have been exercised against live servers (LM Studio for the
-hosted shape), and the automated suite uses stub transports with no key or network.
-See [Live engine validation](#live-engine-validation).
+engine. OpenAI, Gemini, Groq, OpenRouter, Together, DeepSeek, Ollama, LocalAI,
+LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter; Anthropic has
+its own Messages API adapter. The shared adapter has been exercised against a
+live LM Studio server, and the automated suite uses stub transports with no key
+or network.
 
 ## Layout
 
@@ -29,7 +27,6 @@ python-inference/
     README.md
     openapi.json                 # generated wire contract for the C# client
     scripts/export_openapi.py    # regenerates openapi.json
-    scripts/colibri_smoke.py     # live Colibri health/model/inference/streaming check
     src/inference/
         __init__.py
         main.py                  # app factory + lifespan + entrypoint
@@ -118,86 +115,10 @@ No provider is required: with no configuration, no provider is registered, so
 with a `providers` entry after its endpoint test passes. Mock providers are used
 by the tests.
 
-### Colibri live smoke test
-
-With `coli serve` running, verify the live engine without starting the Python service:
-
-```bash
-.venv/Scripts/python scripts/colibri_smoke.py
-```
-
-The script checks `GET /health`, `GET /v1/models`, non-streaming
-`POST /v1/chat/completions`, and the same endpoint with `stream: true`. It exits 0 only
-when all four checks pass. A stream must return at least one data frame with delta
-content and then close cleanly; whether the engine sent the `[DONE]` terminator is
-reported but not required, matching the Colibri provider's behaviour. Use `--base-url`,
-`--model`, `--api-key`, or `--timeout` to override the defaults; without `--model`, it
-uses the first discovered model. The base URL defaults to
-`http://127.0.0.1:8000`; pass `--base-url` for another server.
-
-### Local engine setup (Colibri)
-
-`scripts/engines.py` is an operator script, kept outside `src/`, for installing,
-starting, stopping and checking the locally validated engine. It pins the
-versions that were tested on this machine; `install` never downloads model
-weights unless `--download-models` is passed, and that flag still requires an
-interactive `download` confirmation (or `--yes`).
-
-| Engine | Pin | Model |
-|---|---|---|
-| Colibri | `v2.3.0` Windows x86_64, SHA-256 `541ea0a8f268ef6eabfb73a579123a9180ffdabe3b8a47c8c449c4d1883fec7b` | `inkling2-mini-iq2` (9.1 GB), API id `inkling-2-mini-colibri` |
-
-Install the engine runtime only:
-
-```bash
-.venv/Scripts/python scripts/engines.py install colibri
-```
-
-Fetch weights explicitly after reviewing the source and size:
-
-```bash
-.venv/Scripts/python scripts/engines.py install colibri --download-models
-# Non-interactive: --download-models --yes
-```
-
-The Colibri install puts the pinned release in `--colibri-home`
-(default `C:/tools/colibri`) and verifies its SHA-256. `--download-models` runs
-`coli setup --model inkling2-mini-iq2 --backend vulkan --no-start` into
-`--colibri-models` (default `<models-root>/colibri`, where the root is
-`--models-root` or `<project>/models`).
-
-Prefetching is the only download path the default configuration permits, and it
-still requires `--download-models`. `start` never loads weights, and the service
-never downloads weights for a request. On-demand loading stays off unless the
-operator sets `auto_load_models` in `/v1/admin/config`, or issues
+On-demand loading stays off unless the operator sets `auto_load_models` in
+`/v1/admin/config`, or issues
 `POST /v1/providers/<provider>/models/<model_id>/load` where the engine owns the
-model.
-
-```bash
-# Start and check the Colibri engine on 127.0.0.1:8000.
-.venv/Scripts/python scripts/engines.py start colibri
-.venv/Scripts/python scripts/engines.py status colibri
-
-# Check the engine, then stop only the processes this script started.
-.venv/Scripts/python scripts/engines.py status
-.venv/Scripts/python scripts/engines.py stop all
-```
-
-`start` waits for the engine's health endpoint, and `status` checks `/health`
-plus `/v1/models`. `status` exits 0 only when the engine is healthy; `--json` prints the same information for tooling. PIDs and logs live
-in `.engine-state/`, which is gitignored. `stop` uses the recorded PID and its
-process tree, so it does not kill an engine started outside the script.
-
-Known traps encoded by the script:
-
-- Colibri `start` always sets `COLI_VULKAN=1` and
-  `COLI_VK_SHADERS=<colibri-home>/shaders`. Without the first, `coli serve` logs
-  that Vulkan stays unused and falls back to CPU. The shipped CUDA DLL requires
-  compute 8.0+; the validated RTX 2080 SUPER is compute 7.5, so Vulkan is the
-  supported backend.
-- Colibri `/health` can report `gpus: 0` and `vram_total_gb: 0.0` while Vulkan is
-  active. `status` treats that as a warning and looks for the Vulkan line in the
-  log rather than declaring the engine unhealthy.
+model. The service never downloads weights for a request.
 
 ## Configuration
 
@@ -232,7 +153,7 @@ meaning, per-model gating and the model exclusions. A version 5 read drops a
 stored value that still equals the old seeded default, so the definition owns it
 again; a custom value stays. Stored nulls read as unset.
 
-A document written before version 6 could hold `colibri.api_key` or
+A document written before version 6 could hold a provider key such as
 `openai.api_key` in clear text. A version 6 read removes every stored provider
 credential and saves the sanitized document only after validation. A current
 document that somehow contains a key is also sanitized on load, and a stored key
@@ -243,6 +164,11 @@ start writes no runtime document. Removing a stored key is a logical change; old
 can remain in free pages or WAL/sidecar files, so treat any previously stored
 key as exposed and rotate it. If validation fails, the sanitized document is
 not saved and the old document remains on disk.
+
+A document written before version 7 can hold a top-level section for a provider
+integration that has been removed. A version 7 read drops an unrecognised
+top-level object section with a log line, and the section is then rejected as
+unknown if it is sent again; an unknown scalar still fails validation.
 
 Infrastructure values stay in the environment and are never stored:
 
@@ -278,8 +204,7 @@ constructed during startup.
 | `pricing.models` | `{}` | Price book, keyed by `provider:model`, model, or wildcard; values have `input_per_million_tokens` and `output_per_million_tokens` |
 | `providers` | `{}` | Definition id → enabled; an id without an entry falls back to its settings group, then the definition (off) |
 | `integration_endpoints.<id>` | definition endpoint | The endpoint an operator chose for one definition; wins over the settings group and the definition |
-| `colibri.*` | definition defaults | Colibri adapter tuning: `base_url`, `display_name`, `locality`, timeouts, TLS, concurrency, capability model lists and wire settings. `enabled` is a fallback for the `providers` map |
-| `openai.*` | definition defaults | OpenAI adapter tuning: the same fields as `colibri.*`, with the hosted defaults |
+| `openai.*` | definition defaults | Legacy OpenAI adapter tuning: `base_url`, `display_name`, `locality`, timeouts, TLS, concurrency, capability model lists and wire settings. `enabled` is a fallback for the `providers` map |
 
 Provider API keys are not runtime settings. `/v1/admin/config` never stores a
 key and rejects a plaintext key value. A credential resolves from the managed
@@ -290,7 +215,7 @@ unreadable vault fails closed. Environment credentials are deprecated after
 migration: using one logs one non-secret deprecation warning per definition, the
 service never copies environment values into the vault, and a future release
 may remove the fallback. The environment supplies
-`INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
+`INFERENCE_OPENAI_API_KEY` and
 `INFERENCE_INTEGRATIONS_<ID>__API_KEY`; `INFERENCE_INTEGRATIONS_<ID>__TOKEN` is
 an alias at runtime. Anthropic has no settings group, so its key comes from the
 last form. Catalog media definitions, including `deepgram-aura-2` and the REST
@@ -397,18 +322,15 @@ never sends a request. A key sent over plain `http` is not
 encrypted, so leave it unset unless the local server needs one. The provider does
 not load or unload models. Its definition lives in `integrations/inference/openai/`.
 
-Colibri, OpenAI, LM Studio and llama.cpp share this adapter. The five wire
-settings above come from each definition's `config`: OpenAI and LM Studio use
+OpenAI, LM Studio and llama.cpp share this adapter. The five wire settings
+above come from each definition's `config`: OpenAI and LM Studio use
 `max_completion_tokens`, verify `json_schema`, treat a 503 as unhealthy and hide
 non-chat entries; llama.cpp uses `max_tokens`, verifies `json_schema`, treats a
 503 as degraded because the server answers it while the model loads, claims the
-whole chat contract and hides embedding models; Colibri uses `max_tokens`,
-refuses `json_schema`, treats a 503 as degraded, gates features per model and
-hides nothing. When a definition names a legacy group, a value an operator sets
-in that group's section of `/v1/admin/config` replaces the definition value. LM
-Studio and llama.cpp name no group; their definitions supply the tuning, and the
-`openai` section does not tune them. The Colibri section also keeps concurrency
-1 and its short health and discovery timeouts.
+whole chat contract and hides embedding models. When a definition names a legacy
+group, a value an operator sets in that group's section of `/v1/admin/config`
+replaces the definition value. LM Studio and llama.cpp name no group; their
+definitions supply the tuning, and the `openai` section does not tune them.
 
 ### Catalog-driven providers
 
@@ -427,10 +349,9 @@ only when the operator set them in `/v1/admin/config`. The environment supplies 
 the field, so the ids `a` and `a-b` cannot collide. An unknown id, or any other
 field under the prefix, is a startup error.
 
-The `colibri` and `openai` definitions name their settings group with
-`legacySettings`, so they keep their tuning in `/v1/admin/config`. The `anthropic`
-definition names none: its adapter owns the tuning, and no runtime section tunes it.
-An in-process
+The `openai` definition names its settings group with `legacySettings`, so it
+keeps its tuning in `/v1/admin/config`. The `anthropic` definition names none:
+its adapter owns the tuning, and no runtime section tunes it. An in-process
 definition has no endpoint, so it rejects `__API_KEY`. A definition whose adapter
 has no registered factory stops startup with an error that names the definition
 and the adapter. A factory that fails is logged and skipped.
@@ -549,12 +470,12 @@ definition was read from. The
 directory is environment-only: it is never stored in SQLite and never shown by
 `/v1/admin/config`. A definition there must name an adapter this build knows, so
 adding a provider reuses a shipped adapter (`openai-compatible` or `anthropic`);
-a new adapter is code, not configuration. `colibri` is a settings-group name, not
-an adapter id.
+a new adapter is code, not configuration. A settings group is a configuration
+section, not an adapter id.
 
 Provider health reports are cached briefly; concurrent callers still share a single
-in-flight probe when caching is disabled with `0`. Colibri health and model discovery
-use their own short timeouts, so a hung server cannot make `/v1/health`, provider
+in-flight probe when caching is disabled with `0`. Health and model discovery use
+their own short timeouts, so a hung server cannot make `/v1/health`, provider
 metadata, or startup wait for the 300-second inference timeout.
 
 ### Database, authentication and admin API
@@ -632,8 +553,8 @@ The client accepts a plaintext `http` base address only for a loopback host
 remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
 `http` to any other host at startup.
 
-`GET /v1/admin/config` shows `********` for a set `colibri.api_key` or
-`openai.api_key`, so a provider key is never returned. Provider keys resolve from
+`GET /v1/admin/config` shows `********` for a set `openai.api_key`, so a
+provider key is never returned. Provider keys resolve from
 the managed vault and then the deprecated environment fallback; the stored
 document does not hold them.
 
@@ -701,13 +622,13 @@ capability the selected model does not advertise is rejected with HTTP 400
 
 Self-contradictory requests are rejected before execution (422 `invalid_request`):
 `tool_choice: "required"` without `tools`, and `model` together with `selection`
-(selection used to be ignored whenever a model was named). Colibri's provider-level
-`values` follow the latest successful model discovery: nothing is claimed before the
-first model list, model-specific features disappear when their model does, and an
-empty model list clears the provider capabilities. Optional Colibri features are
-gated per model by configuration, so a model is described as supporting stop
-sequences, JSON object output or message names only when an operator has enabled that
-claim for it.
+(selection used to be ignored whenever a model was named). Provider-level `values`
+follow the latest successful model discovery: nothing is claimed before the first
+model list, model-specific features disappear when their model does, and an empty
+model list clears the provider capabilities. When per-model capability gating is
+enabled, optional features are claimed only for the models an operator enables in
+configuration, so a model is described as supporting stop sequences, JSON object
+output or message names only when that claim is configured for it.
 
 The OpenAI-compatible model list reports no per-model features, so each model entry
 repeats the provider-wide set and says so in its notes. That entry is a claim for the
@@ -724,25 +645,29 @@ A value the selected model cannot honour is rejected, never silently dropped:
 The same strict check (`require_request_supported`) runs in the service and at every
 adapter boundary, so a direct provider call cannot bypass it. Tool conversation history
 and message names are rejected unless the model advertises `tool_calling` /
-`message_names`; streaming rejects tools and structured output. Colibri raises a protocol error when a `json_object` request
-comes back as non-JSON instead of returning text labelled as structured output. The
-hosted adapter wraps a bare `json_schema` in the named envelope OpenAI requires, and
-rejects `reasoning`, `top_k` and message names locally. Anthropic has its own
-adapter and a smaller set; see `integrations/inference/anthropic/README.md`.
+`message_names`; streaming rejects tools and structured output. The
+OpenAI-compatible adapter raises a protocol error when a `json_object` request comes
+back as non-JSON instead of returning text labelled as structured output. When the
+definition allows `json_schema`, it wraps a bare schema in the named envelope OpenAI
+requires; otherwise it rejects `json_schema` locally. `top_k` is always rejected, and
+`reasoning` or message names are available only when enabled by per-model
+configuration. Anthropic has its own adapter and a smaller set; see
+`integrations/inference/anthropic/README.md`.
 
-| Capability | Colibri | OpenAI-compatible |
-|---|---|---|
-| `text_generation`, `chat` | yes | yes |
-| `streaming` | yes (SSE) | yes (SSE) |
-| `stop_sequences` | per model, opt-in via configuration | yes (a model may reject) |
-| `seed`, `top_k` | no (rejected, not dropped) | seed yes; `top_k` rejected |
-| `structured_output` | per model, opt-in; JSON object only (`json_schema` rejected) | yes; `json_object` and `json_schema` |
-| `tool_calling` | per model, opt-in via configuration (also gates tool history) | yes, non-streaming only |
-| `message_names` | per model, opt-in via configuration | no (rejected) |
-| `penalties` | no (Colibri refuses token penalties) | yes (a model may reject) |
-| `model_loading` | no (the Colibri process owns its model) | no (the provider owns its models) |
-| `reasoning` | per model, opt-in via configuration and surfaced only on request | no (rejected) |
-| `logprobs` | per model, opt-in via configuration; bounded to 64 tokens × 8 alternatives | yes; bounded the same way |
+| Capability | OpenAI-compatible |
+|---|---|
+| `text_generation`, `chat` | yes |
+| `streaming` | yes (SSE) |
+| `stop_sequences` | yes; per model when per-model gating is on |
+| `seed` | yes when per-model gating is off; no when on |
+| `top_k` | no (rejected, not dropped) |
+| `structured_output` | yes; per model when per-model gating is on, and `json_schema` only when the definition allows it |
+| `tool_calling` | yes, non-streaming only; per model when per-model gating is on |
+| `message_names` | no; per model opt-in when per-model gating is on |
+| `penalties` | yes when per-model gating is off; no when on |
+| `model_loading` | no (the provider owns its models) |
+| `reasoning` | no; per model opt-in when per-model gating is on |
+| `logprobs` | yes when per-model gating is off; per model opt-in when on; bounded to 64 tokens × 8 alternatives |
 
 ### Wire contract for the .NET client
 
@@ -834,50 +759,6 @@ structured-output request still fails in that case, because it has no JSON objec
 parse. An empty reply whose reason is `stop` or absent is a protocol error, because it
 hides a provider fault.
 
-### Colibri (external HTTP engine)
-
-Investigated behaviour of `coli serve`:
-
-- `GET /health` (503 `{"status":"restarting"}` while the engine reloads),
-  `GET /v1/models` (includes `context_length`/`max_model_len`),
-  `POST /v1/chat/completions` with SSE when `stream: true`.
-- OpenAI-shaped errors (`{"error": {"message", "type", "code"}}`), 429 for a saturated
-  admission queue, `context_length_exceeded` for oversized prompts.
-- Authentication via `Authorization: Bearer` or `x-api-key`.
-- The server serves one generation at a time and owns its model process.
-
-The adapter only calls those endpoints. It never starts the engine, never loads or
-unloads models, and never reimplements generation. Health, models and per-model
-capabilities are discovered from the running service. The engine is only assumed to do
-what every Colibri model does: text generation, chat and streaming. Optional features
-(tool calling, stop sequences, JSON object output, message names) are claimed per model
-only when an operator enables that model with a `colibri.*_capable_models`
-pattern in `/v1/admin/config`, because support depends on the engine build and the
-model's chat template. An
-unverified feature is never advertised.
-
-#### Live engine validation
-
-Colibri was run against a real `coli serve` process with:
-
-- **Model:** `inkling-2-mini-colibri` (`Inkling-2-Mini UD-IQ2_XXS`, 9.1 GB,
-  16,384-token context).
-- **Runtime:** Colibri v2.3.0 Windows release, **Vulkan** backend on an NVIDIA RTX 2080
-  SUPER (compute 7.5). The prebuilt CUDA DLL requires compute 8.0 or newer, so CUDA was
-  not available for this card.
-- **Engine endpoints verified:** `GET /health` (200), `GET /v1/models` (200), and
-  `POST /v1/chat/completions` (200; non-streaming directly, and SSE streaming through the
-  adapter).
-- **Provider endpoints verified:** `GET /v1/health`, `GET /v1/providers/colibri`,
-  `GET /v1/models`, `POST /v1/inference`, and `POST /v1/inference/stream`; inference
-  returned normalized text and token usage.
-- **Hardware-reporting caveat:** the startup plan warned that the VRAM tier was not
-  applied and that the engine had no GPU backend, while the Vulkan log showed the device
-  initialized and the expert tier active. `/health` reported `gpus: 0` and
-  `vram_total_gb: 0.0` on the same run. Treat Colibri's `/health` hardware fields as
-  unreliable for placement or scheduling decisions; verify the backend from the server
-  log instead.
-
 ### Errors
 
 Each adapter maps its engine's failures onto one hierarchy in
@@ -887,7 +768,7 @@ Each adapter maps its engine's failures onto one hierarchy in
 envelope:
 
 ```json
-{"error": {"code": "provider_error", "message": "The inference provider failed", "provider_id": "colibri", "model_id": "glm-5.2-colibri", "retryable": false, "details": {}}, "contract_version": "1.0.0"}
+{"error": {"code": "provider_error", "message": "The inference provider failed", "provider_id": "openai", "model_id": "gpt-4o-mini", "retryable": false, "details": {}}, "contract_version": "1.0.0"}
 ```
 
 Upstream bodies, stack traces and provider messages that may contain paths are logged,
@@ -1001,7 +882,7 @@ Inference request:
 
 ```json
 {
-  "model": "colibri:glm-5.2-colibri",
+  "model": "openai:gpt-4o-mini",
   "messages": [{"role": "user", "content": "Hello"}],
   "parameters": {"temperature": 0.2, "max_tokens": 128, "stop": ["\n\n"]}
 }
@@ -1027,7 +908,7 @@ Streaming emits one SSE event per frame:
 
 ```text
 event: metadata
-data: {"type":"metadata","request_id":"req_...","provider_id":"colibri","model_id":"glm-5.2-colibri",...}
+data: {"type":"metadata","request_id":"req_...","provider_id":"openai","model_id":"gpt-4o-mini",...}
 
 event: delta
 data: {"type":"delta","delta":"Hel","index":0,...}
@@ -1112,10 +993,8 @@ published for that version, and CI installs the file with `--require-hashes`, so
 substituted upload cannot install either. The .NET solution commits a
 `packages.lock.json` beside each project and restores in locked mode in CI, and each
 workflow action is pinned to a commit SHA rather than a movable tag. Running the
-service installs `requirements-runtime.txt`. `scripts/engines.py` installs Colibri
-from its pinned release and does not install Python engine dependencies. To
-reproduce CI's environment, install `requirements-ci.txt`
-instead of the `dev` extra. The HTTP adapters (`openai-compatible` and
+service installs `requirements-runtime.txt`. To reproduce CI's environment,
+install `requirements-ci.txt` instead of the `dev` extra. The HTTP adapters (`openai-compatible` and
 `anthropic`) are tested against an `httpx.MockTransport` stub that follows the
 documented API; the suite makes no live call. The live LM Studio run is recorded
 under Known limitations. Regenerate and
@@ -1139,8 +1018,8 @@ Covered without a GPU or any inference engine:
 - normal inference and streaming (metadata/delta/done, usage, finish reasons)
 - unsupported capabilities, invalid requests, provider unavailable, provider errors
 - model selection filtering/ranking and hardware-fit exclusion
-- the shared HTTP client and Colibri's settings profile against `httpx.MockTransport`
-  (models, chat, SSE, error mapping, health states)
+- the shared HTTP client and OpenAI-compatible adapter settings against
+  `httpx.MockTransport` (models, chat, SSE, error mapping, health states)
 - concurrency exclusivity: a generation timeout cannot overlap a second generation, and
   `shutdown()` cannot deadlock behind one
 - stream cancellation and bounded shutdown: a timed-out or closed stream leaves no
@@ -1149,7 +1028,7 @@ Covered without a GPU or any inference engine:
 - the full REST surface under `/v1` including SSE and Prometheus output
 - the checked-in `openapi.json` against the live application schema
 - the CI dependency lock against `pyproject.toml`'s version ranges, offline
-- two-provider integration flows and a Colibri end-to-end flow
+- two-provider integration flows
 
 ## Endpoint verification
 
@@ -1210,8 +1089,8 @@ other account must use a pull request.
 ### A definition for an existing adapter
 
 If the provider speaks an adapter this build already has (`openai-compatible`,
-which Colibri, OpenAI, LM Studio and llama.cpp use, or `anthropic` for the
-Messages API), add a definition only:
+which OpenAI, LM Studio and llama.cpp use, or `anthropic` for the Messages API),
+add a definition only:
 
 1. Add `integrations/inference/<id>/integration.yaml` with the adapter, endpoint,
    auth, capabilities and the five tuning values in `config`
@@ -1225,16 +1104,13 @@ Messages API), add a definition only:
 
 No Python change is required. At startup the definition registers one provider
 whose id is the definition id. `openai-compatible` is the adapter for an
-OpenAI-compatible server such as LM Studio. `colibri` is not an adapter id: an
-out-of-repo definition that still says `adapter: colibri` stops the load with
-`unknown adapter 'colibri'`. Change it to `openai-compatible` and keep its
-routes; the shipped Colibri definition shows the shape.
+OpenAI-compatible server such as LM Studio.
 
 The catalog is the only registration path. A provider that no definition names
-is never built. The shipped `colibri` and `openai` definitions name a settings
-group with `legacySettings`, which is a compatibility source for enablement and
-adapter tuning. Its address and display name apply only when the operator set
-them in `/v1/admin/config`; locality follows the effective endpoint.
+is never built. The shipped `openai` definition names its settings group with
+`legacySettings`, which is a compatibility source for enablement and adapter
+tuning. Its address and display name apply only when the operator set them in
+`/v1/admin/config`; locality follows the effective endpoint.
 The runtime document is the only source for enablement and tuning. The table
 of groups is keyed by group name in `providers/registration.py`, not by
 definition id, and an override definition may not name one.
@@ -1245,9 +1121,9 @@ A definition may point at a runtime value instead of hard-coding it:
 
 ```yaml
 endpoint:
-  default: "${settings.colibri.base_url}"
+  default: "${settings.openai.base_url}"
 config:
-  - {name: timeout, default: "${settings.colibri.request_timeout_seconds}"}
+  - {name: timeout, default: "${settings.openai.request_timeout_seconds}"}
 ```
 
 `${settings.dotted.path}` reads one scalar runtime setting. A `${NAME}`
@@ -1264,7 +1140,7 @@ environment path (or the legacy settings path).
 A definition's literal default, or the value its reference supplied, is applied
 over the adapter's settings group only where the operator did not set that
 field. An explicit operator value always wins; a stored null reads as unset. A
-list-valued setting (for example `colibri.tool_capable_models`) can be set by a
+list-valued setting (for example `openai.tool_capable_models`) can be set by a
 literal list default, but a `${...}` reference still supplies one scalar. The full rules are in
 [`docs/design/declarative-integrations.md`](design/declarative-integrations.md)
 §13.
@@ -1279,7 +1155,7 @@ literal list default, but a `${...}` reference still supplies one scalar. The fu
    `AnthropicSettings`), register it as the spec's `settings_group`, and feed it
    from the definition's `config`. A shipped definition that must keep operator
    tuning in `/v1/admin/config` can instead name a legacy group with
-   `legacySettings`, as `colibri` and `openai` do.
+   `legacySettings`, as `openai` does.
 4. Add a factory to `src/inference/providers/registration.py` and bind it to the
    adapter's spec in `ADAPTER_REGISTRY`, keyed by the definition's `adapter`
    id. The import check refuses metadata and factories that do not match.
@@ -1292,10 +1168,9 @@ No contract, service or API change is required.
 - **A definition-added provider shares its adapter's tuning.** The environment
   covers the credential only. The five wire values above come from the
   definition's `config`; other tuning, such as timeouts, TLS and concurrency,
-  comes from the adapter's settings model. For `openai-compatible` and `colibri`
-  that is the section in `/v1/admin/config` (`openai`, `colibri`); `anthropic`
-  has no section, so its model defaults decide. A second provider on the same
-  adapter shares it. A definition can supply a scalar or a list of literal
+  comes from the adapter's settings model. For `openai-compatible` that is the
+  `openai` section in `/v1/admin/config`; `anthropic` has no section, so its model
+  defaults decide. A second provider on the same adapter shares it. A definition can supply a scalar or a list of literal
   strings; a `${...}` reference still supplies one scalar.
 - **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
   A loopback `http` endpoint without a key and with `locality=local`, model
@@ -1313,17 +1188,6 @@ No contract, service or API change is required.
   `anthropic-version`, content blocks and SSE event names. The automated tests use
   `httpx.MockTransport`, so no request has reached a real account yet. Treat the
   first live run as the check of the request and stream shapes.
-- **Colibri live coverage is one model on one backend.** The
-  [live validation](#live-engine-validation) covers `inkling-2-mini-colibri` on Vulkan
-  only; image input, tool calling, stop sequences, structured output, message names,
-  long-context limits and live error mapping remain unverified. The optional features
-  are advertised only for models an operator explicitly enables. The adapter's
-  automated tests still use a mock HTTP transport that follows the documented API.
-  Colibri's `/health` hardware fields can
-  contradict the actual backend (see [Live engine validation](#live-engine-validation)).
-- Colibri tool calling is opt-in per model (`colibri.tool_capable_models` in
-  `/v1/admin/config`);
-  streaming tool calls are rejected rather than half-parsed.
 - Authentication is opt-in and there is no request-rate limiter. A non-loopback bind
   is refused without authentication and remote clients are refused while it is off, but
   any local process still shares the machine's quota. A limiter is deliberately not

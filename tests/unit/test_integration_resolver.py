@@ -16,7 +16,6 @@ import pytest
 import yaml
 
 from inference.configuration.settings import (
-    ColibriSettings,
     OpenAISettings,
     ServiceSettings,
 )
@@ -47,12 +46,12 @@ _TUNING = [
 ]
 
 
-def _document(definition_id: str = "colibri", **changes) -> dict:
+def _document(definition_id: str = "openai", **changes) -> dict:
     document = {
         "schemaVersion": 2,
         "kind": "inference",
         "id": definition_id,
-        "name": "Colibri",
+        "name": "OpenAI",
         "description": "HTTP adapter for an external engine.",
         "version": "1.0",
         "adapter": "openai-compatible",
@@ -79,7 +78,7 @@ def _document(definition_id: str = "colibri", **changes) -> dict:
 def _load(document: dict) -> object:
     return load_text(
         yaml.safe_dump(document),
-        source="integrations/inference/colibri/integration.yaml",
+        source="integrations/inference/openai/integration.yaml",
         adapters=KNOWN_ADAPTERS,
     )
 
@@ -131,7 +130,7 @@ def test_a_setting_reference_keeps_the_setting_type() -> None:
             config=[
                 {
                     "name": "request_timeout_seconds",
-                    "default": "${settings.colibri.request_timeout_seconds}",
+                    "default": "${settings.openai.request_timeout_seconds}",
                 },
             ]
         )
@@ -147,7 +146,7 @@ def test_a_setting_reference_can_fill_the_endpoint() -> None:
     loaded = _load(
         _document(
             endpoint={
-                "default": "${settings.colibri.base_url}",
+                "default": "${settings.openai.base_url}",
                 "configurable": True,
                 "local": True,
             }
@@ -155,7 +154,7 @@ def test_a_setting_reference_can_fill_the_endpoint() -> None:
     )
     settings = ServiceSettings(
         _env_file=None,
-        colibri=ColibriSettings(
+        openai=OpenAISettings(
             _env_file=None, base_url="http://127.0.0.1:8123"
         ),
     )
@@ -219,7 +218,7 @@ def test_a_missing_environment_value_names_the_reference_and_stops() -> None:
     assert "config[0].default" in str(caught.value)
     assert "MISSING_API_KEY" in str(caught.value)
     assert caught.value.details == {
-        "definition": "colibri",
+        "definition": "openai",
         "field": "config[0].default",
         "reference": "${MISSING_API_KEY}",
     }
@@ -249,19 +248,19 @@ def test_a_reference_must_resolve_even_when_the_field_is_optional() -> None:
 
 def test_an_unknown_setting_path_is_an_error() -> None:
     loaded = _load(
-        _document(config=[{"name": "device", "default": "${settings.colibri.nope}"}])
+        _document(config=[{"name": "device", "default": "${settings.openai.nope}"}])
     )
 
     with pytest.raises(ConfigurationError) as caught:
         resolve_integration(loaded, settings=_settings(), environ={})
 
-    assert "settings.colibri.nope" in str(caught.value)
+    assert "settings.openai.nope" in str(caught.value)
 
 
 def test_a_bool_setting_reference_keeps_its_type() -> None:
     loaded = _load(
         _document(
-            config=[{"name": "verify_tls", "default": "${settings.colibri.verify_tls}"}]
+            config=[{"name": "verify_tls", "default": "${settings.openai.verify_tls}"}]
         )
     )
     resolved = resolve_integration(loaded, settings=_settings(), environ={})
@@ -272,7 +271,7 @@ def test_a_bool_setting_reference_keeps_its_type() -> None:
 def test_an_unset_setting_says_it_is_not_set() -> None:
     loaded = _load(
         _document(
-            config=[{"name": "base", "default": "${settings.colibri.base_url}"}]
+            config=[{"name": "base", "default": "${settings.openai.base_url}"}]
         )
     )
 
@@ -288,7 +287,7 @@ def test_a_list_setting_cannot_be_referenced() -> None:
             config=[
                 {
                     "name": "device",
-                    "default": "${settings.colibri.tool_capable_models}",
+                    "default": "${settings.openai.tool_capable_models}",
                 }
             ]
         )
@@ -396,9 +395,9 @@ def test_a_resolved_port_must_be_numeric() -> None:
 
 
 def test_a_whole_reference_endpoint_is_accepted() -> None:
-    loaded = _load(_document(endpoint={"default": "${settings.colibri.base_url}"}))
+    loaded = _load(_document(endpoint={"default": "${settings.openai.base_url}"}))
 
-    assert loaded.definition.endpoint.default == "${settings.colibri.base_url}"
+    assert loaded.definition.endpoint.default == "${settings.openai.base_url}"
 
 
 def test_a_reference_name_need_not_be_a_declared_field() -> None:
@@ -499,12 +498,12 @@ def test_the_resolved_endpoint_becomes_the_provider_address(tmp_path: Path) -> N
         tmp_path,
         _document(
             definition_id="engine",
-            endpoint={"default": "${settings.colibri.base_url}", "configurable": True},
+            endpoint={"default": "${settings.openai.base_url}", "configurable": True},
         ),
     )
     settings = ServiceSettings(
         _env_file=None,
-        colibri=ColibriSettings(
+        openai=OpenAISettings(
             _env_file=None, base_url="https://engine.example.test/api"
         ),
     )
@@ -735,14 +734,14 @@ def test_an_operator_value_beats_a_literal_definition_default(
     catalog = _catalog(
         tmp_path,
         _document(
-            definition_id="colibri",
-            legacySettings="colibri",
+            definition_id="openai",
+            legacySettings="openai",
             config=[{"name": "verify_tls", "default": False}],
         ),
     )
     settings = ServiceSettings(
         _env_file=None,
-        colibri=ColibriSettings(_env_file=None, verify_tls=True),
+        openai=OpenAISettings(_env_file=None, verify_tls=True),
     )
 
     (config,) = resolve_provider_configs(settings, catalog, environ={})
@@ -759,9 +758,9 @@ def test_no_resolved_value_is_printable() -> None:
         environ={"PW_API_KEY": "hunter2"},
     )
     config = ProviderConfig(
-        definition_id="colibri",
+        definition_id="openai",
         adapter="openai-compatible",
-        display_name="Colibri",
+        display_name="OpenAI",
         enabled=True,
         base_url=None,
         api_key=None,
@@ -791,9 +790,9 @@ def test_a_resolved_config_holds_no_secret_value() -> None:
         environ={"DEVICE_API_KEY": "cpu", "api_key": "sk-live-123"},
     )
     config = ProviderConfig(
-        definition_id="colibri",
+        definition_id="openai",
         adapter="openai-compatible",
-        display_name="Colibri",
+        display_name="OpenAI",
         enabled=True,
         base_url="http://127.0.0.1:8000",
         api_key=None,

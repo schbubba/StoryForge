@@ -19,8 +19,8 @@ other documented credentials. Run records and artifacts store workflow inputs,
 outputs and diagnostics, not runtime settings or provider keys.
 
 Runtime settings stay in `data/inference.db`. Environment credentials come from
-`INFERENCE_COLIBRI_API_KEY`, `INFERENCE_OPENAI_API_KEY` and
-`INFERENCE_INTEGRATIONS_<ID>__API_KEY`; `INFERENCE_INTEGRATIONS_<ID>__TOKEN` is
+`INFERENCE_OPENAI_API_KEY` and `INFERENCE_INTEGRATIONS_<ID>__API_KEY`;
+`INFERENCE_INTEGRATIONS_<ID>__TOKEN` is
 accepted as an alias at runtime and maps to `api_key`. Environment fallback
 remains a supported headless path, but it is deprecated after managed migration
 and will be removed in a future release. No removal date is fixed in issue
@@ -170,12 +170,13 @@ command, and is not an existing backup path.
 
 - Startup checks the environment policy before opening SQLite or seeding a
   document. The first document is validated before its first save.
-- Runtime document version 6 removes stored provider credentials when an older
-  document is read. A current document that somehow contains a key is also
-  sanitized on load. The sanitized document is saved only after validation, and
-  a stored key never overrides the managed vault or the environment.
-- `GET /v1/admin/config` shows `********` for a set legacy `colibri.api_key` or
-  `openai.api_key`; each integration entry reports `api_key_set`,
+- Runtime document version 7 drops an unrecognised top-level object section
+  (for example, one left by a removed provider integration), and version 6
+  migration removes stored provider credentials when an older document is read. A current document that somehow contains a key is
+  also sanitized on load. The sanitized document is saved only after validation,
+  and a stored key never overrides the managed vault or the environment.
+- `GET /v1/admin/config` shows `********` for a set legacy `openai.api_key`; each
+  integration entry reports `api_key_set`,
   `api_key_source`, `restart_required` and `warning`, and never returns the key.
 - `PUT /v1/admin/config` rejects a non-placeholder provider key with
   `invalid_request` and the setting path. The placeholder and `null` are

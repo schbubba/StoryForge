@@ -22,7 +22,6 @@ import pytest
 
 from inference.configuration.runtime import runtime_document, with_config_version
 from inference.configuration.settings import (
-    ColibriSettings,
     OpenAISettings,
     ServiceSettings,
 )
@@ -433,7 +432,7 @@ def test_moving_and_rotating_an_environment_key_needs_an_environment_change(
     with _stub_endpoint(200) as (target, _, auth):
         client, token, config, verifications = _client(
             tmp_path,
-            colibri=ColibriSettings(
+            openai=OpenAISettings(
                 _env_file=None,
                 base_url="http://127.0.0.1:1234/v1",
                 api_key="old-key",
@@ -443,38 +442,38 @@ def test_moving_and_rotating_an_environment_key_needs_an_environment_change(
             refused = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"base_url": target}},
+                json={"openai": {"base_url": target}},
             )
             cleared = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"api_key": None}},
+                json={"openai": {"api_key": None}},
             )
             still_refused = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"base_url": target}},
+                json={"openai": {"base_url": target}},
             )
             rejected = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"api_key": "new-key"}},
+                json={"openai": {"api_key": "new-key"}},
             )
 
         assert refused.status_code == 400
         assert cleared.status_code == 200
         assert still_refused.status_code == 400
         assert rejected.status_code == 400
-        assert rejected.json()["error"]["details"]["setting"] == "colibri.api_key"
+        assert rejected.json()["error"]["details"]["setting"] == "openai.api_key"
         stored = config.load()
-        assert "api_key" not in stored.get("colibri", {})
+        assert "api_key" not in stored.get("openai", {})
         assert "old-key" not in json.dumps(stored)
 
         keys = ApiKeyStore(Database(tmp_path / "inference.db"))
         unkeyed = make_settings(
             database_path=str(tmp_path / "inference.db"),
             auth_enabled=True,
-            colibri=ColibriSettings(
+            openai=OpenAISettings(
                 _env_file=None, base_url="http://127.0.0.1:1234/v1"
             ),
         )
@@ -489,16 +488,16 @@ def test_moving_and_rotating_an_environment_key_needs_an_environment_change(
             moved = moved_client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"base_url": target}},
+                json={"openai": {"base_url": target}},
             )
 
         assert moved.status_code == 200
-        assert config.load()["colibri"]["base_url"] == target
+        assert config.load()["openai"]["base_url"] == target
 
         rotated = make_settings(
             database_path=str(tmp_path / "inference.db"),
             auth_enabled=True,
-            colibri=ColibriSettings(
+            openai=OpenAISettings(
                 _env_file=None,
                 base_url="http://127.0.0.1:1234/v1",
                 api_key="new-key",
@@ -513,12 +512,12 @@ def test_moving_and_rotating_an_environment_key_needs_an_environment_change(
             )
         ) as rotated_client:
             tested = rotated_client.post(
-                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+                "/v1/admin/integrations/openai/verify", headers=_auth(token)
             )
             enabled = rotated_client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"enabled": True}},
+                json={"openai": {"enabled": True}},
             )
 
     assert tested.status_code == 200
@@ -531,32 +530,32 @@ def test_enabling_a_keyed_provider_needs_a_credential_bearing_pass(tmp_path, cap
     with _stub_endpoint(200) as (target, _, auth):
         client, token, _, verifications = _client(
             tmp_path,
-            colibri=ColibriSettings(
+            openai=OpenAISettings(
                 _env_file=None,
                 base_url=target,
                 api_key="secret",
             ),
         )
         verifications.record(
-            "colibri",
+            "openai",
             base_url=target,
             health_method="GET",
-            health_path="health",
+            health_path="models",
             credential_sent=False,
         )
         with client:
             refused = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"enabled": True}},
+                json={"openai": {"enabled": True}},
             )
             tested = client.post(
-                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+                "/v1/admin/integrations/openai/verify", headers=_auth(token)
             )
             enabled = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"enabled": True}},
+                json={"openai": {"enabled": True}},
             )
 
     assert refused.status_code == 400
@@ -626,36 +625,36 @@ def test_a_legacy_group_enable_is_gated_and_an_endpoint_move_after_it_is_refused
 ):
     with _stub_endpoint(200) as (base_url, _, _):
         client, token, config, _ = _client(
-            tmp_path, colibri=ColibriSettings(_env_file=None, base_url=base_url)
+            tmp_path, openai=OpenAISettings(_env_file=None, base_url=base_url)
         )
         with client:
             refused = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"enabled": True}},
+                json={"openai": {"enabled": True}},
             )
             assert refused.status_code == 400
 
             tested = client.post(
-                "/v1/admin/integrations/colibri/verify", headers=_auth(token)
+                "/v1/admin/integrations/openai/verify", headers=_auth(token)
             )
             assert tested.status_code == 200
 
             enabled = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"enabled": True}},
+                json={"openai": {"enabled": True}},
             )
             assert enabled.status_code == 200
 
             moved = client.put(
                 "/v1/admin/config",
                 headers=_auth(token),
-                json={"colibri": {"base_url": "http://127.0.0.1:4321/v1"}},
+                json={"openai": {"base_url": "http://127.0.0.1:4321/v1"}},
             )
 
     assert moved.status_code == 400
-    assert config.load()["colibri"]["base_url"] == base_url
+    assert config.load()["openai"]["base_url"] == base_url
 
 
 def test_the_config_view_reports_the_endpoint_and_its_pass(tmp_path):

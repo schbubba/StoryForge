@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
-from inference.configuration.settings import ColibriSettings, ServiceSettings
+from inference.configuration.settings import ServiceSettings
 from inference.integrations import KNOWN_ADAPTERS, load_file, shipped_catalog
 from inference.integrations.routes import Routes
 from inference.main import create_app
@@ -36,13 +36,11 @@ def _shipped_routes(name: str) -> Routes:
 
 #: The shipped routes, loaded from the files themselves: a client has no default
 #: path, and a test keeps no second copy of a definition.
-COLIBRI_ROUTES = _shipped_routes("colibri")
 OPENAI_ROUTES = _shipped_routes("openai")
 
 
 def make_settings(**overrides) -> ServiceSettings:
     values: dict = {
-        "colibri": ColibriSettings(_env_file=None, enabled=False),
         # A test run must not read the developer's own override directory.
         "integrations_path": "",
         "model_cache_ttl_seconds": 0.0,

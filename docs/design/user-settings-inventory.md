@@ -143,7 +143,8 @@ Current host backup (`HostBackupService.cs`) copies `runs.db`, `app.db`,
 exports and diagnostics also exclude the runtime vault; an explicit encrypted
 export needs a separate accepted design.
 
-Runtime document version 6 (`src/inference/configuration/runtime.py`) removes
+Runtime document version 7 (`src/inference/configuration/runtime.py`) drops an
+unrecognised top-level object section on load, and version 6 migration removes
 stored provider credentials from `inference.db` on load. The inference service
 checks its environment policy before opening SQLite: non-bootstrap,
 non-credential `INFERENCE_*` variables are refused at startup rather than
@@ -200,8 +201,7 @@ credentials guarded by the runtime security layer.
 | Pricing | `pricing.models` (per-model/wildcard input and output price), `pricing.currency` | No | Cost reporting/pricing | Restart to apply | Keep in runtime SQLite config |
 | Provider enablement | `providers` (`definition id -> bool`) | No | Provider registration and selection | Restart to apply | Keep in runtime SQLite config |
 | Provider endpoints | `integration_endpoints` (`definition id -> base_url`) | No | Effective endpoint resolution and endpoint verification gate | Restart to apply; an enabled provider must pass verification before moving | Keep in runtime SQLite config |
-| Legacy Colibri group | `colibri.*`: `enabled`, `locality`, `base_url`, `api_key`, `display_name`, `request_timeout_seconds`, `discovery_timeout_seconds`, `connect_timeout_seconds`, `health_timeout_seconds`, `verify_tls`, `max_concurrency`, `per_model_capabilities`, `tool_capable_models`, `stop_sequence_capable_models`, `structured_output_capable_models`, `reasoning_capable_models`, `logprob_capable_models`, `message_name_capable_models`, `max_tokens_field`, `json_schema_supported`, `degraded_on_503`, `excluded_model_patterns`; `api_key` is not stored | `colibri.api_key` is secret | Colibri adapter compatibility and tuning | Restart to apply | Keep non-secret fields in runtime SQLite config; move `api_key` to vault per this recommendation |
-| Legacy OpenAI group | `openai.*`: the same 22 fields as `colibri.*` (`enabled`, `locality`, `base_url`, `api_key`, `display_name`, `request_timeout_seconds`, `discovery_timeout_seconds`, `connect_timeout_seconds`, `health_timeout_seconds`, `verify_tls`, `max_concurrency`, `per_model_capabilities`, `tool_capable_models`, `stop_sequence_capable_models`, `structured_output_capable_models`, `reasoning_capable_models`, `logprob_capable_models`, `message_name_capable_models`, `max_tokens_field`, `json_schema_supported`, `degraded_on_503`, `excluded_model_patterns`) with hosted defaults; `api_key` is not stored | `openai.api_key` is secret | OpenAI-compatible adapter tuning and hosted endpoint | Restart to apply | Keep non-secret fields in runtime SQLite config; move `api_key` to vault per this recommendation |
+| Legacy OpenAI group | `openai.*`: `enabled`, `locality`, `base_url`, `api_key`, `display_name`, `request_timeout_seconds`, `discovery_timeout_seconds`, `connect_timeout_seconds`, `health_timeout_seconds`, `verify_tls`, `max_concurrency`, `per_model_capabilities`, `tool_capable_models`, `stop_sequence_capable_models`, `structured_output_capable_models`, `reasoning_capable_models`, `logprob_capable_models`, `message_name_capable_models`, `max_tokens_field`, `json_schema_supported`, `degraded_on_503`, `excluded_model_patterns`; `api_key` is not stored | `openai.api_key` is secret | OpenAI-compatible adapter tuning and hosted endpoint | Restart to apply | Keep non-secret fields in runtime SQLite config; move `api_key` to vault per this recommendation |
 
 Additional runtime-owned credential/document tables:
 
@@ -209,7 +209,7 @@ Additional runtime-owned credential/document tables:
 | --- | --- | --- | --- | --- | --- | --- |
 | Inference API keys | `api_keys` table in `data/inference.db`, hashed with key id, scopes (`read`, `inference`, `admin`), name, timestamps and revocation state | Only hashes are stored; raw token shown once | Runtime auth middleware and admin API | `POST /v1/admin/keys`, `GET /v1/admin/keys`, `DELETE /v1/admin/keys/{key_id}`; bootstrap seeds the first admin key | Live; create/revoke applies on the next request | Keep; these are installation service credentials, not provider keys |
 | Integration verification records | `integration_verification` table in `data/inference.db` | No (records endpoint, route, status, whether a credential was sent) | Provider endpoint verification gate and admin API | `POST /v1/admin/integrations/{id}/verify` | Live through the verify API; an endpoint change clears the record; the record itself needs no restart (the config change still does) | Keep; extend verification/status for managed credentials |
-| Legacy stored provider keys | None in a current version 6 document; old documents are sanitized on load | Yes | Startup migration and runtime config store | Migration removes stored fields; a plaintext key in `PUT /v1/admin/config` is refused | Startup load; never applied live | Keep removed; never reintroduce provider keys into `runtime_config` |
+| Legacy stored provider keys | None in a current version 7 document; old documents are sanitized on load | Yes | Startup migration and runtime config store | Migration removes stored fields; a plaintext key in `PUT /v1/admin/config` is refused | Startup load; never applied live | Keep removed; never reintroduce provider keys into `runtime_config` |
 
 `AnthropicSettings` exists as an adapter settings model but is not a persisted
 admin section; its tuning comes from the definition and its key from the
@@ -229,7 +229,6 @@ as the owner later, but the runtime stays the secret store owner.
 
 | Credential form | Current source | Applies to | Secret | Consumer | Proposed target |
 | --- | --- | --- | --- | --- | --- |
-| `INFERENCE_COLIBRI_API_KEY` | `.env` / process env | Legacy Colibri settings group (`colibri.api_key`); optional token for a Colibri engine that requires auth | Yes | Colibri adapter / provider | Runtime vault entry keyed to the `colibri` integration; env fallback remains, deprecated after migration |
 | `INFERENCE_OPENAI_API_KEY` | `.env` / process env | Legacy OpenAI settings group (`openai.api_key`); required for a remote hosted OpenAI-compatible endpoint | Yes | OpenAI-compatible adapter / `openai` provider | Runtime vault entry keyed to the `openai` integration; env fallback remains, deprecated after migration |
 | `INFERENCE_INTEGRATIONS_<ID>__API_KEY` and `INFERENCE_INTEGRATIONS_<ID>__TOKEN` | `.env` / process env | Catalog definition credential. `<ID>` is the definition id uppercased with `-` replaced by `_`; `__TOKEN` is accepted as an alias at runtime and mapped to `api_key` | Yes | Registered inference providers and REST media engines | Runtime vault entry keyed to the definition id; env fallback remains, deprecated after migration |
 | `INFERENCE_INTEGRATIONS_DEEPGRAM_AURA_2__API_KEY` | `.env` / process env | `deepgram-aura-2` hosted speech engine; its definition declares a secret `api_key` field. The old `DEEPGRAM_API_KEY` fallback was removed in #706 and is ignored | Yes | `DeepgramSpeechEngine` | Runtime vault entry keyed to the `deepgram-aura-2` integration; env fallback remains, deprecated after migration |
@@ -238,9 +237,9 @@ Catalog inference definitions and their declared auth:
 
 - Hosted/keyed definitions: `anthropic`, `deepseek`, `gemini`, `groq`, `openai`,
   `openrouter`, `together` declare a required secret `api_key`.
-- Local/optional definitions: `colibri` and `llamacpp` declare an optional
-  secret `api_key`; their credential form can be used when the local server
-  requires auth. `lmstudio`, `localai` and `ollama` declare no auth field.
+- Local/optional definitions: `llamacpp` declares an optional secret
+  `api_key`; its credential form can be used when the local server requires
+  auth. `lmstudio`, `localai` and `ollama` declare no auth field.
 - REST media definitions: `openai-images` and `together-images` declare a
   required secret `api_key` and use
   `INFERENCE_INTEGRATIONS_OPENAI_IMAGES__API_KEY` and
@@ -586,8 +585,7 @@ For each integration/definition id, resolve credentials in this order:
 
 1. **Managed vault entry** for that id, if present.
 2. **Environment credential** for that id:
-   - legacy group names `INFERENCE_COLIBRI_API_KEY` and
-     `INFERENCE_OPENAI_API_KEY` map to `colibri` and `openai`;
+   - the legacy group name `INFERENCE_OPENAI_API_KEY` maps to `openai`;
    - definition name `INFERENCE_INTEGRATIONS_<ID>__API_KEY` (with `__TOKEN`
      accepted as the existing alias) maps to `<ID>`;
    - the existing legacy/env precedence inside that layer stays unchanged.
@@ -787,7 +785,7 @@ follows the #632 phases.
 | Claim | Evidence |
 | --- | --- |
 | Runtime environment policy accepts only bootstrap values and credentials; empty DB uses defaults; provider keys are never seeded into SQLite | `src/inference/configuration/settings.py`; `src/inference/configuration/runtime.py`; `.env.example` |
-| Runtime document version 6 removes stored provider credentials; `/v1/admin/config` redacts keys and rejects plaintext key updates | `src/inference/configuration/runtime.py`; `src/inference/storage/config.py`; `src/inference/api/routes.py`; `docs/design/provider-credentials.md` |
+| Runtime document version 7 drops an unrecognised top-level object section and version 6 removes stored provider credentials; `/v1/admin/config` redacts keys and rejects plaintext key updates | `src/inference/configuration/runtime.py`; `src/inference/storage/config.py`; `src/inference/api/routes.py`; `docs/design/provider-credentials.md` |
 | Runtime configuration fields and grouped settings are defined in the service settings model | `src/inference/configuration/settings.py`; `docs/inference-service.md` |
 | Inference runtime API-key hashes, scopes and one-time token creation live in SQLite admin routes | `src/inference/storage/keys.py`; `src/inference/security/__init__.py`; `src/inference/api/routes.py` |
 | Provider/media credential names and catalog definitions | `src/inference/configuration/settings.py`; `src/inference/media/rest.py`; `src/inference/media/hosted.py`; `integrations/inference/*/integration.yaml`; `integrations/media/*/integration.yaml` |

@@ -1,5 +1,5 @@
 """Environment-driven configuration."""
 
-from .settings import ColibriSettings, ServiceSettings
+from .settings import ServiceSettings
 
-__all__ = ["ColibriSettings", "ServiceSettings"]
+__all__ = ["ServiceSettings"]
