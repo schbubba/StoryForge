@@ -1239,8 +1239,30 @@ ul.outputs {
   margin: 0;
 }
 
+.connection-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.connection-edit .field {
+  margin: 0;
+}
+
+.connection-edit .actions {
+  grid-column: 1 / -1;
+}
+
+.project-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
 @media (max-width: 600px) {
-  .provider-endpoint-row {
+  .provider-endpoint-row,
+  .connection-edit {
     grid-template-columns: minmax(0, 1fr);
   }
 }

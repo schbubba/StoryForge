@@ -143,6 +143,12 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (url === '/api/projects/project_1/approvals') {
       return Promise.resolve(reply([]));
     }
+    if (url === '/api/projects/project_1/connections') {
+      return Promise.resolve(reply({ grants: [] }));
+    }
+    if (url === '/api/connections') {
+      return Promise.resolve(reply({ connections: [] }));
+    }
     if (url === '/api/projects/project_1/runs?limit=200&offset=0') {
       return Promise.resolve(reply([run]));
     }

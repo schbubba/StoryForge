@@ -74,6 +74,12 @@ function settingsFetch(
     if (url === '/api/settings/providers') {
       return Promise.resolve(reply({ providers: [] }));
     }
+    if (url === '/api/connections') {
+      return Promise.resolve(reply({ connections: [] }));
+    }
+    if (url === '/api/user/preferences') {
+      return Promise.resolve(reply({ version: 1 }));
+    }
     if (url === '/api/settings/tls') {
       return Promise.resolve(
         reply({
@@ -424,6 +430,8 @@ describe('SettingsPage', () => {
         ['Host', 'settings-host'],
         ['Host settings', 'host-settings-heading'],
         ['Providers', 'providers-heading'],
+        ['Connections', 'connections-heading'],
+        ['Preferences', 'preferences-heading'],
         ['TLS and certificates', 'host-tls-heading'],
         ['Backups', 'host-backups-heading'],
         ['Diagnostics', 'host-diagnostics-heading'],

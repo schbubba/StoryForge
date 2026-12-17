@@ -18,6 +18,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { ProjectApprovalsSection } from '../components/ProjectApprovalsSection';
 import { ProjectArtifactsSection } from '../components/ProjectArtifactsSection';
+import { ProjectConnectionsPanel } from '../components/ProjectConnectionsPanel';
 import { ProjectDeliverables } from '../components/ProjectDeliverables';
 import { ProjectExportPanel } from '../components/ProjectExportPanel';
 import { ProjectOverviewSection } from '../components/ProjectOverviewSection';
@@ -236,6 +237,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             label="Project sections"
             items={[
               { id: 'project-overview', label: 'Overview' },
+              { id: 'project-connections', label: 'Connections' },
               { id: 'project-uploads', label: 'Uploads' },
               { id: 'project-runs', label: 'Runs' },
               { id: 'project-approvals', label: 'Approvals' },
@@ -254,6 +256,20 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             onProjectChange={onProjectChange}
             onReload={() => void loadProject()}
           />
+
+          <section
+            className="card project-section"
+            aria-labelledby="project-connections"
+          >
+            <h2 id="project-connections" tabIndex={-1}>
+              Connections
+            </h2>
+            <p className="muted small">
+              Grant service connections to this project and choose its default
+              connection for each service kind.
+            </p>
+            <ProjectConnectionsPanel projectId={projectId} scopes={scopes} />
+          </section>
 
           <section className="card project-section" aria-labelledby="project-uploads">
             <h2 id="project-uploads" tabIndex={-1}>

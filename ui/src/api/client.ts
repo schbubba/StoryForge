@@ -73,6 +73,25 @@ export type ProviderVerification =
 export type ProviderModel = components['schemas']['ProviderModel'];
 export type ProviderModelList =
   components['schemas']['ProviderModelList'];
+export type Connection = components['schemas']['Connection'];
+export type ConnectionList = components['schemas']['ConnectionList'];
+export type ConnectionCreateRequest =
+  components['schemas']['ConnectionCreateRequest'];
+export type ConnectionUpdateRequest =
+  components['schemas']['ConnectionUpdateRequest'];
+export type ConnectionCredentialStatus =
+  components['schemas']['ConnectionCredentialStatus'];
+export type ConnectionVerificationSummary =
+  components['schemas']['ConnectionVerificationSummary'];
+export type ProjectConnectionGrant =
+  components['schemas']['ProjectConnectionGrant'];
+export type ProjectConnectionGrantList =
+  components['schemas']['ProjectConnectionGrantList'];
+export type ConnectionGrantRequest =
+  components['schemas']['ConnectionGrantRequest'];
+export type UserPreferences = components['schemas']['UserPreferences'];
+export type UserPreferencesUpdateRequest =
+  components['schemas']['UserPreferencesUpdateRequest'];
 export type HostBackup = components['schemas']['HostBackup'];
 export type HostBackupList = components['schemas']['HostBackupList'];
 export type DiagnosticsBundle = components['schemas']['DiagnosticsBundle'];
@@ -353,6 +372,70 @@ export const api = {
       `/api/settings/providers/${encodeURIComponent(providerId)}/credential`,
       { method: 'PUT', body: JSON.stringify({ apiKey }) },
     ),
+
+  listConnections: () => request<ConnectionList>('/api/connections'),
+
+  createConnection: (connection: ConnectionCreateRequest) =>
+    request<Connection>('/api/connections', {
+      method: 'POST',
+      body: JSON.stringify(connection),
+    }),
+
+  updateConnection: (
+    connectionId: string,
+    update: ConnectionUpdateRequest,
+  ) =>
+    request<Connection>(
+      `/api/connections/${encodeURIComponent(connectionId)}`,
+      { method: 'PATCH', body: JSON.stringify(update) },
+    ),
+
+  updateConnectionCredential: (
+    connectionId: string,
+    apiKey: string | null,
+  ) =>
+    request<ConnectionCredentialStatus>(
+      `/api/connections/${encodeURIComponent(connectionId)}/credential`,
+      { method: 'PUT', body: JSON.stringify({ apiKey }) },
+    ),
+
+  verifyConnection: (connectionId: string) =>
+    request<Connection>(
+      `/api/connections/${encodeURIComponent(connectionId)}/verify`,
+      { method: 'POST' },
+    ),
+
+  listProjectConnections: (projectId: string) =>
+    request<ProjectConnectionGrantList>(
+      `/api/projects/${encodeURIComponent(projectId)}/connections`,
+    ),
+
+  grantProjectConnection: (
+    projectId: string,
+    connectionId: string,
+    grant: ConnectionGrantRequest,
+  ) =>
+    request<ProjectConnectionGrant>(
+      `/api/projects/${encodeURIComponent(projectId)}/connections/` +
+        encodeURIComponent(connectionId),
+      { method: 'PUT', body: JSON.stringify(grant) },
+    ),
+
+  revokeProjectConnectionGrant: (projectId: string, connectionId: string) =>
+    request<void>(
+      `/api/projects/${encodeURIComponent(projectId)}/connections/` +
+        encodeURIComponent(connectionId),
+      { method: 'DELETE' },
+    ),
+
+  getUserPreferences: () =>
+    request<UserPreferences>('/api/user/preferences'),
+
+  updateUserPreferences: (preferences: UserPreferencesUpdateRequest) =>
+    request<UserPreferences>('/api/user/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(preferences),
+    }),
 
   listProviderModels: (providerId: string) =>
     request<ProviderModelList>(
