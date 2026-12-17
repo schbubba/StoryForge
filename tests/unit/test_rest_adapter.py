@@ -511,3 +511,77 @@ async def test_a_missing_key_is_named() -> None:
 
     with pytest.raises(MediaGenerationFailedError, match="has no API key"):
         await _engine(handler, key="").generate(_request())
+
+
+async def test_active_user_connection_uses_vault_key_and_refuses_mismatch() -> None:
+    from inference.storage.credentials import (
+        ActiveConnectionCredential,
+        ConnectionCredentialMismatchError,
+        reset_active_connection_credential,
+        set_active_connection_credential,
+    )
+
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization"))
+        payload = base64.b64encode(b"\x89PNG").decode("ascii")
+        return httpx.Response(200, json={"data": [{"b64_json": payload}]})
+
+    engine = _engine(handler, key="installation-key")
+    matching = set_active_connection_credential(
+        ActiveConnectionCredential(
+            service_kind="media:probe",
+            connection_id="conn-one",
+            operation="generate",
+            api_key="vault-key",
+        )
+    )
+    try:
+        await engine.generate(_request())
+    finally:
+        reset_active_connection_credential(matching)
+    assert seen[-1] == "Bearer vault-key"
+
+    mismatched = set_active_connection_credential(
+        ActiveConnectionCredential(
+            service_kind="media:other",
+            connection_id="conn-two",
+            operation="generate",
+            api_key="vault-key",
+        )
+    )
+    try:
+        with pytest.raises(ConnectionCredentialMismatchError):
+            await engine.generate(_request())
+    finally:
+        reset_active_connection_credential(mismatched)
+
+    calls = len(seen)
+    missing_key = set_active_connection_credential(
+        ActiveConnectionCredential(
+            service_kind="media:probe",
+            connection_id="conn-three",
+            operation="generate",
+        )
+    )
+    try:
+        with pytest.raises(ConnectionCredentialMismatchError):
+            await engine.generate(_request())
+    finally:
+        reset_active_connection_credential(missing_key)
+    assert len(seen) == calls
+
+    default = set_active_connection_credential(
+        ActiveConnectionCredential(
+            service_kind="media:probe",
+            connection_id="default-media-probe",
+            operation="generate",
+            installation_default=True,
+        )
+    )
+    try:
+        await engine.generate(_request())
+    finally:
+        reset_active_connection_credential(default)
+    assert seen[-1] == "Bearer installation-key"

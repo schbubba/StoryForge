@@ -120,6 +120,7 @@ internal static class WorkflowStepValidator
         }
 
         ValidateConfiguration(step, type, diagnostics);
+        ValidateService(step, type, diagnostics);
         if (string.Equals(type.Id, "evaluate", StringComparison.Ordinal)
             && string.Equals(type.Version, "1.0.0", StringComparison.Ordinal))
         {
@@ -136,6 +137,62 @@ internal static class WorkflowStepValidator
             $"Step '{step.Id}'",
             WorkflowPackageConstants.ManifestFileName,
             diagnostics);
+    }
+
+    private static void ValidateService(
+        WorkflowStepDefinition step,
+        WorkflowStepTypeDefinition type,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        var hasServiceKind = !string.IsNullOrWhiteSpace(step.ServiceKind);
+        var hasOperation = !string.IsNullOrWhiteSpace(step.Operation);
+        if (!hasServiceKind && !hasOperation)
+        {
+            return;
+        }
+
+        if (type.ServiceKindPrefix is null || type.Operation is null)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepServiceInvalid,
+                $"Step '{step.Id}' uses '{type.Id}@{type.Version}', so it cannot declare serviceKind or operation.",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
+        }
+
+        if (!hasServiceKind || !hasOperation)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepServiceInvalid,
+                $"Step '{step.Id}' must declare both serviceKind and operation together.",
+                WorkflowPackageConstants.ManifestFileName);
+            return;
+        }
+
+        var serviceKind = step.ServiceKind!;
+        var prefix = type.ServiceKindPrefix + ":";
+        var definitionId = serviceKind.StartsWith(prefix, StringComparison.Ordinal)
+            ? serviceKind[prefix.Length..]
+            : string.Empty;
+        if (definitionId.Length == 0 || !WorkflowContractRules.IsSlug(definitionId))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepServiceInvalid,
+                $"Step '{step.Id}' serviceKind '{serviceKind}' must be '{prefix}<integration-id>'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+
+        if (!string.Equals(step.Operation, type.Operation, StringComparison.Ordinal))
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.StepServiceInvalid,
+                $"Step '{step.Id}' operation '{step.Operation}' must be '{type.Operation}' for '{type.Id}@{type.Version}'.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
     }
 
     private static void ValidateModelInput(

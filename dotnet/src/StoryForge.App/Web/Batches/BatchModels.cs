@@ -9,7 +9,8 @@ public sealed record BatchCreateRequestDto(
     string Version,
     IReadOnlyList<BatchItemDto>? Items,
     string? Provider = null,
-    string? Model = null);
+    string? Model = null,
+    IReadOnlyDictionary<string, string>? Connections = null);
 
 /// <summary>The inputs of one child run. An unset value means no inputs.</summary>
 public sealed record BatchItemDto(JsonElement? Inputs);

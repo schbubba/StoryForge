@@ -63,7 +63,11 @@ public sealed class WorkflowRunSession
         string runId,
         string? provider,
         string? model,
-        WorkflowEvaluationFeedback? feedback = null)
+        WorkflowEvaluationFeedback? feedback = null,
+        string? connectionId = null,
+        string? capabilityToken = null,
+        int? attempt = null,
+        string? projectId = null)
     {
         ArgumentNullException.ThrowIfNull(step);
         var resolved = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
@@ -135,7 +139,13 @@ public sealed class WorkflowRunSession
             outputName,
             provider,
             model,
-            feedback);
+            feedback,
+            step.ServiceKind,
+            step.Operation,
+            connectionId,
+            capabilityToken,
+            attempt,
+            projectId);
     }
 
     /// <summary>Reads a recorded output for a condition on a later step.</summary>

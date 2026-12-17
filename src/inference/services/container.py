@@ -24,6 +24,7 @@ from ..monitoring.metrics import MetricsRegistry
 from ..providers.base import InferenceProvider
 from ..providers.registry import ProviderRegistry
 from ..security import AuthService
+from ..security.capabilities import WorkflowCapabilityVerifier
 from ..storage.config import RuntimeConfigStore
 from ..storage.credentials import CredentialResolver
 from ..storage.keys import ApiKeyStore
@@ -55,6 +56,7 @@ class ServiceContainer:
     auth: AuthService | None = None
     verifications: IntegrationVerificationStore | None = None
     credential_resolver: CredentialResolver | None = None
+    capability_verifier: WorkflowCapabilityVerifier | None = None
 
     @property
     def secret_store(self):
@@ -110,10 +112,18 @@ async def build_container(
     verifications: IntegrationVerificationStore | None = None,
     secret_store: SecretStore | None = None,
     credential_resolver: CredentialResolver | None = None,
+    capability_verifier: WorkflowCapabilityVerifier | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
     registry = ProviderRegistry()
     resolver = credential_resolver or CredentialResolver(secret_store)
+    resolved_secret_store = secret_store or (
+        credential_resolver.secret_store if credential_resolver is not None else None
+    )
+    if capability_verifier is None and settings.capability_public_key_file:
+        capability_verifier = WorkflowCapabilityVerifier.from_file(
+            settings.capability_public_key_file
+        )
     discovery = ProviderDiscoveryService(
         settings,
         secret_store=secret_store,
@@ -184,6 +194,8 @@ async def build_container(
             max_bytes=settings.artifact_max_bytes,
             max_total_bytes=settings.artifact_store_max_bytes,
         ),
+        secret_store=resolved_secret_store,
+        capabilities=capability_verifier,
     )
     container = ServiceContainer(
         settings=settings,
@@ -201,6 +213,7 @@ async def build_container(
         auth=auth,
         verifications=verifications,
         credential_resolver=resolver,
+        capability_verifier=capability_verifier,
     )
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()

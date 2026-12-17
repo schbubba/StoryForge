@@ -38,6 +38,7 @@ from ..providers.limits import MAX_RESPONSE_BODY_BYTES
 from ..storage.credentials import (
     CredentialResolver,
     ResolvedCredential,
+    active_connection_api_key,
     definition_environment_key,
 )
 from ..storage.vault import SecretStore
@@ -165,15 +166,20 @@ class RestMediaEngine(MediaEngine):
             )
 
     def _current_api_key(self) -> str | None:
-        if self._api_key_provider is not None:
-            return self._api_key_provider()
-        if self._api_key is not None:
-            return self._api_key
-        return rest_credential(
-            self._definition,
-            environ=self._environ,
-            credential_resolver=self._credential_resolver,
-        ).api_key
+        def installation_key() -> str | None:
+            if self._api_key_provider is not None:
+                return self._api_key_provider()
+            if self._api_key is not None:
+                return self._api_key
+            return rest_credential(
+                self._definition,
+                environ=self._environ,
+                credential_resolver=self._credential_resolver,
+            ).api_key
+
+        return active_connection_api_key(
+            f"media:{self._definition.id}", "generate", installation_key
+        )
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         api_key = self._current_api_key()

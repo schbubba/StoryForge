@@ -58,6 +58,7 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         # The catalog is loaded once, before providers register, so this is
         # startup topology like the bind address.
         "integrations_path",
+        "capability_public_key_file",
     }
 )
 
@@ -617,6 +618,10 @@ class ServiceSettings(BaseSettings):
     #: the documented per-user location; a path names another directory; an
     #: empty value reads no overrides at all.
     integrations_path: str | None = None
+    #: Host public JWK set for workflow connection capability tokens. Unset
+    #: disables capability verification for direct local step calls; when set,
+    #: a missing or invalid file fails startup.
+    capability_public_key_file: str | None = None
     #: Opt-in request authentication. Off by default so existing loopback
     #: deployments keep working until an operator provisions a key.
     auth_enabled: bool = False
@@ -683,6 +688,14 @@ class ServiceSettings(BaseSettings):
         if not value:
             raise ValueError("artifact_root must not be empty")
         return value
+
+    @field_validator("capability_public_key_file")
+    @classmethod
+    def _capability_public_key_file(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
     @field_validator("auth_bootstrap_token")
     @classmethod

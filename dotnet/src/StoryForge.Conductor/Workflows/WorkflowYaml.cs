@@ -93,6 +93,10 @@ internal sealed class StepYaml
 
     public string? When { get; set; }
 
+    public string? ServiceKind { get; set; }
+
+    public string? Operation { get; set; }
+
     public Dictionary<string, string>? Metadata { get; set; }
 
     public Dictionary<string, string>? Config { get; set; }

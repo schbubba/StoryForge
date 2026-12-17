@@ -440,9 +440,9 @@ internal static class ConnectionEndpoints
             "The connection id must not be blank.",
             []));
 
-    private static IResult Failure(ConnectionException exception)
+    internal static IResult Failure(ConnectionException exception)
     {
-        var error = new WorkflowErrorResponseDto(exception.Message, []);
+        var error = new WorkflowErrorResponseDto(exception.Message, [], exception.Code);
         return exception.StatusCode switch
         {
             404 => Results.NotFound(error),

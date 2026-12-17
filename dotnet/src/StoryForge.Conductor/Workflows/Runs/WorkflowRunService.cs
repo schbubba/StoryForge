@@ -32,6 +32,8 @@ public sealed class WorkflowRunService
     private readonly WorkflowPackageLoader _loader;
     private readonly IWorkflowStepRuntime _runtime;
     private readonly BinaryArtifactIngestor _binaryArtifacts;
+    private readonly IWorkflowStepConnectionAuthorizer? _connectionAuthorizer;
+    private readonly TimeSpan _stepTimeout;
     private readonly TimeSpan _leaseDuration;
     private readonly TimeSpan _leaseHeartbeat;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -45,7 +47,9 @@ public sealed class WorkflowRunService
         IWorkflowStepRuntime runtime,
         TimeSpan? leaseDuration = null,
         TimeSpan? leaseHeartbeat = null,
-        IWorkflowArtifactReader? artifactReader = null)
+        IWorkflowArtifactReader? artifactReader = null,
+        IWorkflowStepConnectionAuthorizer? connectionAuthorizer = null,
+        TimeSpan? stepTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(loader);
@@ -53,6 +57,7 @@ public sealed class WorkflowRunService
 
         _leaseDuration = leaseDuration ?? DefaultLeaseDuration;
         _leaseHeartbeat = leaseHeartbeat ?? DefaultLeaseHeartbeat;
+        _stepTimeout = stepTimeout ?? TimeSpan.FromMinutes(20);
         if (_leaseDuration <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(leaseDuration));
@@ -63,9 +68,15 @@ public sealed class WorkflowRunService
             throw new ArgumentOutOfRangeException(nameof(leaseHeartbeat));
         }
 
+        if (_stepTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stepTimeout));
+        }
+
         _store = store;
         _loader = loader;
         _runtime = runtime;
+        _connectionAuthorizer = connectionAuthorizer;
         _binaryArtifacts = new BinaryArtifactIngestor(
             store,
             artifactReader ?? runtime as IWorkflowArtifactReader);
@@ -80,12 +91,14 @@ public sealed class WorkflowRunService
         IReadOnlyDictionary<string, JsonNode?> inputs,
         string? provider = null,
         string? model = null,
-        string? projectId = null) =>
+        string? projectId = null,
+        IReadOnlyDictionary<string, string>? connections = null) =>
         StartBatch(
             [new WorkflowBatchStart(package, inputs)],
             provider,
             model,
-            projectId)[0];
+            projectId,
+            connections: connections)[0];
 
     /// <summary>Creates every queued run in one transaction, or none.</summary>
     public IReadOnlyList<string> StartBatch(
@@ -93,7 +106,8 @@ public sealed class WorkflowRunService
         string? provider = null,
         string? model = null,
         string? projectId = null,
-        string? outRoot = null)
+        string? outRoot = null,
+        IReadOnlyDictionary<string, string>? connections = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
@@ -104,6 +118,9 @@ public sealed class WorkflowRunService
 
         var seeds = new List<WorkflowRunSeed>(runs.Count);
         var runIds = new List<string>(runs.Count);
+        var connectionsJson = connections is null || connections.Count == 0
+            ? null
+            : JsonSerializer.Serialize(connections, Json);
         foreach (var run in runs)
         {
             ArgumentNullException.ThrowIfNull(run);
@@ -154,7 +171,8 @@ public sealed class WorkflowRunService
                 snapshot,
                 string.IsNullOrWhiteSpace(outRoot)
                     ? null
-                    : Path.GetFullPath(Path.Combine(outRoot, runId))));
+                    : Path.GetFullPath(Path.Combine(outRoot, runId)),
+                connectionsJson));
         }
 
         _store.CreateRuns(seeds);
@@ -588,6 +606,17 @@ public sealed class WorkflowRunService
             return;
         }
 
+        IReadOnlyDictionary<string, string> runConnections;
+        try
+        {
+            runConnections = ReadConnections(run.ConnectionsJson);
+        }
+        catch (JsonException)
+        {
+            Fail(runId, ["Run connection bindings are invalid."]);
+            return;
+        }
+
         var skipped = new HashSet<string>(StringComparer.Ordinal);
         try
         {
@@ -761,7 +790,8 @@ public sealed class WorkflowRunService
             }
 
             var pendingFeedback = _store.GetFeedback(runId, step.Id);
-            var request = session.CreateRequest(
+            var nextAttempt = _store.NextAttempt(runId, step.Id);
+            var previewRequest = session.CreateRequest(
                 step,
                 runId,
                 run.Provider,
@@ -773,7 +803,7 @@ public sealed class WorkflowRunService
                     .Select(port => port.Name)
                     .ToHashSet(StringComparer.Ordinal)
                 : [];
-            var missing = request.Inputs
+            var missing = previewRequest.Inputs
                 .Where(pair => pair.Value is null && required.Contains(pair.Key))
                 .Select(pair => pair.Key)
                 .ToArray();
@@ -787,8 +817,143 @@ public sealed class WorkflowRunService
                 return;
             }
 
-            var nextAttempt = _store.NextAttempt(runId, step.Id);
-            _store.StartStep(runId, step.Id, nextAttempt);
+            string? selectedConnectionId = null;
+            string? capabilityToken = null;
+            if (!string.IsNullOrWhiteSpace(step.ServiceKind)
+                || !string.IsNullOrWhiteSpace(step.Operation))
+            {
+                if (string.IsNullOrWhiteSpace(step.ServiceKind)
+                    || string.IsNullOrWhiteSpace(step.Operation)
+                    || !runConnections.TryGetValue(
+                        step.ServiceKind ?? string.Empty,
+                        out var boundConnection))
+                {
+                    var refusal = $"workflow_connection_binding_missing: Step '{step.Id}' declares service kind '{step.ServiceKind}' operation '{step.Operation}' but no resolved connection binding is available.";
+                    RecordRefusedAttempt(
+                        runId,
+                        step,
+                        nextAttempt,
+                        null,
+                        refusal);
+                    Fail(runId, [refusal]);
+                    return;
+                }
+
+                selectedConnectionId = boundConnection;
+                if (_connectionAuthorizer is null)
+                {
+                    var refusal = $"workflow_connection_authorizer_missing: Step '{step.Id}' needs a connection authorizer for service kind '{step.ServiceKind}' operation '{step.Operation}'.";
+                    RecordRefusedAttempt(
+                        runId,
+                        step,
+                        nextAttempt,
+                        selectedConnectionId,
+                        refusal);
+                    Fail(runId, [refusal]);
+                    return;
+                }
+
+                WorkflowStepAuthorizationResult authorization;
+                try
+                {
+                    authorization = await _connectionAuthorizer.AuthorizeAsync(
+                            new WorkflowStepAuthorizationRequest(
+                                runId,
+                                step.Id,
+                                nextAttempt,
+                                run.ProjectId ?? string.Empty,
+                                step.ServiceKind!,
+                                step.Operation!,
+                                selectedConnectionId,
+                                _stepTimeout),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    _store.StartStep(
+                        runId,
+                        step.Id,
+                        nextAttempt,
+                        step.ServiceKind,
+                        selectedConnectionId,
+                        step.Operation);
+                    _store.FinishStep(
+                        runId,
+                        step.Id,
+                        nextAttempt,
+                        WorkflowRunStatuses.Cancelled,
+                        null,
+                        ["The run was cancelled."],
+                        null,
+                        null,
+                        null);
+                    _store.Transition(
+                        runId,
+                        WorkflowRunStatuses.Cancelled,
+                        "cancelled",
+                        "run.cancelled",
+                        new { stepId = step.Id });
+                    throw;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    var refusal = $"Step '{step.Id}' was refused before dispatch: {exception.Message}";
+                    RecordRefusedAttempt(
+                        runId,
+                        step,
+                        nextAttempt,
+                        selectedConnectionId,
+                        refusal);
+                    Fail(runId, [refusal]);
+                    return;
+                }
+
+                if (!string.Equals(
+                        authorization.ConnectionId,
+                        selectedConnectionId,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        authorization.ServiceKind,
+                        step.ServiceKind,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        authorization.Operation,
+                        step.Operation,
+                        StringComparison.Ordinal)
+                    || string.IsNullOrWhiteSpace(authorization.CapabilityToken))
+                {
+                    var refusal = $"workflow_connection_authorization_mismatch: Step '{step.Id}' authorization did not match the resolved connection.";
+                    RecordRefusedAttempt(
+                        runId,
+                        step,
+                        nextAttempt,
+                        selectedConnectionId,
+                        refusal);
+                    Fail(runId, [refusal]);
+                    return;
+                }
+
+                capabilityToken = authorization.CapabilityToken;
+            }
+
+            var request = session.CreateRequest(
+                step,
+                runId,
+                run.Provider,
+                run.Model,
+                pendingFeedback,
+                selectedConnectionId,
+                capabilityToken,
+                nextAttempt,
+                run.ProjectId);
+            _store.StartStep(
+                runId,
+                step.Id,
+                nextAttempt,
+                step.ServiceKind,
+                selectedConnectionId,
+                step.Operation);
             WorkflowStepResponse response;
             try
             {
@@ -1449,6 +1614,51 @@ public sealed class WorkflowRunService
             diagnostics.Count == 0 ? "failed" : diagnostics[0],
             "run.failed",
             new { diagnostics, invalidInput });
+    }
+
+    private void RecordRefusedAttempt(
+        string runId,
+        WorkflowStepDefinition step,
+        int attempt,
+        string? connectionId,
+        string diagnostic)
+    {
+        _store.StartStep(
+            runId,
+            step.Id,
+            attempt,
+            step.ServiceKind,
+            connectionId,
+            step.Operation);
+        _store.FinishStep(
+            runId,
+            step.Id,
+            attempt,
+            WorkflowRunStatuses.Failed,
+            null,
+            [diagnostic],
+            null,
+            null,
+            null);
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadConnections(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        var connections = JsonSerializer.Deserialize<Dictionary<string, string>>(json, Json);
+        if (connections is null
+            || connections.Any(pair =>
+                string.IsNullOrWhiteSpace(pair.Key)
+                || string.IsNullOrWhiteSpace(pair.Value)))
+        {
+            throw new JsonException("Run connection bindings are invalid.");
+        }
+
+        return new Dictionary<string, string>(connections, StringComparer.Ordinal);
     }
 
     private static IReadOnlyDictionary<string, JsonNode?> ReadOutputs(string? json)

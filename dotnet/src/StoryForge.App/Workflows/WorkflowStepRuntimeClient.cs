@@ -75,6 +75,36 @@ public sealed class WorkflowStepRuntimeClient
             body["feedback"] = FeedbackJson(request.Feedback);
         }
 
+        if (request.ServiceKind is not null)
+        {
+            body["service_kind"] = request.ServiceKind;
+        }
+
+        if (request.Operation is not null)
+        {
+            body["operation"] = request.Operation;
+        }
+
+        if (request.ConnectionId is not null)
+        {
+            body["connection_id"] = request.ConnectionId;
+        }
+
+        if (request.CapabilityToken is not null)
+        {
+            body["capability_token"] = request.CapabilityToken;
+        }
+
+        if (request.Attempt is not null)
+        {
+            body["attempt"] = request.Attempt.Value;
+        }
+
+        if (request.ProjectId is not null)
+        {
+            body["project_id"] = request.ProjectId;
+        }
+
         HttpResponseMessage response;
         try
         {

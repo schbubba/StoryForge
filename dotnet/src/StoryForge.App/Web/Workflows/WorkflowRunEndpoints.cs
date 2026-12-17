@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Workflows;
@@ -104,6 +105,10 @@ internal static class WorkflowRunEndpoints
                     return Results.Json(
                         new WorkflowErrorResponseDto(exception.Message, []),
                         statusCode: exception.StatusCode);
+                }
+                catch (ConnectionException exception)
+                {
+                    return ConnectionEndpoints.Failure(exception);
                 }
                 catch (Exception exception) when (
                     exception is ArgumentException or IOException)

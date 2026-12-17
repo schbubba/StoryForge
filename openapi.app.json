@@ -5333,6 +5333,16 @@
             "type": "string",
             "nullable": true,
             "description": "One constrained condition on the step."
+          },
+          "serviceKind": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional service kind required by a provider or media step."
+          },
+          "operation": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional operation required by a provider or media step."
           }
         }
       },
@@ -5476,6 +5486,11 @@
             "items": {
               "$ref": "#/components/schemas/WorkflowDiagnostic"
             }
+          },
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Stable problem code when the failure has one."
           }
         }
       },
@@ -5552,6 +5567,16 @@
             "items": {
               "$ref": "#/components/schemas/WorkflowValidationRequirement"
             }
+          },
+          "serviceKindPrefix": {
+            "type": "string",
+            "nullable": true,
+            "description": "Inference or media prefix for step types that use a connection."
+          },
+          "operation": {
+            "type": "string",
+            "nullable": true,
+            "description": "Operation required for a step type that uses a connection."
           }
         }
       },
@@ -5695,6 +5720,12 @@
           },
           "projectId": {
             "type": "string"
+          },
+          "connections": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "nullable": true,
+            "description": "Optional service kind to connection id selections."
           }
         }
       },
@@ -5800,6 +5831,18 @@
           "requestId": {
             "type": "string",
             "nullable": true
+          },
+          "serviceKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "connectionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operation": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -5833,7 +5876,10 @@
           "model": { "type": "string", "nullable": true },
           "requestId": { "type": "string", "nullable": true },
           "startedAt": { "type": "string", "format": "date-time", "nullable": true },
-          "finishedAt": { "type": "string", "format": "date-time", "nullable": true }
+          "finishedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "serviceKind": { "type": "string", "nullable": true },
+          "connectionId": { "type": "string", "nullable": true },
+          "operation": { "type": "string", "nullable": true }
         }
       },
       "WorkflowRetryRefused": {
@@ -5976,6 +6022,12 @@
           "model": {
             "type": "string",
             "nullable": true
+          },
+          "connections": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "nullable": true,
+            "description": "Resolved service kind to connection id provenance."
           }
         }
       },
@@ -7394,6 +7446,11 @@
         },
         "model": {
           "type": "string",
+          "nullable": true
+        },
+        "connections": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
           "nullable": true
         }
       }

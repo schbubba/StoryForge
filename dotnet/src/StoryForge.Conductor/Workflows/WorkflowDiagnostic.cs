@@ -29,6 +29,7 @@ public static class WorkflowDiagnosticCodes
     public const string StepConnectionMissing = "step.connection-missing";
     public const string StepConnectionModel = "step.connection-model";
     public const string StepConnectionDependency = "step.connection-dependency";
+    public const string StepServiceInvalid = "step.service-invalid";
     public const string StepConfigMissing = "step.config-missing";
     public const string StepConfigUnknown = "step.config-unknown";
     public const string StepConfigType = "step.config-type";

@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Connections;
+using StoryForge.App.Web.Settings;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
@@ -192,8 +194,29 @@ public static class Application
                     var database = Path.Combine(parsed.DataDirectory, "runs.db");
                     var store = new WorkflowRunStore(database);
                     var projects = new ProjectStore(database);
-                    var service = new WorkflowRunService(store, loader, runtime);
-                    return await new WorkflowCommand(service, loader, projects)
+                    using var capabilityIssuer = CapabilityTokenIssuer.Ensure(
+                        parsed.DataDirectory);
+                    using var settingsTransport = new ProviderSettingsTransport(
+                        inference.BaseAddress,
+                        inference.BearerToken);
+                    var connectionService = new ConnectionService(
+                        new ConnectionStore(
+                            Path.Combine(parsed.DataDirectory, "app.db")),
+                        settingsTransport,
+                        projects);
+                    var authorizer = new WorkflowStepConnectionAuthorizer(
+                        connectionService,
+                        capabilityIssuer);
+                    var service = new WorkflowRunService(
+                        store,
+                        loader,
+                        runtime,
+                        connectionAuthorizer: authorizer);
+                    return await new WorkflowCommand(
+                            service,
+                            loader,
+                            projects,
+                            connectionService)
                         .ExecuteAsync(parsed, output, error, cancellation.Token)
                         .ConfigureAwait(false);
                 }

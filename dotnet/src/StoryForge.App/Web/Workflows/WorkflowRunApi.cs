@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Projects;
 using StoryForge.Core.Projects;
 using StoryForge.Core.Workflows;
@@ -16,13 +17,15 @@ public sealed class WorkflowRunApi
     private readonly IProjectStore _projects;
     private readonly bool _autoRun;
     private readonly WorkflowUploadInputResolver? _uploadResolver;
+    private readonly ConnectionService? _connections;
 
     public WorkflowRunApi(
         WorkflowRunService runs,
         WorkflowPackageLoader loader,
         IProjectStore projects,
         bool autoRun = true,
-        WorkflowUploadInputResolver? uploadResolver = null)
+        WorkflowUploadInputResolver? uploadResolver = null,
+        ConnectionService? connections = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(loader);
@@ -33,6 +36,7 @@ public sealed class WorkflowRunApi
         _projects = projects;
         _autoRun = autoRun;
         _uploadResolver = uploadResolver;
+        _connections = connections;
     }
 
     /// <summary>The service the endpoints call directly in tests.</summary>
@@ -61,6 +65,37 @@ public sealed class WorkflowRunApi
 
         return await _uploadResolver
             .ResolveAsync(package, projectId, inputs, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Resolves every provider or media step's connection for one run before
+    /// any run row, snapshot or upload side effect exists.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, string>> ResolveConnectionsAsync(
+        string projectId,
+        WorkflowPackage package,
+        IReadOnlyDictionary<string, string>? requested,
+        CancellationToken cancellationToken = default)
+    {
+        if (_connections is null)
+        {
+            if (requested is { Count: > 0 })
+            {
+                throw new ConnectionException(
+                    400,
+                    "This host cannot resolve workflow connections.",
+                    "workflow_connection_unsupported");
+            }
+
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        return await _connections.ResolveWorkflowConnectionsAsync(
+                projectId,
+                package,
+                requested,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -124,6 +159,12 @@ public sealed class WorkflowRunApi
         var model = string.IsNullOrWhiteSpace(request.Model)
             ? settings.DefaultModel
             : request.Model;
+        var connections = await ResolveConnectionsAsync(
+                projectId,
+                package,
+                request.Connections,
+                cancellationToken)
+            .ConfigureAwait(false);
         var resolvedInputs = await ResolveInputsAsync(
                 package,
                 projectId,
@@ -136,7 +177,8 @@ public sealed class WorkflowRunApi
             resolvedInputs,
             provider,
             model,
-            projectId);
+            projectId,
+            connections);
         if (_autoRun)
         {
             RunInBackground(runId);
@@ -219,7 +261,10 @@ public sealed class WorkflowRunApi
                     step.Model,
                     step.RequestId,
                     step.StartedAt,
-                    step.FinishedAt))
+                    step.FinishedAt,
+                    step.ServiceKind,
+                    step.ConnectionId,
+                    step.Operation))
                 .ToArray());
     }
 
@@ -406,7 +451,10 @@ public sealed class WorkflowRunApi
                 Diagnostics(step.DiagnosticsJson),
                 step.Provider,
                 step.Model,
-                step.RequestId))
+                step.RequestId,
+                step.ServiceKind,
+                step.ConnectionId,
+                step.Operation))
             .ToArray();
         var approvals = _runs.Store.GetApprovals(run.RunId)
             .Select(approval => new WorkflowApprovalDto(
@@ -450,7 +498,27 @@ public sealed class WorkflowRunApi
             run.ProjectId,
             run.PackageHash,
             run.Provider,
-            run.Model);
+            run.Model,
+            Connections(run.ConnectionsJson));
+    }
+
+    private static IReadOnlyDictionary<string, string>? Connections(string? connectionsJson)
+    {
+        if (string.IsNullOrWhiteSpace(connectionsJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(connectionsJson);
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException(
+                "Stored run connection bindings are invalid.",
+                exception);
+        }
     }
 
     private static IReadOnlyList<string> OutputNames(string? outputsJson)

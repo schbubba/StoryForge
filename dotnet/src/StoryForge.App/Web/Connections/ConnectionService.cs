@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using InferencePlatform.Generated.Models;
 using StoryForge.App.Web.Settings;
+using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Projects;
 using StoryForge.Core.Users;
 
@@ -13,7 +14,7 @@ namespace StoryForge.App.Web.Connections;
 /// vault: this service forwards only write-only credential changes and never
 /// reads, stores, logs or returns a secret value.
 /// </summary>
-internal sealed class ConnectionService
+public sealed class ConnectionService
 {
     public const string LocalOwnerUserId = UserIds.LocalOwner;
     private static readonly string[] InferenceOperations = ["chat", "list_models", "health"];
@@ -35,7 +36,7 @@ internal sealed class ConnectionService
     private readonly IProjectStore _projects;
     private readonly ConnectionDefaults _defaults;
 
-    public ConnectionService(
+    internal ConnectionService(
         ConnectionStore store,
         ProviderSettingsTransport transport,
         IProjectStore projects)
@@ -329,6 +330,7 @@ internal sealed class ConnectionService
         string projectId,
         string connectionId,
         string operation,
+        string? expectedServiceKind = null,
         CancellationToken cancellationToken = default)
     {
         RequireProject(projectId);
@@ -337,11 +339,25 @@ internal sealed class ConnectionService
                 cancellationToken)
             .ConfigureAwait(false);
         EnsureOwnedOrDefault(connection);
+        if (!string.IsNullOrWhiteSpace(expectedServiceKind)
+            && !string.Equals(
+                connection.ServiceKind,
+                expectedServiceKind.Trim(),
+                StringComparison.Ordinal))
+        {
+            throw new ConnectionException(
+                400,
+                $"Connection '{connection.ConnectionId}' has service kind "
+                + $"'{connection.ServiceKind}', not '{expectedServiceKind.Trim()}'.",
+                "workflow_connection_service_mismatch");
+        }
+
         if (connection.Status != "active")
         {
             throw new ConnectionException(
                 409,
-                $"Connection '{connection.ConnectionId}' is disabled.");
+                $"Connection '{connection.ConnectionId}' is disabled.",
+                "connection_disabled");
         }
 
         var operationName = (operation ?? string.Empty).Trim();
@@ -350,7 +366,8 @@ internal sealed class ConnectionService
         {
             throw new ConnectionException(
                 403,
-                $"Operation '{operationName}' is not allowed for service kind '{connection.ServiceKind}'.");
+                $"Operation '{operationName}' is not allowed for service kind '{connection.ServiceKind}'.",
+                "connection_operation_not_allowed");
         }
 
         if (connection.OwnerUserId is not null)
@@ -360,14 +377,16 @@ internal sealed class ConnectionService
             {
                 throw new ConnectionException(
                     403,
-                    $"Project '{projectId}' has no active grant for connection '{connection.ConnectionId}'.");
+                    $"Project '{projectId}' has no active grant for connection '{connection.ConnectionId}'.",
+                    "connection_grant_missing");
             }
 
             if (!grant.Operations.Contains(operationName, StringComparer.Ordinal))
             {
                 throw new ConnectionException(
                     403,
-                    $"The grant does not allow operation '{operationName}' on connection '{connection.ConnectionId}'.");
+                    $"The grant does not allow operation '{operationName}' on connection '{connection.ConnectionId}'.",
+                    "connection_grant_operation_denied");
             }
         }
 
@@ -389,7 +408,8 @@ internal sealed class ConnectionService
             {
                 throw new ConnectionException(
                     503,
-                    "The connection credential vault is unavailable.");
+                    "The connection credential vault is unavailable.",
+                    "connection_vault_unavailable");
             }
 
             secretSet = response.ApiKeySet == true;
@@ -399,10 +419,219 @@ internal sealed class ConnectionService
         {
             throw new ConnectionException(
                 409,
-                $"Connection '{connection.ConnectionId}' has no available credential.");
+                $"Connection '{connection.ConnectionId}' has no available credential.",
+                "connection_secret_missing");
         }
 
         return ToDto(connection, true);
+    }
+
+    /// <summary>
+    /// Resolves every provider or media step's service kind before a run is
+    /// queued. An explicit entry must match a declared step service kind; with
+    /// no entry the single active grant is selected, and zero grants keep the
+    /// installation default path. A selected connection that cannot be used is
+    /// refused; it never falls back to another connection or the default.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, string>> ResolveWorkflowConnectionsAsync(
+        string projectId,
+        WorkflowPackage package,
+        IReadOnlyDictionary<string, string>? requested,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        RequireProject(projectId);
+
+        var required = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        foreach (var step in package.Steps)
+        {
+            if (string.IsNullOrWhiteSpace(step.ServiceKind)
+                || string.IsNullOrWhiteSpace(step.Operation))
+            {
+                continue;
+            }
+
+            var serviceKind = step.ServiceKind.Trim();
+            if (!required.TryGetValue(serviceKind, out var operations))
+            {
+                operations = new SortedSet<string>(StringComparer.Ordinal);
+                required[serviceKind] = operations;
+            }
+
+            operations.Add(step.Operation.Trim());
+        }
+
+        var explicitConnections = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (requested is not null)
+        {
+            foreach (var pair in requested)
+            {
+                var serviceKind = (pair.Key ?? string.Empty).Trim();
+                if (serviceKind.Length == 0)
+                {
+                    throw new ConnectionException(
+                        400,
+                        "A connections entry must name a service kind.",
+                        "workflow_connection_invalid");
+                }
+
+                if (!required.ContainsKey(serviceKind))
+                {
+                    throw new ConnectionException(
+                        400,
+                        $"The run names a connection for service kind '{serviceKind}', "
+                        + "but no provider or media step declares that service kind.",
+                        "workflow_connection_not_required");
+                }
+
+                var connectionId = (pair.Value ?? string.Empty).Trim();
+                if (connectionId.Length == 0
+                    || !ConnectionIdPattern.IsMatch(connectionId))
+                {
+                    throw new ConnectionException(
+                        400,
+                        $"The connections entry for service kind '{serviceKind}' has an invalid connection id.",
+                        "workflow_connection_invalid");
+                }
+
+                if (ConnectionDefaults.IsDefaultConnectionId(connectionId))
+                {
+                    throw new ConnectionException(
+                        400,
+                        "Installation default connections stay implicit through provider "
+                        + "settings and cannot be selected in 'connections'.",
+                        "workflow_connection_default_not_selectable");
+                }
+
+                if (!explicitConnections.TryAdd(serviceKind, connectionId))
+                {
+                    throw new ConnectionException(
+                        400,
+                        $"The connections object names service kind '{serviceKind}' more than once.",
+                        "workflow_connection_invalid");
+                }
+            }
+        }
+
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (serviceKind, operations) in required)
+        {
+            string? selected;
+            if (explicitConnections.TryGetValue(serviceKind, out var requestedId))
+            {
+                selected = requestedId;
+            }
+            else
+            {
+                var serviceGrants = _store.ListActiveGrants(projectId)
+                    .Where(grant => string.Equals(
+                        grant.ServiceKind,
+                        serviceKind,
+                        StringComparison.Ordinal))
+                    .Where(grant => _store.FindConnection(grant.ConnectionId)
+                        is { OwnerUserId: not null })
+                    .ToArray();
+                if (serviceGrants.Length == 0)
+                {
+                    // No active user grant: bind the installation default id.
+                    selected = ConnectionDefaults.DefaultConnectionId(serviceKind);
+                    foreach (var operation in operations)
+                    {
+                        try
+                        {
+                            await RequireWorkflowConnectionAsync(
+                                    projectId,
+                                    selected,
+                                    serviceKind,
+                                    operation,
+                                    cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (ConnectionException exception) when (
+                            ConnectionDefaults.IsUnboundDefault(exception, selected))
+                        {
+                            // A non-keyed default has no connection row; the
+                            // provider settings path still handles it.
+                        }
+                    }
+
+                    resolved[serviceKind] = selected;
+                    continue;
+                }
+
+                var granted = serviceGrants
+                    .Where(grant => operations.All(operation =>
+                        grant.Operations.Contains(operation, StringComparer.Ordinal)))
+                    .Select(grant => grant.ConnectionId)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                if (granted.Length == 0)
+                {
+                    throw new ConnectionException(
+                        403,
+                        $"Project '{projectId}' has an active grant for service kind "
+                        + $"'{serviceKind}', but none allows operations "
+                        + $"{string.Join(", ", operations)}.",
+                        "connection_grant_operation_denied");
+                }
+
+                if (granted.Length > 1)
+                {
+                    throw new ConnectionException(
+                        409,
+                        $"Project '{projectId}' has more than one active grant for service kind "
+                        + $"'{serviceKind}' and operations {string.Join(", ", operations)}. "
+                        + "Name one connection in 'connections'.",
+                        "workflow_connection_ambiguous");
+                }
+
+                selected = granted[0];
+            }
+
+            foreach (var operation in operations)
+            {
+                await RequireWorkflowConnectionAsync(
+                        projectId,
+                        selected,
+                        serviceKind,
+                        operation,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            resolved[serviceKind] = selected;
+        }
+
+        return resolved;
+    }
+
+    private async Task RequireWorkflowConnectionAsync(
+        string projectId,
+        string connectionId,
+        string serviceKind,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RequireUseAsync(
+                    projectId,
+                    connectionId,
+                    operation,
+                    expectedServiceKind: serviceKind,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ConnectionException exception)
+        {
+            var code = exception.Code ?? "workflow_connection_refused";
+            throw new ConnectionException(
+                exception.StatusCode,
+                $"Cannot use service kind '{serviceKind}' operation '{operation}' "
+                + $"with connection '{connectionId}' for project '{projectId}': "
+                + exception.Message,
+                code);
+        }
     }
 
     private async Task<IntegrationCredentialStatusResponse> ReadRuntimeCredentialAsync(
@@ -483,7 +712,10 @@ internal sealed class ConnectionService
     private static ConnectionException RuntimeCredentialFailure(
         ProviderSettingsException exception) =>
         exception.StatusCode == 500
-            ? new ConnectionException(503, "The connection credential vault is unavailable.")
+            ? new ConnectionException(
+                503,
+                "The connection credential vault is unavailable.",
+                "connection_vault_unavailable")
             : new ConnectionException(exception.StatusCode, exception.Message);
 
     private static ConnectionException RuntimeVerificationFailure(

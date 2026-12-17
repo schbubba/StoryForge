@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using StoryForge.App.Web.Connections;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Projects;
@@ -19,15 +20,18 @@ public sealed class WorkflowCommand
     private readonly WorkflowRunService? _runs;
     private readonly WorkflowPackageLoader _loader;
     private readonly IProjectStore? _projects;
+    private readonly ConnectionService? _connections;
 
     public WorkflowCommand(
         WorkflowRunService? runs = null,
         WorkflowPackageLoader? loader = null,
-        IProjectStore? projects = null)
+        IProjectStore? projects = null,
+        ConnectionService? connections = null)
     {
         _runs = runs;
         _loader = loader ?? new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         _projects = projects;
+        _connections = connections;
     }
 
     public async Task<int> ExecuteAsync(
@@ -162,12 +166,34 @@ public sealed class WorkflowCommand
             return 3;
         }
 
+        IReadOnlyDictionary<string, string>? connections = null;
+        if (_connections is not null)
+        {
+            try
+            {
+                connections = await _connections.ResolveWorkflowConnectionsAsync(
+                        arguments.ProjectId!,
+                        package,
+                        null,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (ConnectionException exception)
+            {
+                await error.WriteLineAsync(
+                        $"Run start failed: {exception.Code}: {exception.Message}")
+                    .ConfigureAwait(false);
+                return 3;
+            }
+        }
+
         var runId = _runs.Start(
             package,
             inputs,
             arguments.Provider,
             arguments.Model,
-            arguments.ProjectId);
+            arguments.ProjectId,
+            connections);
         _runs.Store.SetOutPath(runId, OutPathOf(arguments.OutPath));
         await output.WriteLineAsync($"run={runId}").ConfigureAwait(false);
 
@@ -318,6 +344,47 @@ public sealed class WorkflowCommand
             ? null
             : Path.Combine(arguments.OutPath, runId);
 
+        Dictionary<string, string>? batchConnections = null;
+        if (_connections is not null)
+        {
+            batchConnections = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var batchRun in batchRuns)
+            {
+                IReadOnlyDictionary<string, string> resolved;
+                try
+                {
+                    resolved = await _connections.ResolveWorkflowConnectionsAsync(
+                            arguments.ProjectId!,
+                            batchRun.Package,
+                            null,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (ConnectionException exception)
+                {
+                    await error.WriteLineAsync(
+                            $"Batch start failed: {exception.Code}: {exception.Message}")
+                        .ConfigureAwait(false);
+                    return 3;
+                }
+
+                foreach (var pair in resolved)
+                {
+                    if (batchConnections.TryGetValue(pair.Key, out var existing)
+                        && !string.Equals(existing, pair.Value, StringComparison.Ordinal))
+                    {
+                        await error.WriteLineAsync(
+                                $"Batch start failed: service kind '{pair.Key}' resolves "
+                                + "to conflicting connections.")
+                            .ConfigureAwait(false);
+                        return 3;
+                    }
+
+                    batchConnections[pair.Key] = pair.Value;
+                }
+            }
+        }
+
         IReadOnlyList<string> runIds;
         try
         {
@@ -330,7 +397,8 @@ public sealed class WorkflowCommand
                 arguments.Provider,
                 arguments.Model,
                 arguments.ProjectId,
-                arguments.OutPath);
+                arguments.OutPath,
+                batchConnections);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

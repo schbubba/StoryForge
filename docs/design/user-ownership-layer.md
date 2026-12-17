@@ -4,9 +4,11 @@ Status: accepted design. Phase 1 is implemented in issue #716: `users`,
 `user_preferences`, the `user_local_owner` record, credential links and
 `projects.owner_user_id`. Issue #708 implements a minimal connection and grant
 subset. Issue #717 adds definition-declared connection `publicConfig`
-validation and explicit user connection verification. Membership, project
-connection defaults, capability tokens and multi-user authentication remain
-future phases. The original design answers issue #632.
+validation and explicit user connection verification. Issue #715 adds step
+service declarations, run-start connection resolution, per-attempt capability
+tokens and runtime secret enforcement. Membership, project connection defaults
+and multi-user authentication remain future phases. The original design answers
+issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -237,7 +239,7 @@ User (local owner initially, later optional additional local users)
 | Service connection metadata | User (or installation for host defaults) | Service kind, label, account label, auth scheme, non-secret public config, secret reference, verification state | Metadata only in `app.db`; secret value in the runtime secret source. |
 | Project connection grant | Project, made by connection owner | Connection id and allowed operations | Explicit, least-privilege and revocable. Never contains a secret. |
 | Project settings | Project | Existing `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`, `retentionPolicy` | Keep the current safe list. A provider/model hint still needs a grant or installation default. |
-| Workflow definition | Package | Steps, models, prompts, required service and operation | Declarative and reusable. No user, project, connection id or secret. |
+| Workflow definition | Package | Steps, models, prompts, optional serviceKind and operation | Declarative and reusable. No user, project, connection id or secret. |
 | Run provenance | Run | Inputs, package hash, provider, model, resolved connection id and operation, status | Immutable history. Record what ran, never a secret. |
 | Step output | Project artifact | Output values, hashes, media types and lineage | Owned by the project through the producing run. |
 
@@ -740,14 +742,14 @@ vault credential before any provider call. Installation defaults remain
 implicitly available to the local owner's projects without a grant, preserving
 current behavior; user connections require an active project grant.
 
-**Phase-3 boundary for #708.** Run start and step dispatch do not yet declare a
-required service and operation, select a named connection, or issue capability
-tokens; those phase-3 items stay out of scope. `ConnectionService.RequireUseAsync`
-and runtime `ConnectionSecretService.resolve` define and test the host guard and
-vault-only resolution contract that phase 3 will call. Until that wiring lands,
-existing runs continue using installation defaults through provider settings;
-user connections can be registered, given a vault secret and granted to a
-project, but no current workflow execution path consumes their connection id.
+**Phase-3 boundary for #708 (now delivered by #715).** #708 defined
+`ConnectionService.RequireUseAsync` and runtime
+`ConnectionSecretService.resolve` as the host guard and vault-only resolution
+contract. #715 wires provider and media step `serviceKind`/`operation`
+declarations through run-start resolution and per-attempt host authorization,
+issues a short-lived ES256 capability token for each selected connection, and
+verifies it in the Python runtime before resolving the vault secret. Existing
+workflow packages that declare no service keep the installation-default path.
 
 ### 8.4 Runs, packages and runtime
 
@@ -759,14 +761,15 @@ project, but no current workflow execution path consumes their connection id.
   problem code naming the service and operation, never a secret.
 - Run and step detail may add resolved `connectionId` and operation for
   provenance, never account labels to non-owners and never secrets.
-- Workflow packages declare required service and operation in step contracts
+- Workflow packages declare optional serviceKind and operation in step contracts
   or integration references and never name connection ids. Existing inference
   and media packages use host defaults.
 - The Python runtime receives the capability token on step execution, validates
   it and resolves the secret internally. Existing admin routes stay
-  installation configuration, not user connection management. Issue #708 does
-  not yet wire this phase-3 path; only the vault-only resolver and host guard
-  contract are implemented and tested.
+  installation configuration, not user connection management. Issue #715 wires
+  this phase-3 path: run start resolves declared services to grants or defaults,
+  the host re-checks before each attempt and signs the capability, and the
+  runtime enforces the binding and vault-only resolution with no fallback.
 
 ## 9. Security considerations
 
@@ -822,9 +825,10 @@ ownership, identity fields and safe preferences API. Issue #708 delivered a
 minimal subset of phase 2: connection metadata and project grant
    persistence/routes, additive installation-default mappings and vault-only
    connection secret references. Issue #717 adds connection verification and
-   definition-declared public-config validation. Membership, project defaults,
-   automatic background verification, a preferences UI and phase 3 runtime
-   capabilities remain future.
+   definition-declared public-config validation. Issue #715 delivers phase 3
+   runtime resolution, capability tokens and enforced use. Membership, project
+   defaults, automatic background verification and a preferences UI remain
+   future.
 
 ### Phase 0: Accept the design
 
@@ -861,14 +865,14 @@ host API.
 
 ### Phase 3: Runtime resolution and enforced use
 
-- Extend step and integration contracts with required service and operation;
+- Extend step and integration contracts with optional serviceKind and operation;
   resolve requirements to grants or defaults before queueing; refuse missing,
-  disabled, missing-secret or revoked connections.
+  disabled, missing-secret or revoked connections. Delivered in #715.
 - Host issues signed capabilities after conductor validation; runtime checks
   signature, claims, expiry and replay and resolves the secret; re-check grants
   before dispatch or resume; record connection id and operation; no fallback.
   Test refusal, mid-run revocation, wrong operation, missing secret, failure
-  without fallback and no secret in responses or logs.
+  without fallback and no secret in responses or logs. Delivered in #715.
 
 Acceptance: only granted or default connections run; ungranted or revoked use
 is refused before side effects; the runtime is the only secret resolver.

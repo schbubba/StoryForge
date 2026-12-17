@@ -257,6 +257,7 @@ Infrastructure values stay in the environment and are never stored:
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
 | `INFERENCE_ARTIFACT_ROOT` | `data/artifacts` | Directory for workflow step artifacts written by the step runtime; a non-empty path is required |
 | `INFERENCE_INTEGRATIONS_PATH` | `%APPDATA%\StoryForge\integrations` on Windows, `~/.config/storyforge/integrations` elsewhere | Directory read after the shipped catalog, holding definitions an operator added or replaced; empty reads no overrides |
+| `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` | unset | Owner-only host public JWK set used to verify workflow connection capability tokens; when set, a missing, unreadable or invalid file stops startup. Unset disables capability verification for local direct step calls, and a step that presents a capability fails closed |
 
 The settings below live in SQLite. Read and write them through
 `/v1/admin/config`; a change requires a restart because providers are
@@ -324,9 +325,43 @@ reports the provider result. The runtime rejects an invalid connection id,
 unknown definition, missing secret or unavailable vault with safe errors;
 definitions without a declared health route, such as REST media definitions,
 return a 400 error. It never returns or logs the secret or account header.
-`ConnectionSecretService.resolve` is the vault-only resolver for connection
-ids; run start and step dispatch do not yet select user connections or issue
-capability tokens (future #632 phase 3).
+Run start resolves every provider or media step's declared `serviceKind` and
+`operation` to a connection before queueing. An explicit `connections` map on
+`POST /api/runs` or a batch must name a service kind declared by a step; with no
+entry the single active grant for that service kind and operation is selected,
+zero grants bind the installation-default connection id (`default-inference-<id>`
+or `default-media-<id>`) and keep the provider credential path, and more than one
+matching grant is refused with `workflow_connection_ambiguous`. A selected connection that is
+disabled, ungranted, wrong for the operation or missing its secret refuses the
+run; it never falls back to another connection or the installation default.
+
+Before each step attempt or resume, the host re-checks the grant and credential
+status and issues a short-lived ES256 capability JWT for the run, step, attempt,
+project, connection and operation. A service step that presents no capability
+token is refused by the runtime, and the token's connection id is bound to the
+step request. The runtime verifies the host signature with
+`INFERENCE_CAPABILITY_PUBLIC_KEY_FILE`, checks the audience
+`storyforge-runtime`, expiry and every binding claim, and rejects a replayed
+`jti` until the token expires. On first start the host creates an owner-only
+EC P-256 private key at `<data>/capabilities/host-signing-key.json` (outside
+SQLite and project data) and writes its public JWK set to
+`<data>/capabilities/public-keys.json`, or to the path in the host's
+`INFERENCE_CAPABILITY_PUBLIC_KEY_FILE`. Set the runtime process's
+`INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` to that same public file; the two
+processes must agree on the path. The runtime stops at startup when the file
+is missing or invalid. For a user connection the runtime resolves
+`connection-<connectionId>` from the managed vault and fails closed with
+`connection_secret_missing` or `connection_secret_unavailable` when the vault
+entry is missing or unavailable. Installation-default connection ids
+(`default-inference-<id>` and `default-media-<id>`) keep the provider credential
+path and deprecated environment fallback. A provider or media engine rejects an
+active connection whose service kind or operation does not match the call, and
+never falls back to an installation credential.
+
+`ConnectionSecretService.resolve` remains the vault-only resolver for connection
+ids. Run detail records the resolved `connections` map from service kind to
+connection id; step detail records `serviceKind`, `connectionId` and `operation`
+for provenance without any secret value.
 
 To migrate an environment credential, use manual re-entry only:
 
@@ -884,7 +919,7 @@ off.
 | POST | `/v1/inference` | `InferenceRequest` → `InferenceResponse` |
 | POST | `/v1/inference/stream` | Server-Sent Events; request failures are 4xx, failures after the 200 arrive as an `error` event |
 | POST | `/v1/media/generate` | `MediaRequest` → `MediaResponse`; images, speech, music, sound effects and video with engine/model/seed/licence provenance |
-| POST | `/v1/workflow/steps/execute` | Run one resolved workflow step and return its outputs or a typed failure; requires the `inference` scope |
+| POST | `/v1/workflow/steps/execute` | Run one resolved workflow step and return its outputs or a typed failure; requires the `inference` scope. A step that declares a connection binding must carry a host-signed capability token matching the run, step, attempt, project, connection and operation |
 | POST | `/v1/workflow/artifacts` | Store raw bytes (`application/octet-stream`) as a workflow artifact with `?media_type=`; returns the relative artifact reference; requires the `inference` scope |
 | GET | `/v1/workflow/artifacts/{artifact_id}` | Return one stored workflow artifact's bytes with its media type and an ETag; 404 when missing, 400 when the id is malformed, 500 when stored bytes are corrupt; requires the `inference` scope |
 | GET | `/v1/metrics` | Prometheus text exposition |

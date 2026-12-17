@@ -19,7 +19,8 @@ public sealed record WorkflowRunSeed(
     string? ProjectId,
     string? PackageHash,
     string? PackageSnapshotPath,
-    string? OutPath);
+    string? OutPath,
+    string? ConnectionsJson = null);
 
 /// <summary>
 /// The durable run store. It is the only writer of runs, steps, events and
@@ -76,7 +77,8 @@ public partial class WorkflowRunStore
                 out_path TEXT NULL,
                 project_id TEXT NULL,
                 package_hash TEXT NULL,
-                package_snapshot_path TEXT NULL
+                package_snapshot_path TEXT NULL,
+                connections_json TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS run_steps (
                 run_id TEXT NOT NULL,
@@ -91,6 +93,9 @@ public partial class WorkflowRunStore
                 request_id TEXT NULL,
                 started_at TEXT NULL,
                 finished_at TEXT NULL,
+                service_kind TEXT NULL,
+                connection_id TEXT NULL,
+                operation TEXT NULL,
                 PRIMARY KEY (run_id, step_id, attempt)
             );
             CREATE TABLE IF NOT EXISTS run_events (
@@ -204,6 +209,10 @@ public partial class WorkflowRunStore
         AddColumn(connection, "runs", "package_snapshot_path", "TEXT NULL");
         AddColumn(connection, "run_artifacts", "project_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "evaluation_json", "TEXT NULL");
+        AddColumn(connection, "runs", "connections_json", "TEXT NULL");
+        AddColumn(connection, "run_steps", "service_kind", "TEXT NULL");
+        AddColumn(connection, "run_steps", "connection_id", "TEXT NULL");
+        AddColumn(connection, "run_steps", "operation", "TEXT NULL");
         ArtifactSchema.EnsureSlotColumns(connection);
     }
 
@@ -407,10 +416,11 @@ public partial class WorkflowRunStore
                     INSERT INTO runs (
                         run_id, workflow_id, workflow_version, package_path, status,
                         provider, model, inputs_json, error, created_at, updated_at,
-                        project_id, package_hash, package_snapshot_path, out_path)
+                        project_id, package_hash, package_snapshot_path, out_path,
+                        connections_json)
                     VALUES ($id, $workflow, $version, $path, $status, $provider,
                         $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot,
-                        $out);
+                        $out, $connections);
                     """;
                 command.Parameters.AddWithValue("$id", run.RunId);
                 command.Parameters.AddWithValue("$workflow", run.Package.Id);
@@ -426,6 +436,9 @@ public partial class WorkflowRunStore
                     "$snapshot",
                     (object?)run.PackageSnapshotPath ?? DBNull.Value);
                 command.Parameters.AddWithValue("$out", (object?)run.OutPath ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$connections",
+                    (object?)run.ConnectionsJson ?? DBNull.Value);
                 command.Parameters.AddWithValue("$now", now);
                 command.ExecuteNonQuery();
             }
@@ -802,7 +815,13 @@ public partial class WorkflowRunStore
     }
 
     /// <summary>Records that one step attempt started.</summary>
-    public void StartStep(string runId, string stepId, int attempt)
+    public void StartStep(
+        string runId,
+        string stepId,
+        int attempt,
+        string? serviceKind = null,
+        string? connectionId = null,
+        string? operation = null)
     {
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
@@ -813,14 +832,25 @@ public partial class WorkflowRunStore
             command.CommandText = """
                 INSERT INTO run_steps (
                     run_id, step_id, attempt, status, outputs_json, diagnostics_json,
-                    provider, model, request_id, started_at, finished_at)
-                VALUES ($id, $step, $attempt, $status, NULL, NULL, NULL, NULL, NULL, $now, NULL);
+                    provider, model, request_id, started_at, finished_at,
+                    service_kind, connection_id, operation)
+                VALUES ($id, $step, $attempt, $status, NULL, NULL, NULL, NULL, NULL,
+                    $now, NULL, $serviceKind, $connectionId, $operation);
                 """;
             command.Parameters.AddWithValue("$id", runId);
             command.Parameters.AddWithValue("$step", stepId);
             command.Parameters.AddWithValue("$attempt", attempt);
             command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Running);
             command.Parameters.AddWithValue("$now", now);
+            command.Parameters.AddWithValue(
+                "$serviceKind",
+                (object?)serviceKind ?? DBNull.Value);
+            command.Parameters.AddWithValue(
+                "$connectionId",
+                (object?)connectionId ?? DBNull.Value);
+            command.Parameters.AddWithValue(
+                "$operation",
+                (object?)operation ?? DBNull.Value);
             command.ExecuteNonQuery();
         }
 
@@ -1448,7 +1478,8 @@ public partial class WorkflowRunStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT run_id, step_id, attempt, status, outputs_json, diagnostics_json,
-                   provider, model, request_id, started_at, finished_at, evaluation_json
+                   provider, model, request_id, started_at, finished_at, evaluation_json,
+                   service_kind, connection_id, operation
             FROM run_steps WHERE run_id = $id ORDER BY rowid;
             """;
         command.Parameters.AddWithValue("$id", runId);
@@ -1470,7 +1501,8 @@ public partial class WorkflowRunStore
         command.CommandText = """
             SELECT s.run_id, s.step_id, s.attempt, s.status, s.outputs_json,
                    s.diagnostics_json, s.provider, s.model, s.request_id,
-                   s.started_at, s.finished_at, s.evaluation_json
+                   s.started_at, s.finished_at, s.evaluation_json,
+                   s.service_kind, s.connection_id, s.operation
             FROM run_steps s
             JOIN (
                 SELECT step_id, MAX(attempt) AS attempt FROM run_steps
@@ -1502,7 +1534,10 @@ public partial class WorkflowRunStore
         reader.IsDBNull(8) ? null : reader.GetString(8),
         reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
         reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10)),
-        reader.IsDBNull(11) ? null : reader.GetString(11));
+        reader.IsDBNull(11) ? null : reader.GetString(11),
+        reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null,
+        reader.FieldCount > 13 && !reader.IsDBNull(13) ? reader.GetString(13) : null,
+        reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
 
     /// <summary>
     /// Records one decision for one round. Every round keeps its own row, so a
@@ -2164,7 +2199,8 @@ public partial class WorkflowRunStore
         reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : null,
         reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null,
         reader.FieldCount > 13 && !reader.IsDBNull(13) ? reader.GetString(13) : null,
-        reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null);
+        reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null,
+        reader.FieldCount > 15 && !reader.IsDBNull(15) ? reader.GetString(15) : null);
 
     private SqliteConnection Open()
     {

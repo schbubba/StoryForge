@@ -15,7 +15,13 @@ public sealed record WorkflowStepRequest(
     string OutputName,
     string? Provider = null,
     string? Model = null,
-    WorkflowEvaluationFeedback? Feedback = null);
+    WorkflowEvaluationFeedback? Feedback = null,
+    string? ServiceKind = null,
+    string? Operation = null,
+    string? ConnectionId = null,
+    string? CapabilityToken = null,
+    int? Attempt = null,
+    string? ProjectId = null);
 
 /// <summary>One step result returned by a workflow runtime.</summary>
 public sealed record WorkflowStepResponse(

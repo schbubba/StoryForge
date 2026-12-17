@@ -11,7 +11,9 @@ public sealed record WorkflowStepDefinition(
     IReadOnlyList<WorkflowStepOutput> Outputs,
     IReadOnlyList<string> DependsOn,
     IReadOnlyDictionary<string, string> Metadata,
-    string? When)
+    string? When,
+    string? ServiceKind = null,
+    string? Operation = null)
 {
     /// <summary>Every step this step reads, declared or through an input.</summary>
     public IEnumerable<string> Dependencies()

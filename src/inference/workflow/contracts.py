@@ -62,6 +62,45 @@ class WorkflowStepRequest(InferenceBaseModel):
         default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"
     )
     feedback: WorkflowEvaluationFeedback | None = None
+    service_kind: str | None = Field(
+        default=None,
+        max_length=100,
+        pattern=r"^(inference|media):[a-z0-9][a-z0-9-]*$",
+    )
+    operation: str | None = Field(
+        default=None, max_length=32, pattern=r"^[a-z][a-z0-9_]*$"
+    )
+    connection_id: str | None = Field(
+        default=None,
+        max_length=100,
+        pattern=r"^[a-z0-9][a-z0-9-]*$",
+    )
+    capability_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    attempt: int | None = Field(default=None, ge=1)
+    project_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _connection_binding(self) -> WorkflowStepRequest:
+        if (self.service_kind is None) != (self.operation is None):
+            raise ValueError("service_kind and operation must be set together")
+        if self.service_kind is not None and self.capability_token is None:
+            raise ValueError("a service connection requires a capability token")
+        if self.connection_id is not None or self.capability_token is not None:
+            if (self.connection_id is None) != (self.capability_token is None):
+                raise ValueError(
+                    "connection_id and capability_token must be set together"
+                )
+            if (
+                self.service_kind is None
+                or self.operation is None
+                or self.project_id is None
+                or self.attempt is None
+            ):
+                raise ValueError(
+                    "a connection binding needs service_kind, operation, "
+                    "project_id and attempt"
+                )
+        return self
 
     @model_validator(mode="after")
     def _within_loggable_bounds(self) -> WorkflowStepRequest:

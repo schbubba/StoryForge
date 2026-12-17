@@ -20,6 +20,11 @@ from ..contracts.media import (
 )
 from ..contracts.models import utc_now
 from ..contracts.responses import MediaEngineAvailability
+from ..storage.credentials import (
+    ConnectionCredentialMismatchError,
+    current_connection_credential,
+    require_active_connection,
+)
 from .base import MediaEngine
 from .catalog import MediaEngineCatalog
 
@@ -71,10 +76,31 @@ class MediaService:
         An unknown engine is a 404 before any slot is taken, and a busy engine
         answers 429 with ``Retry-After`` instead of loading another pipeline.
         """
+        active = current_connection_credential()
         unavailable = frozenset(
             row.engine_id for row in self.availability() if not row.available
         )
+        if active is not None:
+            if active.operation != "generate" or not active.service_kind.startswith(
+                "media:"
+            ):
+                raise ConnectionCredentialMismatchError(
+                    "The active connection cannot be used by this media engine"
+                )
+            active_engine_id = active.service_kind.removeprefix("media:")
+            if request.engine is not None and request.engine != active_engine_id:
+                raise ConnectionCredentialMismatchError(
+                    "The active connection cannot be used by this media engine"
+                )
+            # A user connection supplies the credential for its own engine, so
+            # a missing installation key must not hide that engine here.
+            unavailable = frozenset(
+                engine_id
+                for engine_id in self.engines.ids()
+                if engine_id != active_engine_id
+            )
         engine = self.engines.resolve(request, unavailable=unavailable)
+        require_active_connection(f"media:{engine.engine_id}", "generate")
         lease = await self._admission.admit_media_engine(
             engine.engine_id, engine.max_concurrency
         )

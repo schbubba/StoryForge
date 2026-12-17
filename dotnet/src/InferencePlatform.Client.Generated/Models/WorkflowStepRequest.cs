@@ -13,6 +13,16 @@ namespace InferencePlatform.Generated.Models
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class WorkflowStepRequest : IParsable
     {
+        /// <summary>The attempt property</summary>
+        public int? Attempt { get; set; }
+        /// <summary>The capability_token property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? CapabilityToken { get; set; }
+#nullable restore
+#else
+        public string CapabilityToken { get; set; }
+#endif
         /// <summary>The configuration property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -20,6 +30,14 @@ namespace InferencePlatform.Generated.Models
 #nullable restore
 #else
         public global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration Configuration { get; set; }
+#endif
+        /// <summary>The connection_id property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? ConnectionId { get; set; }
+#nullable restore
+#else
+        public string ConnectionId { get; set; }
 #endif
         /// <summary>The feedback property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
@@ -45,6 +63,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public string Model { get; set; }
 #endif
+        /// <summary>The operation property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? Operation { get; set; }
+#nullable restore
+#else
+        public string Operation { get; set; }
+#endif
         /// <summary>The output_name property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -52,6 +78,14 @@ namespace InferencePlatform.Generated.Models
 #nullable restore
 #else
         public string OutputName { get; set; }
+#endif
+        /// <summary>The project_id property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? ProjectId { get; set; }
+#nullable restore
+#else
+        public string ProjectId { get; set; }
 #endif
         /// <summary>The provider property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
@@ -76,6 +110,14 @@ namespace InferencePlatform.Generated.Models
 #nullable restore
 #else
         public string RunId { get; set; }
+#endif
+        /// <summary>The service_kind property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? ServiceKind { get; set; }
+#nullable restore
+#else
+        public string ServiceKind { get; set; }
 #endif
         /// <summary>The step_id property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
@@ -135,14 +177,20 @@ namespace InferencePlatform.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "attempt", n => { Attempt = n.GetIntValue(); } },
+                { "capability_token", n => { CapabilityToken = n.GetStringValue(); } },
                 { "configuration", n => { Configuration = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration>(global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration.CreateFromDiscriminatorValue); } },
+                { "connection_id", n => { ConnectionId = n.GetStringValue(); } },
                 { "feedback", n => { Feedback = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback>(global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback.CreateFromDiscriminatorValue); } },
                 { "inputs", n => { Inputs = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_inputs>(global::InferencePlatform.Generated.Models.WorkflowStepRequest_inputs.CreateFromDiscriminatorValue); } },
                 { "model", n => { Model = n.GetStringValue(); } },
+                { "operation", n => { Operation = n.GetStringValue(); } },
                 { "output_name", n => { OutputName = n.GetStringValue(); } },
+                { "project_id", n => { ProjectId = n.GetStringValue(); } },
                 { "provider", n => { Provider = n.GetStringValue(); } },
                 { "request_id", n => { RequestId = n.GetStringValue(); } },
                 { "run_id", n => { RunId = n.GetStringValue(); } },
+                { "service_kind", n => { ServiceKind = n.GetStringValue(); } },
                 { "step_id", n => { StepId = n.GetStringValue(); } },
                 { "type_id", n => { TypeId = n.GetStringValue(); } },
                 { "type_version", n => { TypeVersion = n.GetStringValue(); } },
@@ -157,14 +205,20 @@ namespace InferencePlatform.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteIntValue("attempt", Attempt);
+            writer.WriteStringValue("capability_token", CapabilityToken);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_configuration>("configuration", Configuration);
+            writer.WriteStringValue("connection_id", ConnectionId);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationFeedback>("feedback", Feedback);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowStepRequest_inputs>("inputs", Inputs);
             writer.WriteStringValue("model", Model);
+            writer.WriteStringValue("operation", Operation);
             writer.WriteStringValue("output_name", OutputName);
+            writer.WriteStringValue("project_id", ProjectId);
             writer.WriteStringValue("provider", Provider);
             writer.WriteStringValue("request_id", RequestId);
             writer.WriteStringValue("run_id", RunId);
+            writer.WriteStringValue("service_kind", ServiceKind);
             writer.WriteStringValue("step_id", StepId);
             writer.WriteStringValue("type_id", TypeId);
             writer.WriteStringValue("type_version", TypeVersion);

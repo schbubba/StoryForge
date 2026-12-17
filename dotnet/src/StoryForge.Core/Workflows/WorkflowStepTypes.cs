@@ -39,7 +39,9 @@ public static class WorkflowStepTypes
             new("python", ["text-generation"]),
             [
                 new("request-non-empty", "The request object must contain at least one field.")
-            ]),
+            ],
+            ServiceKindPrefix: "inference",
+            Operation: "chat"),
         new(
             "plan.generate",
             "1.0.0",
@@ -62,7 +64,9 @@ public static class WorkflowStepTypes
             new("python", ["text-generation"]),
             [
                 new("request-non-empty", "The request object must contain at least one field.")
-            ]),
+            ],
+            ServiceKindPrefix: "inference",
+            Operation: "chat"),
         new(
             "text.review",
             "1.0.0",
@@ -87,7 +91,9 @@ public static class WorkflowStepTypes
             new("python", ["text-generation"]),
             [
                 new("text-non-empty", "The reviewed text must not be empty.")
-            ]),
+            ],
+            ServiceKindPrefix: "inference",
+            Operation: "chat"),
         new(
             "text.review",
             "1.1.0",
@@ -113,7 +119,9 @@ public static class WorkflowStepTypes
             new("python", ["text-generation"]),
             [
                 new("text-non-empty", "The reviewed text or document set must not be empty.")
-            ]),
+            ],
+            ServiceKindPrefix: "inference",
+            Operation: "chat"),
         new(
             "text.validate",
             "1.0.0",
@@ -193,7 +201,9 @@ public static class WorkflowStepTypes
             [
                 new("foreach-items", "items must be a non-empty array of objects.")
             ],
-            new[] { "item", "index" }),
+            new[] { "item", "index" },
+            ServiceKindPrefix: "inference",
+            Operation: "chat"),
         new(
             "data.select",
             "1.0.0",
@@ -277,7 +287,9 @@ public static class WorkflowStepTypes
                 new("media-items", "Every item needs a non-empty id and prompt."),
                 new("media-speech-text", "Speech items need text."),
                 new("media-shape", "durationSeconds is refused for image; voiceId applies to speech only; width and height come together.")
-            ]),
+            ],
+            ServiceKindPrefix: "media",
+            Operation: "generate"),
         new(
             "timeline.build",
             "1.0.0",

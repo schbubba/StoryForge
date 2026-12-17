@@ -27,6 +27,7 @@ from ..contracts.media import (
 )
 from ..storage.credentials import (
     CredentialResolver,
+    active_connection_api_key,
     definition_environment_key,
 )
 from ..storage.vault import CredentialSource, SecretStore
@@ -130,10 +131,16 @@ class DeepgramSpeechEngine(MediaEngine):
                 raise InvalidRequestError(deepgram_unavailable_reason())
 
     def _current_api_key(self) -> str:
-        if self._api_key_provider is not None:
-            # The provider already applies its explicit environ and resolver.
-            return (self._api_key_provider() or "").strip()
-        return self._api_key
+        def installation_key() -> str:
+            if self._api_key_provider is not None:
+                # The provider already applies its explicit environ and resolver.
+                return (self._api_key_provider() or "").strip()
+            return self._api_key
+
+        key = active_connection_api_key(
+            f"media:{DEEPGRAM_DEFINITION_ID}", "generate", installation_key
+        )
+        return (key or "").strip()
 
     async def generate(self, request: MediaRequest) -> Sequence[MediaArtifact]:
         voice = request.voice_id or request.parameters.get("voice")
