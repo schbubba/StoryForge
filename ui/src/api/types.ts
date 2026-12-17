@@ -1,0 +1,151 @@
+import type { components } from './generated/schema';
+
+export type WorkflowSummary = components['schemas']['WorkflowPackageSummary'];
+export type WorkflowDetail = components['schemas']['WorkflowPackageDetail'];
+export type WorkflowRunSummary = components['schemas']['WorkflowRunSummary'];
+export type WorkflowRunDetail = components['schemas']['WorkflowRunDetail'];
+export type WorkflowRunEvent = components['schemas']['WorkflowRunEvent'];
+export type WorkflowRunStep = components['schemas']['WorkflowRunStep'];
+export type WorkflowRunAttempt = components['schemas']['WorkflowRunAttempt'];
+export type WorkflowRunSteps = components['schemas']['WorkflowRunSteps'];
+export type WorkflowRunArtifact = components['schemas']['WorkflowRunArtifact'];
+export type BatchSummary = components['schemas']['BatchSummary'];
+export type BatchDetail = components['schemas']['BatchDetail'];
+export type BatchItem = Omit<components['schemas']['BatchItem'], 'inputs'> & {
+  inputs?: Record<string, unknown> | null;
+};
+export type BatchCreateRequest = Omit<
+  components['schemas']['BatchCreateRequest'],
+  'items'
+> & {
+  items?: BatchItem[];
+};
+export type Diagnostic = components['schemas']['WorkflowDiagnostic'];
+export type StartRunRequest = components['schemas']['WorkflowRunStartRequest'];
+export type DecisionRequest = components['schemas']['WorkflowDecisionRequest'];
+export type ProjectSummary = components['schemas']['ProjectSummary'];
+export type ProjectDetail = components['schemas']['ProjectDetail'];
+export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
+export type ProjectUpdateRequest = components['schemas']['ProjectUpdateRequest'];
+export type ProjectApproval = components['schemas']['ProjectApproval'];
+export type UploadResult = components['schemas']['UploadResult'];
+export type ProjectWithEtag = {
+  project: ProjectDetail;
+  etag: string | null;
+};
+export type ArtifactVersionSummary = components['schemas']['ArtifactVersionSummary'];
+export type ArtifactFamily = components['schemas']['ArtifactFamily'];
+export type ArtifactList = components['schemas']['ArtifactList'];
+export type ArtifactVersionDetail = components['schemas']['ArtifactVersionDetail'];
+export type ArtifactDiff = components['schemas']['ArtifactDiff'];
+export type ArtifactLink = components['schemas']['ArtifactLink'];
+export type ArtifactDecision = components['schemas']['ArtifactDecision'];
+export type ArtifactDecisionRequest = components['schemas']['ArtifactDecisionRequest'];
+export type ArtifactRating = components['schemas']['ArtifactRating'];
+export type ArtifactRatingList = components['schemas']['ArtifactRatingList'];
+export type ArtifactRatingRequest = components['schemas']['ArtifactRatingRequest'];
+export type ArtifactRevision = components['schemas']['ArtifactRevision'];
+export type ArtifactRevisionList = components['schemas']['ArtifactRevisionList'];
+export type ArtifactRevisionRequest = components['schemas']['ArtifactRevisionRequest'];
+export type ArtifactRevisionDecisionRequest = components['schemas']['ArtifactRevisionDecisionRequest'];
+export type QaBlocker = components['schemas']['QaBlocker'];
+export type QaSummary = components['schemas']['QaSummary'];
+export type QaGate = components['schemas']['QaGate'];
+export type QaReport = components['schemas']['QaReport'];
+export type QaStatus = components['schemas']['QaStatus'];
+export type Readiness = components['schemas']['Readiness'];
+export type ReadinessSummary = components['schemas']['ReadinessSummary'];
+export type ExportFile = components['schemas']['Export'];
+export type HostInfo = components['schemas']['Info'];
+export type HostSettings = components['schemas']['HostSettings'];
+export type HostSettingsUpdateRequest =
+  components['schemas']['HostSettingsUpdateRequest'];
+export type ProviderSettings = components['schemas']['ProviderSettings'];
+export type ProviderSettingsList =
+  components['schemas']['ProviderSettingsList'];
+export type ProviderCredentialStatus =
+  components['schemas']['ProviderCredentialStatus'];
+export type ProviderUpdateRequest =
+  components['schemas']['ProviderUpdateRequest'];
+export type ProviderVerification =
+  components['schemas']['ProviderVerification'];
+export type ProviderModel = components['schemas']['ProviderModel'];
+export type ProviderModelList =
+  components['schemas']['ProviderModelList'];
+export type Connection = components['schemas']['Connection'];
+export type ConnectionList = components['schemas']['ConnectionList'];
+export type ConnectionCreateRequest =
+  components['schemas']['ConnectionCreateRequest'];
+export type ConnectionUpdateRequest =
+  components['schemas']['ConnectionUpdateRequest'];
+export type ConnectionCredentialStatus =
+  components['schemas']['ConnectionCredentialStatus'];
+export type ConnectionVerificationSummary =
+  components['schemas']['ConnectionVerificationSummary'];
+export type ProjectConnectionGrant =
+  components['schemas']['ProjectConnectionGrant'];
+export type ProjectConnectionGrantList =
+  components['schemas']['ProjectConnectionGrantList'];
+export type ConnectionGrantRequest =
+  components['schemas']['ConnectionGrantRequest'];
+export type UserPreferences = components['schemas']['UserPreferences'];
+export type UserPreferencesUpdateRequest =
+  components['schemas']['UserPreferencesUpdateRequest'];
+export type HostBackup = components['schemas']['HostBackup'];
+export type HostBackupList = components['schemas']['HostBackupList'];
+export type DiagnosticsBundle = components['schemas']['DiagnosticsBundle'];
+export type TlsStatus = components['schemas']['TlsStatus'];
+export type TlsImportRequest = components['schemas']['TlsImportRequest'];
+export type OpenApiDocument = {
+  info?: {
+    title?: string;
+    version?: string;
+    description?: string;
+  };
+};
+export type Me = {
+  mode: string;
+  actor: string;
+  scopes: string[];
+  kind: string;
+  userId: string;
+  displayName: string;
+};
+export type Device = {
+  id: string;
+  actor: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+};
+export type PairingGrant = {
+  code: string;
+  url: string;
+  fingerprint: string;
+  scopes: string[];
+  expiresAt: string;
+};
+export type ApiToken = {
+  tokenId: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+};
+export type CreatedToken = {
+  tokenId: string;
+  name: string;
+  prefix: string;
+  token: string;
+  scopes: string[];
+  expiresAt: string;
+};
+export type TokenCreateRequest = {
+  name: string;
+  scopes: string[];
+  expiresInDays?: number;
+};
