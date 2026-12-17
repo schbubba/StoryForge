@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { reply } from '../test/reply';
 import { ProviderSettingsPanel } from './ProviderSettingsPanel';
@@ -402,6 +402,154 @@ describe('ProviderSettingsPanel credentials', () => {
     expect(
       within(section).getByText('Source: unset'),
     ).toBeInTheDocument();
+  });
+
+  it('ignores a second action while a provider action is busy', async () => {
+    let resolveVerify: (value: Response) => void = () => {};
+    const verifyResponse = new Promise<Response>((resolve) => {
+      resolveVerify = resolve;
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/settings/providers') {
+        return Promise.resolve(reply({ providers: [provider()] }));
+      }
+      if (url === '/api/settings/providers/local-a/verify') {
+        return verifyResponse;
+      }
+      return Promise.reject(new Error(`Unexpected request: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel();
+    const section = await waitFor(providerSection);
+    const verifyButton = await within(section).findByRole('button', {
+      name: 'Verify local-a',
+    });
+    act(() => {
+      verifyButton.click();
+      verifyButton.click();
+    });
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === '/api/settings/providers/local-a/verify',
+      ),
+    ).toHaveLength(1);
+
+    resolveVerify(
+      reply({
+        providerId: 'local-a',
+        baseUrl: 'https://provider.test/v1',
+        healthMethod: 'GET',
+        healthPath: '/health',
+        statusCode: 200,
+        latencyMs: 1.5,
+        verifiedAt: '2026-12-15T00:00:00Z',
+      }),
+    );
+    expect(
+      await within(section).findByText('Provider local-a verified.'),
+    ).toBeInTheDocument();
+  });
+
+  it('closes the remove dialog and shows an error when removal fails', async () => {
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/settings/providers') {
+          return Promise.resolve(reply({ providers: [provider()] }));
+        }
+        if (
+          url === '/api/settings/providers/local-a/credential' &&
+          init?.method === 'PUT'
+        ) {
+          return Promise.resolve(
+            reply({ error: 'Cannot remove key.' }, 500, {
+              'X-Request-Id': 'req_remove',
+            }),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel();
+    const section = await waitFor(providerSection);
+    await within(section).findByText('local-a');
+    await userEvent.click(
+      within(section).getByRole('button', {
+        name: 'Remove API key for local-a',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Remove managed API key',
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove API key' }),
+    );
+
+    const alert = await within(section).findByRole('alert');
+    expect(alert).toHaveTextContent('Provider action failed');
+    expect(alert).toHaveTextContent('Cannot remove key.');
+    expect(alert).toHaveTextContent('req_remove');
+    expect(
+      screen.queryByRole('dialog', { name: 'Remove managed API key' }),
+    ).not.toBeInTheDocument();
+    expect(within(section).getByText('Source: managed')).toBeInTheDocument();
+  });
+
+  it('retries a failed model list load', async () => {
+    let failModels = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/settings/providers') {
+        return Promise.resolve(reply({ providers: [provider()] }));
+      }
+      if (url === '/api/settings/providers/local-a/models') {
+        if (failModels) {
+          return Promise.resolve(
+            reply({ error: 'Model list failed.' }, 500, {
+              'X-Request-Id': 'req_models',
+            }),
+          );
+        }
+        return Promise.resolve(
+          reply({
+            providerId: 'local-a',
+            models: [
+              {
+                providerId: 'local-a',
+                modelId: 'm1',
+                state: 'not_loaded',
+                capabilities: ['text'],
+                modelPath: 'C:\\fixture-private-folder\\model.bin',
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected request: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel();
+    const section = await waitFor(providerSection);
+    await userEvent.click(
+      within(section).getByRole('button', {
+        name: 'Show models for local-a',
+      }),
+    );
+    const alert = await within(section).findByRole('alert');
+    expect(alert).toHaveTextContent('Model list failed.');
+    expect(alert).toHaveTextContent('req_models');
+
+    failModels = false;
+    await userEvent.click(
+      within(alert).getByRole('button', { name: 'Try again' }),
+    );
+    expect(await within(section).findByText('m1')).toBeInTheDocument();
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('hides credential editing for a read-only session', async () => {

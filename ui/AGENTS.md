@@ -241,7 +241,10 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   panels. `ApiTokensPanel` and the devices form render only for Network admins;
   read-scope panels show data and clear permission notes when admin actions are
   unavailable. `HostSettingsPanel` keeps its draft on save errors and shows
-  `restartRequired`; `ProviderSettingsPanel` verifies the saved endpoint or an
+  `restartRequired`; `ProviderSettingsPanel` composes `ProviderCard` and
+  `useProviderActions` in `src/lib/useProviderActions.ts`, which owns the
+  provider action busy/error/success lifecycle and per-provider credential,
+  endpoint and model state. The panel verifies the saved endpoint or an
   optional entered endpoint, saves endpoints, toggles enablement, inspects
   models and loads/unloads models; `HostTlsPanel` shows status, generates,
   imports and downloads the CA without showing key material; `HostBackupsPanel`
