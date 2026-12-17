@@ -1,0 +1,101 @@
+schema: storyforge.data-model/v1
+id: workflow-idea
+name: Workflow idea
+version: 1.0.0
+kind: object
+description: One candidate workflow package idea.
+fields:
+  - name: id
+    type: string
+    required: true
+    description: Lowercase slug that identifies the idea.
+    constraints:
+      pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+      max-length: 80
+  - name: name
+    type: string
+    required: true
+    description: Human-readable workflow name.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: domain
+    type: string
+    required: true
+    description: Problem domain for the workflow.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: problem
+    type: string
+    required: true
+    description: Recurring problem the workflow solves.
+    constraints:
+      min-length: 1
+      max-length: 4000
+  - name: audience
+    type: string
+    required: true
+    description: People who would use the workflow.
+    constraints:
+      min-length: 1
+      max-length: 1000
+  - name: inputs
+    type: array
+    required: true
+    description: Inputs the workflow needs.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: outputs
+    type: array
+    required: true
+    description: Artifacts or results the workflow produces.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: steps
+    type: array
+    required: true
+    description: Suggested stages in execution order.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: capabilities
+    type: array
+    required: true
+    description: Platform capabilities the workflow would use.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: effort
+    type: string
+    required: true
+    description: Estimated build effort.
+    constraints:
+      pattern: ^(small|medium|large)$
+      max-length: 20
+  - name: value
+    type: string
+    required: true
+    description: Why the workflow is worth building.
+    constraints:
+      min-length: 1
+      max-length: 4000
+  - name: risks
+    type: array
+    required: true
+    description: Main risks or uncertainties.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string

@@ -1,0 +1,24 @@
+{
+  "brief": {
+    "topic": "Additional workflow packages for StoryForge",
+    "audience": "Creators, freelancers and small teams who use AI for production work",
+    "goals": [
+      "Find workflow ideas that reuse existing platform step types",
+      "Prioritize ideas with clear inputs, outputs and repeatable value",
+      "Avoid duplicating existing story, onboarding and production packages"
+    ],
+    "constraints": [
+      "Use only generic platform step types: text, planning, review, approval, deterministic transforms, media, timeline, export or packaging",
+      "Keep each workflow runnable with a single text model unless media is essential",
+      "Prefer packages that validate without provider-specific code"
+    ],
+    "existingWorkflows": [
+      "example-story",
+      "short-drama-episode",
+      "short-drama-production",
+      "freelancer-onboarding-kit",
+      "evaluate-retry-example"
+    ],
+    "candidateCount": 6
+  }
+}

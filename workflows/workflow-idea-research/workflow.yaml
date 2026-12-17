@@ -1,0 +1,232 @@
+schema: storyforge.workflow/v2
+id: workflow-idea-research
+name: Workflow idea research
+version: 1.0.0
+description: >
+  Researches candidate workflow packages for the platform, reviews and ranks the
+  ideas against explicit criteria, and writes a Markdown research report.
+metadata:
+  domain: platform-research
+  purpose: Find and prioritize new workflow ideas that use the existing step types.
+  classification: example
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+    - deterministic-transform@1.0.0
+inputs:
+  - name: brief
+    model: models/research-brief.yaml
+    required: true
+    description: The research brief with topic, audience, goals and constraints.
+outputs:
+  - name: report
+    model: models/research-report.yaml
+    from: report.text
+  - name: dossier
+    model: models/research-dossier.yaml
+    from: dossier.result
+models:
+  - path: models/research-brief.yaml
+  - path: models/evaluation-criterion.yaml
+  - path: models/research-plan.yaml
+  - path: models/workflow-idea.yaml
+  - path: models/workflow-idea-set.yaml
+  - path: models/idea-ranking.yaml
+  - path: models/idea-review.yaml
+  - path: models/research-dossier.yaml
+  - path: models/research-report.yaml
+steps:
+  - id: plan
+    uses: plan.generate@1.0.0
+    description: Define the research questions, evaluation criteria and search areas.
+    metadata:
+      role: planning
+    config:
+      instruction: Define a focused research plan for additional platform workflows.
+      format: json
+      system: You research workflow products and design practical automation packages. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Decide the research questions, the criteria used to compare workflow ideas
+        and the areas to explore. Keep the plan practical and tied to the brief.
+        Return one JSON object with title, researchQuestions, evaluationCriteria
+        and searchAreas. researchQuestions and searchAreas are arrays of short
+        strings. evaluationCriteria is an array of 3 to 5 objects, each with
+        name, description and weight (an integer from 1 to 5). Return compact
+        JSON only, with no markdown.
+    inputs:
+      - name: request
+        model: models/research-brief.yaml
+        from: inputs.brief
+    outputs:
+      - name: plan
+        model: models/research-plan.yaml
+
+  - id: ideate
+    uses: plan.generate@1.0.0
+    description: Generate candidate workflow ideas from the brief and the research plan.
+    metadata:
+      role: generation
+    depends-on:
+      - plan
+    config:
+      instruction: Generate a diverse set of candidate workflow packages for the platform.
+      format: json
+      maxTokens: "16384"
+      system: You design workflow packages from general platform steps. Return JSON only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Research plan:
+        {{context}}
+
+        Generate between 3 and 12 workflow ideas. Use candidateCount in the brief
+        when it is set, otherwise use 6. Do not duplicate an existing workflow
+        listed in the brief. Each idea must solve a recurring problem, have clear inputs and
+        outputs, and use only general platform capabilities such as text
+        generation, review, approval, deterministic data transforms, templates,
+        media generation, timelines, export or packaging.
+
+        Return one JSON object with ideas and notes. ideas is an array of objects.
+        Each idea has id (a lowercase slug), name, domain, problem, audience,
+        inputs (an array of strings), outputs (an array of strings), steps (an
+        array of short strings), capabilities (an array of platform capability
+        names), effort ("small", "medium" or "large"), value and risks (an array
+        of strings). notes is a short string or omitted. Return compact JSON
+        only, with no markdown.
+    inputs:
+      - name: request
+        model: models/research-brief.yaml
+        from: inputs.brief
+      - name: context
+        model: models/research-plan.yaml
+        from: plan.plan
+    outputs:
+      - name: plan
+        model: models/workflow-idea-set.yaml
+
+  - id: review
+    uses: text.review@1.1.0
+    description: Score and rank the candidate ideas against the research criteria.
+    metadata:
+      role: evaluation
+    depends-on:
+      - plan
+      - ideate
+    config:
+      rubric: Score each workflow idea against the evaluation criteria in the research plan, including their weights, and against the brief.
+      format: json
+      maxTokens: "8192"
+      system: You evaluate workflow product ideas with a critical eye. Return JSON only.
+      template: |
+        {{rubric}}
+
+        Brief:
+        {{brief}}
+
+        Research plan and evaluation criteria:
+        {{criteria}}
+
+        Candidate workflow ideas:
+        {{documents}}
+
+        Score every idea against the brief and the evaluationCriteria in the
+        research plan, using each criterion's weight. Rank the ideas from most
+        to least promising. Look for weak value, unclear inputs or outputs,
+        duplication with existing workflows and unnecessary complexity. Return
+        one JSON object with score (an integer from 1 to 5), summary, rankings,
+        gaps and recommendedNext. rankings is an array of one object per idea,
+        each with id, rank (starting at 1), score (1 to 5), rationale and
+        recommendation. gaps is an array of short strings that names missing
+        opportunities or weak areas. recommendedNext is a short string that
+        names the best next workflow or research step. Return compact JSON only,
+        with no markdown.
+    inputs:
+      - name: documents
+        model: models/workflow-idea-set.yaml
+        from: ideate.plan
+      - name: brief
+        model: models/research-brief.yaml
+        from: inputs.brief
+      - name: criteria
+        model: models/research-plan.yaml
+        from: plan.plan
+    outputs:
+      - name: result
+        model: models/idea-review.yaml
+
+  - id: dossier
+    uses: data.merge@1.0.0
+    description: Merge the candidate ideas and the review into one research dossier.
+    metadata:
+      role: assembly
+    depends-on:
+      - ideate
+      - review
+    inputs:
+      - name: base
+        model: models/workflow-idea-set.yaml
+        from: ideate.plan
+      - name: overlay
+        model: models/idea-review.yaml
+        from: review.result
+    outputs:
+      - name: result
+        model: models/research-dossier.yaml
+
+  - id: report
+    uses: text.generate@1.0.0
+    description: Write the final Markdown research report with ranked recommendations.
+    metadata:
+      role: reporting
+    depends-on:
+      - plan
+      - dossier
+    config:
+      instruction: Write a concise research report for choosing the next workflow packages to build.
+      format: text
+      maxTokens: "8192"
+      system: You write clear research reports for product and engineering teams. Return Markdown only.
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+
+        Research plan:
+        {{plan}}
+
+        Research dossier:
+        {{structuredContext}}
+
+        Write a Markdown report with:
+        - a title and a short executive summary;
+        - the criteria used and the top recommended workflow ideas, in rank order;
+        - for each top idea: problem, audience, inputs, outputs, suggested steps, capabilities, effort, value and risks;
+        - a short list of ideas to defer or combine and why;
+        - the recommended next workflow to build.
+
+        Be specific and concise. Mention any gaps from the review. Return
+        Markdown only, with no code fence.
+    inputs:
+      - name: request
+        model: models/research-brief.yaml
+        from: inputs.brief
+      - name: plan
+        model: models/research-plan.yaml
+        from: plan.plan
+      - name: structuredContext
+        model: models/research-dossier.yaml
+        from: dossier.result
+    outputs:
+      - name: text
+        model: models/research-report.yaml

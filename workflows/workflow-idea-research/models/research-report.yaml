@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: research-report
+name: Workflow research report
+version: 1.0.0
+kind: text
+description: Markdown report ranking workflow ideas for the platform.
+fields: []
