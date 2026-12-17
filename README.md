@@ -63,36 +63,70 @@ and security and runtime configuration (milestone #9, closed).
 
 ## Architecture
 
+StoryForge has three main layers: clients, a .NET host that owns state and the
+application API, and a Python service that runs model calls, media engines and
+workflow step handlers.
+
 ```text
-StoryForge.App (CLI / console host)
-    ├── StoryForge.Conductor     package discovery, validation, run order
-    │       └── StoryForge.Core  workflow contracts, artifact graph, diff
-    ├── StoryForge.Core          reusable platform primitives
-    ├── InferencePlatform.Client transport, SSE, typed contracts, DI
-    │       └── HTTP / SSE ──> Python inference service (FastAPI)
-    │                              ├── OpenAI-compatible adapter (Colibri, OpenAI, LM Studio, llama.cpp)
-    │                              └── Anthropic adapter (Messages API)
-    └── workflows/               portable declarative packages
+Clients
+    Desktop browser / Capacitor shell     same-origin HTTP + SSE
+    API clients / automation              HTTP + bearer token
+    CLI                                   console commands
+                 │
+                 ▼
+StoryForge.App (.NET 8 host)
+    ├── web host                  /api, SSE to browsers, static UI, auth, TLS
+    ├── CLI commands              workflow, project, diagnostics
+    ├── StoryForge.Conductor      package discovery, validation, run order
+    ├── StoryForge.Core           workflow contracts, projects, artifacts
+    ├── InferencePlatform.Client  transport, SSE, typed contracts, DI
+    │       └── HTTP ──> Python inference service (FastAPI)
+    │                       ├── workflow step runtime
+    │                       ├── inference and media adapters
+    │                       └── provider configuration and vault
+    ├── runs.db / app.db          durable runs, projects, accounts and grants
+    └── workflows/ (input)        portable packages loaded by the host
 ```
 
-- `StoryForge.App` is the console host and owns the command line and
-  composition.
-- `StoryForge.Conductor` discovers and validates packages and orders their
-  steps.
-- `StoryForge.Core` owns reusable platform primitives, including the workflow
-  step-type contracts, and does not depend on a domain or an engine.
-- `workflows/` holds portable packages. They describe process and data
-  contracts, contain no executable code and are not tied to a provider. See the
-  [package specification](docs/design/declarative-workflows.md).
-- `InferencePlatform.Contracts` is the provider-neutral interface; the generated
-  Kiota client stays behind `InferencePlatform.Client`.
-- The Python service owns provider communication and inference execution. It has
-  no story or production state.
+- **Clients:** The React web client (`ui/`) is a single-page app served by the
+  `web` host at the same origin. It covers workflows, projects, runs, approvals,
+  batches, artifacts and settings, and uses generated types from
+  `openapi.app.json`. The Capacitor connect shell pairs a mobile device with a
+  host before it loads the same UI. The CLI exposes the `workflow`, `project`,
+  `diagnostics` and `web` commands. API tokens let scripts and automation call
+  the host API with scopes.
+- **Host:** `StoryForge.App` is the .NET 8 console host and composition root.
+  `web` uses ASP.NET Core Kestrel to serve `/api` and the built UI, and it
+  streams run events to browsers over SSE. Local mode is loopback-only; Network
+  mode adds TLS, owner login, sessions, CSRF checks and device pairing.
+- **Workflow engine:** `StoryForge.Conductor` discovers and validates packages,
+  stores runs, orders steps and handles approvals, retries, leases and restart
+  recovery. `StoryForge.Core` holds reusable platform primitives, workflow
+  contracts, project and artifact models and the artifact graph. The host
+  depends on the conductor; the conductor depends on core; core does not
+  reference the conductor or the host.
+- **Python inference service:** The FastAPI service owns provider
+  communication, inference execution, media generation and workflow step
+  handlers. It has no project or story state. `InferencePlatform.Contracts`
+  defines the provider-neutral contracts; `InferencePlatform.Client` wraps the
+  generated Kiota client and supports streaming inference over SSE. The host
+  calls the service over HTTP for workflow steps and provider settings.
+- **Storage:** Under `<data>`, `runs.db` holds projects, runs, steps, events,
+  artifacts, approvals, batches and reviews; `app.db` holds the owner account,
+  sessions, API tokens, preferences, connection metadata and project grants.
+  Project artifact files and package snapshots live under
+  `<data>/projects/<projectId>/`. The Python service keeps runtime
+  configuration and verification state in `inference.db` and credentials in a
+  managed vault.
+- **Packages:** `workflows/` holds portable packages. They describe process and
+  data contracts, contain no executable code and are not tied to a provider. See
+  the [package specification](docs/design/declarative-workflows.md).
 
 Detailed command and storage documentation is in the
 [.NET application README](dotnet/README.md). Provider adapters, the wire contract
 and the inference API are in the
-[Python inference service README](docs/inference-service.md).
+[Python inference service README](docs/inference-service.md), and the web client
+is described in the [UI README](ui/README.md).
 
 ## Current capabilities
 
