@@ -116,6 +116,12 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (url === '/api/projects/project_1/approvals') {
       return Promise.resolve(reply([]));
     }
+    if (/^\/api\/projects\/project_[12]\/connections$/.test(url)) {
+      return Promise.resolve(reply({ grants: [] }));
+    }
+    if (url === '/api/connections') {
+      return Promise.resolve(reply({ connections: [] }));
+    }
     if (url === '/api/projects/project_1/runs?limit=200&offset=0') {
       return Promise.resolve(reply([run]));
     }
@@ -976,6 +982,7 @@ describe('ProjectPage', () => {
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
       'Overview',
+      'Connections',
       'Uploads',
       'Runs',
       'Approvals',
@@ -1857,6 +1864,7 @@ describe('ProjectPage', () => {
       });
       const sections = [
         ['Overview', 'project-overview'],
+        ['Connections', 'project-connections'],
         ['Uploads', 'project-uploads'],
         ['Runs', 'project-runs'],
         ['Approvals', 'project-approvals'],

@@ -6,6 +6,7 @@ import {
   type ProviderSettings,
   type ProviderVerification,
 } from '../api/client';
+import { credentialError } from '../lib/connections';
 import {
   adminPermissionText,
   modelStateLabel,
@@ -25,18 +26,6 @@ import {
 
 function modelCanLoad(state: string) {
   return state !== 'loaded' && state !== 'loading' && state !== 'unloading';
-}
-
-function redactSecrets(message: string, secrets: string[]) {
-  return secrets
-    .filter((secret) => secret.length > 0)
-    .sort((left, right) => right.length - left.length)
-    .reduce((text, secret) => text.split(secret).join('[redacted]'), message);
-}
-
-function credentialError(cause: unknown, secrets: string[]) {
-  const state = errorState(cause);
-  return { ...state, message: redactSecrets(state.message, secrets) };
 }
 
 export function ProviderSettingsPanel({

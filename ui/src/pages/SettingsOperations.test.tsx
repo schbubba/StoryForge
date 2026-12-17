@@ -70,6 +70,8 @@ function hostFetch(overrides: Record<string, Handler> = {}) {
       }),
     'GET /api/settings': () => reply(settingsFixture),
     'GET /api/settings/providers': () => reply({ providers: [] }),
+    'GET /api/connections': () => reply({ connections: [] }),
+    'GET /api/user/preferences': () => reply({ version: 1 }),
     'GET /api/settings/tls': () => reply(tlsFixture),
     'GET /api/settings/backups': () => reply({ backups: [] }),
     'GET /api/auth/tokens': () => reply([]),

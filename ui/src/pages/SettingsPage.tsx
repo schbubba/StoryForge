@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Me, type OpenApiDocument } from '../api/client';
 import { ApiTokensPanel } from '../components/ApiTokensPanel';
+import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { DeviceAccessPanel } from '../components/DeviceAccessPanel';
 import {
   ErrorNotice,
@@ -17,6 +18,7 @@ import { PasswordChange } from '../components/PasswordChange';
 import { ProviderSettingsPanel } from '../components/ProviderSettingsPanel';
 import { SectionNav } from '../components/SectionNav';
 import { SettingsHostCard } from '../components/SettingsHostCard';
+import { UserPreferencesPanel } from '../components/UserPreferencesPanel';
 import { useHostStatus } from '../lib/useHostStatus';
 
 export function SettingsPage() {
@@ -72,6 +74,8 @@ export function SettingsPage() {
     { id: 'settings-host', label: 'Host' },
     { id: 'host-settings-heading', label: 'Host settings' },
     { id: 'providers-heading', label: 'Providers' },
+    { id: 'connections-heading', label: 'Connections' },
+    { id: 'preferences-heading', label: 'Preferences' },
     { id: 'host-tls-heading', label: 'TLS and certificates' },
     { id: 'host-backups-heading', label: 'Backups' },
     { id: 'host-diagnostics-heading', label: 'Diagnostics' },
@@ -118,6 +122,8 @@ export function SettingsPage() {
 
       <HostSettingsPanel admin={admin} scopes={me?.scopes ?? null} />
       <ProviderSettingsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <ConnectionsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <UserPreferencesPanel admin={admin} scopes={me?.scopes ?? null} />
       <HostTlsPanel admin={admin} scopes={me?.scopes ?? null} />
       <HostBackupsPanel admin={admin} scopes={me?.scopes ?? null} />
       <HostDiagnosticsPanel admin={admin} scopes={me?.scopes ?? null} />
