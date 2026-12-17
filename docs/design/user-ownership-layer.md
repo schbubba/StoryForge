@@ -7,8 +7,9 @@ subset. Issue #717 adds definition-declared connection `publicConfig`
 validation and explicit user connection verification. Issue #715 adds step
 service declarations, run-start connection resolution, per-attempt capability
 tokens and runtime secret enforcement. Issue #719 adds project connection
-defaults and default grant selection. Membership and multi-user authentication
-remain future phases. The original design answers issue #632.
+defaults and default grant selection. Issue #718 adds the Settings UI for
+connections, preferences and project grants. Membership and multi-user
+authentication remain future phases. The original design answers issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -680,7 +681,7 @@ issues to finalize against the app OpenAPI document.
   preferences. `PATCH /api/user/preferences` needs `admin` in phase 1 so a
   read-only device cannot change owner preferences. Unknown, host-setting and
   secret-looking keys or values are refused. Issue #716 implements both
-  routes; no preferences UI is included yet.
+  routes; issue #718 adds the Settings preferences UI.
 
 ### 8.2 Connections
 
@@ -833,9 +834,10 @@ minimal subset of phase 2: connection metadata and project grant
    persistence/routes, additive installation-default mappings and vault-only
    connection secret references. Issue #717 adds connection verification and
    definition-declared public-config validation. Issue #715 delivers phase 3
-   runtime resolution, capability tokens and enforced use. Membership, project
-   defaults, automatic background verification and a preferences UI remain
-   future.
+   runtime resolution, capability tokens and enforced use. Issue #719 added
+   project connection defaults and default grant selection; issue #718 added
+   the Settings UI for connections, preferences and project grants. Membership,
+   automatic background verification and multi-user sharing remain future.
 
 ### Phase 0: Accept the design
 
@@ -859,7 +861,8 @@ request resolves one user.
   installation defaults without storing secrets; map user connection `secretRef`s
   to vault entries with `secretSet`/verify reporting. Issue #708 implements
   connections, grants and additive defaults; issue #719 implements project
-  defaults; preference UI and automatic/background verification remain future.
+  defaults; issue #718 implements the preferences UI. Automatic/background
+  verification remains future.
 - Add connection and grant routes with refusals, allowlists and audit; prove no
   secret enters host/project databases, project files or backups, logs or API
   responses and backups exclude grants, defaults and connections; update docs. User

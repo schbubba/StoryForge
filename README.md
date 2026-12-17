@@ -36,6 +36,12 @@ and security and runtime configuration (milestone #9, closed).
   prompts. It contains no executable code and no provider choice.
 - **Validation before a run:** the conductor checks step types, ports, models,
   connections, configuration, capabilities and prompt placeholders.
+- **User connections and preferences:** a user can add inference or media
+  connections with non-secret metadata and a write-only credential in the
+  runtime vault, verify them, grant allowed operations to projects and select a
+  project default for each service kind. Installation defaults stay read-only.
+  Safe preferences cover locale, timezone, theme and default provider, model
+  and reviewer.
 - **Step types:** text and plan steps (`text.generate`, `plan.generate`,
   `text.review`, `text.validate`, `foreach.generate`), deterministic steps
   (`template.render`, `data.select`, `data.collect`, `data.merge`,
@@ -48,9 +54,9 @@ and security and runtime configuration (milestone #9, closed).
 - **Run records:** `workflow run --out <dir>` writes each step output and a
   `run.json` with the provider, model and request id of every step.
 - **Workflow API:** the `web` host serves projects, workflow discovery and
-  validation, runs, artifacts, exports, settings, auth and approval decisions.
-  Local mode is loopback-only; Network mode adds TLS, owner login and device
-  pairing.
+  validation, runs, artifacts, exports, connections, preferences, settings, auth
+  and approval decisions. Local mode is loopback-only; Network mode adds TLS,
+  owner login and device pairing.
 - **Provider management:** the Python service discovers models, reports
   capability and locality, and enables a provider only after its endpoint passes
   a connection test.
@@ -97,9 +103,10 @@ and the inference API are in the
 | Prompts | Package `system`, `template` and `format` configuration |
 | Runs | Durable SQLite store, ordered steps, events, approval pause and resume |
 | Run records | `--out` writes per-step outputs and `run.json` with provenance |
-| Workflow API | `web` host for projects, workflows, runs, artifacts, settings, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
-| Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus Colibri, OpenAI, LM Studio and llama.cpp over the OpenAI-compatible adapter, Anthropic over its own Messages API adapter, and the shipped declarative integration catalog, with capability discovery |
-| Inference security | Opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
+| Workflow API | `web` host for projects, workflows, runs, artifacts, connections, preferences, settings, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
+| User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
+| Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 12 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
+| Inference security | Managed encrypted runtime vault for provider and user connection credentials, opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 ## Getting started
 
@@ -205,15 +212,22 @@ openapi.app.json        Checked-in application API contract
 - [Weekly review cycle](docs/design/weekly-review-cycle.md)
 - [Review cadence and maintainability review](docs/design/review-cadence.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
+- [Workflow packages](workflows/README.md)
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
+- [Protected workflows](docs/design/protected-workflows.md)
 - [Label taxonomy (proposal)](docs/design/label-taxonomy.md)
+- [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
 - [Network security mode](docs/security-network-mode.md)
 - [Python inference service](docs/inference-service.md)
+- [Provider credentials](docs/design/provider-credentials.md)
+- [User ownership and resource layer](docs/design/user-ownership-layer.md)
+- [User settings inventory](docs/design/user-settings-inventory.md)
 - [Integration responsibility model](docs/integration-responsibility-model.md)
 - [Provider acceptance requirements](docs/provider-acceptance-requirements.md)
 - [M9: media production summary](docs/m9-media-production-summary.md)
+- [UI screenshots](docs/reports/ui-screenshots.md)
 - [Tools and distribution summary (milestone #8)](docs/m8-tools-and-distribution-summary.md)
 - [Security and runtime configuration summary (milestone #9)](docs/m8-security-and-runtime-configuration-summary.md)
 - [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
@@ -222,6 +236,7 @@ openapi.app.json        Checked-in application API contract
 - [M4: versions and revisions summary](docs/m4-versions-and-revisions-summary.md)
 - [M3: QA and review summary](docs/m3-qa-and-review-summary.md)
 - [OpenAPI contract](openapi.json)
+- [Application API contract](openapi.app.json)
 - [CI workflow](.github/workflows/ci.yml)
 
 ## Contributing
@@ -253,6 +268,11 @@ branch workflow is in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
 - Runs execute one at a time from the durable store. A run that waits for
   approval releases the worker; there is no parallel scheduler.
+- User connections, grants and preferences are single-user. The Python runtime
+  vault holds provider and connection secrets; host backups exclude
+  `inference.db`, the vault and its key and remove connection, grant and
+  project-default rows from the copied `app.db`. Project backups also exclude
+  connections and grants. Back up the vault and `app.db` separately if needed.
 - The production package needs an image, speech, music and effect engine. Only
   deterministic fake engines exist for image and video generation, and ffmpeg
   assembles the timeline from stills.

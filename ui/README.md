@@ -14,6 +14,8 @@ npm ci
 npm run dev       # Vite dev server with a proxy to http://127.0.0.1:5180
 npm test          # component tests
 npm run build     # typecheck and write dist/
+npm run preview   # serve the built UI locally
+npm run build:shell # build the mobile connect screen into dist-connect
 npm run generate  # regenerate types from ../openapi.app.json
 ```
 
@@ -60,10 +62,14 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   retry can reuse the host's stored response. The page links to recent runs.
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
-- `/projects/{projectId}`: overview with edit, archive/restore, file uploads,
-  runs, approval queue, deliverables, export, QA review, artifact versions,
-  preview and diff, with a link to the artifact browser for the project. The
-  deliverables section lists each workflow's declared final outputs with their
+- `/projects/{projectId}`: overview with edit, archive/restore, connection
+  grants, file uploads, runs, approval queue, deliverables, export, QA review,
+  artifact versions, preview and diff, with a link to the artifact browser for
+  the project. The Connections section lists the project's connection grants,
+  lets an admin edit allowed operations, set or clear the project default,
+  grant an un-granted active connection, and revoke a grant; read-only sessions
+  see the grants without edit controls. The deliverables section lists each
+  workflow's declared final outputs with their
   latest produced artifact version (including accepted revision versions) and
   producing run links; it uses all project run pages and artifact family pages.
   The export section shows the review gate before offering export, offers the
@@ -128,14 +134,20 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   cancel for queued children. A finished batch explains why cancel is not
   available.
 - `/settings`: host mode and readiness; safe host settings with restart status;
-  provider list, endpoint verification/save, enable/disable and model
-  inspect/load/unload; TLS status with certificate generate, PEM import and CA
-  download; host backup list/create; diagnostics bundle create/download;
+  provider list, endpoint verification/save, write-only credential set/remove,
+  enable/disable and model inspect/load/unload; user connections and read-only
+  installation default connections with service kind, label, account label,
+  status, credential-set state and verification summary, plus admin metadata
+  create/edit, enable/disable, credential set/rotate/remove and verify;
+  preferences for safe keys only (`locale`, `timezone`, `theme`, default
+  provider/model/reviewer); TLS status with certificate generate, PEM import and
+  CA download; host backup list/create; diagnostics bundle create/download;
   password change; API token list/create with one-time reveal, dismissal and
   confirmed revoke; devices with confirmed revoke and pairing; application API
   details and sign out. Admin actions are unavailable with a clear scope message
-  for read-only sessions. Provider keys, token hashes, setup tokens, password
-  values and absolute paths are never shown.
+  for read-only sessions. Provider keys, connection credentials, token hashes,
+  setup tokens, password values and absolute paths are never shown. Credential
+  inputs clear after submit, and entered values are redacted from errors.
 - `/setup` and the login page: first-run owner setup and the Network mode
   sign-in. The mobile shell shows the connect screen before it navigates to a
   host. On Android and iOS the connect screen can scan the pairing QR code with

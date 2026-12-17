@@ -156,8 +156,9 @@ Limits and exclusions:
   only retention action, so a project directory keeps its files until the owner
   removes it.
 - Approval decisions, run events, settings and artifact lineage rows are
-  included. Inference service state, host credentials, `.env` files, the UI
-  build and logs outside the project directory are not.
+  included. Inference service state, host credentials, `app.db` (preferences,
+  connections and grants), `.env` files, the UI build and logs outside the
+  project directory are not.
 - Restore does not resume a run. A waiting approval stays waiting.
 
 ## Workflow commands and stages
@@ -250,6 +251,12 @@ Network mode every route needs a session or token except the public routes
 | `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
 | `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
 | `GET` | `/api/auth/me` | Current identity, including `userId` and `displayName`. |
+| `GET` | `/api/connections` | List visible user connections and read-only installation defaults (`read`). |
+| `POST` | `/api/connections` | Create a user connection with non-secret metadata (`admin`). |
+| `PATCH` | `/api/connections/{connectionId}` | Change label, account label, status or allowed public config (`admin`). |
+| `DELETE` | `/api/connections/{connectionId}` | Disable a user connection and revoke its project grants (`admin`). |
+| `PUT` | `/api/connections/{connectionId}/credential` | Set or remove the write-only runtime-vault credential (`admin`). |
+| `POST` | `/api/connections/{connectionId}/verify` | Verify a user connection and store a non-secret summary (`admin`). |
 | `GET` | `/api/user/preferences` | Read the current user's safe preferences (`read`). |
 | `PATCH` | `/api/user/preferences` | Merge safe user preferences; refuses unknown, host-setting or secret-like keys and values (`admin`). |
 | `GET` | `/api/projects` | List the current user's projects, with run counts. |
@@ -258,6 +265,9 @@ Network mode every route needs a session or token except the public routes
 | `PATCH` | `/api/projects/{projectId}` | Change a project name, description or safe settings. |
 | `POST` | `/api/projects/{projectId}/archive` | Archive an active project; 409 with `blockingRunIds` while a run is active. |
 | `POST` | `/api/projects/{projectId}/restore` | Restore an archived project; runs and artifacts stay. |
+| `GET` | `/api/projects/{projectId}/connections` | List the project's connection grants (`read`). |
+| `PUT` | `/api/projects/{projectId}/connections/{connectionId}` | Grant allowed operations and optionally set or clear the project default (`admin`). |
+| `DELETE` | `/api/projects/{projectId}/connections/{connectionId}` | Revoke a project grant (`admin`). |
 | `GET` | `/api/projects/{projectId}/approvals` | List pending approvals across the project's runs, oldest first. |
 | `GET` | `/api/runs` | List runs; filter with `projectId` and `status`, page with `limit` and `offset`. |
 | `GET` | `/api/projects/{projectId}/runs` | List the runs of one project. |
@@ -280,6 +290,18 @@ A new run needs a `projectId` and is refused when the project is missing or
 archived. Runs that predate projects are filed into one `Unfiled runs` project
 when the host starts, so they stay visible without inventing one project per
 run. Project responses never carry the host storage path.
+
+Run start checks each declared service operation against a project connection
+grant or an installation default. A missing or revoked user connection grant,
+an unavailable selected connection, or a missing secret refuses the run before
+it is queued; a non-keyed installation default keeps using provider settings.
+
+Installation default connections are read-only in `/api/connections` and stay
+managed through provider settings. User connection credentials are write-only:
+the host forwards the value in memory to the Python runtime vault and never
+stores, logs or returns it. Project grants name a connection id and allowed
+operations; disabling a user connection revokes its grants, and project
+defaults select the connection for a service kind when a run does not name one.
 
 Every request resolves one user id (`user_local_owner` in local mode; the user
 linked to the session or token in Network mode). Projects carry an owner and a
