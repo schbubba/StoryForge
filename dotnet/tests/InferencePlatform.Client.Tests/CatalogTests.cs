@@ -97,11 +97,11 @@ public sealed class CatalogTests
         var (client, handler) = TestClient.Create();
         handler.Json(HttpStatusCode.OK, """{ "models": [], "count": 0 }""");
 
-        var models = await client.ListModelsAsync("colibri", refresh: true);
+        var models = await client.ListModelsAsync("openai", refresh: true);
 
         Assert.Empty(models);
         var query = handler.Requests[0].RequestUri!.Query;
-        Assert.Contains("provider_id=colibri", query);
+        Assert.Contains("provider_id=openai", query);
         Assert.Contains("refresh=true", query);
     }
 
@@ -114,8 +114,8 @@ public sealed class CatalogTests
             """
             {
               "model_id": "org/model",
-              "provider_id": "colibri",
-              "qualified_id": "colibri:org/model",
+              "provider_id": "openai",
+              "qualified_id": "openai:org/model",
               "state": "not_loaded",
               "context_window": 32768,
               "parameter_count": 30000000000,
@@ -130,9 +130,9 @@ public sealed class CatalogTests
             }
             """);
 
-        var model = await client.GetModelAsync("org/model", providerId: "colibri");
+        var model = await client.GetModelAsync("org/model", providerId: "openai");
 
-        Assert.Equal("colibri:org/model", model.QualifiedId);
+        Assert.Equal("openai:org/model", model.QualifiedId);
         Assert.Equal(ModelState.NotLoaded, model.State);
         Assert.Equal(30_000_000_000, model.ParameterCount);
         Assert.Equal(17_000_000_000, model.SizeBytes);
@@ -142,7 +142,7 @@ public sealed class CatalogTests
         // The service route accepts a slash in a model id, so it must be escaped
         // as one path segment rather than split into two.
         Assert.Contains("org%2Fmodel", uri.AbsolutePath);
-        Assert.Contains("provider=colibri", uri.Query);
+        Assert.Contains("provider=openai", uri.Query);
     }
 
     [Fact]

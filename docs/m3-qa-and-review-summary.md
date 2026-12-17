@@ -33,9 +33,9 @@ The test files named above are not in the tree now. They covered the short-drama
   and `C# client`.
 - The QA suites run offline with fake judges, fake inference clients and local
   HTTP stubs. No GPU, model, engine or running Python service is required.
-- The live judge path was also exercised manually against the real Colibri
-  `inkling-2-mini-colibri` model: both `qa judge` and `qa continuity --ai`
-  completed without unsupported request parameters and returned exit 0.
+- The live judge path was also exercised manually against a real local model:
+  both `qa judge` and `qa continuity --ai` completed without unsupported request
+  parameters and returned exit 0.
 
 ## Coverage boundaries
 

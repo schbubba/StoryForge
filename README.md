@@ -15,7 +15,7 @@ step with bounded retry routing and structured feedback.
 
 Model inference runs through a separate Python service with provider-neutral
 contracts, so the same workflow can use a deterministic mock harness
-(`scripts/serve_mock_inference.py`), Colibri, Anthropic or a hosted
+(`scripts/serve_mock_inference.py`), Anthropic or a hosted
 OpenAI-compatible API without changing the package.
 
 **Status:** the text workflow path runs end to end through the Python runtime.
@@ -139,7 +139,7 @@ is described in the [UI README](ui/README.md).
 | Run records | `--out` writes per-step outputs and `run.json` with provenance |
 | Workflow API | `web` host for projects, workflows, runs, artifacts, connections, preferences, settings, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
 | User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
-| Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 12 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
+| Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 11 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
 | Inference security | Managed encrypted runtime vault for provider and user connection credentials, opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
 
 ## Getting started
@@ -231,7 +231,7 @@ src/inference/          Python inference service
 ui/                     React web client and Capacitor connect shell
 integrations/           Shipped declarative inference and media definitions
 schemas/                JSON schema for declarative integrations
-scripts/                OpenAPI export, mock service, engine, install and CI helpers
+scripts/                OpenAPI export, mock service, install and CI helpers
 tests/                  Python unit, integration and mock tests
 workflows/              Declarative workflow packages
 docs/                   Design, service and milestone documentation
@@ -312,12 +312,8 @@ branch workflow is in the
   assembles the timeline from stills.
 - Schema compliance is prompt-only. The runtime does not send a `json_schema`
   response format.
-- Colibri live coverage is limited to the model and hardware documented in
-  the [inference service README](docs/inference-service.md#known-limitations).
 - Inference-time model loading is off by default (`auto_load_models` in
   `/v1/admin/config`), and the service never downloads weights for a request.
-  Prefetch the Colibri model with
-  `scripts/engines.py install colibri --download-models`, or opt in explicitly.
 - There is no generative video engine. `timeline.render` assembles the stills
   and audio tracks into an MP4 with ffmpeg. Image generation has a
   deterministic fake engine only.

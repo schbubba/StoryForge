@@ -25,14 +25,6 @@ namespace InferencePlatform.Generated.Models
         public int? ArtifactStoreMaxBytes { get; set; }
         /// <summary>The auto_load_models property</summary>
         public bool? AutoLoadModels { get; set; }
-        /// <summary>Colibri&apos;s settings group: the shared HTTP adapter tuned for a local engine.</summary>
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-#nullable enable
-        public global::InferencePlatform.Generated.Models.ColibriSettings? Colibri { get; set; }
-#nullable restore
-#else
-        public global::InferencePlatform.Generated.Models.ColibriSettings Colibri { get; set; }
-#endif
         /// <summary>The cors_allowed_origins property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -130,7 +122,6 @@ namespace InferencePlatform.Generated.Models
                 { "artifact_max_bytes", n => { ArtifactMaxBytes = n.GetIntValue(); } },
                 { "artifact_store_max_bytes", n => { ArtifactStoreMaxBytes = n.GetIntValue(); } },
                 { "auto_load_models", n => { AutoLoadModels = n.GetBoolValue(); } },
-                { "colibri", n => { Colibri = n.GetObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>(global::InferencePlatform.Generated.Models.ColibriSettings.CreateFromDiscriminatorValue); } },
                 { "cors_allowed_origins", n => { CorsAllowedOrigins = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "expose_metrics", n => { ExposeMetrics = n.GetBoolValue(); } },
                 { "integration_endpoints", n => { IntegrationEndpoints = n.GetObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints>(global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints.CreateFromDiscriminatorValue); } },
@@ -156,7 +147,6 @@ namespace InferencePlatform.Generated.Models
             writer.WriteIntValue("artifact_max_bytes", ArtifactMaxBytes);
             writer.WriteIntValue("artifact_store_max_bytes", ArtifactStoreMaxBytes);
             writer.WriteBoolValue("auto_load_models", AutoLoadModels);
-            writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ColibriSettings>("colibri", Colibri);
             writer.WriteCollectionOfPrimitiveValues<string>("cors_allowed_origins", CorsAllowedOrigins);
             writer.WriteBoolValue("expose_metrics", ExposeMetrics);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.RuntimeConfig_integration_endpoints>("integration_endpoints", IntegrationEndpoints);

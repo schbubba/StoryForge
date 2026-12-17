@@ -13,7 +13,6 @@ from pydantic import Field, field_validator, model_validator
 
 from ..configuration.runtime import INFRASTRUCTURE_FIELDS, unknown_runtime_setting
 from ..configuration.settings import (
-    ColibriSettings,
     OpenAISettings,
     PricingSettings,
     normalise_cors_origin,
@@ -88,7 +87,6 @@ class RuntimeConfig(InferenceBaseModel):
     #: Definition id -> the endpoint the operator chose. Unset means the
     #: definition's endpoint, or the base URL its settings group holds.
     integration_endpoints: dict[str, str] = Field(default_factory=dict)
-    colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
 

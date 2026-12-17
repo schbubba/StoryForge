@@ -40,7 +40,7 @@ user-specific endpoint.
 | Media adapter | `built-in-media` | The engine must exist as Python code in `src/inference/media`; no definition-only hosted media. |
 | Media contract | One synchronous `MediaRequest` → `MediaResponse` | A queued provider needs polling inside the adapter; no job model is added. |
 | Media definitions | `kokoro`, `deepgram-aura-2`, `ace-step`, five `fake-*` | Real coverage is local speech, hosted speech and local music. There is no real image or video engine. |
-| Inference definitions | `openai`, `anthropic`, `lmstudio`, `llamacpp`, `colibri` | Local chat is already covered; hosted chat beyond OpenAI and Anthropic is not. |
+| Inference definitions | `openai`, `anthropic`, `lmstudio`, `llamacpp` | Local chat is already covered; hosted chat beyond OpenAI and Anthropic is not. |
 | Definition fields | `adapter`, `protocol`, `endpoint`, `auth`, `capabilities`, `config`, `media`, `unsupported` | The cloud account id can be a configuration field; a secret stays under `auth.fields`. |
 | Media `required` | Refused for `kind: media` | A hosted media adapter that can enforce a key must lift this rule, or the definition cannot mark the key required. |
 | Endpoint verification | Tied to an HTTP health route; applied to inference definitions | A hosted media definition needs a cheap health route, and media verification is not built yet. |
@@ -267,13 +267,12 @@ this gives users hosted free options and the main desktop local engines.
 
 ### Initial count
 
-13 providers: 8 already shipped (OpenAI, Anthropic, Colibri, LM Studio, llama.cpp,
+12 providers: 7 already shipped (OpenAI, Anthropic, LM Studio, llama.cpp,
 Kokoro, Deepgram Aura-2, ACE-Step) plus 5 new (Gemini, Groq, OpenRouter,
-Cloudflare, ComfyUI). Piper makes 14 if the adapter work fits in the same wave.
+Cloudflare, ComfyUI). Piper makes 13 if the adapter work fits in the same wave.
 Wave 3 brings the full catalog to 20 without Piper, or 21 with it. The 20
-candidate rows contain 7 shipped providers and 13 new ones; Colibri is shipped
-but has no row, so the initial set is not a subset of the candidate list.
-Section 3.4 covers all 20 rows.
+candidate rows contain 7 shipped providers and 13 new ones, so the initial set
+is a subset of the candidate list. Section 3.4 covers all 20 rows.
 
 Rationale: this set covers text, image, speech and music; gives a usable free
 path on each modality; and limits new adapter work to Cloudflare, ComfyUI and

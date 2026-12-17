@@ -18,7 +18,6 @@ from inference.configuration.runtime import (
     runtime_settings_from_document,
 )
 from inference.configuration.settings import (
-    ColibriSettings,
     OpenAISettings,
     ServiceSettings,
 )
@@ -288,7 +287,7 @@ def test_an_unknown_field_is_rejected(tmp_path: Path):
 
 
 def test_existing_definitions_keep_their_settings_group():
-    settings = ServiceSettings(_env_file=None, providers={"colibri": True})
+    settings = ServiceSettings(_env_file=None, providers={"lmstudio": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     configs = {
@@ -296,11 +295,11 @@ def test_existing_definitions_keep_their_settings_group():
         for config in resolve_provider_configs(settings, catalog, environ={})
     }
 
-    assert configs["colibri"].enabled is True
+    assert configs["lmstudio"].enabled is True
     # The definition supplies identity; the group has no value to impose.
-    assert configs["colibri"].base_url == "http://127.0.0.1:8000"
-    assert configs["colibri"].display_name == "Colibri"
-    assert configs["colibri"].locality is Locality.LOCAL
+    assert configs["lmstudio"].base_url == "http://127.0.0.1:1234/v1"
+    assert configs["lmstudio"].display_name == "LM Studio"
+    assert configs["lmstudio"].locality is Locality.LOCAL
     assert configs["openai"].enabled is False
     assert configs["openai"].base_url == "https://api.openai.com/v1"
     assert configs["openai"].display_name == "OpenAI"
@@ -319,13 +318,13 @@ def test_a_restart_with_the_stored_document_keeps_the_definition_tuning():
         for config in resolve_provider_configs(settings, catalog, environ={})
     }
 
-    colibri = configs["colibri"].tuning
-    assert colibri is not None
-    assert colibri.max_tokens_field == "max_tokens"
-    assert colibri.json_schema_supported is False
-    assert colibri.degraded_on_503 is True
-    assert colibri.per_model_capabilities is True
-    assert colibri.excluded_model_patterns == []
+    lmstudio = configs["lmstudio"].tuning
+    assert lmstudio is not None
+    assert lmstudio.max_tokens_field == "max_completion_tokens"
+    assert lmstudio.json_schema_supported is True
+    assert lmstudio.degraded_on_503 is False
+    assert lmstudio.per_model_capabilities is False
+    assert "*embedding*" in lmstudio.excluded_model_patterns
 
 
 def test_a_group_less_definition_cannot_be_tuned_from_the_environment():
@@ -346,25 +345,24 @@ def test_a_group_less_definition_cannot_be_tuned_from_the_environment():
 def test_one_explicit_group_value_does_not_erase_the_other_definition_defaults():
     settings = ServiceSettings(
         _env_file=None,
-        colibri=ColibriSettings(_env_file=None, display_name="Renamed"),
+        openai=OpenAISettings(_env_file=None, display_name="Renamed"),
     )
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
     configs = {
         config.definition_id: config
         for config in resolve_provider_configs(settings, catalog, environ={})
     }
-    config = configs["colibri"]
+    config = configs["openai"]
 
     assert config.display_name == "Renamed"
-    assert config.base_url == "http://127.0.0.1:8000"
-    assert config.locality is Locality.LOCAL
+    assert config.base_url == "https://api.openai.com/v1"
+    assert config.locality is Locality.CLOUD
 
 
 def test_the_shipped_definitions_name_their_settings_group():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     # The definition, not the id, says which settings group it uses.
-    assert catalog.get("inference", "colibri").definition.legacySettings == "colibri"
     assert catalog.get("inference", "openai").definition.legacySettings == "openai"
     assert catalog.get("inference", "lmstudio").definition.legacySettings is None
 
@@ -374,14 +372,6 @@ def test_the_named_settings_group_supplies_every_common_value():
     # produced. A difference here means the definition field changed behaviour.
     settings = ServiceSettings(
         _env_file=None,
-        colibri=ColibriSettings(
-            _env_file=None,
-            enabled=True,
-            base_url="http://127.0.0.1:8123",
-            api_key="colibri-key",
-            display_name="Colibri local",
-            locality="local",
-        ),
         openai=OpenAISettings(
             _env_file=None,
             enabled=True,
@@ -398,13 +388,6 @@ def test_the_named_settings_group_supplies_every_common_value():
     }
 
     expected = {
-        "colibri": (
-            True,
-            "http://127.0.0.1:8123",
-            "colibri-key",
-            "Colibri local",
-            Locality.LOCAL,
-        ),
         "openai": (
             True,
             "https://example.test/v1",
@@ -432,8 +415,7 @@ def test_the_named_settings_group_supplies_every_common_value():
 def test_a_managed_enablement_entry_wins_over_the_group():
     settings = ServiceSettings(
         _env_file=None,
-        providers={"colibri": False, "openai": True},
-        colibri=ColibriSettings(_env_file=None, enabled=True),
+        providers={"lmstudio": False, "openai": True},
         openai=OpenAISettings(
             _env_file=None, enabled=False, api_key="openai-key"
         ),
@@ -445,8 +427,25 @@ def test_a_managed_enablement_entry_wins_over_the_group():
     }
 
     # The managed map is the only enablement source, so it beats the group.
-    assert configs["colibri"].enabled is False
+    assert configs["lmstudio"].enabled is False
     assert configs["openai"].enabled is True
+
+
+def test_a_managed_disable_wins_over_an_enabled_group():
+    settings = ServiceSettings(
+        _env_file=None,
+        providers={"openai": False},
+        openai=OpenAISettings(
+            _env_file=None, enabled=True, api_key="openai-key"
+        ),
+    )
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    configs = {
+        config.definition_id: config
+        for config in resolve_provider_configs(settings, catalog, environ={})
+    }
+
+    assert configs["openai"].enabled is False
 
 
 def test_a_managed_entry_enables_a_definition_with_no_settings_group():
@@ -470,7 +469,6 @@ def test_every_shipped_inference_definition_starts_disabled():
 
     assert {config.definition_id for config in configs} == {
         "anthropic",
-        "colibri",
         "deepseek",
         "gemini",
         "groq",
@@ -588,12 +586,12 @@ def test_an_unknown_settings_group_stops_the_load(tmp_path: Path):
     assert "integration 'probe'" in str(caught.value)
     assert "legacySettings" in str(caught.value)
     assert "settings group 'nope'" in str(caught.value)
-    assert "registered: colibri, openai" in str(caught.value)
+    assert "registered: openai" in str(caught.value)
 
 
 def test_an_override_definition_may_not_name_a_settings_group(tmp_path: Path):
     document = _definition("probe")
-    document["legacySettings"] = "colibri"
+    document["legacySettings"] = "openai"
     folder = tmp_path / "inference" / "probe"
     folder.mkdir(parents=True)
     (folder / "integration.yaml").write_text(
@@ -612,10 +610,6 @@ def test_the_environment_cannot_supply_a_common_value() -> None:
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     for name, value in {
-        "INFERENCE_COLIBRI_ENABLED": "true",
-        "INFERENCE_COLIBRI_BASE_URL": "http://127.0.0.1:9123",
-        "INFERENCE_COLIBRI_DISPLAY_NAME": "Colibri env",
-        "INFERENCE_COLIBRI_LOCALITY": "local",
         "INFERENCE_OPENAI_ENABLED": "true",
         "INFERENCE_OPENAI_BASE_URL": "https://env.test/v1",
         "INFERENCE_OPENAI_DISPLAY_NAME": "OpenAI env",
@@ -637,25 +631,25 @@ def test_registration_refuses_a_missing_catalog():
     assert "catalog" in str(caught.value)
 
 
-def test_the_shipped_colibri_definition_uses_the_shared_http_adapter():
+def test_the_shipped_local_definition_uses_the_shared_http_adapter():
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
-    colibri = catalog.get("inference", "colibri")
+    lmstudio = catalog.get("inference", "lmstudio")
 
-    assert colibri is not None
-    assert colibri.definition.adapter == "openai-compatible"
+    assert lmstudio is not None
+    assert lmstudio.definition.adapter == "openai-compatible"
 
 
-def test_the_shipped_catalog_registers_colibri():
-    settings = ServiceSettings(_env_file=None, providers={"colibri": True})
+def test_the_shipped_catalog_registers_a_local_definition():
+    settings = ServiceSettings(_env_file=None, providers={"lmstudio": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
 
-    assert [provider.provider_id for provider in providers] == ["colibri"]
+    assert [provider.provider_id for provider in providers] == ["lmstudio"]
 
 
 def test_a_disabled_legacy_group_removes_its_provider():
-    settings = ServiceSettings(_env_file=None, colibri={"enabled": False})
+    settings = ServiceSettings(_env_file=None, openai={"enabled": False})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
@@ -666,8 +660,8 @@ def test_a_disabled_legacy_group_removes_its_provider():
 def test_the_managed_map_can_disable_a_legacy_provider():
     settings = ServiceSettings(
         _env_file=None,
-        providers={"colibri": False},
-        colibri={"enabled": True},
+        providers={"openai": False},
+        openai={"enabled": True},
     )
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
@@ -756,13 +750,12 @@ def test_a_missing_required_base_url_points_at_the_definition(
 def test_a_required_base_url_is_supplied_by_the_definition(tmp_path: Path) -> None:
     # The definition endpoint is a value, so `required` cannot fail here. This
     # used to depend on the settings group having no address.
-    document = _definition("colibri", endpoint="http://127.0.0.1:8000")
-    document["legacySettings"] = "colibri"
+    document = _definition("lmstudio", endpoint="http://127.0.0.1:8000")
     document["config"] = [*document["config"], {"name": "base_url", "required": True}]
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
-        ServiceSettings(_env_file=None, providers={"colibri": True}),
+        ServiceSettings(_env_file=None, providers={"lmstudio": True}),
         catalog,
         environ={},
     )
@@ -813,13 +806,13 @@ def test_a_local_definition_cannot_be_overridden_to_a_remote_endpoint(
 
 def test_a_local_locality_cannot_describe_a_remote_endpoint(tmp_path: Path) -> None:
     document = _definition(
-        "colibri", endpoint="https://remote.example/v1", local=False
+        "openai", endpoint="https://remote.example/v1", local=False
     )
-    document["legacySettings"] = "colibri"
+    document["legacySettings"] = "openai"
     catalog = _catalog(tmp_path, document)
     settings = ServiceSettings(
         _env_file=None,
-        colibri=ColibriSettings(
+        openai=OpenAISettings(
             _env_file=None,
             base_url="https://remote.example/v1",
             locality=Locality.LOCAL,
@@ -831,9 +824,9 @@ def test_a_local_locality_cannot_describe_a_remote_endpoint(tmp_path: Path) -> N
 
 
 def test_a_definition_endpoint_wins_for_a_legacy_group(tmp_path: Path) -> None:
-    document = _definition("colibri", endpoint="http://127.0.0.1:9999")
-    document["name"] = "Colibri definition"
-    document["legacySettings"] = "colibri"
+    document = _definition("openai", endpoint="http://127.0.0.1:9999")
+    document["name"] = "OpenAI definition"
+    document["legacySettings"] = "openai"
     catalog = _catalog(tmp_path, document)
 
     (config,) = resolve_provider_configs(
@@ -843,7 +836,7 @@ def test_a_definition_endpoint_wins_for_a_legacy_group(tmp_path: Path) -> None:
     )
 
     assert config.base_url == "http://127.0.0.1:9999"
-    assert config.display_name == "Colibri definition"
+    assert config.display_name == "OpenAI definition"
     assert config.locality is Locality.LOCAL
 
 
@@ -954,20 +947,20 @@ def test_a_required_config_field_the_adapter_owns_stops_the_load(tmp_path: Path)
     assert "openai-compatible" in str(caught.value)
 
 
-def test_the_shipped_colibri_definition_reaches_its_definition_endpoint():
-    settings = ServiceSettings(_env_file=None, providers={"colibri": True})
+def test_the_shipped_local_definition_reaches_its_definition_endpoint():
+    settings = ServiceSettings(_env_file=None, providers={"lmstudio": True})
     catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
 
     providers = ProviderDiscoveryService(settings).build(catalog, environ={})
 
-    colibri = next(
-        provider for provider in providers if provider.provider_id == "colibri"
+    lmstudio = next(
+        provider for provider in providers if provider.provider_id == "lmstudio"
     )
-    assert colibri.display_name == "Colibri"
-    assert colibri.locality is Locality.LOCAL
+    assert lmstudio.display_name == "LM Studio"
+    assert lmstudio.locality is Locality.LOCAL
     # The definition endpoint reaches the wire, not only the resolved config.
-    assert colibri._client is not None
-    assert colibri._client.base_url == "http://127.0.0.1:8000"
+    assert lmstudio._client is not None
+    assert lmstudio._client.base_url == "http://127.0.0.1:1234/v1"
 
 
 def test_the_managed_map_enables_the_openai_definition():

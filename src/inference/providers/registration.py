@@ -3,7 +3,7 @@
 One definition registers one provider. The definition's ``id`` is the provider
 id, its ``adapter`` selects the factory, and its endpoint, name and locality are
 the defaults. A shipped definition that names a legacy settings group
-(``legacySettings: colibri``) keeps that group and its tuning, so existing
+(``legacySettings: openai``) keeps that group and its tuning, so existing
 deployments behave as before. The environment supplies only an API key or
 token; every other value comes from the definition or the runtime
 configuration.

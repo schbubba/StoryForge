@@ -177,7 +177,7 @@ async def test_auto_load_is_off_by_default():
     assert provider.load_calls == 0
     assert excinfo.value.details["setting"] == "auto_load_models"
     # The refusal has to name the ways an operator can make the model usable.
-    assert "--download-models" in excinfo.value.message
+    assert "POST /v1/providers/mock/models/cold/load" in excinfo.value.message
     assert "auto_load_models in /v1/admin/config" in excinfo.value.message
 
 

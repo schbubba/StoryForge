@@ -1,4 +1,4 @@
-"""Test doubles: providers and Colibri HTTP fixtures."""
+"""Test doubles: providers and HTTP fixtures."""
 
 from .providers import MockProvider, make_model
 

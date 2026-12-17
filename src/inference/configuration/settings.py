@@ -392,47 +392,6 @@ class OpenAISettings(BaseSettings):
         return self.configuration_problem() is None
 
 
-class ColibriSettings(OpenAISettings):
-    """Colibri's settings group: the shared HTTP adapter tuned for a local engine."""
-
-    # Only deployment tuning stays here: timeouts and concurrency. The values
-    # that describe the engine's wire contract - the token field, JSON schema,
-    # per-model gating, a 503 meaning and the model exclusions - live in the
-    # definition's ``config`` section, and an operator can override them here.
-
-    model_config = SettingsConfigDict(
-        env_prefix="INFERENCE_COLIBRI_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
-
-    #: The definition supplies the endpoint, display name and locality, as it
-    #: does for every other provider. Every shipped provider starts disabled, so
-    #: a fresh installation does not contact an engine that may not be running.
-    #: An existing deployment keeps its stored enablement.
-    enabled: bool = False
-    #: Health probes must not inherit the long inference timeout.
-    health_timeout_seconds: float = Field(default=2.0, gt=0)
-    #: Model-list/metadata requests (including startup discovery) are bounded too.
-    discovery_timeout_seconds: float = Field(default=5.0, gt=0)
-    connect_timeout_seconds: float = Field(default=5.0, gt=0)
-    max_concurrency: int = Field(default=1, ge=1)
-
-    @field_validator("base_url")
-    @classmethod
-    def _validate_url(cls, value: str | None) -> str | None:
-        if value is None or value.strip() == "":
-            return None
-        return normalise_endpoint(value)
-
-    def configuration_problem(self) -> tuple[str, str] | None:
-        """The engine is local: a base URL is the only thing it needs."""
-        if not self.base_url:
-            return ("endpoint is not configured", self._setting_path("base_url"))
-        return None
-
-
 class AnthropicSettings(BaseSettings):
     """Anthropic Messages API tuning.
 
@@ -672,7 +631,6 @@ class ServiceSettings(BaseSettings):
     def _validate_endpoints(cls, value: dict[str, str]) -> dict[str, str]:
         return {name: normalise_endpoint(url) for name, url in value.items()}
 
-    colibri: ColibriSettings = Field(default_factory=ColibriSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
 

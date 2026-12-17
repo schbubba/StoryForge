@@ -61,8 +61,8 @@ def test_contract_version_is_published():
 
 
 def test_model_info_qualified_id():
-    model = ModelInfo(model_id="org/model", provider_id="colibri")
-    assert model.qualified_id == "colibri:org/model"
+    model = ModelInfo(model_id="org/model", provider_id="openai")
+    assert model.qualified_id == "openai:org/model"
 
 
 def test_generation_parameters_reject_invalid_values():
@@ -132,7 +132,7 @@ def test_request_extensions_are_explicitly_recognized():
 def test_inference_request_rejects_conflicting_provider_qualifier():
     with pytest.raises(ValidationError):
         InferenceRequest(
-            model="colibri:glm",
+            model="lmstudio:gpt",
             provider="openai",
             messages=[{"role": "user", "content": "hi"}],
         )

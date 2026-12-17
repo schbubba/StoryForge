@@ -9,9 +9,6 @@ dotnet/projects/
 # Runtime configuration and API-key database, including SQLite WAL files.
 /data/
 
-# Local engine script state and logs (scripts/engines.py)
-.engine-state/
-
 # Python
 .venv/
 __pycache__/

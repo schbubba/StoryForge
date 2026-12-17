@@ -37,7 +37,6 @@ ADAPTERS = {
     "rest": AdapterSpec(kind="media", protocols=frozenset({"rest"})),
     "built-in-media": AdapterSpec(kind="media", protocols=frozenset({"none"})),
     "in-process": AdapterSpec(kind="inference", protocols=frozenset({"none"})),
-    "colibri": AdapterSpec(kind="inference", protocols=frozenset({"sse"})),
 }
 
 #: An in-process engine: no endpoint, and no network protocol.
@@ -453,7 +452,7 @@ def test_an_unknown_adapter_is_rejected() -> None:
     _rejects(
         document,
         "adapter: unknown adapter 'cohere'",
-        "registered: built-in-media, colibri, in-process, openai-compatible, rest",
+        "registered: built-in-media, in-process, openai-compatible, rest",
     )
 
 
@@ -978,7 +977,6 @@ def test_the_shipped_definitions_load() -> None:
 
     assert sorted(catalog.entries) == [
         ("inference", "anthropic"),
-        ("inference", "colibri"),
         ("inference", "deepseek"),
         ("inference", "gemini"),
         ("inference", "groq"),
@@ -1001,13 +999,11 @@ def test_the_shipped_definitions_load() -> None:
         ("media", "together-images"),
     ]
     anthropic = catalog.get("inference", "anthropic")
-    colibri = catalog.get("inference", "colibri")
     llamacpp = catalog.get("inference", "llamacpp")
     lmstudio = catalog.get("inference", "lmstudio")
     openai = catalog.get("inference", "openai")
     assert (
         anthropic is not None
-        and colibri is not None
         and llamacpp is not None
         and lmstudio is not None
         and openai is not None
@@ -1026,8 +1022,6 @@ def test_the_shipped_definitions_load() -> None:
     assert lmstudio.definition.endpoint.default == "http://127.0.0.1:1234/v1"
     assert lmstudio.definition.endpoint.local is True
     assert lmstudio.definition.auth.schemes == ("none",)
-    assert colibri.definition.endpoint is not None
-    assert colibri.definition.endpoint.configurable is True
     assert openai.definition.endpoint is not None
     assert openai.definition.endpoint.default.startswith("https://")
     assert {entry.definition.adapter for entry in catalog.entries.values()} <= set(

@@ -22,7 +22,7 @@ public sealed class ErrorHandlingTests
               "error": {
                 "code": "admission_rejected",
                 "message": "The inference engine is at capacity; retry after the indicated delay",
-                "provider_id": "colibri",
+                "provider_id": "openai",
                 "model_id": "qwen",
                 "retryable": true,
                 "details": { "retry_after": 5, "queue_depth": 2 }
@@ -42,7 +42,7 @@ public sealed class ErrorHandlingTests
 
         Assert.Equal(429, exception.StatusCode);
         Assert.Equal("admission_rejected", exception.ErrorCode);
-        Assert.Equal("colibri", exception.ProviderId);
+        Assert.Equal("openai", exception.ProviderId);
         Assert.Equal("qwen", exception.ModelId);
         Assert.True(exception.Retryable);
         Assert.Equal(TimeSpan.FromSeconds(5), exception.RetryAfter);

@@ -2,7 +2,6 @@ import pytest
 from pydantic import ValidationError
 
 from inference.configuration.settings import (
-    ColibriSettings,
     OpenAISettings,
     ServiceSettings,
     check_environment,
@@ -15,9 +14,6 @@ def test_integration_identity_defaults_are_unset():
     # The definition supplies the endpoint, display name and locality. A settings
     # group value is an explicit operator choice, so its default is None.
     settings = ServiceSettings(_env_file=None)
-    assert settings.colibri.base_url is None
-    assert settings.colibri.display_name is None
-    assert settings.colibri.locality is None
     assert settings.openai.enabled is False
     assert settings.openai.base_url is None
     assert settings.openai.display_name is None
@@ -25,11 +21,11 @@ def test_integration_identity_defaults_are_unset():
     assert settings.openai.api_key is None
     assert settings.host == "127.0.0.1"
     assert settings.max_request_bytes == 1_048_576
-    # Nothing optional is claimed for a Colibri model until an operator opts in.
-    assert settings.colibri.tool_capable_models == []
-    assert settings.colibri.stop_sequence_capable_models == []
-    assert settings.colibri.structured_output_capable_models == []
-    assert settings.colibri.message_name_capable_models == []
+    # Nothing optional is claimed for a model until an operator opts in.
+    assert settings.openai.tool_capable_models == []
+    assert settings.openai.stop_sequence_capable_models == []
+    assert settings.openai.structured_output_capable_models == []
+    assert settings.openai.message_name_capable_models == []
 
 
 def test_auto_loading_models_is_opt_in(monkeypatch):
@@ -43,10 +39,10 @@ def test_auto_loading_models_is_opt_in(monkeypatch):
 def test_bootstrap_values_are_read_and_runtime_values_are_not(monkeypatch):
     monkeypatch.setenv("INFERENCE_PORT", "9099")
     monkeypatch.setenv("INFERENCE_LOG_LEVEL", "debug")
-    monkeypatch.setenv("INFERENCE_COLIBRI_BASE_URL", "http://127.0.0.1:8000/v1")
+    monkeypatch.setenv("INFERENCE_OPENAI_BASE_URL", "https://gateway.test/v1")
     monkeypatch.setenv("INFERENCE_MAX_REQUEST_BYTES", "2048")
     monkeypatch.setenv(
-        "INFERENCE_COLIBRI_STOP_SEQUENCE_CAPABLE_MODELS", '["inkling-*"]'
+        "INFERENCE_OPENAI_STOP_SEQUENCE_CAPABLE_MODELS", '["gpt-*"]'
     )
 
     settings = ServiceSettings(_env_file=None)
@@ -54,9 +50,9 @@ def test_bootstrap_values_are_read_and_runtime_values_are_not(monkeypatch):
     assert settings.port == 9099
     assert settings.log_level == "DEBUG"
     # Integration behavior is runtime configuration; the environment drops it.
-    assert settings.colibri.base_url is None
+    assert settings.openai.base_url is None
     assert settings.max_request_bytes == 1_048_576
-    assert settings.colibri.stop_sequence_capable_models == []
+    assert settings.openai.stop_sequence_capable_models == []
 
 
 def test_a_runtime_environment_variable_is_refused():
@@ -72,7 +68,6 @@ def test_bootstrap_and_credential_variables_are_allowed():
         {
             "INFERENCE_HOST": "127.0.0.1",
             "INFERENCE_AUTH_BOOTSTRAP_TOKEN": "a-long-bootstrap-token",
-            "INFERENCE_COLIBRI_API_KEY": "key",
             "INFERENCE_OPENAI_API_KEY": "key",
             "INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "key",
             "INFERENCE_INTEGRATIONS_LMSTUDIO__TOKEN": "key",
@@ -124,22 +119,6 @@ def test_pricing_does_not_read_the_environment(monkeypatch):
 
 def test_an_unset_endpoint_is_not_configured():
     assert OpenAISettings(_env_file=None).configured is False
-
-
-def test_colibri_base_url_must_be_http():
-    with pytest.raises(ValidationError):
-        ColibriSettings(_env_file=None, base_url="colibri:8000")
-
-
-def test_colibri_base_url_must_not_be_remote_http_or_carry_userinfo():
-    with pytest.raises(ValidationError):
-        ColibriSettings(_env_file=None, base_url="http://192.168.1.5:8000")
-    with pytest.raises(ValidationError):
-        ColibriSettings(_env_file=None, base_url="http://user:pw@10.0.0.5")
-    assert (
-        ColibriSettings(_env_file=None, base_url="http://127.0.0.1:8000").base_url
-        == "http://127.0.0.1:8000"
-    )
 
 
 def test_openai_reads_only_its_key_from_the_environment(monkeypatch):
