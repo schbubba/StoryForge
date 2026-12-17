@@ -376,6 +376,16 @@ code {
   margin-right: 0.3rem;
 }
 
+.package-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.package-tags .tag {
+  margin-right: 0;
+}
+
 .inputs {
   display: flex;
   flex-direction: column;

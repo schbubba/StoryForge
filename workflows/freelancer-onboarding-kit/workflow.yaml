@@ -6,6 +6,8 @@ description: >
   Turns a short product brief into six coordinated client-onboarding documents,
   reviews and revises them, adds a visual identity, a cover and a README, takes a
   human approval, and packages the result into one downloadable zip archive.
+category: business
+subcategory: client-onboarding
 metadata:
   domain: commercial-digital-product
   purpose: Produce a sellable freelancer onboarding kit from a brief.

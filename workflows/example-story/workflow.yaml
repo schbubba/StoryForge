@@ -3,6 +3,8 @@ id: example-story
 name: Example story pipeline
 version: 1.0.0
 description: Generates a short draft from a brief and reviews the result.
+category: example
+subcategory: story
 metadata:
   domain: example
   purpose: Minimal reference package for the workflow format.

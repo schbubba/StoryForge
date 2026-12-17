@@ -91,6 +91,41 @@ internal sealed class WorkflowPackageValidator
             "Workflow",
             WorkflowPackageConstants.ManifestFileName,
             diagnostics);
+        ValidateClassification(package, diagnostics);
+    }
+
+    private static void ValidateClassification(
+        WorkflowPackage package,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        ValidateClassificationSlug(package.Category, "category", diagnostics);
+        ValidateClassificationSlug(package.Subcategory, "subcategory", diagnostics);
+        if (package.Subcategory is not null && package.Category is null)
+        {
+            WorkflowValidatorSupport.Add(
+                diagnostics,
+                WorkflowDiagnosticCodes.MetadataInvalid,
+                "Workflow subcategory requires a category.",
+                WorkflowPackageConstants.ManifestFileName);
+        }
+    }
+
+    private static void ValidateClassificationSlug(
+        string? value,
+        string label,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        if (value is null || WorkflowContractRules.IsSlug(value))
+        {
+            return;
+        }
+
+        WorkflowValidatorSupport.Add(
+            diagnostics,
+            WorkflowDiagnosticCodes.MetadataInvalid,
+            $"Workflow {label} '{value}' must be a lowercase slug of at most "
+            + $"{WorkflowPackageConstants.MaxIdLength} characters.",
+            WorkflowPackageConstants.ManifestFileName);
     }
 
     private HashSet<string> ValidateCapabilitiesList(

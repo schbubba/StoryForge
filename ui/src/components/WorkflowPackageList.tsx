@@ -1,5 +1,6 @@
 import type { WorkflowDetail, WorkflowSummary } from '../api/client';
 import { BusyButton, EmptyState } from './Feedback';
+import { WorkflowPackageTags } from './WorkflowPackageTags';
 
 interface WorkflowPackageListProps {
   packages: WorkflowSummary[];
@@ -36,9 +37,11 @@ export function WorkflowPackageList({
                 {item.id}@{item.version}
               </span>
               <span className="package-description">{item.description}</span>
-              {item.metadata.domain && (
-                <span className="tag">{item.metadata.domain}</span>
-              )}
+              <WorkflowPackageTags
+                category={item.category}
+                subcategory={item.subcategory}
+                fallbackLabel={item.metadata.domain}
+              />
               {opening && <span className="muted small">Loading details…</span>}
             </BusyButton>
           </li>

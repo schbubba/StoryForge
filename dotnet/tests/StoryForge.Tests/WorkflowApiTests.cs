@@ -42,6 +42,8 @@ public sealed class WorkflowApiTests
         Assert.Contains(list.Packages, package => package.Id == "workflow-idea-research");
         var summary = list.Packages.Single(package => package.Id == "short-drama-episode");
         Assert.Equal("short-drama-episode", summary.Path);
+        Assert.Equal("video", summary.Category);
+        Assert.Equal("short-drama", summary.Subcategory);
 
         var validation = service.Validate(summary.Path);
         Assert.True(validation.Valid);
@@ -51,6 +53,8 @@ public sealed class WorkflowApiTests
 
         Assert.NotNull(detail);
         Assert.Equal("short-drama-episode", detail.Path);
+        Assert.Equal("video", detail.Category);
+        Assert.Equal("short-drama", detail.Subcategory);
         Assert.False(string.IsNullOrWhiteSpace(detail.Schema));
         Assert.Equal(3, detail.Steps.Count);
         Assert.Equal(2, detail.Inputs.Count);
@@ -347,6 +351,48 @@ public sealed class WorkflowApiTests
     }
 
     [Fact]
+    public async Task Host_serializes_missing_category_and_subcategory_as_null()
+    {
+        var parent = TemporaryDirectory();
+        try
+        {
+            var root = Path.Combine(parent, "workflows");
+            var package = Path.Combine(root, "example-story");
+            CopyDirectory(Path.Combine(WorkflowsDirectory(), "example-story"), package);
+            var manifestPath = Path.Combine(package, "workflow.yaml");
+            var manifest = File.ReadAllText(manifestPath)
+                .Replace("category: example", string.Empty, StringComparison.Ordinal)
+                .Replace("subcategory: story", string.Empty, StringComparison.Ordinal);
+            File.WriteAllText(manifestPath, manifest);
+
+            await using var server = await new WebCommand()
+                .StartAsync(new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = root,
+                    DataDirectory = Path.Combine(parent, "data"),
+                });
+            using var client = server.CreateClient();
+
+            using var list = await GetJsonAsync(client, "/api/workflows");
+            var summary = Assert.Single(
+                list.RootElement.GetProperty("packages").EnumerateArray());
+            Assert.Equal(JsonValueKind.Null, summary.GetProperty("category").ValueKind);
+            Assert.Equal(JsonValueKind.Null, summary.GetProperty("subcategory").ValueKind);
+
+            using var detail = await GetJsonAsync(
+                client,
+                "/api/workflows/example-story/1.0.0");
+            Assert.Equal(JsonValueKind.Null, detail.RootElement.GetProperty("category").ValueKind);
+            Assert.Equal(JsonValueKind.Null, detail.RootElement.GetProperty("subcategory").ValueKind);
+        }
+        finally
+        {
+            Delete(parent);
+        }
+    }
+
+    [Fact]
     public async Task Host_serves_the_workflow_api()
     {
         var data = TemporaryDirectory();
@@ -370,6 +416,8 @@ public sealed class WorkflowApiTests
                     package.GetProperty("id").GetString() == "short-drama-episode");
             var path = summary.GetProperty("path").GetString();
             Assert.Equal("short-drama-episode", path);
+            Assert.Equal("video", summary.GetProperty("category").GetString());
+            Assert.Equal("short-drama", summary.GetProperty("subcategory").GetString());
 
             using var detail = await GetJsonAsync(
                 client,
@@ -752,6 +800,22 @@ public sealed class WorkflowApiTests
             $"storyforge-workflow-api-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        }
+
+        foreach (var directory in Directory.GetDirectories(source))
+        {
+            CopyDirectory(
+                directory,
+                Path.Combine(destination, Path.GetFileName(directory)));
+        }
     }
 
     private static void Delete(string path)

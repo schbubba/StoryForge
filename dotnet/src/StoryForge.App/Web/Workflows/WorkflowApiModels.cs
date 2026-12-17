@@ -6,6 +6,8 @@ public sealed record WorkflowPackageSummaryDto(
     string Name,
     string Version,
     string Description,
+    string? Category,
+    string? Subcategory,
     string Path,
     IReadOnlyDictionary<string, string> Metadata);
 
@@ -15,6 +17,8 @@ public sealed record WorkflowPackageDetailDto(
     string Name,
     string Version,
     string Description,
+    string? Category,
+    string? Subcategory,
     string Schema,
     string Path,
     IReadOnlyDictionary<string, string> Metadata,

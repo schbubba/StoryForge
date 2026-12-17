@@ -18,6 +18,7 @@ import { PageHeader } from '../components/PageHeader';
 import { PackageDiagnostics } from '../components/PackageDiagnostics';
 import { WorkflowPackageList } from '../components/WorkflowPackageList';
 import { WorkflowPackageReference } from '../components/WorkflowPackageReference';
+import { WorkflowPackageTags } from '../components/WorkflowPackageTags';
 import { WorkflowRunForm } from '../components/WorkflowRunForm';
 import { focusDetailElement } from '../lib/detailFocus';
 
@@ -172,6 +173,10 @@ export function CatalogPage() {
                 {selected.id}@{selected.version} · {selected.schema} · {selected.runtimeContract}
               </p>
               <p>{selected.description}</p>
+              <WorkflowPackageTags
+                category={selected.category}
+                subcategory={selected.subcategory}
+              />
               <WorkflowPackageReference
                 workflow={selected}
                 parts={['metadata']}

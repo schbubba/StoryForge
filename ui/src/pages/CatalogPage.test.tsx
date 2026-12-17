@@ -10,6 +10,8 @@ const summary = {
   name: 'Short-drama episode',
   version: '1.0.0',
   description: 'Draft and review one episode.',
+  category: 'video',
+  subcategory: 'episode',
   path: 'short-drama-episode',
   metadata: { domain: 'short-drama' },
 };
@@ -139,6 +141,10 @@ describe('CatalogPage', () => {
       const packageButton = await screen.findByRole('button', {
         name: /short-drama episode/i,
       });
+      const cardTags = packageButton.querySelector('.package-tags');
+      expect(cardTags).toHaveTextContent('video');
+      expect(cardTags).toHaveTextContent('episode');
+      expect(cardTags).not.toHaveTextContent('short-drama');
       expect(document.activeElement).toBe(document.body);
       expect(scrollIntoView).not.toHaveBeenCalled();
 
@@ -148,6 +154,10 @@ describe('CatalogPage', () => {
       });
       await waitFor(() => expect(document.activeElement).toBe(heading));
       expect(heading).toHaveAttribute('tabindex', '-1');
+      const detailPanel = heading.closest('.package-detail');
+      const detailTags = detailPanel?.querySelector('.package-tags');
+      expect(detailTags).toHaveTextContent('video');
+      expect(detailTags).toHaveTextContent('episode');
       expect(scrollIntoView).toHaveBeenCalledWith({
         block: 'start',
         behavior: 'auto',
@@ -165,6 +175,56 @@ describe('CatalogPage', () => {
         Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
       }
     }
+  });
+
+  it('shows the legacy domain tag only when classification fields are absent', async () => {
+    const legacySummary = {
+      ...summary,
+      category: null,
+      subcategory: null,
+    };
+    const legacyDetail = {
+      ...detail,
+      category: null,
+      subcategory: null,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(
+          reply({ packages: [legacySummary], diagnostics: [] }),
+        );
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(legacyDetail));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const packageButton = await screen.findByRole('button', {
+      name: /short-drama episode/i,
+    });
+    expect(packageButton.querySelector('.package-tags')).toHaveTextContent(
+      'short-drama',
+    );
+    await userEvent.click(packageButton);
+    const heading = await screen.findByRole('heading', {
+      name: 'Short-drama episode',
+    });
+    const detailPanel = heading.closest('.package-detail');
+    expect(detailPanel?.querySelector('.package-tags')).toBeNull();
   });
 
   it('uses the latest inputs when retrying a failed run start', async () => {

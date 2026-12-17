@@ -1631,6 +1631,10 @@ export interface components {
             name: string;
             version: string;
             description: string;
+            /** @description Optional package-defined category slug. */
+            category?: string | null;
+            /** @description Optional package-defined subcategory slug. */
+            subcategory?: string | null;
             /** @description Package directory relative to the workflow root. */
             path: string;
             metadata: {
@@ -1642,6 +1646,10 @@ export interface components {
             name: string;
             version: string;
             description: string;
+            /** @description Optional package-defined category slug. */
+            category?: string | null;
+            /** @description Optional package-defined subcategory slug. */
+            subcategory?: string | null;
             schema: string;
             /** @description Package directory relative to the workflow root. */
             path: string;

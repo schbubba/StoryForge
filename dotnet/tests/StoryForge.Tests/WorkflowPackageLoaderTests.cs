@@ -22,6 +22,8 @@ public sealed class WorkflowPackageLoaderTests
         var package = result.Package!;
         Assert.Equal("example-story", package.Id);
         Assert.Equal("1.0.0", package.Version);
+        Assert.Equal("example", package.Category);
+        Assert.Equal("story", package.Subcategory);
         Assert.Equal(4, package.Models.Count);
         Assert.Equal(2, package.Steps.Count);
         Assert.Equal("models/brief.yaml", package.Steps[0].Inputs[0].ModelPath);
@@ -926,6 +928,57 @@ public sealed class WorkflowPackageLoaderTests
         versionless.Replace("    - text-generation@1.0.0", "    - text-generation");
         var versionlessResult = Loader.Load(versionless.Path);
         Assert.True(versionlessResult.IsValid, Describe(versionlessResult.Diagnostics));
+    }
+
+    [Fact]
+    public void Loader_validates_category_and_subcategory_metadata()
+    {
+        using var legacy = new PackageDirectory();
+        legacy.Replace("category: example\nsubcategory: story\n", string.Empty);
+        var legacyResult = Loader.Load(legacy.Path);
+        Assert.True(legacyResult.IsValid, Describe(legacyResult.Diagnostics));
+        Assert.Null(legacyResult.Package!.Category);
+        Assert.Null(legacyResult.Package.Subcategory);
+
+        using var badCategory = new PackageDirectory();
+        badCategory.Replace("category: example", "category: Example Category");
+        var badCategoryResult = Loader.Load(badCategory.Path);
+        Assert.Contains(
+            badCategoryResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid
+                && diagnostic.Message.Contains("category", StringComparison.Ordinal));
+
+        using var badSubcategory = new PackageDirectory();
+        badSubcategory.Replace("subcategory: story", "subcategory: story_extra");
+        var badSubcategoryResult = Loader.Load(badSubcategory.Path);
+        Assert.Contains(
+            badSubcategoryResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid
+                && diagnostic.Message.Contains("subcategory", StringComparison.Ordinal));
+
+        using var hyphenCategory = new PackageDirectory();
+        hyphenCategory.Replace("category: example", "category: example-");
+        var hyphenCategoryResult = Loader.Load(hyphenCategory.Path);
+        Assert.Contains(
+            hyphenCategoryResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid
+                && diagnostic.Message.Contains("category", StringComparison.Ordinal));
+
+        using var longSubcategory = new PackageDirectory();
+        longSubcategory.Replace("subcategory: story", $"subcategory: {new string('a', 65)}");
+        var longSubcategoryResult = Loader.Load(longSubcategory.Path);
+        Assert.Contains(
+            longSubcategoryResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid
+                && diagnostic.Message.Contains("subcategory", StringComparison.Ordinal));
+
+        using var orphan = new PackageDirectory();
+        orphan.Replace("category: example\n", string.Empty);
+        var orphanResult = Loader.Load(orphan.Path);
+        Assert.Contains(
+            orphanResult.Diagnostics,
+            diagnostic => diagnostic.Code == WorkflowDiagnosticCodes.MetadataInvalid
+                && diagnostic.Message.Contains("requires a category", StringComparison.Ordinal));
     }
 
     [Fact]

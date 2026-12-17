@@ -3,6 +3,8 @@ id: short-drama-production
 name: Short-drama production
 version: 1.0.0
 description: Plans, drafts, reviews and approves one short-drama episode, then produces stills, voice, music, effects, a timeline and a rendered video.
+category: video
+subcategory: short-drama
 metadata:
   domain: short-drama
   purpose: Produce one short-drama episode end to end.

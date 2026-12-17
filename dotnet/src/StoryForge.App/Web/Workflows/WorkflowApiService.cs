@@ -99,6 +99,8 @@ public sealed class WorkflowApiService
         package.Name,
         package.Version,
         package.Description,
+        package.Category,
+        package.Subcategory,
         Relative(package.RootDirectory),
         package.Metadata);
 
@@ -107,6 +109,8 @@ public sealed class WorkflowApiService
         package.Name,
         package.Version,
         package.Description,
+        package.Category,
+        package.Subcategory,
         package.Schema,
         Relative(package.RootDirectory),
         package.Metadata,

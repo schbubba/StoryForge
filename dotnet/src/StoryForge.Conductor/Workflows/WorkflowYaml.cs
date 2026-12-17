@@ -12,6 +12,10 @@ internal sealed class WorkflowYaml
 
     public string? Description { get; set; }
 
+    public string? Category { get; set; }
+
+    public string? Subcategory { get; set; }
+
     public RuntimeYaml? Runtime { get; set; }
 
     public RequirementsYaml? Requirements { get; set; }

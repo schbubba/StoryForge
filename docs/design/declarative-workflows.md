@@ -114,6 +114,8 @@ id: example-story
 name: Example story pipeline
 version: 1.0.0
 description: Generates a short draft from a brief and reviews the result.
+category: example
+subcategory: story
 metadata:
   domain: example
   purpose: Minimal reference package for the workflow format.
@@ -243,6 +245,17 @@ unsupported runtime contracts are rejected.
 
 ### Metadata
 
+`workflow.yaml` may declare optional top-level `category` and `subcategory`
+values for catalog organization and future filtering. Both are package-defined
+lowercase slugs of at most 64 characters, using ASCII letters, digits and single
+hyphens. `subcategory` requires `category`; the conductor does not require a
+fixed category list or pair values from a taxonomy.
+
+```yaml
+category: video
+subcategory: short-drama
+```
+
 `metadata` is optional on the workflow and on each step. It records descriptive
 facts such as `domain`, `purpose`, `classification` or `role`.
 
@@ -259,6 +272,10 @@ Metadata never changes execution. The conductor validates and preserves it for
 clients and tooling. It is not part of the runtime request, so the runtime
 cannot use it to select behaviour. If a value must change runtime behaviour, it
 belongs in `config` or in the step-type contract, not in metadata.
+
+Workflow discovery summaries and detail responses expose `category` and
+`subcategory` as nullable top-level fields alongside `metadata`. Missing values
+are `null`.
 
 ## Data models
 
@@ -686,6 +703,7 @@ Validation covers:
 - the `format` value and every `template` placeholder, including the internal `{{feedback}}` value;
 - required capabilities, their support and exact versions;
 - metadata keys, values and entry counts;
+- optional category and subcategory slugs, and their parent relationship;
 - field names, field types, constraints and model references.
 
 Each diagnostic has a stable code, a message and the package-relative file
@@ -862,7 +880,7 @@ stages is in
 3. Add or replace model files under `models/`.
 4. Compose the process from supported step types.
 5. Use only relative paths.
-6. Add optional descriptive `metadata`; do not put behaviour in it.
+6. Add optional `category`, `subcategory` and descriptive `metadata`; do not put behaviour in them.
 7. Run package discovery and fix every diagnostic.
 8. Add no C# code, Python code or provider ids.
 
