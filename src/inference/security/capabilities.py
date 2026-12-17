@@ -88,6 +88,73 @@ def _number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _validate_claims(claims: Mapping[str, Any], now: float) -> CapabilityClaims:
+    """Validate audience, time, version and binding claim shapes."""
+    audience = claims.get("aud")
+    if isinstance(audience, str):
+        audience_matches = audience == CAPABILITY_AUDIENCE
+    elif isinstance(audience, list):
+        audience_matches = (
+            all(isinstance(item, str) for item in audience)
+            and CAPABILITY_AUDIENCE in audience
+        )
+    else:
+        audience_matches = False
+    if not audience_matches:
+        raise CapabilityError("The capability token audience is invalid.")
+
+    issued_at = _number(claims.get("iat"))
+    expires_at = _number(claims.get("exp"))
+    if issued_at is None or expires_at is None or expires_at <= issued_at:
+        raise CapabilityError("The capability token timestamps are invalid.")
+    if expires_at <= now:
+        raise CapabilityError("The capability token is expired.")
+
+    version = claims.get("ver")
+    if isinstance(version, bool) or version != 1:
+        raise CapabilityError("The capability token version is unsupported.")
+    jti = claims.get("jti")
+    if not isinstance(jti, str) or not jti or len(jti) > _MAX_JTI_LENGTH:
+        raise CapabilityError("The capability token is missing its id.")
+
+    claim_run = claims.get("runId")
+    claim_step = claims.get("stepId")
+    claim_attempt = claims.get("attempt")
+    claim_project = claims.get("projectId")
+    claim_connection = claims.get("connectionId")
+    operations = claims.get("operations")
+    if (
+        not isinstance(claim_run, str)
+        or not claim_run
+        or not isinstance(claim_step, str)
+        or not claim_step
+        or isinstance(claim_attempt, bool)
+        or not isinstance(claim_attempt, int)
+        or claim_attempt < 1
+        or not isinstance(claim_project, str)
+        or not claim_project
+        or not isinstance(claim_connection, str)
+        or not claim_connection
+        or not isinstance(operations, list)
+        or not operations
+        or not all(isinstance(item, str) and item for item in operations)
+    ):
+        raise CapabilityError("The capability token claims are malformed.")
+
+    return CapabilityClaims(
+        version=version,
+        jti=jti,
+        run_id=claim_run,
+        step_id=claim_step,
+        attempt=claim_attempt,
+        project_id=claim_project,
+        connection_id=claim_connection,
+        operations=tuple(operations),
+        issued_at=issued_at,
+        expires_at=expires_at,
+    )
+
+
 def _public_key_from_jwk(kid: str, jwk: Any) -> ec.EllipticCurvePublicKey:
     if not isinstance(jwk, dict):
         raise CapabilityKeyFileError(
@@ -252,6 +319,32 @@ class WorkflowCapabilityVerifier:
         if len(parts) != 3 or any(not part for part in parts):
             raise CapabilityError("The capability token is malformed.")
 
+        self._verify_signature(parts)
+
+        claims = _decode_json_object(_b64url_decode(parts[1]), "payload")
+        now = float(self._clock())
+        validated = _validate_claims(claims, now)
+
+        if (
+            validated.run_id != run_id
+            or validated.step_id != step_id
+            or validated.attempt != attempt
+            or validated.project_id != project_id
+            or validated.connection_id != connection_id
+            or operation is None
+            or operation not in validated.operations
+        ):
+            raise CapabilityError("The capability token does not match this step.")
+
+        with self._lock:
+            self._purge(now)
+            if validated.jti in self._seen:
+                raise CapabilityError("The capability token has already been used.")
+            self._seen[validated.jti] = validated.expires_at
+
+        return validated
+
+    def _verify_signature(self, parts: list[str]) -> None:
         header = _decode_json_object(_b64url_decode(parts[0]), "header")
         if header.get("alg") != CAPABILITY_ALGORITHM:
             raise CapabilityError("The capability token algorithm must be ES256.")
@@ -274,89 +367,6 @@ class WorkflowCapabilityVerifier:
             key.verify(der_signature, signing_input, ec.ECDSA(hashes.SHA256()))
         except InvalidSignature as exc:
             raise CapabilityError("The capability token signature is invalid.") from exc
-
-        claims = _decode_json_object(_b64url_decode(parts[1]), "payload")
-        audience = claims.get("aud")
-        if isinstance(audience, str):
-            audience_matches = audience == CAPABILITY_AUDIENCE
-        elif isinstance(audience, list):
-            audience_matches = (
-                all(isinstance(item, str) for item in audience)
-                and CAPABILITY_AUDIENCE in audience
-            )
-        else:
-            audience_matches = False
-        if not audience_matches:
-            raise CapabilityError("The capability token audience is invalid.")
-
-        now = float(self._clock())
-        issued_at = _number(claims.get("iat"))
-        expires_at = _number(claims.get("exp"))
-        if issued_at is None or expires_at is None or expires_at <= issued_at:
-            raise CapabilityError("The capability token timestamps are invalid.")
-        if expires_at <= now:
-            raise CapabilityError("The capability token is expired.")
-
-        version = claims.get("ver")
-        if isinstance(version, bool) or version != 1:
-            raise CapabilityError("The capability token version is unsupported.")
-        jti = claims.get("jti")
-        if not isinstance(jti, str) or not jti or len(jti) > _MAX_JTI_LENGTH:
-            raise CapabilityError("The capability token is missing its id.")
-
-        claim_run = claims.get("runId")
-        claim_step = claims.get("stepId")
-        claim_attempt = claims.get("attempt")
-        claim_project = claims.get("projectId")
-        claim_connection = claims.get("connectionId")
-        operations = claims.get("operations")
-        if (
-            not isinstance(claim_run, str)
-            or not claim_run
-            or not isinstance(claim_step, str)
-            or not claim_step
-            or isinstance(claim_attempt, bool)
-            or not isinstance(claim_attempt, int)
-            or claim_attempt < 1
-            or not isinstance(claim_project, str)
-            or not claim_project
-            or not isinstance(claim_connection, str)
-            or not claim_connection
-            or not isinstance(operations, list)
-            or not operations
-            or not all(isinstance(item, str) and item for item in operations)
-        ):
-            raise CapabilityError("The capability token claims are malformed.")
-
-        if (
-            claim_run != run_id
-            or claim_step != step_id
-            or claim_attempt != attempt
-            or claim_project != project_id
-            or claim_connection != connection_id
-            or operation is None
-            or operation not in operations
-        ):
-            raise CapabilityError("The capability token does not match this step.")
-
-        with self._lock:
-            self._purge(now)
-            if jti in self._seen:
-                raise CapabilityError("The capability token has already been used.")
-            self._seen[jti] = expires_at
-
-        return CapabilityClaims(
-            version=version,
-            jti=jti,
-            run_id=claim_run,
-            step_id=claim_step,
-            attempt=claim_attempt,
-            project_id=claim_project,
-            connection_id=claim_connection,
-            operations=tuple(operations),
-            issued_at=issued_at,
-            expires_at=expires_at,
-        )
 
     def _purge(self, now: float) -> None:
         for jti, expires_at in list(self._seen.items()):
