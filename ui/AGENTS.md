@@ -22,8 +22,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   first:
   - `CatalogPage` (`/`): workflow packages, project selection, model-driven
     inputs, outputs, models, steps, diagnostics and run start. Object inputs use
-    `WorkflowInputEditor` and the helpers in `src/lib/workflowInputs.ts`; a JSON
-    editor remains for complex values. The page validates fields before start,
+    `WorkflowInputEditor` and the helpers in `src/lib/workflowInputs.ts`; the
+    facade re-exports shared field helpers from `workflowInputFields.ts`,
+    model validation from `workflowInputValidation.ts`, and markdown/upload
+    mapping from `workflowInputMarkdown.ts`. A JSON editor remains for complex
+    values. The page validates fields before start,
     sends a stable `Idempotency-Key` for an unchanged retry, and links to recent
     runs. A query project missing from the first 200 is fetched by id and added
     when active. `uploadReferenceValue` and `uploadInputKind` in
