@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using InferencePlatform.Generated.Models;
 using StoryForge.App.Web.Settings;
@@ -25,9 +24,6 @@ public sealed class ConnectionService
     private static readonly Regex ServiceKindPattern = new(
         "^(inference|media):([a-z0-9][a-z0-9-]*)$",
         RegexOptions.CultureInvariant);
-    private static readonly Regex PublicConfigKeyPattern = new(
-        "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
-        RegexOptions.CultureInvariant);
     private static readonly JsonSerializerOptions VerificationJsonOptions =
         new(JsonSerializerDefaults.Web);
 
@@ -35,6 +31,7 @@ public sealed class ConnectionService
     private readonly ProviderSettingsTransport _transport;
     private readonly IProjectStore _projects;
     private readonly ConnectionDefaults _defaults;
+    private readonly WorkflowConnectionResolver _workflowConnections;
 
     internal ConnectionService(
         ConnectionStore store,
@@ -48,6 +45,15 @@ public sealed class ConnectionService
         _transport = transport;
         _projects = projects;
         _defaults = new ConnectionDefaults(store, transport);
+        _workflowConnections = new WorkflowConnectionResolver(
+            new ConnectionWorkflowLookup(store, projects),
+            (projectId, connectionId, operation, expectedServiceKind, cancellationToken) =>
+                RequireUseAsync(
+                    projectId,
+                    connectionId,
+                    operation,
+                    expectedServiceKind,
+                    cancellationToken));
     }
 
     public async Task<ConnectionListDto> ListAsync(
@@ -85,7 +91,7 @@ public sealed class ConnectionService
 
         var label = ValidateLabel(request.Label, "label", 120);
         var accountLabel = ValidateOptionalText(request.AccountLabel, "accountLabel", 200);
-        var publicConfig = NormalizePublicConfig(
+        var publicConfig = ConnectionPublicConfig.Normalize(
             request.PublicConfig,
             serviceKind,
             catalog.PublicConfigFor(serviceKind));
@@ -143,7 +149,7 @@ public sealed class ConnectionService
         else
         {
             var catalog = await _defaults.SyncAsync(cancellationToken).ConfigureAwait(false);
-            publicConfig = NormalizePublicConfig(
+            publicConfig = ConnectionPublicConfig.Normalize(
                 request.PublicConfig,
                 current.ServiceKind,
                 catalog.PublicConfigFor(current.ServiceKind));
@@ -448,232 +454,12 @@ public sealed class ConnectionService
     /// installation default path. A selected connection that cannot be used is
     /// refused; it never falls back to another connection or the default.
     /// </summary>
-    public async Task<IReadOnlyDictionary<string, string>> ResolveWorkflowConnectionsAsync(
+    public Task<IReadOnlyDictionary<string, string>> ResolveWorkflowConnectionsAsync(
         string projectId,
         WorkflowPackage package,
         IReadOnlyDictionary<string, string>? requested,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(package);
-        RequireProject(projectId);
-
-        var required = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-        foreach (var step in package.Steps)
-        {
-            if (string.IsNullOrWhiteSpace(step.ServiceKind)
-                || string.IsNullOrWhiteSpace(step.Operation))
-            {
-                continue;
-            }
-
-            var serviceKind = step.ServiceKind.Trim();
-            if (!required.TryGetValue(serviceKind, out var operations))
-            {
-                operations = new SortedSet<string>(StringComparer.Ordinal);
-                required[serviceKind] = operations;
-            }
-
-            operations.Add(step.Operation.Trim());
-        }
-
-        var explicitConnections = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (requested is not null)
-        {
-            foreach (var pair in requested)
-            {
-                var serviceKind = (pair.Key ?? string.Empty).Trim();
-                if (serviceKind.Length == 0)
-                {
-                    throw new ConnectionException(
-                        400,
-                        "A connections entry must name a service kind.",
-                        "workflow_connection_invalid");
-                }
-
-                if (!required.ContainsKey(serviceKind))
-                {
-                    throw new ConnectionException(
-                        400,
-                        $"The run names a connection for service kind '{serviceKind}', "
-                        + "but no provider or media step declares that service kind.",
-                        "workflow_connection_not_required");
-                }
-
-                var connectionId = (pair.Value ?? string.Empty).Trim();
-                if (connectionId.Length == 0
-                    || !ConnectionIdPattern.IsMatch(connectionId))
-                {
-                    throw new ConnectionException(
-                        400,
-                        $"The connections entry for service kind '{serviceKind}' has an invalid connection id.",
-                        "workflow_connection_invalid");
-                }
-
-                if (ConnectionDefaults.IsDefaultConnectionId(connectionId))
-                {
-                    throw new ConnectionException(
-                        400,
-                        "Installation default connections stay implicit through provider "
-                        + "settings and cannot be selected in 'connections'.",
-                        "workflow_connection_default_not_selectable");
-                }
-
-                if (!explicitConnections.TryAdd(serviceKind, connectionId))
-                {
-                    throw new ConnectionException(
-                        400,
-                        $"The connections object names service kind '{serviceKind}' more than once.",
-                        "workflow_connection_invalid");
-                }
-            }
-        }
-
-        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (serviceKind, operations) in required)
-        {
-            string? selected;
-            if (explicitConnections.TryGetValue(serviceKind, out var requestedId))
-            {
-                selected = requestedId;
-            }
-            else
-            {
-                var serviceGrants = _store.ListActiveGrants(projectId)
-                    .Where(grant => string.Equals(
-                        grant.ServiceKind,
-                        serviceKind,
-                        StringComparison.Ordinal))
-                    .ToArray();
-                var defaultConnection = _store.FindDefault(projectId, serviceKind);
-                var defaultGrant = defaultConnection is null
-                    ? null
-                    : serviceGrants.FirstOrDefault(grant => string.Equals(
-                        grant.ConnectionId,
-                        defaultConnection.ConnectionId,
-                        StringComparison.Ordinal));
-                var defaultRecord = defaultConnection is null
-                    ? null
-                    : _store.FindConnection(defaultConnection.ConnectionId);
-                if (defaultGrant is not null
-                    && defaultRecord is { Status: "active" }
-                    && string.Equals(
-                        defaultRecord.ServiceKind,
-                        serviceKind,
-                        StringComparison.Ordinal)
-                    && operations.All(operation =>
-                        defaultGrant.Operations.Contains(operation, StringComparer.Ordinal)))
-                {
-                    selected = defaultGrant.ConnectionId;
-                }
-                else
-                {
-                    var userGrants = serviceGrants
-                        .Where(grant => _store.FindConnection(grant.ConnectionId)
-                            is { OwnerUserId: not null })
-                        .ToArray();
-                    if (userGrants.Length == 0)
-                    {
-                        // No active user grant: bind the installation default id.
-                        selected = ConnectionDefaults.DefaultConnectionId(serviceKind);
-                        foreach (var operation in operations)
-                        {
-                            try
-                            {
-                                await RequireWorkflowConnectionAsync(
-                                        projectId,
-                                        selected,
-                                        serviceKind,
-                                        operation,
-                                        cancellationToken)
-                                    .ConfigureAwait(false);
-                            }
-                            catch (ConnectionException exception) when (
-                                ConnectionDefaults.IsUnboundDefault(exception, selected))
-                            {
-                                // A non-keyed default has no connection row; the
-                                // provider settings path still handles it.
-                            }
-                        }
-
-                        resolved[serviceKind] = selected;
-                        continue;
-                    }
-
-                    var granted = userGrants
-                        .Where(grant => operations.All(operation =>
-                            grant.Operations.Contains(operation, StringComparer.Ordinal)))
-                        .Select(grant => grant.ConnectionId)
-                        .Distinct(StringComparer.Ordinal)
-                        .ToArray();
-                    if (granted.Length == 0)
-                    {
-                        throw new ConnectionException(
-                            403,
-                            $"Project '{projectId}' has an active grant for service kind "
-                            + $"'{serviceKind}', but none allows operations "
-                            + $"{string.Join(", ", operations)}.",
-                            "connection_grant_operation_denied");
-                    }
-
-                    if (granted.Length > 1)
-                    {
-                        throw new ConnectionException(
-                            409,
-                            $"Project '{projectId}' has more than one active grant for service kind "
-                            + $"'{serviceKind}' and operations {string.Join(", ", operations)}. "
-                            + "Name one connection in 'connections'.",
-                            "workflow_connection_ambiguous");
-                    }
-
-                    selected = granted[0];
-                }
-            }
-
-            foreach (var operation in operations)
-            {
-                await RequireWorkflowConnectionAsync(
-                        projectId,
-                        selected,
-                        serviceKind,
-                        operation,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            resolved[serviceKind] = selected;
-        }
-
-        return resolved;
-    }
-
-    private async Task RequireWorkflowConnectionAsync(
-        string projectId,
-        string connectionId,
-        string serviceKind,
-        string operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RequireUseAsync(
-                    projectId,
-                    connectionId,
-                    operation,
-                    expectedServiceKind: serviceKind,
-                    cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (ConnectionException exception)
-        {
-            var code = exception.Code ?? "workflow_connection_refused";
-            throw new ConnectionException(
-                exception.StatusCode,
-                $"Cannot use service kind '{serviceKind}' operation '{operation}' "
-                + $"with connection '{connectionId}' for project '{projectId}': "
-                + exception.Message,
-                code);
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        _workflowConnections.ResolveAsync(projectId, package, requested, cancellationToken);
 
     private async Task<IntegrationCredentialStatusResponse> ReadRuntimeCredentialAsync(
         string connectionId,
@@ -734,8 +520,7 @@ public sealed class ConnectionService
             string connectionId,
             CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(connectionId)
-            || !ConnectionIdPattern.IsMatch(connectionId))
+        if (!IsValidConnectionId(connectionId))
         {
             throw new ConnectionException(400, "The connection id is invalid.");
         }
@@ -777,6 +562,9 @@ public sealed class ConnectionService
             throw new ConnectionException(404, $"Project '{projectId}' was not found.");
         }
     }
+
+    internal static bool IsValidConnectionId(string connectionId) =>
+        !string.IsNullOrWhiteSpace(connectionId) && ConnectionIdPattern.IsMatch(connectionId);
 
     private static void EnsureOwnedOrDefault(ConnectionRecord record)
     {
@@ -938,155 +726,6 @@ public sealed class ConnectionService
 
         return status;
     }
-
-    private static string NormalizePublicConfig(
-        JsonElement? config,
-        string serviceKind,
-        IReadOnlyList<PublicConfigFieldSpec> declaredFields)
-    {
-        if (config is null || config.Value.ValueKind == JsonValueKind.Null)
-        {
-            return "{}";
-        }
-
-        if (config.Value.ValueKind != JsonValueKind.Object)
-        {
-            throw new ConnectionException(400, "publicConfig must be a JSON object.");
-        }
-
-        var declared = new Dictionary<string, PublicConfigFieldSpec>(StringComparer.Ordinal);
-        foreach (var field in declaredFields)
-        {
-            declared[field.Name] = field;
-        }
-
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var normalized = new JsonObject();
-        foreach (var property in config.Value.EnumerateObject())
-        {
-            var key = property.Name;
-            if (!keys.Add(key))
-            {
-                throw new ConnectionException(400, "publicConfig contains a duplicate field.");
-            }
-
-            if (!PublicConfigKeyPattern.IsMatch(key))
-            {
-                throw new ConnectionException(400, "publicConfig has an invalid field name.");
-            }
-
-            if (IsSensitiveKey(key) || IsEndpointKey(key))
-            {
-                throw new ConnectionException(
-                    400,
-                    $"publicConfig field '{key}' is not allowed; secrets and endpoints are refused.");
-            }
-
-            if (property.Value.ValueKind is not (
-                    JsonValueKind.String
-                    or JsonValueKind.Number
-                    or JsonValueKind.True
-                    or JsonValueKind.False
-                    or JsonValueKind.Null))
-            {
-                throw new ConnectionException(
-                    400,
-                    $"publicConfig field '{key}' must be a scalar value.");
-            }
-
-            if (property.Value.ValueKind == JsonValueKind.Null)
-            {
-                throw new ConnectionException(
-                    400,
-                    $"publicConfig field '{key}' must be a non-null scalar value.");
-            }
-
-            if (!declared.TryGetValue(key, out var spec))
-            {
-                throw new ConnectionException(
-                    400,
-                    $"publicConfig field '{key}' is not allowed for service kind '{serviceKind}'.");
-            }
-
-            ValidatePublicConfigValue(key, property.Value, spec);
-
-            if (property.Value.ValueKind == JsonValueKind.String
-                && (property.Value.GetString()!.Length > 500
-                    || property.Value.GetString()!.Any(char.IsControl)))
-            {
-                throw new ConnectionException(
-                    400,
-                    $"publicConfig field '{key}' is too long or contains control characters.");
-            }
-
-            normalized[key] = JsonNode.Parse(property.Value.GetRawText());
-        }
-
-        return normalized.ToJsonString();
-    }
-
-    private static void ValidatePublicConfigValue(
-        string key,
-        JsonElement value,
-        PublicConfigFieldSpec spec)
-    {
-        if (spec.Type is not null)
-        {
-            var matches = spec.Type switch
-            {
-                "string" => value.ValueKind == JsonValueKind.String,
-                "integer" => value.ValueKind == JsonValueKind.Number
-                    && value.TryGetInt64(out _)
-                    && !value.GetRawText().Contains('.')
-                    && !value.GetRawText().Contains('e')
-                    && !value.GetRawText().Contains('E'),
-                "number" => value.ValueKind == JsonValueKind.Number,
-                "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                _ => false,
-            };
-            if (!matches)
-            {
-                throw new ConnectionException(
-                    400,
-                    $"publicConfig field '{key}' must be of type '{spec.Type}'.");
-            }
-        }
-
-        if (spec.Allowed.Count > 0
-            && (value.ValueKind != JsonValueKind.String
-                || !spec.Allowed.Contains(value.GetString()!, StringComparer.Ordinal)))
-        {
-            throw new ConnectionException(
-                400,
-                $"publicConfig field '{key}' is not one of the allowed values.");
-        }
-    }
-
-    private static bool IsSensitiveKey(string key)
-    {
-        var normalized = NormalizeKey(key);
-        return normalized.Contains("secret", StringComparison.Ordinal)
-            || normalized.Contains("token", StringComparison.Ordinal)
-            || normalized.Contains("password", StringComparison.Ordinal)
-            || normalized.Contains("passphrase", StringComparison.Ordinal)
-            || normalized.Contains("apikey", StringComparison.Ordinal)
-            || normalized.Contains("credential", StringComparison.Ordinal)
-            || normalized.Contains("authorization", StringComparison.Ordinal)
-            || normalized.Contains("privatekey", StringComparison.Ordinal)
-            || normalized == "key";
-    }
-
-    private static bool IsEndpointKey(string key)
-    {
-        var normalized = NormalizeKey(key);
-        return normalized.Contains("endpoint", StringComparison.Ordinal)
-            || normalized is "baseurl" or "url" or "host" or "origin" or "path" or "uri";
-    }
-
-    private static string NormalizeKey(string key) =>
-        key.Replace("_", string.Empty, StringComparison.Ordinal)
-            .Replace("-", string.Empty, StringComparison.Ordinal)
-            .ToLowerInvariant();
 
     private static string? ConnectionSourceText(
         IntegrationCredentialStatusResponse_api_key_source source) => source switch
