@@ -1,0 +1,42 @@
+schema: storyforge.data-model/v1
+id: idea-ranking
+name: Idea ranking
+version: 1.0.0
+kind: object
+description: Ranking and recommendation for one workflow idea.
+fields:
+  - name: id
+    type: string
+    required: true
+    description: Id of the ranked workflow idea.
+    constraints:
+      pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+      max-length: 80
+  - name: rank
+    type: integer
+    required: true
+    description: Rank from most to least promising, starting at 1.
+    constraints:
+      minimum: 1
+      maximum: 20
+  - name: score
+    type: integer
+    required: true
+    description: Score from 1 to 5.
+    constraints:
+      minimum: 1
+      maximum: 5
+  - name: rationale
+    type: string
+    required: true
+    description: Reason for the score and rank.
+    constraints:
+      min-length: 1
+      max-length: 2000
+  - name: recommendation
+    type: string
+    required: true
+    description: Suggested next action for the idea.
+    constraints:
+      min-length: 1
+      max-length: 500

@@ -21,6 +21,8 @@ documents, validates their word ranges, invites a change request at one
 approval and bundles the result. `evaluate-retry-example` drafts a product note,
 evaluates declared model fields with generic deterministic conditions, and
 routes back to the draft with structured feedback once before failing.
+`workflow-idea-research` turns a research brief into ranked ideas for additional
+platform workflows and writes a research report.
 
 All packages use general platform step types and package-local data models; the
 old C# project and its commands are removed.

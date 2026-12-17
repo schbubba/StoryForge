@@ -4,14 +4,16 @@ StoryForge runs declarative workflow packages. A package describes a process as
 steps, data models and prompts. The C# host discovers, validates and runs the
 package, and the Python inference service calls the model.
 
-The repository contains five packages. `workflows/short-drama-episode` plans
+The repository contains six packages. `workflows/short-drama-episode` plans
 one short-drama episode from a brief and story context, drafts it and reviews
 the draft. `workflows/short-drama-production` adds approval gates, shots,
 stills, voice, music, effects, a timeline and a rendered video.
 `workflows/freelancer-onboarding-kit` drafts, reviews and bundles a set of
 client documents. `workflows/evaluate-retry-example` shows the generic evaluate
 step with bounded retry routing and structured feedback.
-`workflows/example-story` is the minimal reference.
+`workflows/workflow-idea-research` turns a research brief into ranked ideas for
+additional platform workflows. `workflows/example-story` is the minimal
+reference.
 
 Model inference runs through a separate Python service with provider-neutral
 contracts, so the same workflow can use a deterministic mock harness

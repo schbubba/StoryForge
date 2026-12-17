@@ -1,0 +1,22 @@
+schema: storyforge.data-model/v1
+id: workflow-idea-set
+name: Workflow idea set
+version: 1.0.0
+kind: object
+description: A set of candidate workflow ideas and research notes.
+fields:
+  - name: ideas
+    type: array
+    required: true
+    description: Candidate workflow ideas.
+    constraints:
+      min-items: 1
+      max-items: 12
+    items:
+      model: models/workflow-idea.yaml
+  - name: notes
+    type: string
+    required: false
+    description: Optional notes about the candidate set.
+    constraints:
+      max-length: 2000

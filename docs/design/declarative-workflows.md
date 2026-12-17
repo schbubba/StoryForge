@@ -29,12 +29,14 @@ versions. A package author or tool can use it instead of reading C# source.
 `workflow validate` also prints every diagnostic and exits 3 when any package is
 invalid or no package is found.
 
-The repository contains five example packages. `workflows/example-story` is the
+The repository contains six example packages. `workflows/example-story` is the
 minimal reference. `workflows/short-drama-episode` expresses one short-drama
 production sequence with general step types and package-local data models.
 `workflows/short-drama-production` adds the production stages,
 `workflows/freelancer-onboarding-kit` shows approvals and document bundling,
-and `workflows/evaluate-retry-example` shows the generic evaluate step.
+`workflows/evaluate-retry-example` shows the generic evaluate step, and
+`workflows/workflow-idea-research` shows a plan, generate, review, merge and
+report sequence that researches ideas for additional platform workflows.
 
 ## Removed short-drama path
 
@@ -86,6 +88,12 @@ workflows/
     models/
       request.yaml
       note.yaml
+    README.md
+  workflow-idea-research/
+    workflow.yaml
+    models/
+    examples/
+      brief.json
     README.md
 ```
 

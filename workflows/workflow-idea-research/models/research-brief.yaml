@@ -1,0 +1,53 @@
+schema: storyforge.data-model/v1
+id: research-brief
+name: Workflow research brief
+version: 1.0.0
+kind: object
+description: The brief for a workflow-idea research run.
+fields:
+  - name: topic
+    type: string
+    required: true
+    description: Platform area or theme to research.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: audience
+    type: string
+    required: true
+    description: People who would use the new workflows.
+    constraints:
+      min-length: 1
+      max-length: 500
+  - name: goals
+    type: array
+    required: true
+    description: Outcomes the new workflows should deliver.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: constraints
+    type: array
+    required: false
+    description: Limits on scope, cost, tools or data.
+    constraints:
+      max-items: 30
+    items:
+      type: string
+  - name: existingWorkflows
+    type: array
+    required: false
+    description: Existing workflow ids to avoid duplicating.
+    constraints:
+      max-items: 50
+    items:
+      type: string
+  - name: candidateCount
+    type: integer
+    required: false
+    description: Number of workflow ideas to generate.
+    constraints:
+      minimum: 3
+      maximum: 12

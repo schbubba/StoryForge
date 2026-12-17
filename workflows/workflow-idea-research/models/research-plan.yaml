@@ -1,0 +1,41 @@
+schema: storyforge.data-model/v1
+id: research-plan
+name: Workflow research plan
+version: 1.0.0
+kind: object
+description: The questions, criteria and search areas for a research run.
+fields:
+  - name: title
+    type: string
+    required: true
+    description: Research plan title.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: researchQuestions
+    type: array
+    required: true
+    description: Questions the research must answer.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string
+  - name: evaluationCriteria
+    type: array
+    required: true
+    description: Criteria used to compare workflow ideas.
+    constraints:
+      min-items: 1
+      max-items: 10
+    items:
+      model: models/evaluation-criterion.yaml
+  - name: searchAreas
+    type: array
+    required: true
+    description: Areas to explore for workflow opportunities.
+    constraints:
+      min-items: 1
+      max-items: 20
+    items:
+      type: string

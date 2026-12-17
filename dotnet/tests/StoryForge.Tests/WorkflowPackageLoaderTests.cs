@@ -161,6 +161,50 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Workflow_idea_research_package_loads_with_generic_steps()
+    {
+        var result = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "workflow-idea-research"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var package = result.Package!;
+        Assert.Equal("workflow-idea-research", package.Id);
+        Assert.Equal("1.0.0", package.Version);
+        Assert.Single(package.Inputs);
+        Assert.Equal("brief", package.Inputs[0].Name);
+        Assert.Equal(9, package.Models.Count);
+        Assert.Equal(5, package.Steps.Count);
+        Assert.Equal(2, package.Outputs.Count);
+        Assert.Contains(
+            package.Outputs,
+            output => output.Name == "report" && output.From == "report.text");
+        var review = package.Steps.Single(step => step.Id == "review");
+        Assert.Equal("text.review", review.TypeId);
+        Assert.Equal("1.1.0", review.TypeVersion);
+        Assert.Contains("plan", review.DependsOn);
+        Assert.Equal(
+            "plan.plan",
+            review.Inputs.Single(input => input.Name == "criteria").From);
+        Assert.Contains(
+            "{{criteria}}",
+            review.Configuration["template"],
+            StringComparison.Ordinal);
+        var dossier = package.Steps.Single(step => step.Id == "dossier");
+        Assert.Equal("data.merge", dossier.TypeId);
+        Assert.Equal(
+            "ideate.plan",
+            dossier.Inputs.Single(input => input.Name == "base").From);
+        var report = package.Steps.Single(step => step.Id == "report");
+        Assert.Equal(
+            "dossier.result",
+            report.Inputs.Single(input => input.Name == "structuredContext").From);
+        Assert.Contains(
+            "{{structuredContext}}",
+            report.Configuration["template"],
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Freelancer_kit_approval_names_every_bundled_input()
     {
         var result = Loader.Load(
