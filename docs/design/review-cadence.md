@@ -207,7 +207,7 @@ The script updates one consolidated GitHub issue titled
   baseline file is the record of them.
 - The same Markdown goes to the Actions step summary and the log.
 - The nightly workflow leaves the weekly cycle schedule and hand-off untouched.
-  The Friday cycle still opens six tracking issues: five audit tracks (code,
+  The weekly cycle still opens six tracking issues: five audit tracks (code,
   security, Python package security, Node package review, and maintainability)
   plus documentation. It keeps the same snapshot, retry, hand-off, and
   documentation gate.

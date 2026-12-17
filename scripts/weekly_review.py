@@ -1,10 +1,10 @@
 """Open one weekly review cycle and report its state.
 
 The scheduled workflow runs this script in ``open`` mode on Thursday and in
-``check`` mode on Friday. Opening is idempotent for one cycle: a retry reuses
-the issues that already exist instead of creating duplicates. It sends the
-hand-off only after all tracking issues exist or are found. Checking reports the
-closed and open tracks, an earlier open cycle, and any week with no tracking
+``check`` mode on Thursday night. Opening is idempotent for one cycle: a retry
+reuses the issues that already exist instead of creating duplicates. It sends
+the hand-off only after all tracking issues exist or are found. Checking reports
+the closed and open tracks, an earlier open cycle, and any week with no tracking
 issues.
 
 The hand-off is one ``repository_dispatch`` event plus one recorded marker
@@ -147,7 +147,7 @@ class StatusReport:
         return bool(self.problems())
 
     def problems(self) -> list[str]:
-        """What the Friday check fails on, in a stable order."""
+        """What the Thursday night check fails on, in a stable order."""
         messages: list[str] = []
         if self.current.missing_count > 0:
             missing = self.current.missing_count
@@ -347,7 +347,7 @@ def issue_body(cycle: str, sha: str, review: Review, index: int) -> str:
             (
                 "- Gate: start this documentation review only after the "
                 f"{_count_word(len(REVIEWS) - 1)} audit tracks are closed. Closing this "
-                "issue early fails the Friday check."
+                "issue early fails the Thursday night check."
                 if review.key == "documentation"
                 else "- The documentation track starts after the "
                 f"{_count_word(len(REVIEWS) - 1)} audit tracks close."
@@ -400,7 +400,7 @@ def open_cycle(backend: Backend, cycle: str, sha: str) -> CycleOutcome:
     except CycleError as exc:
         # The issues exist and are the queue; only the notification failed. Say
         # that plainly so an operator can retry without recreating them. No
-        # marker is recorded, so the Friday check reports the missing hand-off.
+        # marker is recorded, so the Thursday night check reports the missing hand-off.
         count = _count_word(len(REVIEWS))
         raise CycleError(f"the {count} issues exist, but the hand-off failed: {exc}") from exc
     try:
@@ -586,24 +586,24 @@ def render_status(report: StatusReport) -> str:
 
     if report.needs_attention:
         lines.extend(["", "A missing track, a missing hand-off record or an early "
-                      "documentation track fails the Friday check."])
+                      "documentation track fails the Thursday night check."])
     return "\n".join(lines) + "\n"
 
 
 def report_status(backend: Backend, cycle: str, *, strict: bool = True) -> int:
     """Print the status, write the summary and annotate what needs attention.
 
-    ``strict`` is the Friday check: a missing track fails the run. The open run
-    passes ``strict=False`` because a skipped cycle is a known state, not a
-    defect in that run.
+    ``strict`` is the Thursday night check: a missing track fails the run. The
+    open run passes ``strict=False`` because a skipped cycle is a known state,
+    not a defect in that run.
     """
     report = collect_status(backend, cycle)
     text = render_status(report)
     print(text)
     write_step_summary(text)
 
-    # An open track is the normal state during the week. Only the Friday check
-    # warns about it; the Thursday run would warn about the issues it just made.
+    # An open track is the normal state during the week. Only the Thursday night
+    # check warns about it; the open run would warn about the issues it just made.
     if strict:
         for track in report.current.tracks:
             if track.open:
