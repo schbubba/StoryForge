@@ -64,6 +64,14 @@ internal sealed class ConnectionStore
                     WHERE revoked_at IS NULL;
                 CREATE INDEX IF NOT EXISTS project_connection_grants_project
                     ON project_connection_grants (project_id);
+                CREATE TABLE IF NOT EXISTS project_connection_defaults (
+                    project_id TEXT NOT NULL,
+                    service_kind TEXT NOT NULL,
+                    connection_id TEXT NOT NULL,
+                    PRIMARY KEY (project_id, service_kind)
+                );
+                CREATE INDEX IF NOT EXISTS project_connection_defaults_connection
+                    ON project_connection_defaults (connection_id);
                 """;
             command.ExecuteNonQuery();
             EnsureColumn(connection, "service_connections", "verification_json", "TEXT NULL");
@@ -177,6 +185,18 @@ internal sealed class ConnectionStore
             Add(command, "$updated", record.UpdatedAt);
             Add(command, "$verified", record.VerifiedAt);
             command.ExecuteNonQuery();
+            using (var clearMismatch = connection.CreateCommand())
+            {
+                clearMismatch.Transaction = transaction;
+                clearMismatch.CommandText = """
+                    DELETE FROM project_connection_defaults
+                    WHERE connection_id = $id AND service_kind != $kind
+                    """;
+                Add(clearMismatch, "$id", record.ConnectionId);
+                Add(clearMismatch, "$kind", record.ServiceKind);
+                clearMismatch.ExecuteNonQuery();
+            }
+
             if (record.Status == "disabled")
             {
                 RevokeConnectionGrants(
@@ -253,6 +273,10 @@ internal sealed class ConnectionStore
             if (revokeGrants)
             {
                 RevokeConnectionGrants(connection, transaction, connectionId, updatedAt);
+            }
+            else if (status == "disabled")
+            {
+                ClearConnectionDefaults(connection, transaction, connectionId);
             }
 
             transaction.Commit();
@@ -358,13 +382,56 @@ internal sealed class ConnectionStore
         }
     }
 
+    public IReadOnlyList<ConnectionDefaultRecord> ListDefaults(string projectId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT project_id, service_kind, connection_id
+                FROM project_connection_defaults
+                WHERE project_id = $project
+                ORDER BY service_kind
+                """;
+            Add(command, "$project", projectId);
+            using var reader = command.ExecuteReader();
+            var rows = new List<ConnectionDefaultRecord>();
+            while (reader.Read())
+            {
+                rows.Add(ReadDefault(reader));
+            }
+
+            return rows;
+        }
+    }
+
+    public ConnectionDefaultRecord? FindDefault(string projectId, string serviceKind)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT project_id, service_kind, connection_id
+                FROM project_connection_defaults
+                WHERE project_id = $project AND service_kind = $kind
+                """;
+            Add(command, "$project", projectId);
+            Add(command, "$kind", serviceKind);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? ReadDefault(reader) : null;
+        }
+    }
+
     public ConnectionGrantRecord UpsertGrant(
         string projectId,
         string connectionId,
         string serviceKind,
         IReadOnlyList<string> operations,
         string grantedByUserId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool? isDefault = null)
     {
         lock (_gate)
         {
@@ -391,6 +458,7 @@ internal sealed class ConnectionStore
                 }
             }
 
+            ConnectionGrantRecord record;
             if (existingId is not null)
             {
                 using var update = connection.CreateCommand();
@@ -406,8 +474,7 @@ internal sealed class ConnectionStore
                 Add(update, "$granted", grantedByUserId);
                 Add(update, "$id", existingId);
                 update.ExecuteNonQuery();
-                transaction.Commit();
-                return new ConnectionGrantRecord(
+                record = new ConnectionGrantRecord(
                     existingId,
                     projectId,
                     connectionId,
@@ -417,36 +484,77 @@ internal sealed class ConnectionStore
                     existingCreated ?? now,
                     null);
             }
+            else
+            {
+                var grantId = "grant_" + Convert.ToHexString(
+                    RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+                using var insert = connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText = """
+                    INSERT INTO project_connection_grants (
+                        grant_id, project_id, connection_id, service_kind,
+                        operations_json, granted_by_user_id, created_at)
+                    VALUES ($id, $project, $connection, $kind, $operations,
+                        $granted, $created)
+                    """;
+                Add(insert, "$id", grantId);
+                Add(insert, "$project", projectId);
+                Add(insert, "$connection", connectionId);
+                Add(insert, "$kind", serviceKind);
+                Add(insert, "$operations", operationsJson);
+                Add(insert, "$granted", grantedByUserId);
+                Add(insert, "$created", now);
+                insert.ExecuteNonQuery();
+                record = new ConnectionGrantRecord(
+                    grantId,
+                    projectId,
+                    connectionId,
+                    serviceKind,
+                    operations,
+                    grantedByUserId,
+                    now,
+                    null);
+            }
 
-            var grantId = "grant_" + Convert.ToHexString(
-                RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-            using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText = """
-                INSERT INTO project_connection_grants (
-                    grant_id, project_id, connection_id, service_kind,
-                    operations_json, granted_by_user_id, created_at)
-                VALUES ($id, $project, $connection, $kind, $operations,
-                    $granted, $created)
-                """;
-            Add(insert, "$id", grantId);
-            Add(insert, "$project", projectId);
-            Add(insert, "$connection", connectionId);
-            Add(insert, "$kind", serviceKind);
-            Add(insert, "$operations", operationsJson);
-            Add(insert, "$granted", grantedByUserId);
-            Add(insert, "$created", now);
-            insert.ExecuteNonQuery();
+            if (isDefault is true)
+            {
+                EnsureDefaultAllowed(
+                    connection,
+                    transaction,
+                    projectId,
+                    connectionId,
+                    serviceKind);
+                using var set = connection.CreateCommand();
+                set.Transaction = transaction;
+                set.CommandText = """
+                    INSERT INTO project_connection_defaults (
+                        project_id, service_kind, connection_id)
+                    VALUES ($project, $kind, $connection)
+                    ON CONFLICT(project_id, service_kind) DO UPDATE SET
+                        connection_id = excluded.connection_id
+                    """;
+                Add(set, "$project", projectId);
+                Add(set, "$kind", serviceKind);
+                Add(set, "$connection", connectionId);
+                set.ExecuteNonQuery();
+            }
+            else if (isDefault is false)
+            {
+                using var clear = connection.CreateCommand();
+                clear.Transaction = transaction;
+                clear.CommandText = """
+                    DELETE FROM project_connection_defaults
+                    WHERE project_id = $project AND service_kind = $kind
+                        AND connection_id = $connection
+                    """;
+                Add(clear, "$project", projectId);
+                Add(clear, "$kind", serviceKind);
+                Add(clear, "$connection", connectionId);
+                clear.ExecuteNonQuery();
+            }
+
             transaction.Commit();
-            return new ConnectionGrantRecord(
-                grantId,
-                projectId,
-                connectionId,
-                serviceKind,
-                operations,
-                grantedByUserId,
-                now,
-                null);
+            return record;
         }
     }
 
@@ -455,7 +563,9 @@ internal sealed class ConnectionStore
         lock (_gate)
         {
             using var connection = Open();
+            using var transaction = connection.BeginTransaction();
             using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = """
                 UPDATE project_connection_grants SET revoked_at = $now
                 WHERE project_id = $project AND connection_id = $connection
@@ -464,8 +574,101 @@ internal sealed class ConnectionStore
             Add(command, "$now", now);
             Add(command, "$project", projectId);
             Add(command, "$connection", connectionId);
-            return command.ExecuteNonQuery() > 0;
+            var changed = command.ExecuteNonQuery() > 0;
+            if (changed)
+            {
+                using var clear = connection.CreateCommand();
+                clear.Transaction = transaction;
+                clear.CommandText = """
+                    DELETE FROM project_connection_defaults
+                    WHERE project_id = $project AND connection_id = $connection
+                    """;
+                Add(clear, "$project", projectId);
+                Add(clear, "$connection", connectionId);
+                clear.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return changed;
         }
+    }
+
+    private static void EnsureDefaultAllowed(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string projectId,
+        string connectionId,
+        string serviceKind)
+    {
+        string? actualKind = null;
+        string? status = null;
+        using (var find = connection.CreateCommand())
+        {
+            find.Transaction = transaction;
+            find.CommandText = """
+                SELECT service_kind, status FROM service_connections
+                WHERE connection_id = $id
+                """;
+            Add(find, "$id", connectionId);
+            using var reader = find.ExecuteReader();
+            if (reader.Read())
+            {
+                actualKind = reader.GetString(0);
+                status = reader.GetString(1);
+            }
+        }
+
+        if (actualKind is null)
+        {
+            throw new ConnectionException(
+                404,
+                $"Connection '{connectionId}' was not found.");
+        }
+
+        if (!string.Equals(actualKind, serviceKind, StringComparison.Ordinal))
+        {
+            throw new ConnectionException(
+                400,
+                $"Connection '{connectionId}' has service kind '{actualKind}', not '{serviceKind}'.");
+        }
+
+        if (!string.Equals(status, "active", StringComparison.Ordinal))
+        {
+            throw new ConnectionException(
+                400,
+                $"Connection '{connectionId}' is disabled.");
+        }
+
+        using var grant = connection.CreateCommand();
+        grant.Transaction = transaction;
+        grant.CommandText = """
+            SELECT COUNT(*) FROM project_connection_grants
+            WHERE project_id = $project AND connection_id = $connection
+                AND service_kind = $kind AND revoked_at IS NULL
+            """;
+        Add(grant, "$project", projectId);
+        Add(grant, "$connection", connectionId);
+        Add(grant, "$kind", serviceKind);
+        if (Convert.ToInt64(grant.ExecuteScalar()) == 0)
+        {
+            throw new ConnectionException(
+                400,
+                $"Project '{projectId}' has no active grant for connection '{connectionId}'.");
+        }
+    }
+
+    private static void ClearConnectionDefaults(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string connectionId)
+    {
+        using var clear = connection.CreateCommand();
+        clear.Transaction = transaction;
+        clear.CommandText = """
+            DELETE FROM project_connection_defaults WHERE connection_id = $id
+            """;
+        Add(clear, "$id", connectionId);
+        clear.ExecuteNonQuery();
     }
 
     private static void RevokeConnectionGrants(
@@ -483,6 +686,7 @@ internal sealed class ConnectionStore
         Add(revoke, "$now", now);
         Add(revoke, "$id", connectionId);
         revoke.ExecuteNonQuery();
+        ClearConnectionDefaults(connection, transaction, connectionId);
     }
 
     private static void AddConnection(SqliteCommand command, ConnectionRecord record)
@@ -559,6 +763,12 @@ internal sealed class ConnectionStore
             reader.GetString(5),
             Parse(reader.GetString(6)),
             reader.IsDBNull(7) ? null : Parse(reader.GetString(7)));
+
+    private static ConnectionDefaultRecord ReadDefault(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2));
 
     private SqliteConnection Open()
     {

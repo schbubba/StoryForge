@@ -91,6 +91,119 @@ public sealed class ConnectionWorkflowTests
     }
 
     [Fact]
+    public async Task Run_start_uses_project_default_before_single_grant_and_falls_back_when_default_lacks_operation()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var projectId = CreateProject(root);
+            var connections = CreateService(root, new CredentialHandler());
+            var package = LoadPackage(root);
+            var firstId = AddConnection(root, "inference:openai", "First");
+            var secondId = AddConnection(root, "inference:openai", "Second");
+            AddGrant(root, projectId, firstId, "inference:openai", ["chat"], isDefault: true);
+            AddGrant(root, projectId, secondId, "inference:openai", ["chat"]);
+
+            var defaultSelection = await connections.ResolveWorkflowConnectionsAsync(
+                projectId,
+                package,
+                null);
+            Assert.Equal(firstId, defaultSelection["inference:openai"]);
+
+            var explicitSelection = await connections.ResolveWorkflowConnectionsAsync(
+                projectId,
+                package,
+                new Dictionary<string, string> { ["inference:openai"] = secondId });
+            Assert.Equal(secondId, explicitSelection["inference:openai"]);
+
+            AddGrant(root, projectId, firstId, "inference:openai", ["list_models"], isDefault: true);
+            var fallbackSelection = await connections.ResolveWorkflowConnectionsAsync(
+                projectId,
+                package,
+                null);
+            Assert.Equal(secondId, fallbackSelection["inference:openai"]);
+
+            AddGrant(root, projectId, secondId, "inference:openai", ["list_models"]);
+            var denied = await Assert.ThrowsAsync<ConnectionException>(() =>
+                connections.ResolveWorkflowConnectionsAsync(projectId, package, null));
+            Assert.Equal(403, denied.StatusCode);
+            Assert.Equal("connection_grant_operation_denied", denied.Code);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Run_start_uses_installation_default_when_it_is_the_project_default()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var projectId = CreateProject(root);
+            var connections = CreateService(root, new CredentialHandler());
+            var package = LoadPackage(root);
+            await connections.ListAsync();
+            AddGrant(
+                root,
+                projectId,
+                "default-inference-openai",
+                "inference:openai",
+                ["chat"],
+                isDefault: true);
+
+            var selected = await connections.ResolveWorkflowConnectionsAsync(
+                projectId,
+                package,
+                null);
+            Assert.Equal("default-inference-openai", selected["inference:openai"]);
+            var store = new ConnectionStore(Path.Combine(root, "data", "app.db"));
+            Assert.Equal(
+                "default-inference-openai",
+                store.FindDefault(projectId, "inference:openai")?.ConnectionId);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Project_default_clears_when_grant_revoked_or_connection_disabled()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var projectId = CreateProject(root);
+            var connections = CreateService(root, new CredentialHandler());
+            var package = LoadPackage(root);
+            var connectionId = AddConnection(root, "inference:openai", "Default");
+            AddGrant(root, projectId, connectionId, "inference:openai", ["chat"], isDefault: true);
+            var store = new ConnectionStore(Path.Combine(root, "data", "app.db"));
+            Assert.NotNull(store.FindDefault(projectId, "inference:openai"));
+
+            var selected = await connections.ResolveWorkflowConnectionsAsync(
+                projectId,
+                package,
+                null);
+            Assert.Equal(connectionId, selected["inference:openai"]);
+
+            store.RevokeGrant(projectId, connectionId, DateTimeOffset.UtcNow);
+            Assert.Null(store.FindDefault(projectId, "inference:openai"));
+
+            AddGrant(root, projectId, connectionId, "inference:openai", ["chat"], isDefault: true);
+            Assert.NotNull(store.FindDefault(projectId, "inference:openai"));
+            store.DisableUserConnection(connectionId, DateTimeOffset.UtcNow);
+            Assert.Null(store.FindDefault(projectId, "inference:openai"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task Run_start_refuses_wrong_operation_disabled_missing_secret_and_keeps_default_when_no_grant()
     {
         var root = TemporaryDirectory();
@@ -956,7 +1069,8 @@ public sealed class ConnectionWorkflowTests
         string projectId,
         string connectionId,
         string serviceKind,
-        string[] operations)
+        string[] operations,
+        bool? isDefault = null)
     {
         var store = new ConnectionStore(Path.Combine(root, "data", "app.db"));
         store.UpsertGrant(
@@ -965,7 +1079,8 @@ public sealed class ConnectionWorkflowTests
             serviceKind,
             operations,
             ConnectionService.LocalOwnerUserId,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            isDefault);
     }
 
     private static ConnectionService CreateService(string root, HttpMessageHandler handler)

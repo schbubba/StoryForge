@@ -274,9 +274,18 @@ public sealed class ConnectionService
         RequireProject(projectId);
         var connections = _store.ListConnections()
             .ToDictionary(connection => connection.ConnectionId, StringComparer.Ordinal);
+        var defaults = _store.ListDefaults(projectId)
+            .ToDictionary(defaultConnection => defaultConnection.ServiceKind, StringComparer.Ordinal);
         var grants = _store.ListActiveGrants(projectId)
             .Where(grant => connections.ContainsKey(grant.ConnectionId))
-            .Select(grant => ToGrantDto(grant, connections[grant.ConnectionId]))
+            .Select(grant => ToGrantDto(
+                grant,
+                connections[grant.ConnectionId],
+                defaults.TryGetValue(grant.ServiceKind, out var defaultConnection)
+                && string.Equals(
+                    defaultConnection.ConnectionId,
+                    grant.ConnectionId,
+                    StringComparison.Ordinal)))
             .ToArray();
         return new ProjectConnectionGrantListDto(grants);
     }
@@ -306,8 +315,13 @@ public sealed class ConnectionService
             connection.ServiceKind,
             operations,
             LocalOwnerUserId,
-            DateTimeOffset.UtcNow);
-        return ToGrantDto(grant, connection);
+            DateTimeOffset.UtcNow,
+            request.Default);
+        var isDefault = string.Equals(
+            _store.FindDefault(projectId, connection.ServiceKind)?.ConnectionId,
+            connection.ConnectionId,
+            StringComparison.Ordinal);
+        return ToGrantDto(grant, connection, isDefault);
     }
 
     public void RevokeGrant(string projectId, string connectionId)
@@ -429,7 +443,8 @@ public sealed class ConnectionService
     /// <summary>
     /// Resolves every provider or media step's service kind before a run is
     /// queued. An explicit entry must match a declared step service kind; with
-    /// no entry the single active grant is selected, and zero grants keep the
+    /// no entry the project default is selected when its grant covers the
+    /// operation, then the single active grant, and zero grants keep the
     /// installation default path. A selected connection that cannot be used is
     /// refused; it never falls back to another connection or the default.
     /// </summary>
@@ -528,64 +543,90 @@ public sealed class ConnectionService
                         grant.ServiceKind,
                         serviceKind,
                         StringComparison.Ordinal))
-                    .Where(grant => _store.FindConnection(grant.ConnectionId)
-                        is { OwnerUserId: not null })
                     .ToArray();
-                if (serviceGrants.Length == 0)
+                var defaultConnection = _store.FindDefault(projectId, serviceKind);
+                var defaultGrant = defaultConnection is null
+                    ? null
+                    : serviceGrants.FirstOrDefault(grant => string.Equals(
+                        grant.ConnectionId,
+                        defaultConnection.ConnectionId,
+                        StringComparison.Ordinal));
+                var defaultRecord = defaultConnection is null
+                    ? null
+                    : _store.FindConnection(defaultConnection.ConnectionId);
+                if (defaultGrant is not null
+                    && defaultRecord is { Status: "active" }
+                    && string.Equals(
+                        defaultRecord.ServiceKind,
+                        serviceKind,
+                        StringComparison.Ordinal)
+                    && operations.All(operation =>
+                        defaultGrant.Operations.Contains(operation, StringComparer.Ordinal)))
                 {
-                    // No active user grant: bind the installation default id.
-                    selected = ConnectionDefaults.DefaultConnectionId(serviceKind);
-                    foreach (var operation in operations)
+                    selected = defaultGrant.ConnectionId;
+                }
+                else
+                {
+                    var userGrants = serviceGrants
+                        .Where(grant => _store.FindConnection(grant.ConnectionId)
+                            is { OwnerUserId: not null })
+                        .ToArray();
+                    if (userGrants.Length == 0)
                     {
-                        try
+                        // No active user grant: bind the installation default id.
+                        selected = ConnectionDefaults.DefaultConnectionId(serviceKind);
+                        foreach (var operation in operations)
                         {
-                            await RequireWorkflowConnectionAsync(
-                                    projectId,
-                                    selected,
-                                    serviceKind,
-                                    operation,
-                                    cancellationToken)
-                                .ConfigureAwait(false);
+                            try
+                            {
+                                await RequireWorkflowConnectionAsync(
+                                        projectId,
+                                        selected,
+                                        serviceKind,
+                                        operation,
+                                        cancellationToken)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (ConnectionException exception) when (
+                                ConnectionDefaults.IsUnboundDefault(exception, selected))
+                            {
+                                // A non-keyed default has no connection row; the
+                                // provider settings path still handles it.
+                            }
                         }
-                        catch (ConnectionException exception) when (
-                            ConnectionDefaults.IsUnboundDefault(exception, selected))
-                        {
-                            // A non-keyed default has no connection row; the
-                            // provider settings path still handles it.
-                        }
+
+                        resolved[serviceKind] = selected;
+                        continue;
                     }
 
-                    resolved[serviceKind] = selected;
-                    continue;
-                }
+                    var granted = userGrants
+                        .Where(grant => operations.All(operation =>
+                            grant.Operations.Contains(operation, StringComparer.Ordinal)))
+                        .Select(grant => grant.ConnectionId)
+                        .Distinct(StringComparer.Ordinal)
+                        .ToArray();
+                    if (granted.Length == 0)
+                    {
+                        throw new ConnectionException(
+                            403,
+                            $"Project '{projectId}' has an active grant for service kind "
+                            + $"'{serviceKind}', but none allows operations "
+                            + $"{string.Join(", ", operations)}.",
+                            "connection_grant_operation_denied");
+                    }
 
-                var granted = serviceGrants
-                    .Where(grant => operations.All(operation =>
-                        grant.Operations.Contains(operation, StringComparer.Ordinal)))
-                    .Select(grant => grant.ConnectionId)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToArray();
-                if (granted.Length == 0)
-                {
-                    throw new ConnectionException(
-                        403,
-                        $"Project '{projectId}' has an active grant for service kind "
-                        + $"'{serviceKind}', but none allows operations "
-                        + $"{string.Join(", ", operations)}.",
-                        "connection_grant_operation_denied");
-                }
+                    if (granted.Length > 1)
+                    {
+                        throw new ConnectionException(
+                            409,
+                            $"Project '{projectId}' has more than one active grant for service kind "
+                            + $"'{serviceKind}' and operations {string.Join(", ", operations)}. "
+                            + "Name one connection in 'connections'.",
+                            "workflow_connection_ambiguous");
+                    }
 
-                if (granted.Length > 1)
-                {
-                    throw new ConnectionException(
-                        409,
-                        $"Project '{projectId}' has more than one active grant for service kind "
-                        + $"'{serviceKind}' and operations {string.Join(", ", operations)}. "
-                        + "Name one connection in 'connections'.",
-                        "workflow_connection_ambiguous");
+                    selected = granted[0];
                 }
-
-                selected = granted[0];
             }
 
             foreach (var operation in operations)
@@ -786,7 +827,8 @@ public sealed class ConnectionService
 
     private static ProjectConnectionGrantDto ToGrantDto(
         ConnectionGrantRecord grant,
-        ConnectionRecord connection) =>
+        ConnectionRecord connection,
+        bool isDefault) =>
         new(
             grant.GrantId,
             grant.ProjectId,
@@ -795,6 +837,7 @@ public sealed class ConnectionService
             connection.Label,
             connection.Status,
             grant.Operations,
+            isDefault,
             grant.GrantedByUserId,
             grant.CreatedAt);
 

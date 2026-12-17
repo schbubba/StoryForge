@@ -167,7 +167,12 @@ internal sealed class HostBackupService
     private static void ScrubConnectionTables(SqliteConnection connection)
     {
         var removed = false;
-        foreach (var table in new[] { "project_connection_grants", "service_connections" })
+        foreach (var table in new[]
+                 {
+                     "project_connection_defaults",
+                     "project_connection_grants",
+                     "service_connections",
+                 })
         {
             using var exists = connection.CreateCommand();
             exists.CommandText =
