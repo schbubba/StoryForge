@@ -61,6 +61,10 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         # startup topology like the bind address.
         "integrations_path",
         "capability_public_key_file",
+        # The audit service is deployment topology and a service credential;
+        # neither belongs in the runtime configuration or OpenAPI schema.
+        "audit_service_url",
+        "audit_service_token",
     }
 )
 
@@ -593,6 +597,13 @@ class ServiceSettings(BaseSettings):
     #: Seeds the first admin key when the key table is empty. Ignored once any
     #: key exists; the value is never written to logs or API responses.
     auth_bootstrap_token: SecretStr | None = None
+    #: Base URL of the host's isolated audit service, for example
+    #: ``http://127.0.0.1:<port>/v1``. Infrastructure-only: it never enters
+    #: the runtime configuration document or the published OpenAPI schema.
+    audit_service_url: str | None = None
+    #: Producer token issued by the host for the workflow runtime. It is a
+    #: service credential and is never logged, returned or persisted in SQLite.
+    audit_service_token: SecretStr | None = None
 
     model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
     #: Loading a NOT_LOADED model can download multi-gigabyte weights: a local
@@ -669,6 +680,24 @@ class ServiceSettings(BaseSettings):
         token = value.get_secret_value().strip()
         return SecretStr(token) if token else None
 
+    @field_validator("audit_service_url")
+    @classmethod
+    def _audit_service_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            return None
+        return normalise_endpoint(trimmed)
+
+    @field_validator("audit_service_token")
+    @classmethod
+    def _audit_service_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        token = value.get_secret_value().strip()
+        return SecretStr(token) if token else None
+
     @field_validator("log_level")
     @classmethod
     def _log_level(cls, value: str) -> str:
@@ -692,6 +721,10 @@ class ServiceSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_tls(self) -> ServiceSettings:
+        if (self.audit_service_url is None) != (self.audit_service_token is None):
+            raise ValueError(
+                "audit_service_url and audit_service_token must be set together"
+            )
         if (self.tls_certfile is None) != (self.tls_keyfile is None):
             raise ValueError("tls_certfile and tls_keyfile must be set together")
         for name, path in (

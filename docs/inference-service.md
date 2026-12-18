@@ -185,10 +185,37 @@ Infrastructure values stay in the environment and are never stored:
 | `INFERENCE_ARTIFACT_ROOT` | `data/artifacts` | Directory for workflow step artifacts written by the step runtime; a non-empty path is required |
 | `INFERENCE_INTEGRATIONS_PATH` | `%APPDATA%\StoryForge\integrations` on Windows, `~/.config/storyforge/integrations` elsewhere | Directory read after the shipped catalog, holding definitions an operator added or replaced; empty reads no overrides |
 | `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` | unset | Owner-only host public JWK set used to verify workflow connection capability tokens; when set, a missing, unreadable or invalid file stops startup. Unset disables capability verification for local direct step calls, and a step that presents a capability fails closed |
+| `INFERENCE_AUDIT_SERVICE_URL` | unset | Base URL of the host's isolated audit service (for example `http://127.0.0.1:<port>/v1`). Must use HTTPS unless the host is loopback, and must be set together with `INFERENCE_AUDIT_SERVICE_TOKEN`. Infrastructure-only; never enters runtime configuration or the OpenAPI schema. When both audit variables are unset, the runtime runs un-audited for legacy loopback tests; when set, mandatory admin mutations fail closed with 503 `audit_unavailable` if the audit service is unavailable |
+| `INFERENCE_AUDIT_SERVICE_TOKEN` | unset | Producer token for the audit service (the host writes it to `data/audit-runtime-token.json` with owner-only permissions). Service credential; never logged, returned or stored in SQLite |
 
 The settings below live in SQLite. Read and write them through
 `/v1/admin/config`; a change requires a restart because providers are
 constructed during startup.
+
+### Security audit producer
+
+When the host runs its isolated audit service, point the runtime at it through
+the two audit environment variables. The host writes the current URL and
+contract to `<data>/audit-service.json` and the runtime producer token to
+`<data>/audit-runtime-token.json` (owner-only). For example on the same machine:
+
+```bash
+INFERENCE_AUDIT_SERVICE_URL="$(python -c 'import json; print(json.load(open("data/audit-service.json"))["url"])')" \
+INFERENCE_AUDIT_SERVICE_TOKEN="$(python -c 'import json; print(json.load(open("data/audit-runtime-token.json"))["token"])')" \
+  .venv/Scripts/python -m inference.main
+```
+
+Set both or neither; one alone stops startup. The URL must be HTTPS unless the
+host is loopback. In this release the host audit listener binds loopback only,
+so a runtime on another machine needs the future audit process split or an
+authenticated TLS gateway (do not expose the token file). With both variables
+configured, mandatory admin changes and runtime API-key changes preflight the
+audit service, fail closed with `503 audit_unavailable` when it is down, and
+roll back a failed event write; best-effort events such as workflow step
+execution use a bounded queue. When both are unset, the runtime
+runs un-audited for legacy loopback use. The runtime never stores these values
+in SQLite or the OpenAPI contract. See
+[Platform security audit service](design/security-audit.md).
 
 | Setting | Default | Meaning |
 |---|---|---|

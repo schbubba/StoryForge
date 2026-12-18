@@ -55,6 +55,19 @@ class AuthService:
             )
         self._store.bootstrap(token)
 
+    def identify(self, token: str | None) -> Principal | None:
+        """Resolve a valid API key without checking a scope."""
+        if not self.enabled or not token:
+            return None
+        record = self._store.authenticate(token)
+        if record is None:
+            return None
+        return Principal(
+            key_id=record.key_id,
+            name=record.name,
+            scopes=record.scopes,
+        )
+
     def authorize(self, token: str | None, required: ApiScope) -> Principal:
         if not self.enabled:
             return ANONYMOUS

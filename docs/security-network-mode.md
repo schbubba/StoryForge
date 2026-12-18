@@ -134,13 +134,23 @@ credentials.
 
 Bearer tokens for scripts are created at `POST /api/auth/tokens` with any
 `admin`-scoped session or token. A token carries `read`, `run`, `approve` or
-`admin`:
+`admin`, and can carry the separate audit scopes `audit-read`, `audit-export`
+and `audit-admin` when explicitly requested:
 
 - `read`: list packages and runs.
 - `run`: start and cancel a run. Also includes `read`.
 - `approve`: approve, reject or request changes at an approval gate.
 - `admin`: manage devices, tokens and pairing, and decide any run. Also includes
   `run` and `approve`.
+- `audit-read`: read the security audit trail and check its integrity. Does not
+  include `admin` or any write scope.
+- `audit-export`: export audit events as NDJSON. Also includes `audit-read`.
+- `audit-admin`: change audit retention and use every audit operation. Also
+  includes `audit-export` and `audit-read`; does not grant ordinary `admin`.
+
+Ordinary `admin` does not imply any audit scope. The owner login session and
+local mode have all scopes; a paired device or bearer token needs an audit
+scope granted on purpose. Audit access is itself recorded.
 
 A paired device gets the scopes the owner chooses. The default is `read` and
 `run`, so a tablet can start a run but cannot approve it, and cannot create more
@@ -172,7 +182,11 @@ Authentication events go to `data/auth.log` as JSON lines: time, event, actor or
 device, remote address and result. Owner setup, login, lockout, password change,
 owner reset, token creation and revocation, and pairing each write a line. No password, token, cookie or key
 is recorded. The file survives a restart, and it rotates to `auth.log.1` at 1 MB
-so a noisy client cannot fill the disk.
+so a noisy client cannot fill the disk. The same security-relevant events are
+recorded in the separate security audit trail (`data/audit.db`), which adds a
+hash chain, restricted query/export scopes, integrity verification and dedicated
+backup/restore; see
+[Platform security audit service](design/security-audit.md).
 
 ## Trust boundary
 
@@ -189,8 +203,9 @@ is not a public service:
 authentication log keeps the earlier failures.
 - Cloud access, a public CA and remote access from outside the LAN are out of
   scope for this release.
-- The `data` directory holds the owner password hash, sessions, tokens and the
-  certificate password file. Treat it as private data.
+- The `data` directory holds the owner password hash, sessions, tokens, the
+  certificate password file and the security audit data (`audit.db`,
+  `audit-runtime-token.json`, `audit-service.json`). Treat it as private data.
 
 To reset access, stop the host and run:
 

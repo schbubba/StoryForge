@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..audit import AuditEmitter
 from ..configuration.settings import ServiceSettings
 from ..contracts.models import ModelInfo, ProviderInfo
 from ..contracts.requests import LoadModelOptions
@@ -60,6 +61,7 @@ class ServiceContainer:
     credential_resolver: CredentialResolver | None = None
     capability_verifier: WorkflowCapabilityVerifier | None = None
     diagnostic_occurrences: DiagnosticOccurrenceStore | None = None
+    audit: AuditEmitter | None = None
 
     @property
     def secret_store(self):
@@ -118,6 +120,7 @@ async def build_container(
     capability_verifier: WorkflowCapabilityVerifier | None = None,
     diagnostic_store: DiagnosticOccurrenceStore | None = None,
     database: Database | None = None,
+    audit: AuditEmitter | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
     if diagnostic_store is None and database is not None:
@@ -196,6 +199,7 @@ async def build_container(
         credential_resolver=resolver,
         capability_verifier=capability_verifier,
         diagnostic_occurrences=resolved_diagnostic_store,
+        audit=audit,
     )
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()

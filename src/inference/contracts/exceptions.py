@@ -157,6 +157,15 @@ class PermissionDeniedError(InferenceError):
     public_message = "The API key does not grant this operation"
 
 
+class AuditUnavailableError(InferenceError):
+    """The configured audit service could not accept a mandatory event."""
+
+    code = "audit_unavailable"
+    http_status = 503
+    default_retryable = True
+    public_message = "The security audit service is unavailable"
+
+
 class InvalidRequestError(InferenceError):
     code = "invalid_request"
     http_status = 400

@@ -86,7 +86,9 @@ StoryForge.App (.NET 8 host)
     │                       ├── workflow step runtime
     │                       ├── inference and media adapters
     │                       └── provider configuration and vault
+    ├── audit component           isolated /v1 audit API + loopback listener
     ├── runs.db / app.db          durable runs, projects, accounts and grants
+    ├── audit.db                  append-only hash-chained security audit trail
     └── workflows/ (input)        portable packages loaded by the host
 ```
 
@@ -115,7 +117,8 @@ StoryForge.App (.NET 8 host)
   calls the service over HTTP for workflow steps and provider settings.
 - **Storage:** Under `<data>`, `runs.db` holds projects, runs, steps, events,
   artifacts, approvals, batches and reviews; `app.db` holds the owner account,
-  sessions, API tokens, preferences, connection metadata and project grants.
+  sessions, API tokens, preferences, connection metadata and project grants;
+  `audit.db` is the separate append-only, hash-chained security audit store.
   Project artifact files and package snapshots live under
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
@@ -143,6 +146,7 @@ is described in the [UI README](ui/README.md).
 | User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
 | Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 11 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
 | Inference security | Managed encrypted runtime vault for provider and user connection credentials, opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
+| Security audit | Dedicated loopback audit API and separate hash-chained `audit.db`, versioned event contract, restricted scopes/roles, integrity verification, retention, verified backup/restore and host/Python producers |
 
 ## Getting started
 
@@ -246,6 +250,7 @@ openapi.app.json        Checked-in application API contract
 
 - [StoryForge target architecture](docs/design/architecture.md)
 - [Platform diagnostics and error history](docs/design/diagnostics.md)
+- [Platform security audit service](docs/design/security-audit.md)
 - [Weekly review cycle](docs/design/weekly-review-cycle.md)
 - [Review cadence and maintainability review](docs/design/review-cadence.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
@@ -310,6 +315,11 @@ branch workflow is in the
   `inference.db`, the vault and its key and remove connection, grant and
   project-default rows from the copied `app.db`. Project backups also exclude
   connections and grants. Back up the vault and `app.db` separately if needed.
+  Host and project backups also exclude `audit.db` and the runtime audit token
+  files; back up the audit trail separately with `StoryForge.App audit backup`.
+  The initial audit service runs inside the host process with its own loopback
+  listener, API, tokens and database; see
+  [Platform security audit service](docs/design/security-audit.md).
 - The production package needs an image, speech, music and effect engine. Only
   deterministic fake engines exist for image and video generation, and ffmpeg
   assembles the timeline from stills.

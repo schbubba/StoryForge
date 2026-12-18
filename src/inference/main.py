@@ -24,6 +24,7 @@ from .api.cors import RuntimeCORSMiddleware
 from .api.limits import BodySizeLimitMiddleware
 from .api.openapi import normalise_openapi
 from .api.routes import router
+from .audit import AuditEmitter
 from .configuration.runtime import load_runtime_settings
 from .configuration.settings import ServiceSettings, check_environment
 from .contracts.diagnostics import DiagnosticEvent, ErrorOccurrence, occurrence_to_event
@@ -372,6 +373,7 @@ def create_app(
     api_keys: ApiKeyStore | None = None,
     verifications: IntegrationVerificationStore | None = None,
     secret_store: SecretStore | None = None,
+    audit_emitter: AuditEmitter | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -466,6 +468,13 @@ def create_app(
                 )
 
         app.state.settings = effective
+        resolved_audit = (
+            audit_emitter
+            if audit_emitter is not None
+            else AuditEmitter.from_settings(effective)
+        )
+        if resolved_audit is not None:
+            await resolved_audit.start()
         container: ServiceContainer = await build_container(
             effective,
             providers,
@@ -477,6 +486,7 @@ def create_app(
             verifications=resolved_verifications,
             secret_store=resolved_secret_store,
             diagnostic_store=diagnostic_store,
+            audit=resolved_audit,
         )
         app.state.container = container
         logger.info(
@@ -491,6 +501,8 @@ def create_app(
             yield
         finally:
             await container.aclose()
+            if resolved_audit is not None:
+                await resolved_audit.aclose()
             logger.info("Inference service stopped")
 
     # The doc routes are anonymous by nature. A network service must not publish

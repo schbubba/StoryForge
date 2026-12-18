@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Projects;
@@ -17,7 +18,11 @@ internal static class WorkflowRunEndpoints
 {
     private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
 
-    public static void Map(WebApplication app, WorkflowRunApi runs, string workflowsDirectory)
+    public static void Map(
+        WebApplication app,
+        WorkflowRunApi runs,
+        string workflowsDirectory,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(runs);
@@ -70,6 +75,11 @@ internal static class WorkflowRunEndpoints
                 HttpContext context,
                 CancellationToken cancellationToken) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 if (request.Inputs is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null })
                 {
                     return Results.BadRequest(new WorkflowErrorResponseDto(
@@ -92,6 +102,22 @@ internal static class WorkflowRunEndpoints
                     }
 
                     context.Items[SystemEndpoints.RunCreatedItem] = true;
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "run.started",
+                        "workflows",
+                        "start",
+                        "success",
+                        "info",
+                        "run",
+                        response.RunId,
+                        new
+                        {
+                            projectId = request.ProjectId,
+                            workflowId = request.WorkflowId,
+                            workflowVersion = request.Version,
+                        });
                     return Results.Accepted($"/api/runs/{response.RunId}", response);
                 }
                 catch (KeyNotFoundException exception)
@@ -161,11 +187,18 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs/{runId}/retry",
-            (string runId) =>
+            (string runId, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
-                    return Results.Ok(runs.RetryRun(runId));
+                    var result = runs.RetryRun(runId);
+                    RecordRun(context, audit, "run.retried", "retry", runId);
+                    return Results.Ok(result);
                 }
                 catch (KeyNotFoundException exception)
                 {
@@ -182,11 +215,24 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs/{runId}/steps/{stepId}/retry",
-            (string runId, string stepId) =>
+            (string runId, string stepId, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
-                    return Results.Ok(runs.RetryStep(runId, stepId));
+                    var result = runs.RetryStep(runId, stepId);
+                    RecordRun(
+                        context,
+                        audit,
+                        "run.step.retried",
+                        "retry",
+                        runId,
+                        new { stepId });
+                    return Results.Ok(result);
                 }
                 catch (KeyNotFoundException exception)
                 {
@@ -203,11 +249,18 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs/{runId}/resume",
-            (string runId) =>
+            (string runId, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
-                    return Results.Accepted($"/api/runs/{runId}", runs.Resume(runId));
+                    var result = runs.Resume(runId);
+                    RecordRun(context, audit, "run.resumed", "resume", runId);
+                    return Results.Accepted($"/api/runs/{runId}", result);
                 }
                 catch (KeyNotFoundException exception)
                 {
@@ -224,12 +277,23 @@ internal static class WorkflowRunEndpoints
 
         app.MapPost(
             "/api/runs/{runId}/cancel",
-            (string runId) =>
-                runs.Cancel(runId)
-                    ? Results.Ok(runs.Get(runId))
-                    : Results.NotFound(new WorkflowErrorResponseDto(
+            (string runId, HttpContext context) =>
+            {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
+                if (!runs.Cancel(runId))
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(
                         $"Run '{runId}' was not found or has finished.",
-                        [])))
+                        []));
+                }
+
+                RecordRun(context, audit, "run.cancelled", "cancel", runId);
+                return Results.Ok(runs.Get(runId));
+            })
             .WithMetadata(new RequiredScope("run"));
 
         app.MapPost(
@@ -240,13 +304,26 @@ internal static class WorkflowRunEndpoints
                 WorkflowDecisionRequestDto request,
                 HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
-                    return Results.Ok(runs.Decide(
+                    var result = runs.Decide(
                         runId,
                         stepId,
                         request,
-                        context.Items["storivara.actor"] as string));
+                        context.Items["storivara.actor"] as string);
+                    RecordRun(
+                        context,
+                        audit,
+                        "run.decision.recorded",
+                        "decide",
+                        runId,
+                        new { stepId, decision = request.Decision });
+                    return Results.Ok(result);
                 }
                 catch (KeyNotFoundException exception)
                 {
@@ -363,6 +440,25 @@ internal static class WorkflowRunEndpoints
                 }
             });
     }
+
+    private static void RecordRun(
+        HttpContext context,
+        AuditTrail? audit,
+        string eventType,
+        string action,
+        string runId,
+        object? metadata = null) =>
+        AuditEndpointSupport.Record(
+            context,
+            audit,
+            eventType,
+            "workflows",
+            action,
+            "success",
+            "info",
+            "run",
+            runId,
+            metadata);
 
     private static WorkflowRetryRefusedDto Refused(
         WorkflowRunApi runs,

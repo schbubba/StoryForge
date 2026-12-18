@@ -57,6 +57,10 @@ StoryForge.App workflow batch --inputs <json> --project <projectId>
 StoryForge.App project backup <projectId> --to <archive> [--data <dir>]
 StoryForge.App project restore <archive> [--data <dir>] [--force]
 StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]
+StoryForge.App audit verify [--data <dir>] [--json]
+StoryForge.App audit backup --to <file> [--data <dir>] [--json]
+StoryForge.App audit restore <file> [--data <dir>] [--force] [--json]
+StoryForge.App audit purge --before <timestamp> [--data <dir>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
     [--cert <pfx>] [--cert-password-file <path>] [--create-cert]
@@ -181,6 +185,14 @@ inference health check. It exits 0 when the service is down, so it runs before
 the host starts. For a packaged install, see
 [Install and upgrade](../docs/install-and-upgrade.md).
 
+`audit` operates on the separate security audit database (`<data>/audit.db`):
+`verify` checks the hash chain and retention anchor, `backup` copies and verifies
+a standalone audit backup, `restore` verifies a backup before replacing the live
+database (requires `--force` when it exists), and `purge --before <UTC time>`
+deletes the oldest prefix through the controlled retention path and appends a
+retention event. Audit backups are not part of a host backup; see
+[Platform security audit service](../docs/design/security-audit.md).
+
 `web` serves the workflow API. The default `--mode local` stays on a loopback
 address: the workflow API has no authentication, so it refuses a non-loopback
 bind.
@@ -274,6 +286,11 @@ Network mode every route needs a session or token except the public routes
 | `GET` | `/api/projects/{projectId}/artifacts` | List artifact families and versions; page with `limit` and `offset`. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}` | Read version metadata and lineage; pass `projectId`. |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}/content` | Read the stored bytes; pass `projectId`. |
+| `GET` | `/api/audit/events` | Query the security audit trail (`audit-read`); filters and limit up to 200. |
+| `GET` | `/api/audit/events/{eventId}` | Read one audit event (`audit-read`). |
+| `GET` | `/api/audit/export` | Export audit events as NDJSON (`audit-export`). |
+| `GET` | `/api/audit/integrity` | Verify the audit hash chain (`audit-read`). |
+| `POST` | `/api/audit/retention/purge` | Delete an old audit prefix before a UTC cutoff (`audit-admin`). |
 | `GET` | `/api/artifacts/{artifactId}/versions/{version}/diff` | Compare with the parent version; pass `projectId`. |
 | `POST` | `/api/runs` | Start a run; `projectId` names an active project. |
 | `GET` | `/api/runs/{runId}` | Inspect a run, its steps and approvals. |
@@ -309,6 +326,14 @@ project owned by another user returns 404. Existing projects and credentials are
 backfilled to `user_local_owner` on startup. `--reset-owner` removes login
 credentials, sessions, devices, tokens and pairings but keeps the user record,
 preferences and projects.
+
+Security-relevant actions also write to the isolated audit API and separate
+`audit.db` (its own loopback listener, `/v1` API, hashed service tokens and
+`audit-read`/`audit-export`/`audit-admin` host scopes). Ordinary `admin` does not
+imply audit access in Network mode; the owner session and local mode have all
+scopes. Host backups exclude `audit.db`, `auth.log` and the runtime audit token
+files; use the `audit` commands for a separate verified audit backup. See
+[Platform security audit service](../docs/design/security-audit.md).
 
 ## Configuration
 

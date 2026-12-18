@@ -44,6 +44,10 @@ public static class Application
         + "  StoryForge.App project restore <archive> [--data <dir>] [--force]\n"
         + "  StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
         + "  StoryForge.App diagnostics --errors [filters] [--json]\n"
+        + "  StoryForge.App audit verify [--data <dir>] [--json]\n"
+        + "  StoryForge.App audit backup --to <file> [--data <dir>] [--json]\n"
+        + "  StoryForge.App audit restore <file> [--data <dir>] [--force] [--json]\n"
+        + "  StoryForge.App audit purge --before <iso-time> [--data <dir>] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
         + "      [--cert <pfx>] [--cert-password-file <path>] [--create-cert]\n"
@@ -95,6 +99,11 @@ public static class Application
         if (args.Length > 0 && args[0] == "diagnostics")
         {
             return await RunDiagnosticsAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "audit")
+        {
+            return await RunAuditAsync(args, output, error).ConfigureAwait(false);
         }
 
         if (args.Length == 0 || args[0] is "--help" or "-h")
@@ -285,6 +294,37 @@ public static class Application
                 output,
                 error)
             .ConfigureAwait(false);
+    }
+
+    private static async Task<int> RunAuditAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        AuditCommandOptions options;
+        try
+        {
+            options = AuditCommandOptions.Parse(args.Skip(1).ToArray());
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        try
+        {
+            return await AuditCommand.ExecuteAsync(options, output).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or InvalidDataException or InvalidOperationException
+            or Microsoft.Data.Sqlite.SqliteException)
+        {
+            await error.WriteLineAsync($"Cannot run 'audit': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
     }
 
     private static async Task<int> RunWebAsync(

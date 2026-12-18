@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using StoryForge.App.Audit;
 
 namespace StoryForge.App.Security;
 
@@ -54,6 +56,13 @@ internal static class AuthEndpoints
             var identity = security.Authenticate(context);
             if (identity is null)
             {
+                RecordDenied(
+                    security,
+                    context,
+                    null,
+                    "auth.request.denied",
+                    "authentication",
+                    "A credential is required.");
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 await context.Response.WriteAsJsonAsync(new { error = "Authentication required." })
                     .ConfigureAwait(false);
@@ -63,6 +72,13 @@ internal static class AuthEndpoints
             if (SecurityService.IsUnsafe(context.Request.Method)
                 && !security.ValidateCsrf(identity, context))
             {
+                RecordDenied(
+                    security,
+                    context,
+                    identity,
+                    "authorization.request.denied",
+                    "authorization",
+                    "A valid CSRF token is required.");
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await context.Response.WriteAsJsonAsync(new { error = "A valid CSRF token is required." })
                     .ConfigureAwait(false);
@@ -75,6 +91,13 @@ internal static class AuthEndpoints
                     path,
                     context.GetEndpoint()))
             {
+                RecordDenied(
+                    security,
+                    context,
+                    identity,
+                    "authorization.request.denied",
+                    "authorization",
+                    "The credential lacks this scope.");
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await context.Response.WriteAsJsonAsync(new { error = "The credential lacks this scope." })
                     .ConfigureAwait(false);
@@ -94,9 +117,16 @@ internal static class AuthEndpoints
             "/api/auth/setup",
             (SetupRequest request, HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 var remote = context.Connection.RemoteIpAddress;
                 var loopback = remote is not null && System.Net.IPAddress.IsLoopback(remote);
                 var name = (request.Name ?? string.Empty).Trim();
+                var previousToken = security.SetupToken;
+                var previousExpiry = security.SetupTokenExpiresAt;
                 var error = security.TrySetup(
                     request.Token ?? string.Empty,
                     request.Name ?? string.Empty,
@@ -113,11 +143,17 @@ internal static class AuthEndpoints
                     return Results.BadRequest(new { error });
                 }
 
-                security.Events.Write(
-                    "setup",
-                    "success",
-                    name,
-                    remoteAddress: remote?.ToString());
+                RecordWithRollback(
+                    () => security.Events.Write(
+                        "setup",
+                        "success",
+                        name,
+                        remoteAddress: remote?.ToString()),
+                    () =>
+                    {
+                        security.Store.RollbackOwnerSetup();
+                        security.RestoreSetupToken(previousToken, previousExpiry);
+                    });
                 return Results.Ok(new { actor = name });
             });
 
@@ -125,6 +161,11 @@ internal static class AuthEndpoints
             "/api/auth/login",
             (LoginRequest request, HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 if (string.IsNullOrWhiteSpace(request.Name)
                     || string.IsNullOrEmpty(request.Password))
                 {
@@ -149,7 +190,13 @@ internal static class AuthEndpoints
                     return Results.Json(new { error }, statusCode: StatusCodes.Status401Unauthorized);
                 }
 
-                security.Events.Write("login", "success", actor, remoteAddress: remote);
+                RecordWithRollback(
+                    () => security.Events.Write(
+                        "login",
+                        "success",
+                        actor,
+                        remoteAddress: remote),
+                    () => security.Store.RevokeSession(PasswordHash.Hash(grant.Token)));
                 SetSession(context, security, grant);
                 return Results.Ok(new
                 {
@@ -181,6 +228,11 @@ internal static class AuthEndpoints
             "/api/auth/password",
             (PasswordRequest request, HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 var identity = context.Items["storivara.identity"] as AuthIdentity;
                 var next = request.NewPassword ?? string.Empty;
                 if (next.Length < 12)
@@ -189,6 +241,8 @@ internal static class AuthEndpoints
                         new { error = "The new password must be at least 12 characters." });
                 }
 
+                var owner = security.Store.GetOwner();
+                var activeSessions = security.Store.SnapshotActiveSessions();
                 if (!security.ChangePassword(
                         request.CurrentPassword ?? string.Empty,
                         next,
@@ -204,11 +258,22 @@ internal static class AuthEndpoints
                         statusCode: StatusCodes.Status401Unauthorized);
                 }
 
-                security.Events.Write(
-                    "password_change",
-                    "success",
-                    identity?.Actor,
-                    remoteAddress: Remote(context));
+                RecordWithRollback(
+                    () => security.Events.Write(
+                        "password_change",
+                        "success",
+                        identity?.Actor,
+                        remoteAddress: Remote(context)),
+                    () =>
+                    {
+                        if (owner is not null)
+                        {
+                            security.Store.RestoreOwnerCredentials(
+                                owner.Salt,
+                                owner.Hash,
+                                activeSessions);
+                        }
+                    });
                 return Results.NoContent();
             });
 
@@ -250,9 +315,38 @@ internal static class AuthEndpoints
 
         app.MapDelete(
             "/api/auth/devices/{id}",
-            (string id) => security.Store.RevokeSession(id)
-                ? Results.NoContent()
-                : Results.NotFound(new { error = "The device was not found." }));
+            (string id, HttpContext context) =>
+            {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
+                var revoked = security.Store.RevokeSession(id);
+                if (revoked)
+                {
+                    RecordWithRollback(
+                        () => security.Events.Write(
+                            "device_revoke",
+                            "success",
+                            Actor(context),
+                            remoteAddress: Remote(context),
+                            detail: id),
+                        () => security.Store.RestoreSession(id));
+                }
+                else
+                {
+                    security.Events.Write(
+                        "device_revoke",
+                        "failure",
+                        Actor(context),
+                        remoteAddress: Remote(context),
+                        detail: id);
+                }
+                return revoked
+                    ? Results.NoContent()
+                    : Results.NotFound(new { error = "The device was not found." });
+            });
 
         app.MapGet(
             "/api/auth/tokens",
@@ -273,10 +367,29 @@ internal static class AuthEndpoints
             "/api/auth/tokens",
             (TokenRequest request, HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 if (request.ExpiresInDays is <= 0 or > 3650)
                 {
                     return Results.BadRequest(
                         new { error = "expiresInDays must be between 1 and 3650." });
+                }
+
+                if (!CanGrantAuditScopes(context, request.Scopes))
+                {
+                    var refusal = "Only an audit-admin credential can grant audit scopes.";
+                    security.Events.Write(
+                        "token_create",
+                        "failure",
+                        Actor(context),
+                        remoteAddress: Remote(context),
+                        detail: refusal);
+                    return Results.Json(
+                        new { error = refusal },
+                        statusCode: StatusCodes.Status403Forbidden);
                 }
 
                 try
@@ -288,13 +401,16 @@ internal static class AuthEndpoints
                         request.Name,
                         request.Scopes ?? [],
                         lifetime,
-                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId);
-                    security.Events.Write(
-                        "token_create",
-                        "success",
-                        Actor(context),
-                        remoteAddress: Remote(context),
-                        detail: created.Name);
+                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId,
+                        CanGrantAuditScopes(context, request.Scopes));
+                    RecordWithRollback(
+                        () => security.Events.Write(
+                            "token_create",
+                            "success",
+                            Actor(context),
+                            remoteAddress: Remote(context),
+                            detail: created.Name),
+                        () => security.Store.DeleteToken(created.TokenId));
                     return Results.Ok(created);
                 }
                 catch (ArgumentException exception)
@@ -313,13 +429,32 @@ internal static class AuthEndpoints
             "/api/auth/tokens/{id}",
             (string id, HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 var revoked = security.Store.RevokeToken(id);
-                security.Events.Write(
-                    "token_revoke",
-                    revoked ? "success" : "failure",
-                    Actor(context),
-                    remoteAddress: Remote(context),
-                    detail: id);
+                if (revoked)
+                {
+                    RecordWithRollback(
+                        () => security.Events.Write(
+                            "token_revoke",
+                            "success",
+                            Actor(context),
+                            remoteAddress: Remote(context),
+                            detail: id),
+                        () => security.Store.RestoreToken(id));
+                }
+                else
+                {
+                    security.Events.Write(
+                        "token_revoke",
+                        "failure",
+                        Actor(context),
+                        remoteAddress: Remote(context),
+                        detail: id);
+                }
                 return revoked
                     ? Results.NoContent()
                     : Results.NotFound(new { error = "The token was not found." });
@@ -329,10 +464,30 @@ internal static class AuthEndpoints
             "/api/auth/pairing-codes",
             (PairingRequest request, HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 var host = context.Request.Host.Value;
                 if (string.IsNullOrWhiteSpace(host))
                 {
                     return Results.BadRequest(new { error = "The request has no host." });
+                }
+
+                if (!CanGrantAuditScopes(context, request.Scopes))
+                {
+                    var refusal = "Only an audit-admin credential can grant audit scopes.";
+                    security.Events.Write(
+                        "pairing_code",
+                        "failure",
+                        Actor(context),
+                        request.DeviceName ?? "device",
+                        Remote(context),
+                        refusal);
+                    return Results.Json(
+                        new { error = refusal },
+                        statusCode: StatusCodes.Status403Forbidden);
                 }
 
                 try
@@ -342,13 +497,17 @@ internal static class AuthEndpoints
                         request.DeviceName ?? "device",
                         host,
                         security.Fingerprint,
-                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId);
-                    security.Events.Write(
-                        "pairing_code",
-                        "success",
-                        Actor(context),
-                        request.DeviceName ?? "device",
-                        Remote(context));
+                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId,
+                        CanGrantAuditScopes(context, request.Scopes));
+                    RecordWithRollback(
+                        () => security.Events.Write(
+                            "pairing_code",
+                            "success",
+                            Actor(context),
+                            request.DeviceName ?? "device",
+                            Remote(context)),
+                        () => security.Store.DeletePairingCode(
+                            PasswordHash.Hash(grant.Code)));
                     return Results.Ok(grant);
                 }
                 catch (ArgumentException exception)
@@ -421,6 +580,11 @@ internal static class AuthEndpoints
             "/pair",
             async (HttpContext context) =>
             {
+                if (AuditUnavailable(security) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 var remote = Remote(context) ?? "unknown";
                 if (pairingLimiter.IsLocked(remote))
                 {
@@ -461,12 +625,20 @@ internal static class AuthEndpoints
                 }
 
                 pairingLimiter.Succeed(remote);
-                security.Events.Write(
-                    "pairing",
-                    "success",
-                    device,
-                    device,
-                    context.Connection.RemoteIpAddress?.ToString());
+                RecordWithRollback(
+                    () => security.Events.Write(
+                        "pairing",
+                        "success",
+                        device,
+                        device,
+                        context.Connection.RemoteIpAddress?.ToString()),
+                    () =>
+                    {
+                        security.Store.RevokeSession(
+                            PasswordHash.Hash(grant.Token));
+                        security.Store.RestorePairingCode(
+                            PasswordHash.Hash(code.Trim()));
+                    });
                 SetSession(context, security, grant);
                 return Results.Redirect("/");
             });
@@ -486,6 +658,98 @@ internal static class AuthEndpoints
             PairPage("Too many failed attempts. Try again shortly."),
             "text/html",
             statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
+    private static bool CanGrantAuditScopes(HttpContext context, string[]? scopes)
+    {
+        if (scopes is null
+            || !scopes.Any(SecurityService.IsAuditScope))
+        {
+            return true;
+        }
+
+        return (context.Items["storivara.identity"] as AuthIdentity)
+            ?.Has("audit-admin") == true;
+    }
+
+    private static IResult? AuditUnavailable(SecurityService security)
+    {
+        try
+        {
+            security.Audit?.RequireAvailable();
+            return null;
+        }
+        catch (AuditUnavailableException)
+        {
+            return Results.Json(
+                new
+                {
+                    error = "The audit store is not available; the security-sensitive operation was refused.",
+                },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static void RecordDenied(
+        SecurityService security,
+        HttpContext context,
+        AuthIdentity? identity,
+        string eventType,
+        string category,
+        string reason)
+    {
+        if (security.Audit is null)
+        {
+            return;
+        }
+
+        var actor = identity is null
+            ? new AuditActorRef("anonymous", null, "anonymous")
+            : new AuditActorRef(
+                identity.Kind is "owner" or "device" or "local" ? "human" : "service",
+                null,
+                AuditQueryParser.Bound(identity.Actor, 128) ?? "anonymous");
+        var path = AuditQueryParser.Bound(context.Request.Path.Value, 200) ?? "/";
+        var method = AuditQueryParser.Bound(context.Request.Method, 16) ?? "GET";
+        security.Audit.RecordBestEffort(new AuditEventSubmission(
+            AuditContract.SchemaVersion,
+            null,
+            eventType,
+            category,
+            DateTimeOffset.UtcNow,
+            "denied",
+            "warning",
+            actor,
+            null,
+            new AuditTargetRef("api_route", path),
+            "access",
+            reason,
+            JsonSerializer.SerializeToElement(
+                new { method, path },
+                AuditContract.Json),
+            new AuditSourceRef(
+                AuditService.HostProducer,
+                null,
+                null,
+                null,
+                AuditQueryParser.Bound(context.TraceIdentifier, 128),
+                null,
+                AuditQueryParser.Bound(
+                    context.Connection.RemoteIpAddress?.ToString(),
+                    128))));
+    }
+
+    private static void RecordWithRollback(Action record, Action rollback)
+    {
+        try
+        {
+            record();
+        }
+        catch
+        {
+            rollback();
+            throw;
+        }
     }
 
     private static string? Actor(HttpContext context) =>
@@ -555,6 +819,9 @@ internal static class AuthEndpoints
                 "run" => "Start and cancel runs.",
                 "approve" => "Approve, reject or request changes at a review gate.",
                 "admin" => "Manage this host, its devices and its settings.",
+                "audit-read" => "Read the security audit trail and check its integrity.",
+                "audit-export" => "Export the security audit trail.",
+                "audit-admin" => "Run audit retention and purge.",
                 _ => string.Empty,
             }).Where(text => text.Length > 0));
 
