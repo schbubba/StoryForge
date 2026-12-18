@@ -501,7 +501,9 @@ boundary (direct `/v1/inference`, admin and startup failures); workflow-step
 occurrences remain host-owned and are not written here. Occurrences use the
 30-day / 50,000-row retention and are queryable through
 `GET /v1/admin/diagnostics/occurrences` under the `admin` scope, with fields
-redacted before storage and at the response boundary. Managed provider API keys
+redacted before storage and at the response boundary. The runtime also lists
+matching ids for exact host/runtime de-duplication and aggregates fingerprint
+groups in SQL for the host fingerprint view and diagnostics bundle. Managed provider API keys
 live in the encrypted vault under `data/secrets/`; the process environment is a
 deprecated fallback. Stored documents are sanitized on load and the admin API
 rejects a key value. Protect the database like a credential store because it
@@ -822,6 +824,8 @@ off.
 | POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
 | POST | `/v1/admin/connections/{connection_id}/verify` | Resolve the user connection's vault secret and send the definition's declared health route; returns a non-secret pass/fail summary and never returns or logs the secret |
 | GET | `/v1/admin/diagnostics/occurrences` | Direct runtime diagnostic occurrences with filters (`since`, `until`, `severity`, `category`, `boundary`, `run_id`, `step_id`, `provider_id`, `integration_id`, `fingerprint`, `trace_id`, `limit`, `offset`); requires the `admin` scope and returns redacted allowlisted fields only |
+| GET | `/v1/admin/diagnostics/occurrence-ids` | Matching runtime occurrence ids for exact merged paging and de-duplication; accepts the same filters as the occurrence list and requires the `admin` scope |
+| POST | `/v1/admin/diagnostics/fingerprints/query` | Aggregated runtime fingerprint groups with optional id exclusions, accepting the occurrence filters plus `limit` (max 500); requires the `admin` scope |
 | PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status and applies live without a restart |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |

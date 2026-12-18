@@ -649,6 +649,259 @@
         "title": "DiagnosticExceptionInfo",
         "type": "object"
       },
+      "DiagnosticFingerprintListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticFingerprintSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "DiagnosticFingerprintListResponse",
+        "type": "object"
+      },
+      "DiagnosticFingerprintQueryRequest": {
+        "additionalProperties": false,
+        "description": "Filtered runtime fingerprint query with optional id exclusions.",
+        "properties": {
+          "attempt": {
+            "minimum": 0.0,
+            "title": "Attempt",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "boundary": {
+            "maxLength": 64,
+            "title": "Boundary",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "maxLength": 64,
+            "title": "Category",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "maxLength": 128,
+            "title": "Code",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection": {
+            "maxLength": 128,
+            "title": "Connection",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exclude_occurrence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50000,
+            "title": "Exclude Occurrence Ids",
+            "type": "array"
+          },
+          "fingerprint": {
+            "maxLength": 128,
+            "title": "Fingerprint",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "integration": {
+            "maxLength": 128,
+            "title": "Integration",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "operation": {
+            "maxLength": 128,
+            "title": "Operation",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "maxLength": 128,
+            "title": "Project",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "maxLength": 128,
+            "title": "Provider",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run": {
+            "maxLength": 128,
+            "title": "Run",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Severity",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "step": {
+            "maxLength": 128,
+            "title": "Step",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trace": {
+            "maxLength": 128,
+            "title": "Trace",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflow": {
+            "maxLength": 192,
+            "title": "Workflow",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "DiagnosticFingerprintQueryRequest",
+        "type": "object"
+      },
+      "DiagnosticFingerprintSummary": {
+        "additionalProperties": false,
+        "description": "One aggregated direct-runtime fingerprint group.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "fingerprint_version": {
+            "title": "Fingerprint Version",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "format": "date-time",
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "fingerprint_version",
+          "code",
+          "severity",
+          "category",
+          "message",
+          "count",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "title": "DiagnosticFingerprintSummary",
+        "type": "object"
+      },
+      "DiagnosticOccurrenceIdsResponse": {
+        "additionalProperties": false,
+        "description": "Matching direct-runtime occurrence ids for cross-store de-duplication.",
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "DiagnosticOccurrenceIdsResponse",
+        "type": "object"
+      },
       "DiagnosticOccurrenceListResponse": {
         "additionalProperties": false,
         "description": "Redacted direct-runtime occurrence page for admin support queries.",
@@ -4379,6 +4632,410 @@
           }
         ],
         "summary": "Verify one user connection through its definition health route"
+      }
+    },
+    "/v1/admin/diagnostics/fingerprints/query": {
+      "post": {
+        "description": "Aggregate over runtime rows, optionally excluding host-owned ids.",
+        "operationId": "query_admin_diagnostic_fingerprints_v1_admin_diagnostics_fingerprints_query_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnosticFingerprintQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticFingerprintListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Aggregate direct-runtime diagnostic occurrences by fingerprint"
+      }
+    },
+    "/v1/admin/diagnostics/occurrence-ids": {
+      "get": {
+        "description": "Return ids so the host can de-duplicate merged queries exactly.",
+        "operationId": "list_admin_diagnostic_occurrence_ids_v1_admin_diagnostics_occurrence_ids_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Since",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Until",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "enum": [
+                "error",
+                "warning"
+              ],
+              "title": "Severity",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "title": "Category",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "boundary",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "title": "Boundary",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Code",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Operation",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "run",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Run",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "step",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Step",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "title": "Attempt",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Project",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "workflow",
+            "required": false,
+            "schema": {
+              "maxLength": 192,
+              "title": "Workflow",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Provider",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "integration",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Integration",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Connection",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "fingerprint",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Fingerprint",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Trace",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticOccurrenceIdsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List matching direct-runtime diagnostic occurrence ids"
       }
     },
     "/v1/admin/diagnostics/occurrences": {

@@ -851,13 +851,16 @@ capture path (the packaged installer does not capture runtime stdout today).
 
 - Add `diagnostic_occurrences` to `inference.db` for direct inference/admin/
   startup failures, with retention and an admin-scoped runtime route
-  `GET /v1/admin/diagnostics/occurrences`. The host CLI/API presents a unified
-  result: it queries local `runs.db`, proxies the runtime admin route when the
-  runtime is reachable, merges records ordered by time and dedupes by
-  `occurrence_id` (host wins if an id is somehow present in both); if the
-  runtime is unreachable, it returns host records plus a non-fatal
-  `runtimeUnavailable` indicator. Workflow-step occurrences remain host-owned
-  and are not written to `inference.db`.
+  `GET /v1/admin/diagnostics/occurrences`, with matching id listing for exact
+  cross-store de-duplication and SQL fingerprint aggregation for the host
+  summary and diagnostics bundle. The host CLI/API presents a unified result:
+  it queries local `runs.db`, proxies the runtime admin routes when the runtime
+  is reachable, merges records ordered by time and dedupes by `occurrence_id`
+  (host wins if an id is somehow present in both) without a fixed row cap; if
+  the runtime is unreachable, it returns host records plus a non-fatal
+  `runtimeUnavailable` indicator. The diagnostics bundle summary also merges
+  runtime direct occurrences with host occurrences. Workflow-step occurrences
+  remain host-owned and are not written to `inference.db`.
 - Add stable codes/severity for integration catalog, provider health,
   verification, credential deprecation and configuration migration warnings.
 - Add structured host API exception middleware/unhandled exception capture and

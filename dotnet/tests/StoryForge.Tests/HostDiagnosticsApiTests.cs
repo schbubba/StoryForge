@@ -104,7 +104,7 @@ public sealed class HostDiagnosticsApiTests
     }
 
     [Fact]
-    public async Task Host_fingerprint_summary_pages_runtime_and_dedupes_shared_ids()
+    public async Task Host_fingerprint_summary_uses_runtime_aggregate_and_excludes_shared_ids()
     {
         using var data = new TempDirectory();
         var store = new WorkflowRunStore(Path.Combine(data.Path, "runs.db"));
@@ -116,37 +116,44 @@ public sealed class HostDiagnosticsApiTests
             DiagnosticSeverity.Warning,
             now,
             "host shared");
-        var handler = new StaticHandler(request =>
+        string? fingerprintBody = null;
+        var occurrenceListCalls = 0;
+        var handler = new StaticHandler(async request =>
         {
-            var query = request.RequestUri!.Query.TrimStart('?')
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(pair => pair.Split('=', 2))
-                .ToDictionary(
-                    pair => pair[0],
-                    pair => pair.Length > 1 ? pair[1] : string.Empty,
-                    StringComparer.Ordinal);
-            var limit = query.TryGetValue("limit", out var limitRaw)
-                ? int.Parse(limitRaw, System.Globalization.CultureInfo.InvariantCulture)
-                : 50;
-            var offset = query.TryGetValue("offset", out var offsetRaw)
-                ? int.Parse(offsetRaw, System.Globalization.CultureInfo.InvariantCulture)
-                : 0;
-            var all = Enumerable.Range(0, 105)
-                .Select(index => (
-                    Id: index == 0 ? "occ_host_shared" : $"occ_rt_{index:0000}",
-                    Timestamp: now.AddSeconds(-index)))
-                .ToArray();
-            var items = all.Skip(offset).Take(limit)
-                .Select(item => OccurrenceJson(
-                    item.Id,
-                    "provider.timeout",
-                    "warning",
-                    item.Timestamp,
-                    "runtime row",
-                    null));
-            return Json(HttpStatusCode.OK, $$"""
-                {"items":[{{string.Join(",", items)}}],"total":105}
-                """);
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/admin/diagnostics/occurrence-ids")
+            {
+                return Json(
+                    HttpStatusCode.OK,
+                    """{"items":["occ_host_shared","occ_rt_shared"],"total":2}""");
+            }
+
+            if (path == "/v1/admin/diagnostics/fingerprints/query")
+            {
+                fingerprintBody = await request.Content!.ReadAsStringAsync();
+                return Json(HttpStatusCode.OK, $$"""
+                    {
+                      "items": [{
+                        "fingerprint": "v1:{{new string('a', 32)}}",
+                        "fingerprint_version": "v1",
+                        "code": "provider.timeout",
+                        "severity": "warning",
+                        "category": "provider",
+                        "message": "runtime group",
+                        "count": 104,
+                        "first_seen_at": "2026-12-18T00:00:00Z",
+                        "last_seen_at": "2026-12-18T01:00:00Z"
+                      }]
+                    }
+                    """);
+            }
+
+            if (path == "/v1/admin/diagnostics/occurrences")
+            {
+                occurrenceListCalls++;
+            }
+
+            return Json(HttpStatusCode.NotFound, "{}");
         });
         await using var server = await StartAsync(
             data.Path,
@@ -162,6 +169,67 @@ public sealed class HostDiagnosticsApiTests
             .Single(item => item.GetProperty("fingerprint").GetString()
                 == "v1:" + new string('a', 32));
         Assert.Equal(104, runtimeGroup.GetProperty("count").GetInt32());
+        Assert.Equal(0, occurrenceListCalls);
+        Assert.NotNull(fingerprintBody);
+        Assert.Contains("occ_host_shared", fingerprintBody!, StringComparison.Ordinal);
+        Assert.DoesNotContain("occ_rt_shared", fingerprintBody!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Host_occurrence_paging_is_not_capped_at_ten_thousand_rows()
+    {
+        using var data = new TempDirectory();
+        var now = DateTimeOffset.UtcNow;
+        var handler = new StaticHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/admin/diagnostics/occurrence-ids")
+            {
+                return Json(HttpStatusCode.OK, """{"items":[],"total":0}""");
+            }
+
+            if (path != "/v1/admin/diagnostics/occurrences")
+            {
+                return Json(HttpStatusCode.NotFound, "{}");
+            }
+
+            var query = request.RequestUri.Query.TrimStart('?')
+                .Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(pair => pair.Split('=', 2))
+                .ToDictionary(
+                    pair => pair[0],
+                    pair => pair.Length > 1 ? pair[1] : string.Empty,
+                    StringComparer.Ordinal);
+            var limit = int.Parse(query["limit"], System.Globalization.CultureInfo.InvariantCulture);
+            var offset = int.Parse(query["offset"], System.Globalization.CultureInfo.InvariantCulture);
+            var items = Enumerable.Range(offset, Math.Min(limit, 20_000 - offset))
+                .Select(index => OccurrenceJson(
+                    $"occ_rt_{index:000000}",
+                    "provider.timeout",
+                    "warning",
+                    now.AddSeconds(-index),
+                    "runtime row",
+                    null));
+            return Json(HttpStatusCode.OK, $$"""
+                {"items":[{{string.Join(",", items)}}],"total":20000}
+                """);
+        });
+        await using var server = await StartAsync(
+            data.Path,
+            new Uri("http://runtime.test"),
+            new HttpClient(handler));
+        using var client = server.CreateClient();
+
+        using var response = await client.GetAsync(
+            "/api/diagnostics/occurrences?limit=2&offset=10050");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        Assert.Equal(20_000, root.GetProperty("total").GetInt32());
+        var ids = root.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("occurrenceId").GetString() ?? string.Empty)
+            .ToArray();
+        Assert.Equal(new[] { "occ_rt_010050", "occ_rt_010051" }, ids);
     }
 
     [Fact]

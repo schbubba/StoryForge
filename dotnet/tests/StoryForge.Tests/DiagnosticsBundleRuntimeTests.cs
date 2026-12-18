@@ -93,6 +93,101 @@ public sealed class DiagnosticsBundleRuntimeTests
     }
 
     [Fact]
+    public async Task Bundle_includes_runtime_occurrences_in_merged_summary()
+    {
+        using var data = new TempDirectory();
+        var now = DateTimeOffset.UtcNow;
+        var timestamp = now.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'");
+        var message = $"runtime failed with key=sk-runtime-secret-123 at {data.Path}";
+        var messageJson = JsonSerializer.Serialize(message);
+        await using var runtime = new RuntimeStubServer((path, _) =>
+        {
+            if (path == "/v1/health")
+            {
+                return (200, """{"status":"ok"}""");
+            }
+
+            if (path.StartsWith("/v1/admin/diagnostics/occurrence-ids", StringComparison.Ordinal))
+            {
+                return (200, """{"items":["occ_rt_bundle"],"total":1}""");
+            }
+
+            if (path.StartsWith("/v1/admin/diagnostics/fingerprints/query", StringComparison.Ordinal))
+            {
+                return (200, $$"""
+                    {
+                      "items": [{
+                        "fingerprint": "v1:{{new string('d', 32)}}",
+                        "fingerprint_version": "v1",
+                        "code": "provider.unavailable",
+                        "severity": "error",
+                        "category": "provider",
+                        "message": {{messageJson}},
+                        "count": 1,
+                        "first_seen_at": "{{timestamp}}",
+                        "last_seen_at": "{{timestamp}}"
+                      }]
+                    }
+                    """);
+            }
+
+            if (path.StartsWith("/v1/admin/diagnostics/occurrences", StringComparison.Ordinal))
+            {
+                if (path.Contains("severity=warning", StringComparison.Ordinal))
+                {
+                    return (200, """{"items":[],"total":0}""");
+                }
+
+                return (200, $$"""
+                    {
+                      "items": [{
+                        "schema": "storyforge.diagnostic/v1",
+                        "occurrence_id": "occ_rt_bundle",
+                        "timestamp": "{{timestamp}}",
+                        "severity": "error",
+                        "code": "provider.unavailable",
+                        "category": "provider",
+                        "source_boundary": "inference.service",
+                        "operation": "inference.chat",
+                        "message": {{messageJson}},
+                        "fingerprint": "v1:{{new string('d', 32)}}",
+                        "fingerprint_version": "v1"
+                      }],
+                      "total": 1
+                    }
+                    """);
+            }
+
+            return (404, "{}");
+        });
+        await using var server = await StartAsync(data.Path, runtime.BaseAddress);
+        using var client = server.CreateClient();
+
+        using var created = await client.PostAsync("/api/settings/diagnostics", null);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        using var dto = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var path = Path.Combine(
+            data.Path,
+            "diagnostics",
+            dto.RootElement.GetProperty("bundleId").GetString() + ".json");
+        var raw = await File.ReadAllTextAsync(path);
+        using var bundle = JsonDocument.Parse(raw);
+        var diagnostics = bundle.RootElement.GetProperty("diagnostics");
+
+        Assert.Equal(1, diagnostics.GetProperty("errorCount").GetInt32());
+        Assert.Equal(0, diagnostics.GetProperty("warningCount").GetInt32());
+        var recent = diagnostics.GetProperty("recent").EnumerateArray().ToArray();
+        var occurrence = Assert.Single(recent);
+        Assert.Equal("occ_rt_bundle", occurrence.GetProperty("occurrenceId").GetString());
+        var fingerprint = Assert.Single(
+            diagnostics.GetProperty("fingerprints").EnumerateArray());
+        Assert.Equal(1, fingerprint.GetProperty("count").GetInt32());
+        Assert.DoesNotContain("sk-runtime-secret-123", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(data.Path, raw, StringComparison.Ordinal);
+        Assert.Contains("key=***", occurrence.GetProperty("message").GetString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Bundle_survives_missing_and_rotated_log_files()
     {
         using var data = new TempDirectory();

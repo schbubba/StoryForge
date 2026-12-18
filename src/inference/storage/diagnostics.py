@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -72,6 +73,19 @@ class DiagnosticOccurrencePage:
     total: int
     limit: int
     offset: int
+
+
+@dataclass(frozen=True, slots=True)
+class DiagnosticFingerprintSummary:
+    fingerprint: str
+    fingerprint_version: str
+    code: str
+    severity: str
+    category: str
+    message: str
+    count: int
+    first_seen_at: datetime
+    last_seen_at: datetime
 
 
 class DiagnosticOccurrenceStore:
@@ -230,6 +244,85 @@ class DiagnosticOccurrenceStore:
             tuple(self._from_row(row) for row in rows), total, limit, offset
         )
 
+    def query_ids(self, query: DiagnosticOccurrenceQuery) -> list[str]:
+        """Return all matching occurrence ids without reading row payloads."""
+        clause, params = self._where(query)
+        try:
+            with self._database.connect() as connection:
+                rows = connection.execute(
+                    f"""
+                    SELECT occurrence_id FROM diagnostic_occurrences{clause}
+                    ORDER BY created_at DESC, occurrence_id DESC
+                    """,
+                    params,
+                ).fetchall()
+        except Exception:  # noqa: BLE001 - query failure is an empty result
+            self._write_failures += 1
+            return []
+        return [str(row["occurrence_id"]) for row in rows]
+
+    def fingerprint_summaries(
+        self,
+        query: DiagnosticOccurrenceQuery,
+        *,
+        limit: int = 50,
+        exclude_occurrence_ids: Iterable[str] = (),
+    ) -> tuple[DiagnosticFingerprintSummary, ...]:
+        """Aggregate matching rows by fingerprint on the runtime side."""
+        clause, params = self._where(query)
+        excluded = list(dict.fromkeys(exclude_occurrence_ids))
+        if excluded:
+            clause += " AND " if clause else " WHERE "
+            clause += "occurrence_id NOT IN (SELECT value FROM json_each(?))"
+            params.append(json.dumps(excluded, separators=(",", ":")))
+        bounded = max(1, min(int(limit), 500))
+        try:
+            with self._database.connect() as connection:
+                groups = connection.execute(
+                    f"""
+                    SELECT fingerprint_version, fingerprint, COUNT(*),
+                           MIN(created_at), MAX(created_at)
+                    FROM diagnostic_occurrences{clause}
+                    GROUP BY fingerprint_version, fingerprint
+                    ORDER BY COUNT(*) DESC, MAX(created_at) DESC
+                    LIMIT ?
+                    """,
+                    (*params, bounded),
+                ).fetchall()
+                summaries: list[DiagnosticFingerprintSummary] = []
+                representative_clause = (
+                    clause + " AND " if clause else " WHERE "
+                ) + "fingerprint_version = ? AND fingerprint = ?"
+                for group in groups:
+                    representative = connection.execute(
+                        f"""
+                        SELECT code, severity, category, message
+                        FROM diagnostic_occurrences{representative_clause}
+                        ORDER BY created_at DESC, occurrence_id DESC
+                        LIMIT 1
+                        """,
+                        (*params, group[0], group[1]),
+                    ).fetchone()
+                    if representative is None:
+                        continue
+                    summaries.append(
+                        DiagnosticFingerprintSummary(
+                            fingerprint=group[1],
+                            fingerprint_version=group[0],
+                            code=representative["code"],
+                            severity=representative["severity"],
+                            category=representative["category"],
+                            message=representative["message"],
+                            count=int(group[2]),
+                            first_seen_at=_parse_utc(group[3]),
+                            last_seen_at=_parse_utc(group[4]),
+                        )
+                    )
+        except Exception:  # noqa: BLE001 - query failure is an empty result
+            self._write_failures += 1
+            return ()
+        return tuple(summaries)
+
     def _where(self, query: DiagnosticOccurrenceQuery) -> tuple[str, list[Any]]:
         conditions: list[str] = []
         params: list[Any] = []
@@ -349,6 +442,7 @@ class DiagnosticOccurrenceStore:
 __all__ = [
     "DEFAULT_MAX_ROWS",
     "DEFAULT_RETENTION_DAYS",
+    "DiagnosticFingerprintSummary",
     "DiagnosticOccurrencePage",
     "DiagnosticOccurrenceQuery",
     "DiagnosticOccurrenceStore",

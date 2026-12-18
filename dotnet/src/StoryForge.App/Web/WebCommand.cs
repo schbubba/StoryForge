@@ -641,6 +641,12 @@ public sealed class WebCommand
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings);
         HostBackupEndpoints.Map(app, new HostBackupService(options.DataDirectory));
+        var diagnosticOccurrences = new DiagnosticsOccurrenceReader(
+            store,
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            options.RuntimeHttpClient);
+        app.Lifetime.ApplicationStopped.Register(diagnosticOccurrences.Dispose);
         var diagnostics = new DiagnosticsBundleService(
             options.DataDirectory,
             security.Mode,
@@ -648,13 +654,7 @@ public sealed class WebCommand
             port,
             options.InferenceBaseAddress,
             options.BearerToken,
-            store);
-        var diagnosticOccurrences = new DiagnosticsOccurrenceReader(
-            store,
-            options.InferenceBaseAddress,
-            options.BearerToken,
-            options.RuntimeHttpClient);
-        app.Lifetime.ApplicationStopped.Register(diagnosticOccurrences.Dispose);
+            diagnosticOccurrences);
         DiagnosticsEndpoints.Map(app, diagnostics, diagnosticOccurrences);
         TlsSettingsEndpoints.Map(
             app,

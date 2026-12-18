@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using StoryForge.App.Security;
 using StoryForge.App.Workflows;
-using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Diagnostics;
 
 namespace StoryForge.App.Web.Settings;
@@ -38,7 +37,7 @@ internal sealed class DiagnosticsBundleService
     private readonly string _bearerToken;
     private readonly Uri _inferenceBaseAddress;
     private readonly string[] _privatePaths;
-    private readonly WorkflowRunStore? _store;
+    private readonly DiagnosticsOccurrenceReader? _occurrences;
     private int _port;
 
     public DiagnosticsBundleService(
@@ -48,7 +47,7 @@ internal sealed class DiagnosticsBundleService
         int port,
         Uri inferenceBaseAddress,
         string? bearerToken = null,
-        WorkflowRunStore? store = null)
+        DiagnosticsOccurrenceReader? occurrences = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentNullException.ThrowIfNull(inferenceBaseAddress);
@@ -61,7 +60,7 @@ internal sealed class DiagnosticsBundleService
         _inferenceBaseAddress = inferenceBaseAddress;
         _bearerToken = bearerToken ?? string.Empty;
         _privatePaths = PrivatePaths(dataDirectory);
-        _store = store;
+        _occurrences = occurrences;
     }
 
     /// <summary>Reports the bound port after an ephemeral bind.</summary>
@@ -94,7 +93,7 @@ internal sealed class DiagnosticsBundleService
             new BundleRuntime(_inferenceBaseAddress.ToString(), state, detail),
             ReadLogs(),
             ReadAuditLog(),
-            ReadOccurrenceSummary(now));
+            await ReadOccurrenceSummaryAsync(now, cancellationToken).ConfigureAwait(false));
 
         var stamp = now.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var suffix = RandomNumberGenerator.GetHexString(8, lowercase: true);
@@ -311,70 +310,64 @@ internal sealed class DiagnosticsBundleService
         return tail.ToArray();
     }
 
-    private BundleDiagnosticsSummary? ReadOccurrenceSummary(DateTimeOffset now)
+    private async Task<BundleDiagnosticsSummary?> ReadOccurrenceSummaryAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        if (_store is null)
+        if (_occurrences is null)
         {
             return null;
         }
 
         var since = now.AddHours(-24);
+        var baseQuery = new DiagnosticOccurrenceQuery
+        {
+            Since = since,
+            Until = now,
+        };
         try
         {
-            var errors = _store.QueryDiagnosticOccurrences(new DiagnosticOccurrenceQuery
-            {
-                Since = since,
-                Until = now,
-                Severity = "error",
-                Limit = 1,
-            });
-            var warnings = _store.QueryDiagnosticOccurrences(new DiagnosticOccurrenceQuery
-            {
-                Since = since,
-                Until = now,
-                Severity = "warning",
-                Limit = 1,
-            });
-            var recent = _store.QueryDiagnosticOccurrences(new DiagnosticOccurrenceQuery
-            {
-                Since = since,
-                Until = now,
-                Limit = MaxRecentOccurrences,
-            });
-            var fingerprints = _store.QueryDiagnosticFingerprintSummaries(
-                new DiagnosticOccurrenceQuery
-                {
-                    Since = since,
-                    Until = now,
-                    Limit = MaxFingerprints,
-                },
-                MaxFingerprints);
+            var errors = await _occurrences
+                .QueryAsync(baseQuery with { Severity = "error", Limit = 1 }, cancellationToken)
+                .ConfigureAwait(false);
+            var warnings = await _occurrences
+                .QueryAsync(baseQuery with { Severity = "warning", Limit = 1 }, cancellationToken)
+                .ConfigureAwait(false);
+            var recent = await _occurrences
+                .QueryAsync(
+                    baseQuery with { Limit = MaxRecentOccurrences },
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var fingerprints = await _occurrences
+                .FingerprintsAsync(
+                    baseQuery with { Limit = MaxFingerprints },
+                    cancellationToken)
+                .ConfigureAwait(false);
             return new BundleDiagnosticsSummary(
                 since,
                 now,
                 errors.Total,
                 warnings.Total,
-                fingerprints.Select(item => new DiagnosticFingerprintSummaryDto(
-                        item.Fingerprint,
-                        item.FingerprintVersion,
-                        item.Code,
-                        item.Severity,
-                        item.Category,
-                        RedactText(item.Message),
-                        item.Count,
-                        item.FirstSeenAt,
-                        item.LastSeenAt))
+                fingerprints.Items
+                    .Select(item => item with { Message = RedactText(item.Message) })
                     .ToArray(),
-                recent.Items.Select(item => DiagnosticsOccurrenceReader.ToDto(item)
-                        with
-                        {
-                            Message = RedactText(item.Message),
-                            ModelId = item.ModelId is null
-                                ? null
-                                : RedactText(item.ModelId),
-                        })
+                recent.Items
+                    .Select(item => item with
+                    {
+                        Message = RedactText(item.Message),
+                        ModelId = item.ModelId is null
+                            ? null
+                            : RedactText(item.ModelId),
+                        ExceptionType = item.ExceptionType is null
+                            ? null
+                            : RedactText(item.ExceptionType),
+                    })
                     .ToArray(),
-                null);
+                null,
+                errors.RuntimeUnavailable
+                || warnings.RuntimeUnavailable
+                || recent.RuntimeUnavailable
+                || fingerprints.RuntimeUnavailable);
         }
         catch (Exception exception) when (
             exception is IOException
@@ -389,7 +382,8 @@ internal sealed class DiagnosticsBundleService
                 0,
                 [],
                 [],
-                "the occurrence store is unavailable");
+                "the occurrence store is unavailable",
+                false);
         }
     }
 
@@ -468,5 +462,6 @@ internal sealed class DiagnosticsBundleService
         int WarningCount,
         IReadOnlyList<DiagnosticFingerprintSummaryDto> Fingerprints,
         IReadOnlyList<DiagnosticOccurrenceDto> Recent,
-        string? Error);
+        string? Error,
+        bool RuntimeUnavailable);
 }
