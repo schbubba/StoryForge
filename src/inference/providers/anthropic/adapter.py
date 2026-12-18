@@ -217,7 +217,7 @@ class AnthropicProvider(InferenceProvider):
         try:
             result = await self._client.health()
         except Exception as exc:  # noqa: BLE001 - health must report, not raise
-            logger.warning(
+            logger.debug(
                 "Provider health probe failed",
                 extra={
                     "provider_id": self.provider_id,

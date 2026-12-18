@@ -135,6 +135,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public string StepId { get; set; }
 #endif
+        /// <summary>The trace_id property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? TraceId { get; set; }
+#nullable restore
+#else
+        public string TraceId { get; set; }
+#endif
         /// <summary>The type_id property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -201,6 +209,7 @@ namespace InferencePlatform.Generated.Models
                 { "run_id", n => { RunId = n.GetStringValue(); } },
                 { "service_kind", n => { ServiceKind = n.GetStringValue(); } },
                 { "step_id", n => { StepId = n.GetStringValue(); } },
+                { "trace_id", n => { TraceId = n.GetStringValue(); } },
                 { "type_id", n => { TypeId = n.GetStringValue(); } },
                 { "type_version", n => { TypeVersion = n.GetStringValue(); } },
                 { "workflow_id", n => { WorkflowId = n.GetStringValue(); } },
@@ -230,6 +239,7 @@ namespace InferencePlatform.Generated.Models
             writer.WriteStringValue("run_id", RunId);
             writer.WriteStringValue("service_kind", ServiceKind);
             writer.WriteStringValue("step_id", StepId);
+            writer.WriteStringValue("trace_id", TraceId);
             writer.WriteStringValue("type_id", TypeId);
             writer.WriteStringValue("type_version", TypeVersion);
             writer.WriteStringValue("workflow_id", WorkflowId);

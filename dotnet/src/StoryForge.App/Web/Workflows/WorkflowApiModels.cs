@@ -117,10 +117,12 @@ public sealed record WorkflowValidationResponseDto(
     IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
 
 /// <summary>An API error with any package diagnostics that explain it.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(WorkflowErrorResponseDtoJsonConverter))]
 public sealed record WorkflowErrorResponseDto(
     string Error,
     IReadOnlyList<WorkflowDiagnosticDto> Diagnostics,
-    string? Code = null);
+    string? Code = null,
+    string? TraceId = null);
 
 /// <summary>The supported step types and capabilities.</summary>
 public sealed record WorkflowContractsResponseDto(

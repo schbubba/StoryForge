@@ -179,6 +179,7 @@ Infrastructure values stay in the environment and are never stored:
 | `INFERENCE_TLS_CERTFILE` / `INFERENCE_TLS_KEYFILE` | unset | Serve HTTPS directly; set both files or neither |
 | `INFERENCE_TRUST_PROXY_TLS` | `false` | Confirm a TLS-terminating proxy fronts a non-loopback bind |
 | `INFERENCE_LOG_LEVEL` / `INFERENCE_LOG_JSON` | `INFO` / `false` | Logging. `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG` and `NOTSET` are accepted; `NOTSET` logs everything in Python and starts uvicorn at `debug` |
+| `INFERENCE_LOG_FILE` / `INFERENCE_LOG_DIR` | unset | Optional rotating JSONL runtime log sink. `INFERENCE_LOG_FILE` writes one explicit file; `INFERENCE_LOG_DIR` writes dated files in that directory. Lines are redacted and path-scrubbed, retention is 14 days, and log-write failures never fail a request. The diagnostics bundle captures these files |
 | `INFERENCE_AUTH_ENABLED` | `false` | Require Bearer API keys |
 | `INFERENCE_AUTH_BOOTSTRAP_TOKEN` | unset | Seeds the first admin key when the key table is empty; ignored afterwards |
 | `INFERENCE_ARTIFACT_ROOT` | `data/artifacts` | Directory for workflow step artifacts written by the step runtime; a non-empty path is required |
@@ -493,12 +494,18 @@ removed, to the database, WAL, SHM and rollback-journal files when they are crea
 and on each open. The Windows directory keeps its existing ACL, because changing it
 could affect unrelated files.
 
-The file stores one runtime-configuration document and API-key hashes, and no
-inference output or provider key. Managed provider API keys live in the
-encrypted vault under `data/secrets/`; the process environment is a deprecated
-fallback. Stored documents are sanitized on load and the admin API rejects a
-key value. Protect the database like a credential store because it holds key
-hashes and runtime settings. A corrupt or invalid stored document fails
+The file stores one runtime-configuration document, API-key hashes and direct
+runtime diagnostic occurrences, and no inference output or provider key. Schema
+version 3 adds `diagnostic_occurrences` for errors owned by the inference HTTP
+boundary (direct `/v1/inference`, admin and startup failures); workflow-step
+occurrences remain host-owned and are not written here. Occurrences use the
+30-day / 50,000-row retention and are queryable through
+`GET /v1/admin/diagnostics/occurrences` under the `admin` scope, with fields
+redacted before storage and at the response boundary. Managed provider API keys
+live in the encrypted vault under `data/secrets/`; the process environment is a
+deprecated fallback. Stored documents are sanitized on load and the admin API
+rejects a key value. Protect the database like a credential store because it
+holds key hashes and runtime settings. A corrupt or invalid stored document fails
 startup with the offending setting named, and it must be fixed by editing the file or
 restoring a backup: startup happens before the admin API can serve a request. `data/`
 is ignored by Git.
@@ -698,7 +705,9 @@ configuration. Anthropic has its own adapter and a smaller set; see
   `[A-Za-z0-9._:-]{1,128}`) or generates `req_<uuid>`; a body `request_id` overrides
   both. The same value appears in the response `x-request-id`, the log context, the
   non-streaming `request_id`, and every stream frame. A malformed incoming header is
-  replaced rather than logged.
+  replaced rather than logged. Workflow step calls carry the host request id as
+  `trace_id` and bind `run_id`, `step_id`, `attempt`, `project_id`, `workflow_id` and
+  `workflow_version` for the whole step call; provider `request_id` stays provenance.
 - **Rolling upgrades:** requests reject unknown fields (`extra="forbid"`), so a newer
   client sending a field the deployed server does not know receives 422. Deploy the
   server before any client that uses a new request field; a client is never rolled
@@ -714,7 +723,10 @@ configuration. Anthropic has its own adapter and a smaller set; see
 - **Error envelope:** every declared non-2xx JSON operation response references
   `ErrorResponse` (`error` plus `contract_version`), including 422 validation failures
   instead of FastAPI's default `HTTPValidationError`. `/v1/health` is the exception on
-  503 because its body is the health report itself.
+  503 because its body is the health report itself. Runtime-owned operational failures
+  may include an optional `diagnostic_events` array; workflow step responses keep
+  their existing string `diagnostics` array and add optional `diagnostic_events` for
+  structured occurrences. Both additions are backward-compatible.
 - **Request extensions:** `RequestExtensions` explicitly recognizes `trace_id` (bound
   into logs and echoed in non-streaming response metadata). Unknown extension keys are
   rejected (422 `invalid_request`), so forward compatibility is a new optional field
@@ -809,6 +821,7 @@ off.
 | PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification and rejects plaintext provider keys |
 | POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
 | POST | `/v1/admin/connections/{connection_id}/verify` | Resolve the user connection's vault secret and send the definition's declared health route; returns a non-secret pass/fail summary and never returns or logs the secret |
+| GET | `/v1/admin/diagnostics/occurrences` | Direct runtime diagnostic occurrences with filters (`since`, `until`, `severity`, `category`, `boundary`, `run_id`, `step_id`, `provider_id`, `integration_id`, `fingerprint`, `trace_id`, `limit`, `offset`); requires the `admin` scope and returns redacted allowlisted fields only |
 | PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status and applies live without a restart |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |

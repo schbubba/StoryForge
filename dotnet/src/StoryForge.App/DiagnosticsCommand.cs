@@ -1,9 +1,12 @@
 using System.Diagnostics;
-using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
+using StoryForge.App.Web.Diagnostics;
+using StoryForge.App.Web.Settings;
+using StoryForge.App.Workflows;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.App;
@@ -23,8 +26,48 @@ public sealed record DiagnosticsOptions
     /// <summary>Print the diagnostics usage.</summary>
     public bool Help { get; init; }
 
+    /// <summary>Query stored occurrences instead of the support summary.</summary>
+    public bool Errors { get; init; }
+
+    public string? Since { get; init; }
+
+    public string? Until { get; init; }
+
+    public string? Severity { get; init; }
+
+    public string? Category { get; init; }
+
+    public string? Boundary { get; init; }
+
+    public string? Code { get; init; }
+
+    public string? Operation { get; init; }
+
+    public string? Workflow { get; init; }
+
+    public string? RunId { get; init; }
+
+    public string? StepId { get; init; }
+
+    public int? Attempt { get; init; }
+
+    public string? ProjectId { get; init; }
+
+    public string? ProviderId { get; init; }
+
+    public string? IntegrationId { get; init; }
+
+    public string? Fingerprint { get; init; }
+
+    public string? TraceId { get; init; }
+
+    public int? Limit { get; init; }
+
+    public int? Offset { get; init; }
+
     /// <summary>
-    /// Parses <c>diagnostics [--data &lt;dir&gt;] [--workflows &lt;dir&gt;] [--json]</c>.
+    /// Parses <c>diagnostics [--data &lt;dir&gt;] [--workflows &lt;dir&gt;] [--json]</c>
+    /// and the <c>--errors</c> filter set.
     /// </summary>
     public static DiagnosticsOptions Parse(IReadOnlyList<string> args)
     {
@@ -48,6 +91,76 @@ public sealed record DiagnosticsOptions
                 case "--json":
                     options = options with { Json = true };
                     break;
+                case "--errors":
+                    options = options with { Errors = true };
+                    break;
+                case "--since":
+                    options = options with { Since = RequireValue(argument, args, ref index) };
+                    break;
+                case "--until":
+                    options = options with { Until = RequireValue(argument, args, ref index) };
+                    break;
+                case "--severity":
+                    options = options with
+                    {
+                        Severity = RequireChoice(
+                            argument,
+                            args,
+                            ref index,
+                            ["error", "warning"]),
+                    };
+                    break;
+                case "--category":
+                    options = options with { Category = RequireValue(argument, args, ref index) };
+                    break;
+                case "--boundary":
+                    options = options with { Boundary = RequireValue(argument, args, ref index) };
+                    break;
+                case "--code":
+                    options = options with { Code = RequireValue(argument, args, ref index) };
+                    break;
+                case "--operation":
+                    options = options with { Operation = RequireValue(argument, args, ref index) };
+                    break;
+                case "--workflow":
+                    options = options with { Workflow = RequireValue(argument, args, ref index) };
+                    break;
+                case "--run":
+                    options = options with { RunId = RequireValue(argument, args, ref index) };
+                    break;
+                case "--step":
+                    options = options with { StepId = RequireValue(argument, args, ref index) };
+                    break;
+                case "--attempt":
+                    options = options with
+                    {
+                        Attempt = RequireInteger(argument, args, ref index),
+                    };
+                    break;
+                case "--project":
+                    options = options with { ProjectId = RequireValue(argument, args, ref index) };
+                    break;
+                case "--provider":
+                    options = options with { ProviderId = RequireValue(argument, args, ref index) };
+                    break;
+                case "--integration":
+                    options = options with
+                    {
+                        IntegrationId = RequireValue(argument, args, ref index),
+                    };
+                    break;
+                case "--fingerprint":
+                    options = options with { Fingerprint = RequireValue(argument, args, ref index) };
+                    break;
+                case "--trace":
+                    options = options with { TraceId = RequireValue(argument, args, ref index) };
+                    break;
+                case "--limit":
+                    options = options with { Limit = RequireInteger(argument, args, ref index) };
+                    break;
+                case "--offset":
+                    options = options with { Offset = RequireInteger(argument, args, ref index) };
+                    break;
                 case "--help" or "-h":
                     options = options with { Help = true };
                     break;
@@ -70,6 +183,41 @@ public sealed record DiagnosticsOptions
         }
 
         return args[++index];
+    }
+
+    private static string RequireChoice(
+        string argument,
+        IReadOnlyList<string> args,
+        ref int index,
+        string[] choices)
+    {
+        var value = RequireValue(argument, args, ref index).ToLowerInvariant();
+        if (!choices.Contains(value, StringComparer.Ordinal))
+        {
+            throw new ArgumentException(
+                $"{argument} must be one of: {string.Join(", ", choices)}.");
+        }
+
+        return value;
+    }
+
+    private static int RequireInteger(
+        string argument,
+        IReadOnlyList<string> args,
+        ref int index)
+    {
+        var value = RequireValue(argument, args, ref index);
+        if (!int.TryParse(
+                value,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var parsed)
+            || parsed < 0)
+        {
+            throw new ArgumentException($"{argument} must be a non-negative integer.");
+        }
+
+        return parsed;
     }
 }
 
@@ -105,9 +253,28 @@ public static class DiagnosticsCommand
                 .WriteLineAsync(
                     "diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
                     + "  Reports versions, paths, package state, recent runs and the\n"
-                    + "  inference health check. It exits 0 when the service is down.")
+                    + "  inference health check. It exits 0 when the service is down.\n"
+                    + "diagnostics --errors [--since <time|duration>] [--until <time>]\n"
+                    + "  [--severity error|warning] [--category <cat>] [--boundary <b>]\n"
+                    + "  [--workflow <id[@version]>] [--run <id>] [--step <id>]\n"
+                    + "  [--provider <id>] [--integration <id>] [--fingerprint <id>]\n"
+                    + "  [--code <code>] [--operation <op>] [--trace <id>]\n"
+                    + "  [--limit <n>] [--offset <n>] [--json]\n"
+                    + "  Reads stored occurrences from runs.db and the runtime.")
                 .ConfigureAwait(false);
             return 0;
+        }
+
+        if (options.Errors)
+        {
+            return await WriteErrorsAsync(
+                    options,
+                    inferenceBaseAddress,
+                    bearerToken,
+                    output,
+                    error,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var report = await CollectAsync(
@@ -163,6 +330,7 @@ public static class DiagnosticsCommand
                 bearerToken,
                 cancellationToken)
             .ConfigureAwait(false);
+        var health = ReadHealth(options.DataDirectory);
 
         return new DiagnosticsReport(
             AppVersion(),
@@ -181,7 +349,176 @@ public static class DiagnosticsCommand
             runs,
             inferenceBaseAddress.ToString(),
             inference,
-            inferenceDetail);
+            inferenceDetail,
+            health);
+    }
+
+    private static DiagnosticsHealthSnapshot? ReadHealth(string dataDirectory)
+    {
+        var database = Path.Combine(dataDirectory, "runs.db");
+        if (!File.Exists(database))
+        {
+            return new DiagnosticsHealth(dataDirectory).Snapshot(null);
+        }
+
+        try
+        {
+            var store = new WorkflowRunStore(database);
+            return new DiagnosticsHealth(dataDirectory).Snapshot(store);
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return new DiagnosticsHealth(dataDirectory).Snapshot(null);
+        }
+    }
+
+    private static async Task<int> WriteErrorsAsync(
+        DiagnosticsOptions options,
+        Uri inferenceBaseAddress,
+        string? bearerToken,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        WorkflowRunStore? store = null;
+        var database = Path.Combine(options.DataDirectory, "runs.db");
+        if (File.Exists(database))
+        {
+            try
+            {
+                store = new WorkflowRunStore(database);
+            }
+            catch (Exception exception) when (
+                exception is IOException
+                or UnauthorizedAccessException
+                or InvalidOperationException
+                or Microsoft.Data.Sqlite.SqliteException)
+            {
+                await error
+                    .WriteLineAsync("runs.db is unreadable; showing runtime occurrences only.")
+                    .ConfigureAwait(false);
+            }
+        }
+
+        StoryForge.Core.Diagnostics.DiagnosticOccurrenceQuery query;
+        try
+        {
+            query = BuildOccurrenceQuery(options, now);
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        using var reader = new DiagnosticsOccurrenceReader(
+            store,
+            inferenceBaseAddress,
+            bearerToken,
+            SharedClient);
+        var page = await reader
+            .QueryAsync(query, cancellationToken)
+            .ConfigureAwait(false);
+        if (options.Json)
+        {
+            await output
+                .WriteLineAsync(JsonSerializer.Serialize(page, new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                }))
+                .ConfigureAwait(false);
+            return 0;
+        }
+
+        if (page.RuntimeUnavailable)
+        {
+            await output.WriteLineAsync("runtime: unavailable").ConfigureAwait(false);
+        }
+
+        if (page.Items.Count == 0)
+        {
+            await output.WriteLineAsync("errors: none").ConfigureAwait(false);
+            return 0;
+        }
+
+        await output.WriteLineAsync("errors:").ConfigureAwait(false);
+        foreach (var item in page.Items)
+        {
+            var line = $"  {item.Timestamp:O} {item.Severity} {item.Code} "
+                + $"{item.Category} {item.SourceBoundary} {item.Message}";
+            if (!string.IsNullOrWhiteSpace(item.RunId))
+            {
+                line += $" run={item.RunId}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.StepId))
+            {
+                line += $" step={item.StepId}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.TraceId))
+            {
+                line += $" trace={item.TraceId}";
+            }
+
+            await output.WriteLineAsync(line).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private static DiagnosticOccurrenceQuery BuildOccurrenceQuery(
+        DiagnosticsOptions options,
+        DateTimeOffset now)
+    {
+        DateTimeOffset? since = options.Since is null
+            ? null
+            : DiagnosticsOccurrenceReader.ParseTime(options.Since, now, "--since");
+        DateTimeOffset? until = options.Until is null
+            ? null
+            : DiagnosticsOccurrenceReader.ParseTime(options.Until, now, "--until");
+        string? workflowId = options.Workflow;
+        string? workflowVersion = null;
+        if (!string.IsNullOrWhiteSpace(workflowId))
+        {
+            var at = workflowId.LastIndexOf('@');
+            if (at > 0)
+            {
+                workflowVersion = workflowId[(at + 1)..];
+                workflowId = workflowId[..at];
+            }
+        }
+
+        return DiagnosticsOccurrenceReader.Normalize(
+            new DiagnosticOccurrenceQuery
+            {
+                Since = since,
+                Until = until,
+                Severity = options.Severity,
+                Category = options.Category,
+                Boundary = options.Boundary,
+                Code = options.Code,
+                Operation = options.Operation,
+                WorkflowId = workflowId,
+                WorkflowVersion = workflowVersion,
+                RunId = options.RunId,
+                StepId = options.StepId,
+                Attempt = options.Attempt,
+                ProjectId = options.ProjectId,
+                ProviderId = options.ProviderId,
+                IntegrationId = options.IntegrationId,
+                Fingerprint = options.Fingerprint,
+                TraceId = options.TraceId,
+                Limit = options.Limit ?? 50,
+                Offset = options.Offset ?? 0,
+            },
+            now);
     }
 
     private static string AppVersion()
@@ -319,37 +656,10 @@ public static class DiagnosticsCommand
         string? bearerToken,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                new Uri(baseAddress, "/health"));
-            if (!string.IsNullOrWhiteSpace(bearerToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue(
-                    "Bearer",
-                    bearerToken);
-            }
-
-            using var response = await SharedClient
-                .SendAsync(request, cancellationToken)
-                .ConfigureAwait(false);
-            var code = (int)response.StatusCode;
-            return code < 400
-                ? ($"ok ({code})", null)
-                : ($"reachable ({code})", "the health route refused the request; check the token");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return ("unreachable", "timeout");
-        }
-        catch (Exception exception) when (
-            exception is HttpRequestException
-            or InvalidOperationException
-            or OperationCanceledException)
-        {
-            return ("unreachable", TerminalText.Sanitize(exception.Message, true));
-        }
+        var probe = await RuntimeHealthProbe
+            .ProbeAsync(baseAddress, bearerToken, SharedClient, cancellationToken)
+            .ConfigureAwait(false);
+        return (probe.State, probe.Detail);
     }
 
     private static async Task WriteTextAsync(DiagnosticsReport report, TextWriter output)
@@ -379,6 +689,15 @@ public static class DiagnosticsCommand
                     ? $"inference: {report.InferenceBaseAddress} {report.Inference}"
                     : $"inference: {report.InferenceBaseAddress} {report.Inference} ({report.InferenceDetail})")
             .ConfigureAwait(false);
+        if (report.DiagnosticsHealth is { } health)
+        {
+            await output
+                .WriteLineAsync(
+                    $"diagnostics: {health.Status} recent_errors={health.RecentErrorCount} "
+                    + $"store_write_failures={health.StoreWriteFailureCount} "
+                    + $"log_bytes={health.LogDirectoryBytes} cleanup={health.CleanupStatus}")
+                .ConfigureAwait(false);
+        }
 
         if (report.DatabaseError is not null)
         {
@@ -425,7 +744,8 @@ public static class DiagnosticsCommand
         IReadOnlyList<DiagnosticRun> Runs,
         string InferenceBaseAddress,
         string Inference,
-        string? InferenceDetail);
+        string? InferenceDetail,
+        DiagnosticsHealthSnapshot? DiagnosticsHealth = null);
 
     private sealed record DiagnosticRun(
         string RunId,

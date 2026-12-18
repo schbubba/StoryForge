@@ -1,8 +1,10 @@
 using System.Diagnostics;
-using System.Net.Http.Headers;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Diagnostics;
 using StoryForge.App.Web.Settings;
+using StoryForge.App.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
 
 namespace StoryForge.App.Web.SystemApi;
 
@@ -40,6 +42,8 @@ internal sealed class SystemService : IDisposable
     private readonly HttpClient _probe = new() { Timeout = ProbeTimeout };
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _summaryGate = new(1, 1);
+    private readonly WorkflowRunStore? _store;
+    private readonly DiagnosticsHealth? _diagnosticsHealth;
     private volatile CachedSummary? _summary;
 
     public SystemService(
@@ -48,7 +52,9 @@ internal sealed class SystemService : IDisposable
         Uri inferenceBaseAddress,
         string? bearerToken,
         SecurityMode mode,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        WorkflowRunStore? store = null,
+        DiagnosticsHealth? diagnosticsHealth = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
@@ -60,6 +66,8 @@ internal sealed class SystemService : IDisposable
         _bearerToken = bearerToken ?? string.Empty;
         _mode = mode == SecurityMode.Network ? "network" : "local";
         _time = time ?? TimeProvider.System;
+        _store = store;
+        _diagnosticsHealth = diagnosticsHealth;
     }
 
     /// <summary>The host is alive. It does not touch the database or the runtime.</summary>
@@ -145,6 +153,7 @@ internal sealed class SystemService : IDisposable
             Database(),
             Catalogs(),
             await RuntimeAsync(cancellationToken).ConfigureAwait(false),
+            Diagnostics(),
         };
         var status = checks.All(check => check.Status == "ok") ? "ready" : "degraded";
         return new ReadinessDto(status, checks);
@@ -187,39 +196,39 @@ internal sealed class SystemService : IDisposable
 
     private async Task<HealthCheckDto> RuntimeAsync(CancellationToken cancellationToken)
     {
-        try
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ProbeTimeout);
+        var result = await RuntimeHealthProbe
+            .ProbeAsync(
+                _inferenceBaseAddress,
+                _bearerToken,
+                _probe,
+                timeout.Token)
+            .ConfigureAwait(false);
+        if (result.Healthy)
         {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                new Uri(_inferenceBaseAddress, "/health"));
-            if (!string.IsNullOrWhiteSpace(_bearerToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue(
-                    "Bearer",
-                    _bearerToken);
-            }
+            return new HealthCheckDto("runtime", "ok", null);
+        }
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(ProbeTimeout);
-            using var response = await _probe
-                .SendAsync(request, timeout.Token)
-                .ConfigureAwait(false);
-            var code = (int)response.StatusCode;
-            return code < 400
-                ? new HealthCheckDto("runtime", "ok", null)
-                : new HealthCheckDto(
-                    "runtime",
-                    "degraded",
-                    $"the runtime health route answered {code}");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new HealthCheckDto("runtime", "degraded", "the runtime did not answer in time");
-        }
-        catch (Exception exception) when (
-            exception is HttpRequestException or InvalidOperationException)
-        {
-            return new HealthCheckDto("runtime", "degraded", "the runtime is unreachable");
-        }
+        var detail = result.StatusCode is not null
+            ? $"the runtime health route answered {result.StatusCode}"
+            : result.Detail == "timeout"
+                ? "the runtime did not answer in time"
+                : "the runtime is unreachable";
+        return new HealthCheckDto("runtime", "degraded", detail);
+    }
+
+    private HealthCheckDto Diagnostics()
+    {
+        var health = _diagnosticsHealth ?? new DiagnosticsHealth(_dataDirectory);
+        var snapshot = health.Snapshot(_store, _time.GetUtcNow());
+        return new HealthCheckDto(
+            "diagnostics",
+            snapshot.Status,
+            snapshot.Detail
+                ?? $"recent errors: {snapshot.RecentErrorCount}; "
+                    + $"store write failures: {snapshot.StoreWriteFailureCount}; "
+                    + $"log bytes: {snapshot.LogDirectoryBytes}; "
+                    + $"cleanup: {snapshot.CleanupStatus}");
     }
 }

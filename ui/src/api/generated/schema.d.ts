@@ -1478,6 +1478,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/diagnostics/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List diagnostic occurrences
+         * @description Returns redacted warning/error occurrences merged from the host run store and the runtime admin route. Debug records are never returned.
+         */
+        get: operations["listDiagnosticOccurrences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/diagnostics/occurrences/{occurrenceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one diagnostic occurrence
+         * @description Returns one redacted warning/error occurrence from the host store or the runtime admin route.
+         */
+        get: operations["getDiagnosticOccurrence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/diagnostics/fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List diagnostic fingerprint groups
+         * @description Aggregates warning/error occurrences by fingerprint version and fingerprint on read.
+         */
+        get: operations["listDiagnosticFingerprints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exports/{exportId}": {
         parameters: {
             query?: never;
@@ -1769,6 +1829,8 @@ export interface components {
             diagnostics: components["schemas"]["WorkflowDiagnostic"][];
             /** @description Stable problem code when the failure has one. */
             code?: string | null;
+            /** @description Request trace id echoed in X-Request-Id. */
+            traceId?: string | null;
         };
         WorkflowContractsResponse: {
             stepTypes: components["schemas"]["WorkflowStepType"][];
@@ -1858,6 +1920,7 @@ export interface components {
             serviceKind?: string | null;
             connectionId?: string | null;
             operation?: string | null;
+            diagnosticEvents?: components["schemas"]["DiagnosticOccurrence"][] | null;
         };
         WorkflowRunAttempt: {
             stepId: string;
@@ -1875,6 +1938,7 @@ export interface components {
             serviceKind?: string | null;
             connectionId?: string | null;
             operation?: string | null;
+            diagnosticEvents?: components["schemas"]["DiagnosticOccurrence"][] | null;
         };
         WorkflowRetryRefused: {
             error: string;
@@ -2394,6 +2458,71 @@ export interface components {
         };
         HostBackupList: {
             backups: components["schemas"]["HostBackup"][];
+        };
+        DiagnosticOccurrence: {
+            schema?: string;
+            occurrenceId?: string;
+            /** Format: date-time */
+            timestamp?: string;
+            severity?: string;
+            code?: string;
+            category?: string;
+            sourceBoundary?: string;
+            operation?: string;
+            message?: string;
+            traceId?: string | null;
+            requestId?: string | null;
+            parentOccurrenceId?: string | null;
+            runId?: string | null;
+            stepId?: string | null;
+            attempt?: number | null;
+            projectId?: string | null;
+            workflowId?: string | null;
+            workflowVersion?: string | null;
+            providerId?: string | null;
+            modelId?: string | null;
+            integrationId?: string | null;
+            connectionId?: string | null;
+            retryable?: boolean | null;
+            fingerprint?: string;
+            fingerprintVersion?: string;
+            details?: {
+                [key: string]: unknown;
+            } | null;
+            exceptionType?: string | null;
+        };
+        DiagnosticOccurrenceList: {
+            items: components["schemas"]["DiagnosticOccurrence"][];
+            total: number;
+            limit: number;
+            offset: number;
+            runtimeUnavailable: boolean;
+        };
+        DiagnosticFingerprintSummary: {
+            fingerprint?: string;
+            fingerprintVersion?: string;
+            code?: string;
+            severity?: string;
+            category?: string;
+            message?: string;
+            count?: number;
+            /** Format: date-time */
+            firstSeenAt?: string;
+            /** Format: date-time */
+            lastSeenAt?: string;
+        };
+        DiagnosticFingerprintList: {
+            items: components["schemas"]["DiagnosticFingerprintSummary"][];
+            runtimeUnavailable: boolean;
+        };
+        ProblemDetailsResponse: {
+            type?: string;
+            title?: string;
+            status?: number;
+            code?: string;
+            detail?: string;
+            traceId?: string;
+            diagnostics?: components["schemas"]["WorkflowDiagnostic"][] | null;
         };
         DiagnosticsBundle: {
             bundleId: string;
@@ -6013,6 +6142,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportBlocked"];
+                };
+            };
+        };
+    };
+    listDiagnosticOccurrences: {
+        parameters: {
+            query?: {
+                since?: string;
+                until?: string;
+                severity?: "error" | "warning";
+                category?: string;
+                boundary?: string;
+                code?: string;
+                operation?: string;
+                workflow?: string;
+                run?: string;
+                step?: string;
+                attempt?: number;
+                project?: string;
+                provider?: string;
+                integration?: string;
+                connection?: string;
+                fingerprint?: string;
+                trace?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One merged page of redacted occurrences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticOccurrenceList"];
+                };
+            };
+            /** @description The query filters are invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The host token lacks the read scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    getDiagnosticOccurrence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                occurrenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The redacted occurrence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticOccurrence"];
+                };
+            };
+            /** @description The host token lacks the read scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The occurrence was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listDiagnosticFingerprints: {
+        parameters: {
+            query?: {
+                since?: string;
+                until?: string;
+                severity?: "error" | "warning";
+                category?: string;
+                boundary?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fingerprint groups ordered by count then last seen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticFingerprintList"];
+                };
+            };
+            /** @description The host token lacks the read scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
                 };
             };
         };

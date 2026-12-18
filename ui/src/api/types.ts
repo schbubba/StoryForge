@@ -3,11 +3,94 @@ import type { components } from './generated/schema';
 export type WorkflowSummary = components['schemas']['WorkflowPackageSummary'];
 export type WorkflowDetail = components['schemas']['WorkflowPackageDetail'];
 export type WorkflowRunSummary = components['schemas']['WorkflowRunSummary'];
-export type WorkflowRunDetail = components['schemas']['WorkflowRunDetail'];
+export type WorkflowRunDetail = Omit<
+  components['schemas']['WorkflowRunDetail'],
+  'steps'
+> & {
+  steps: WorkflowRunStep[];
+};
 export type WorkflowRunEvent = components['schemas']['WorkflowRunEvent'];
-export type WorkflowRunStep = components['schemas']['WorkflowRunStep'];
-export type WorkflowRunAttempt = components['schemas']['WorkflowRunAttempt'];
-export type WorkflowRunSteps = components['schemas']['WorkflowRunSteps'];
+export type DiagnosticSeverity = 'error' | 'warning';
+export type DiagnosticEventRecord = {
+  occurrenceId?: string | null;
+  timestamp?: string | null;
+  severity?: DiagnosticSeverity | string | null;
+  code?: string | null;
+  category?: string | null;
+  sourceBoundary?: string | null;
+  operation?: string | null;
+  message?: string | null;
+  traceId?: string | null;
+  requestId?: string | null;
+  parentOccurrenceId?: string | null;
+  runId?: string | null;
+  stepId?: string | null;
+  attempt?: number | null;
+  projectId?: string | null;
+  workflowId?: string | null;
+  workflowVersion?: string | null;
+  providerId?: string | null;
+  modelId?: string | null;
+  integrationId?: string | null;
+  connectionId?: string | null;
+  retryable?: boolean | null;
+  fingerprint?: string | null;
+  fingerprintVersion?: string | null;
+  details?: Record<string, unknown> | null;
+  exceptionType?: string | null;
+};
+export type DiagnosticOccurrence = DiagnosticEventRecord & {
+  occurrenceId: string;
+  timestamp: string;
+  severity: DiagnosticSeverity | string;
+  code: string;
+  category: string;
+  sourceBoundary: string;
+  operation: string;
+  message: string;
+  fingerprint: string;
+  fingerprintVersion: string;
+};
+export type DiagnosticOccurrencePage = {
+  items: DiagnosticOccurrence[];
+  total: number;
+  limit: number;
+  offset: number;
+  runtimeUnavailable?: boolean;
+};
+export type DiagnosticOccurrenceQuery = {
+  since?: string;
+  until?: string;
+  severity?: string;
+  category?: string;
+  boundary?: string;
+  code?: string;
+  operation?: string;
+  workflow?: string;
+  run?: string;
+  step?: string;
+  attempt?: number;
+  project?: string;
+  provider?: string;
+  integration?: string;
+  connection?: string;
+  fingerprint?: string;
+  trace?: string;
+  limit?: number;
+  offset?: number;
+};
+export type WorkflowRunStep = components['schemas']['WorkflowRunStep'] & {
+  diagnosticEvents?: DiagnosticEventRecord[] | null;
+};
+export type WorkflowRunAttempt = components['schemas']['WorkflowRunAttempt'] & {
+  diagnosticEvents?: DiagnosticEventRecord[] | null;
+};
+export type WorkflowRunSteps = Omit<
+  components['schemas']['WorkflowRunSteps'],
+  'steps'
+> & {
+  steps: WorkflowRunAttempt[];
+};
 export type WorkflowRunArtifact = components['schemas']['WorkflowRunArtifact'];
 export type BatchSummary = components['schemas']['BatchSummary'];
 export type BatchDetail = components['schemas']['BatchDetail'];

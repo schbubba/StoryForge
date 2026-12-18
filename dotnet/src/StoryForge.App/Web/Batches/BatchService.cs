@@ -2,10 +2,13 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using StoryForge.App.Security;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Batches;
@@ -24,6 +27,7 @@ internal sealed class BatchService
     private readonly IProjectStore _projects;
     private readonly string _workflowsDirectory;
     private readonly bool _autoRun;
+    private readonly ILogger? _logger;
 
     public BatchService(
         BatchStore store,
@@ -31,7 +35,8 @@ internal sealed class BatchService
         WorkflowPackageLoader loader,
         IProjectStore projects,
         string workflowsDirectory,
-        bool autoRun = true)
+        bool autoRun = true,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(runs);
@@ -45,6 +50,7 @@ internal sealed class BatchService
         _projects = projects;
         _workflowsDirectory = workflowsDirectory;
         _autoRun = autoRun;
+        _logger = logger;
     }
 
     /// <summary>Starts every child run and returns the new batch.</summary>
@@ -309,15 +315,66 @@ internal sealed class BatchService
     {
         _ = Task.Run(async () =>
         {
+            var previous = HostTraceContext.Current;
+            HostTraceContext.Current = Guid.NewGuid().ToString("N");
             try
             {
                 await _runs.Runs.ExecuteAsync(runId).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // The store holds the failure; the request has already returned.
+                // The request has already returned. Record one owned occurrence
+                // when execution threw before the run could record its failure,
+                // and fall back to the host log if storage is unavailable.
+                RecordBackgroundFailure(runId, exception);
+            }
+            finally
+            {
+                HostTraceContext.Current = previous;
             }
         });
+    }
+
+    private void RecordBackgroundFailure(string runId, Exception exception)
+    {
+        try
+        {
+            var traceId = HostTraceContext.Current
+                ?? Guid.NewGuid().ToString("N");
+            var diagnosticEvent = DiagnosticFactory.CreateEvent(
+                DiagnosticSeverity.Error,
+                DiagnosticCategory.Host,
+                DiagnosticSourceBoundary.HostApi,
+                "batch.run.execute",
+                "Background batch child run execution failed.",
+                code: "host.background-failure",
+                errorFamily: exception.GetType().Name,
+                traceId: traceId,
+                runId: runId,
+                details: new Dictionary<string, object?>
+                {
+                    ["error_family"] = exception.GetType().Name,
+                },
+                exceptionType: exception.GetType().Name,
+                exceptionStack: exception.ToString());
+            _runs.Runs.Store.InsertDiagnosticOccurrence(
+                diagnosticEvent.ToOccurrence(errorFamily: exception.GetType().Name));
+        }
+        catch (Exception)
+        {
+            // A diagnostic write failure must not escape the background task.
+        }
+
+        try
+        {
+            _logger?.LogError(
+                exception,
+                "Background batch child run {RunId} failed.",
+                runId);
+        }
+        catch (Exception)
+        {
+        }
     }
 
     private static string NewBatchId()

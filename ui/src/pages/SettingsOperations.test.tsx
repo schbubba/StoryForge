@@ -81,7 +81,15 @@ function hostFetch(overrides: Record<string, Handler> = {}) {
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
-    const handler = handlers[`${method} ${url}`];
+    let handler = handlers[`${method} ${url}`];
+    if (
+      !handler &&
+      method === 'GET' &&
+      url.startsWith('/api/diagnostics/occurrences')
+    ) {
+      handler = () =>
+        reply({ items: [], total: 0, limit: 50, offset: 0, runtimeUnavailable: false });
+    }
     if (!handler) {
       return Promise.reject(new Error(`Unexpected request: ${method} ${url}`));
     }

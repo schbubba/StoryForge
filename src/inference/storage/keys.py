@@ -213,7 +213,15 @@ class ApiKeyStore:
                 connection.commit()
         except sqlite3.Error:
             # The login already verified; a failed rewrite must not reject it.
-            logger.warning("Could not upgrade a legacy API key hash", exc_info=True)
+            logger.warning(
+                "Could not upgrade a legacy API key hash",
+                exc_info=True,
+                extra={
+                    "diagnostic_code": "storage.write-failed",
+                    "category": "storage",
+                    "source_boundary": "inference.service",
+                },
+            )
 
     def _touch(self, key_id: str) -> None:
         """Record last use at most once a minute to avoid a write per request."""

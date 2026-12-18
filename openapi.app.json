@@ -4460,6 +4460,154 @@
         }
       }
     },
+    "/api/diagnostics/occurrences": {
+      "get": {
+        "tags": [
+          "diagnostics"
+        ],
+        "operationId": "listDiagnosticOccurrences",
+        "summary": "List diagnostic occurrences",
+        "description": "Returns redacted warning/error occurrences merged from the host run store and the runtime admin route. Debug records are never returned.",
+        "parameters": [
+          { "name": "since", "in": "query", "schema": { "type": "string" } },
+          { "name": "until", "in": "query", "schema": { "type": "string" } },
+          { "name": "severity", "in": "query", "schema": { "type": "string", "enum": [ "error", "warning" ] } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "boundary", "in": "query", "schema": { "type": "string" } },
+          { "name": "code", "in": "query", "schema": { "type": "string" } },
+          { "name": "operation", "in": "query", "schema": { "type": "string" } },
+          { "name": "workflow", "in": "query", "schema": { "type": "string" } },
+          { "name": "run", "in": "query", "schema": { "type": "string" } },
+          { "name": "step", "in": "query", "schema": { "type": "string" } },
+          { "name": "attempt", "in": "query", "schema": { "type": "integer" } },
+          { "name": "project", "in": "query", "schema": { "type": "string" } },
+          { "name": "provider", "in": "query", "schema": { "type": "string" } },
+          { "name": "integration", "in": "query", "schema": { "type": "string" } },
+          { "name": "connection", "in": "query", "schema": { "type": "string" } },
+          { "name": "fingerprint", "in": "query", "schema": { "type": "string" } },
+          { "name": "trace", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "One merged page of redacted occurrences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticOccurrenceList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query filters are invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the read scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/diagnostics/occurrences/{occurrenceId}": {
+      "get": {
+        "tags": [
+          "diagnostics"
+        ],
+        "operationId": "getDiagnosticOccurrence",
+        "summary": "Read one diagnostic occurrence",
+        "description": "Returns one redacted warning/error occurrence from the host store or the runtime admin route.",
+        "parameters": [
+          { "name": "occurrenceId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The redacted occurrence.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticOccurrence"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the read scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The occurrence was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/diagnostics/fingerprints": {
+      "get": {
+        "tags": [
+          "diagnostics"
+        ],
+        "operationId": "listDiagnosticFingerprints",
+        "summary": "List diagnostic fingerprint groups",
+        "description": "Aggregates warning/error occurrences by fingerprint version and fingerprint on read.",
+        "parameters": [
+          { "name": "since", "in": "query", "schema": { "type": "string" } },
+          { "name": "until", "in": "query", "schema": { "type": "string" } },
+          { "name": "severity", "in": "query", "schema": { "type": "string", "enum": [ "error", "warning" ] } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "boundary", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fingerprint groups ordered by count then last seen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticFingerprintList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host token lacks the read scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exports/{exportId}": {
       "get": {
         "tags": [
@@ -5511,6 +5659,11 @@
             "type": "string",
             "nullable": true,
             "description": "Stable problem code when the failure has one."
+          },
+          "traceId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Request trace id echoed in X-Request-Id."
           }
         }
       },
@@ -5863,6 +6016,11 @@
           "operation": {
             "type": "string",
             "nullable": true
+          },
+          "diagnosticEvents": {
+            "type": "array",
+            "nullable": true,
+            "items": { "$ref": "#/components/schemas/DiagnosticOccurrence" }
           }
         }
       },
@@ -5899,7 +6057,12 @@
           "finishedAt": { "type": "string", "format": "date-time", "nullable": true },
           "serviceKind": { "type": "string", "nullable": true },
           "connectionId": { "type": "string", "nullable": true },
-          "operation": { "type": "string", "nullable": true }
+          "operation": { "type": "string", "nullable": true },
+          "diagnosticEvents": {
+            "type": "array",
+            "nullable": true,
+            "items": { "$ref": "#/components/schemas/DiagnosticOccurrence" }
+          }
         }
       },
       "WorkflowRetryRefused": {
@@ -7207,6 +7370,93 @@
           "backups": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/HostBackup" }
+          }
+        }
+      },
+      "DiagnosticOccurrence": {
+        "type": "object",
+        "properties": {
+          "schema": { "type": "string" },
+          "occurrenceId": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "severity": { "type": "string" },
+          "code": { "type": "string" },
+          "category": { "type": "string" },
+          "sourceBoundary": { "type": "string" },
+          "operation": { "type": "string" },
+          "message": { "type": "string" },
+          "traceId": { "type": "string", "nullable": true },
+          "requestId": { "type": "string", "nullable": true },
+          "parentOccurrenceId": { "type": "string", "nullable": true },
+          "runId": { "type": "string", "nullable": true },
+          "stepId": { "type": "string", "nullable": true },
+          "attempt": { "type": "integer", "nullable": true },
+          "projectId": { "type": "string", "nullable": true },
+          "workflowId": { "type": "string", "nullable": true },
+          "workflowVersion": { "type": "string", "nullable": true },
+          "providerId": { "type": "string", "nullable": true },
+          "modelId": { "type": "string", "nullable": true },
+          "integrationId": { "type": "string", "nullable": true },
+          "connectionId": { "type": "string", "nullable": true },
+          "retryable": { "type": "boolean", "nullable": true },
+          "fingerprint": { "type": "string" },
+          "fingerprintVersion": { "type": "string" },
+          "details": { "type": "object", "additionalProperties": true, "nullable": true },
+          "exceptionType": { "type": "string", "nullable": true }
+        }
+      },
+      "DiagnosticOccurrenceList": {
+        "type": "object",
+        "required": [ "items", "total", "limit", "offset", "runtimeUnavailable" ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DiagnosticOccurrence" }
+          },
+          "total": { "type": "integer" },
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" },
+          "runtimeUnavailable": { "type": "boolean" }
+        }
+      },
+      "DiagnosticFingerprintSummary": {
+        "type": "object",
+        "properties": {
+          "fingerprint": { "type": "string" },
+          "fingerprintVersion": { "type": "string" },
+          "code": { "type": "string" },
+          "severity": { "type": "string" },
+          "category": { "type": "string" },
+          "message": { "type": "string" },
+          "count": { "type": "integer" },
+          "firstSeenAt": { "type": "string", "format": "date-time" },
+          "lastSeenAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DiagnosticFingerprintList": {
+        "type": "object",
+        "required": [ "items", "runtimeUnavailable" ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DiagnosticFingerprintSummary" }
+          },
+          "runtimeUnavailable": { "type": "boolean" }
+        }
+      },
+      "ProblemDetailsResponse": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "code": { "type": "string" },
+          "detail": { "type": "string" },
+          "traceId": { "type": "string" },
+          "diagnostics": {
+            "type": "array",
+            "nullable": true,
+            "items": { "$ref": "#/components/schemas/WorkflowDiagnostic" }
           }
         }
       },

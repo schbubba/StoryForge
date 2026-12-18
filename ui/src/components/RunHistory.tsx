@@ -2,6 +2,11 @@ import type {
   WorkflowRunArtifact,
   WorkflowRunAttempt,
 } from '../api/client';
+import {
+  severityLabel,
+  severityTone,
+  visibleStructuredDiagnostics,
+} from '../lib/diagnostics';
 import { formatBytes, oneLine, when } from '../lib/format';
 import { durationText } from '../lib/runs';
 import { StatusBadge } from './StatusBadge';
@@ -79,21 +84,66 @@ export function RunHistory({ attempts, artifacts }: RunHistoryProps) {
                   )}
                 </td>
                 <td>
-                  {step.diagnostics.length > 0 && (
-                    <ul className="diagnostics">
-                      {step.diagnostics.map((diagnostic, index) => (
-                        <li key={`${index}-${diagnostic}`}>{oneLine(diagnostic)}</li>
-                      ))}
-                    </ul>
-                  )}
+                  {(() => {
+                    const structured = visibleStructuredDiagnostics(
+                      step.diagnosticEvents,
+                    );
+                    if (structured.length > 0) {
+                      return (
+                        <ul
+                          className="diagnostics structured-diagnostics"
+                          aria-label={`Diagnostics for ${step.stepId} attempt ${step.attempt}`}
+                        >
+                          {structured.map((event, index) => (
+                            <li
+                              key={
+                                event.occurrenceId ??
+                                `${index}-${event.code ?? 'diagnostic'}`
+                              }
+                            >
+                              <span
+                                className={`diagnostic-severity severity-${severityTone(
+                                  event.severity,
+                                )}`}
+                              >
+                                {severityLabel(event.severity)}
+                              </span>{' '}
+                              {event.code && <code>{event.code}</code>}{' '}
+                              {event.message && (
+                                <span>{oneLine(event.message)}</span>
+                              )}
+                              {event.retryable === true && (
+                                <span className="muted"> (retryable)</span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    }
+                    if (step.diagnostics.length > 0) {
+                      return (
+                        <ul className="diagnostics">
+                          {step.diagnostics.map((diagnostic, index) => (
+                            <li key={`${index}-${diagnostic}`}>
+                              {oneLine(diagnostic)}
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    }
+                    return null;
+                  })()}
                   {step.requestId && (
                     <p className="muted small">
                       Request ID: <code>{step.requestId}</code>
                     </p>
                   )}
-                  {step.diagnostics.length === 0 && !step.requestId && (
-                    <span className="muted">—</span>
-                  )}
+                  {visibleStructuredDiagnostics(step.diagnosticEvents).length ===
+                    0 &&
+                    step.diagnostics.length === 0 &&
+                    !step.requestId && (
+                      <span className="muted">—</span>
+                    )}
                 </td>
               </tr>
             ))}

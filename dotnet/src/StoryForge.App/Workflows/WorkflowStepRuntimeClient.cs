@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StoryForge.App.Security;
+using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.App.Workflows;
@@ -44,6 +46,9 @@ public sealed class WorkflowStepRuntimeClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var traceId = NormalizeTraceId(request.TraceId)
+            ?? NormalizeTraceId(HostTraceContext.Current)
+            ?? Guid.NewGuid().ToString("N");
         var body = new JsonObject
         {
             ["run_id"] = request.RunId,
@@ -110,11 +115,19 @@ public sealed class WorkflowStepRuntimeClient
             body["output_schema"] = request.OutputSchema.DeepClone();
         }
 
+        body["trace_id"] = traceId;
         HttpResponseMessage response;
         try
         {
+            using var message = new HttpRequestMessage(
+                HttpMethod.Post,
+                "/v1/workflow/steps/execute")
+            {
+                Content = JsonContent.Create(body),
+            };
+            message.Headers.TryAddWithoutValidation("X-Request-Id", traceId);
             response = await _http
-                .PostAsJsonAsync("/v1/workflow/steps/execute", body, cancellationToken)
+                .SendAsync(message, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (TaskCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -123,10 +136,23 @@ public sealed class WorkflowStepRuntimeClient
             // timeout is not reported as a generic runtime failure.
             throw;
         }
-        catch (Exception exception) when (
-            exception is HttpRequestException or TaskCanceledException)
+        catch (TaskCanceledException)
         {
-            return Failed($"The workflow runtime could not be reached: {exception.Message}");
+            return Failed(
+                request,
+                traceId,
+                "The workflow runtime did not answer before the step timeout.",
+                "host.runtime-timeout",
+                retryable: true);
+        }
+        catch (HttpRequestException exception)
+        {
+            return Failed(
+                request,
+                traceId,
+                $"The workflow runtime could not be reached: {exception.Message}",
+                "host.runtime-unreachable",
+                retryable: true);
         }
 
         using (response)
@@ -136,9 +162,25 @@ public sealed class WorkflowStepRuntimeClient
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
+                var diagnostics = ParseDiagnosticEvents(content);
+                var detail = ExtractErrorText(content);
+                var message = $"The workflow runtime returned HTTP {(int)response.StatusCode}: "
+                    + Shorten(SecretRedaction.Redact(detail));
+                if (diagnostics.Count > 0)
+                {
+                    return new WorkflowStepResponse(
+                        "failed",
+                        new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
+                        [message],
+                        DiagnosticEvents: diagnostics);
+                }
+
                 return Failed(
-                    $"The workflow runtime returned HTTP {(int)response.StatusCode}: "
-                    + Shorten(content));
+                    request,
+                    traceId,
+                    message,
+                    "host.runtime-invalid-response",
+                    httpStatus: (int)response.StatusCode);
             }
 
             try
@@ -165,6 +207,7 @@ public sealed class WorkflowStepRuntimeClient
                         .Where(item => item.Length > 0)
                         .ToArray()
                     : [];
+                var diagnosticEvents = ParseDiagnosticEvents(root);
 
                 var evaluation = root.TryGetProperty("evaluation", out var evaluationElement)
                     && evaluationElement.ValueKind == JsonValueKind.Object
@@ -177,11 +220,16 @@ public sealed class WorkflowStepRuntimeClient
                     root.TryGetProperty("provider", out var provider) ? provider.GetString() : null,
                     root.TryGetProperty("model", out var model) ? model.GetString() : null,
                     root.TryGetProperty("request_id", out var requestId) ? requestId.GetString() : null,
-                    evaluation);
+                    evaluation,
+                    diagnosticEvents.Count == 0 ? null : diagnosticEvents);
             }
             catch (JsonException exception)
             {
-                return Failed($"The workflow runtime returned invalid JSON: {exception.Message}");
+                return Failed(
+                    request,
+                    traceId,
+                    $"The workflow runtime returned invalid JSON: {exception.Message}",
+                    "host.runtime-invalid-response");
             }
         }
     }
@@ -472,11 +520,145 @@ public sealed class WorkflowStepRuntimeClient
             ? JsonNode.Parse(value.GetRawText())
             : null;
 
-    private static WorkflowStepResponse Failed(string diagnostic) =>
-        new(
+    private static WorkflowStepResponse Failed(
+        WorkflowStepRequest request,
+        string traceId,
+        string diagnostic,
+        string code,
+        bool retryable = false,
+        int? httpStatus = null)
+    {
+        var details = httpStatus is null
+            ? null
+            : new Dictionary<string, object?>
+            {
+                ["http_status"] = httpStatus.Value,
+            };
+        var diagnosticEvent = DiagnosticFactory.CreateEvent(
+            DiagnosticSeverity.Error,
+            DiagnosticCategory.Inference,
+            DiagnosticSourceBoundary.HostConductor,
+            "workflow.step.execute",
+            SecretRedaction.Redact(diagnostic),
+            code: code,
+            errorFamily: code,
+            httpStatus: httpStatus,
+            traceId: traceId,
+            runId: request.RunId,
+            stepId: request.StepId,
+            attempt: request.Attempt,
+            projectId: request.ProjectId,
+            workflowId: request.WorkflowId,
+            workflowVersion: request.WorkflowVersion,
+            providerId: request.Provider,
+            modelId: request.Model,
+            retryable: retryable,
+            details: details);
+        return new WorkflowStepResponse(
             "failed",
             new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
-            [diagnostic]);
+            [SecretRedaction.Redact(diagnostic)],
+            DiagnosticEvents: [diagnosticEvent]);
+    }
+
+    private static List<DiagnosticEvent> ParseDiagnosticEvents(string content)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            return ParseDiagnosticEvents(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static List<DiagnosticEvent> ParseDiagnosticEvents(JsonElement root)
+    {
+        var events = new List<DiagnosticEvent>();
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return events;
+        }
+
+        JsonElement array;
+        if (!root.TryGetProperty("diagnostic_events", out array)
+            && !root.TryGetProperty("diagnosticEvents", out array))
+        {
+            return events;
+        }
+
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            return events;
+        }
+
+        foreach (var item in array.EnumerateArray())
+        {
+            try
+            {
+                var parsed = item.Deserialize<DiagnosticEvent>();
+                if (parsed is not null
+                    && parsed.Severity != DiagnosticSeverity.Debug
+                    && !string.IsNullOrWhiteSpace(parsed.OccurrenceId))
+                {
+                    events.Add(parsed);
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore a malformed optional record; string diagnostics remain.
+            }
+        }
+
+        return events;
+    }
+
+    private static string ExtractErrorText(string content)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var name in new[] { "error", "detail", "message", "title" })
+                {
+                    if (root.TryGetProperty(name, out var value)
+                        && value.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(value.GetString()))
+                    {
+                        return value.GetString()!;
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return content;
+    }
+
+    private static string? NormalizeTraceId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 128)
+        {
+            return null;
+        }
+
+        foreach (var character in value)
+        {
+            if (!(char.IsAsciiLetterOrDigit(character)
+                || character is '.' or '_' or '-' or ':'))
+            {
+                return null;
+            }
+        }
+
+        return value;
+    }
 
     private static string Shorten(string content) =>
         content.Length <= 300 ? content : content[..300] + "...";

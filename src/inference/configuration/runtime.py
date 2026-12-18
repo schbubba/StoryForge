@@ -17,6 +17,7 @@ from typing import Any, Union, get_args, get_origin
 from pydantic import BaseModel, ValidationError
 
 from ..contracts.exceptions import ConfigurationError
+from ..monitoring.diagnostics import build_occurrence
 from ..monitoring.logging import get_logger
 from ..storage.config import RuntimeConfigStore, remove_runtime_secrets
 from .settings import INFRASTRUCTURE_FIELDS, ServiceSettings
@@ -112,7 +113,48 @@ _LEGACY_TUNING_DEFAULTS: dict[str, dict[str, object]] = {
 }
 
 
-def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
+def _warn_migration(
+    message: str,
+    *,
+    setting: str,
+    document_version: Any,
+    occurrence_store: Any = None,
+) -> None:
+    logger.warning(
+        "%s",
+        message,
+        extra={
+            "setting": setting,
+            "document_version": document_version,
+            "diagnostic_code": "configuration.migration-warning",
+            "category": "configuration",
+            "source_boundary": "inference.service",
+        },
+    )
+    recorder = getattr(occurrence_store, "record", None)
+    if callable(recorder):
+        recorder(
+            build_occurrence(
+                severity="warning",
+                code="configuration.migration-warning",
+                operation="configuration.migrate",
+                message=message,
+                source_boundary="inference.service",
+                details={
+                    "setting": setting,
+                    "document_version": (
+                        document_version
+                        if isinstance(document_version, int)
+                        else None
+                    ),
+                },
+            )
+        )
+
+
+def migrate_runtime_document(
+    document: dict[str, Any], *, occurrence_store: Any = None
+) -> dict[str, Any]:
     """Re-derive values whose stored form predates a safer default.
 
     A legacy document is not rejected: the affected setting is read as if it had
@@ -125,18 +167,21 @@ def migrate_runtime_document(document: dict[str, Any]) -> dict[str, Any]:
     if version >= CONFIG_DOCUMENT_VERSION:
         without_secrets = remove_runtime_secrets(document)
         if without_secrets != document:
-            logger.warning(
+            _warn_migration(
                 "Removed stored provider credentials; use the managed vault or environment",
-                extra={"setting": "provider_keys", "document_version": version},
+                setting="provider_keys",
+                document_version=version,
+                occurrence_store=occurrence_store,
             )
         return without_secrets
     migrated = dict(document)
     # Version 2 is the step that stopped trusting a stored auto_load_models value.
     if version < 2 and migrated.pop("auto_load_models", None):
-        logger.warning(
-            "Ignoring a pre-versioned auto_load_models value; on-demand model "
-            "loading is opt-in",
-            extra={"setting": "auto_load_models", "document_version": version},
+        _warn_migration(
+            "Ignoring a pre-versioned auto_load_models value; on-demand model loading is opt-in",
+            setting="auto_load_models",
+            document_version=version,
+            occurrence_store=occurrence_store,
         )
     # Version 3 removes the AirLLM provider; its stored section is not a setting
     # any more, and leaving it would make the document invalid.
@@ -385,7 +430,10 @@ def runtime_settings_from_document(
 
 
 def load_runtime_settings(
-    base: ServiceSettings, store: RuntimeConfigStore
+    base: ServiceSettings,
+    store: RuntimeConfigStore,
+    *,
+    occurrence_store: Any = None,
 ) -> tuple[ServiceSettings, dict[str, Any]]:
     """Load the stored document, seeding it from the environment on first use."""
     document = store.load()
@@ -398,17 +446,19 @@ def load_runtime_settings(
         store.save(document)
         return settings, document
     original = document
-    document = migrate_runtime_document(document)
+    document = migrate_runtime_document(document, occurrence_store=occurrence_store)
     try:
         settings = runtime_settings_from_document(base, document)
     except ConfigurationError:
         if document != original:
-            logger.warning(
-                "Migrated runtime configuration failed validation and was not saved; "
-                "any stored provider key remains on disk until the document is fixed",
-                extra={
-                    "document_version": original.get(CONFIG_VERSION_FIELD),
-                },
+            _warn_migration(
+                (
+                    "Migrated runtime configuration failed validation and was not saved; "
+                    "any stored provider key remains on disk until the document is fixed"
+                ),
+                setting="runtime_config",
+                document_version=original.get(CONFIG_VERSION_FIELD),
+                occurrence_store=occurrence_store,
             )
         raise
     if document != original:

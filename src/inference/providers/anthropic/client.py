@@ -177,7 +177,7 @@ class AnthropicHTTPClient:
                 cause=exc,
             ) from exc
         except httpx.HTTPError as exc:
-            logger.warning(
+            logger.debug(
                 f"{self._name} request failed",
                 extra={
                     "base_url": self._base_url,
@@ -213,7 +213,7 @@ class AnthropicHTTPClient:
                 cause=exc,
             ) from exc
         except httpx.HTTPError as exc:
-            logger.warning(
+            logger.debug(
                 f"{self._name} request failed",
                 extra={
                     "base_url": self._base_url,
@@ -357,7 +357,7 @@ class AnthropicHTTPClient:
                 cause=exc,
             ) from exc
         except httpx.HTTPError as exc:
-            logger.warning(
+            logger.debug(
                 f"{self._name} stream failed",
                 extra={
                     "base_url": self._base_url,
@@ -415,7 +415,7 @@ class AnthropicHTTPClient:
         }
         if result.retry_after_seconds is not None:
             details["retry_after"] = result.retry_after_seconds
-        logger.warning(
+        logger.debug(
             f"{self._name} request rejected",
             extra={
                 "upstream_status": status,

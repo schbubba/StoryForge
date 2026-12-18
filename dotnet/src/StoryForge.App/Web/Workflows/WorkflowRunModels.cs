@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StoryForge.App.Web.Settings;
 
 namespace StoryForge.App.Web.Workflows;
 
@@ -38,7 +39,8 @@ public sealed record WorkflowRunStepDto(
     string? RequestId,
     string? ServiceKind = null,
     string? ConnectionId = null,
-    string? Operation = null);
+    string? Operation = null,
+    IReadOnlyList<DiagnosticOccurrenceDto>? DiagnosticEvents = null);
 
 /// <summary>One step attempt with its timing and diagnostics.</summary>
 public sealed record WorkflowRunAttemptDto(
@@ -54,7 +56,8 @@ public sealed record WorkflowRunAttemptDto(
     DateTimeOffset? FinishedAt,
     string? ServiceKind = null,
     string? ConnectionId = null,
-    string? Operation = null);
+    string? Operation = null,
+    IReadOnlyList<DiagnosticOccurrenceDto>? DiagnosticEvents = null);
 
 /// <summary>A refused retry with the run state that caused it.</summary>
 public sealed record WorkflowRetryRefusedDto(string Error, string Status);

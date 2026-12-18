@@ -67,7 +67,8 @@ public sealed class WorkflowRunSession
         string? connectionId = null,
         string? capabilityToken = null,
         int? attempt = null,
-        string? projectId = null)
+        string? projectId = null,
+        string? traceId = null)
     {
         ArgumentNullException.ThrowIfNull(step);
         var resolved = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
@@ -158,7 +159,8 @@ public sealed class WorkflowRunSession
             capabilityToken,
             attempt,
             projectId,
-            outputSchema);
+            outputSchema,
+            traceId);
     }
 
     private static bool IsJsonTextStep(WorkflowStepDefinition step) =>

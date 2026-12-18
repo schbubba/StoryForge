@@ -27,6 +27,8 @@ from ..security import AuthService
 from ..security.capabilities import WorkflowCapabilityVerifier
 from ..storage.config import RuntimeConfigStore
 from ..storage.credentials import CredentialResolver
+from ..storage.database import Database
+from ..storage.diagnostics import DiagnosticOccurrenceStore
 from ..storage.keys import ApiKeyStore
 from ..storage.vault import SecretStore
 from ..storage.verification import IntegrationVerificationStore
@@ -57,6 +59,7 @@ class ServiceContainer:
     verifications: IntegrationVerificationStore | None = None
     credential_resolver: CredentialResolver | None = None
     capability_verifier: WorkflowCapabilityVerifier | None = None
+    diagnostic_occurrences: DiagnosticOccurrenceStore | None = None
 
     @property
     def secret_store(self):
@@ -113,9 +116,16 @@ async def build_container(
     secret_store: SecretStore | None = None,
     credential_resolver: CredentialResolver | None = None,
     capability_verifier: WorkflowCapabilityVerifier | None = None,
+    diagnostic_store: DiagnosticOccurrenceStore | None = None,
+    database: Database | None = None,
 ) -> ServiceContainer:
     metrics = MetricsRegistry()
-    resolver = credential_resolver or CredentialResolver(secret_store)
+    if diagnostic_store is None and database is not None:
+        diagnostic_store = DiagnosticOccurrenceStore(database)
+    resolved_diagnostic_store = diagnostic_store
+    resolver = credential_resolver or CredentialResolver(
+        secret_store, occurrence_store=resolved_diagnostic_store
+    )
     resolved_secret_store = resolver.secret_store
     if capability_verifier is None and settings.capability_public_key_file:
         capability_verifier = WorkflowCapabilityVerifier.from_file(
@@ -125,13 +135,19 @@ async def build_container(
         settings,
         secret_store=resolved_secret_store,
         credential_resolver=resolver,
+        occurrence_store=resolved_diagnostic_store,
     )
     registry = await _build_providers(
         providers,
         catalog=catalog,
         discovery=discovery,
+        occurrence_store=resolved_diagnostic_store,
     )
-    models = ModelRegistry(registry, cache_ttl_seconds=settings.model_cache_ttl_seconds)
+    models = ModelRegistry(
+        registry,
+        cache_ttl_seconds=settings.model_cache_ttl_seconds,
+        occurrence_store=resolved_diagnostic_store,
+    )
     media, admission = _build_media(
         settings,
         catalog=catalog,
@@ -179,6 +195,7 @@ async def build_container(
         verifications=verifications,
         credential_resolver=resolver,
         capability_verifier=capability_verifier,
+        diagnostic_occurrences=resolved_diagnostic_store,
     )
     # Warm the model cache; failures are logged and surfaced per provider.
     await models.refresh_all()
@@ -190,9 +207,10 @@ async def _build_providers(
     *,
     catalog: IntegrationCatalog | None,
     discovery: ProviderDiscoveryService,
+    occurrence_store: DiagnosticOccurrenceStore | None = None,
 ) -> ProviderRegistry:
     """Register and start explicit providers or build them from the catalog."""
-    registry = ProviderRegistry()
+    registry = ProviderRegistry(occurrence_store=occurrence_store)
     # A caller that passes no explicit providers is registered from the catalog;
     # discovery refuses a missing one, so that rule has one owner.
     resolved = (

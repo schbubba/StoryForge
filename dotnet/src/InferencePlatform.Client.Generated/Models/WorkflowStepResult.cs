@@ -13,6 +13,14 @@ namespace InferencePlatform.Generated.Models
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class WorkflowStepResult : IParsable
     {
+        /// <summary>The diagnostic_events property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.DiagnosticEvent>? DiagnosticEvents { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.DiagnosticEvent> DiagnosticEvents { get; set; }
+#endif
         /// <summary>The diagnostics property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -81,6 +89,7 @@ namespace InferencePlatform.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "diagnostic_events", n => { DiagnosticEvents = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.DiagnosticEvent>(global::InferencePlatform.Generated.Models.DiagnosticEvent.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "diagnostics", n => { Diagnostics = n.GetCollectionOfPrimitiveValues<string>()?.AsList(); } },
                 { "evaluation", n => { Evaluation = n.GetObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationResult>(global::InferencePlatform.Generated.Models.WorkflowEvaluationResult.CreateFromDiscriminatorValue); } },
                 { "model", n => { Model = n.GetStringValue(); } },
@@ -97,6 +106,7 @@ namespace InferencePlatform.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.DiagnosticEvent>("diagnostic_events", DiagnosticEvents);
             writer.WriteCollectionOfPrimitiveValues<string>("diagnostics", Diagnostics);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.WorkflowEvaluationResult>("evaluation", Evaluation);
             writer.WriteStringValue("model", Model);

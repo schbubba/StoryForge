@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoryForge.Conductor.Projects;
+using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.Conductor.Workflows.Runs;
@@ -185,7 +186,10 @@ public sealed class WorkflowRunService
     private DateTimeOffset LeaseExpiry() =>
         DateTimeOffset.UtcNow.Add(_leaseDuration);
 
-    private async Task RenewLeaseAsync(string runId, CancellationToken cancellationToken)
+    private async Task RenewLeaseAsync(
+        string runId,
+        string traceId,
+        CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(_leaseHeartbeat);
         try
@@ -203,7 +207,18 @@ public sealed class WorkflowRunService
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     // A transient store error must not stop later renewals; the
-                    // lease can still be live when the next tick runs.
+                    // lease can still be live when the next tick runs. Record one
+                    // owned warning so the condition is not silent.
+                    TryRecordBackgroundOccurrence(
+                        "host.lease-renewal-failed",
+                        DiagnosticSeverity.Warning,
+                        DiagnosticCategory.Host,
+                        "run.lease.renew",
+                        $"Lease renewal failed for run '{runId}': {exception.Message}",
+                        traceId,
+                        runId,
+                        exception,
+                        retryable: true);
                 }
             }
         }
@@ -217,6 +232,7 @@ public sealed class WorkflowRunService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
+        var traceId = Guid.NewGuid().ToString("N");
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         _active[runId] = 0;
         var writeManifest = false;
@@ -235,8 +251,8 @@ public sealed class WorkflowRunService
             if (leased)
             {
                 heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                heartbeat = RenewLeaseAsync(runId, heartbeatStop.Token);
-                await ExecuteCoreAsync(runId, cancellationToken).ConfigureAwait(false);
+                heartbeat = RenewLeaseAsync(runId, traceId, heartbeatStop.Token);
+                await ExecuteCoreAsync(runId, traceId, cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -278,9 +294,19 @@ public sealed class WorkflowRunService
                         catch (OperationCanceledException)
                         {
                         }
-                        catch (Exception)
+                        catch (Exception exception)
                         {
                             // A failed heartbeat must not replace the run result.
+                            TryRecordBackgroundOccurrence(
+                                "host.background-failure",
+                                DiagnosticSeverity.Warning,
+                                DiagnosticCategory.Host,
+                                "run.execute",
+                                $"Background run task failed for run '{runId}': {exception.Message}",
+                                traceId,
+                                runId,
+                                exception,
+                                retryable: true);
                         }
                     }
                 }
@@ -554,9 +580,20 @@ public sealed class WorkflowRunService
             {
                 return;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // A store error must not stop later passes.
+                // A store error must not stop later passes. Record one owned
+                // warning so the loop failure is observable.
+                TryRecordBackgroundOccurrence(
+                    "host.resume-loop-failed",
+                    DiagnosticSeverity.Warning,
+                    DiagnosticCategory.Host,
+                    "run.resume.loop",
+                    $"Run resume loop failed: {exception.Message}",
+                    traceId: Guid.NewGuid().ToString("N"),
+                    runId: null,
+                    exception,
+                    retryable: true);
             }
 
             try
@@ -570,7 +607,10 @@ public sealed class WorkflowRunService
         }
     }
 
-    private async Task ExecuteCoreAsync(string runId, CancellationToken cancellationToken)
+    private async Task ExecuteCoreAsync(
+        string runId,
+        string traceId,
+        CancellationToken cancellationToken)
     {
         var run = _store.GetRun(runId)
             ?? throw new KeyNotFoundException($"Run '{runId}' was not found.");
@@ -611,9 +651,24 @@ public sealed class WorkflowRunService
         {
             runConnections = ReadConnections(run.ConnectionsJson);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            Fail(runId, ["Run connection bindings are invalid."]);
+            const string message = "Run connection bindings are invalid.";
+            var occurrence = CreateOccurrence(
+                DiagnosticSeverity.Error,
+                DiagnosticCategory.Workflow,
+                DiagnosticSourceBoundary.HostConductor,
+                "run.execute",
+                message,
+                "workflow.step-failed",
+                traceId,
+                run,
+                step: null,
+                attempt: null,
+                exceptionType: exception.GetType().Name,
+                exceptionStack: exception.StackTrace,
+                retryable: false);
+            Fail(runId, [message], occurrences: [occurrence]);
             return;
         }
 
@@ -796,7 +851,9 @@ public sealed class WorkflowRunService
                 runId,
                 run.Provider,
                 run.Model,
-                pendingFeedback);
+                pendingFeedback,
+                projectId: run.ProjectId,
+                traceId: traceId);
             var required = _loader.StepTypes.TryGet(step.TypeId, step.TypeVersion, out var type)
                 ? type.Inputs
                     .Where(port => port.Required)
@@ -834,7 +891,15 @@ public sealed class WorkflowRunService
                         step,
                         nextAttempt,
                         null,
-                        refusal);
+                        refusal,
+                        CreateStepOccurrence(
+                            run,
+                            step,
+                            nextAttempt,
+                            traceId,
+                            "workflow.connection-binding-missing",
+                            refusal,
+                            retryable: false));
                     Fail(runId, [refusal]);
                     return;
                 }
@@ -848,7 +913,15 @@ public sealed class WorkflowRunService
                         step,
                         nextAttempt,
                         selectedConnectionId,
-                        refusal);
+                        refusal,
+                        CreateStepOccurrence(
+                            run,
+                            step,
+                            nextAttempt,
+                            traceId,
+                            "workflow.connection-authorizer-missing",
+                            refusal,
+                            retryable: false));
                     Fail(runId, [refusal]);
                     return;
                 }
@@ -904,7 +977,18 @@ public sealed class WorkflowRunService
                         step,
                         nextAttempt,
                         selectedConnectionId,
-                        refusal);
+                        refusal,
+                        CreateStepOccurrence(
+                            run,
+                            step,
+                            nextAttempt,
+                            traceId,
+                            "workflow.connection-authorization-failed",
+                            refusal,
+                            connectionId: selectedConnectionId,
+                            exceptionType: exception.GetType().Name,
+                            exceptionStack: exception.StackTrace,
+                            retryable: false));
                     Fail(runId, [refusal]);
                     return;
                 }
@@ -929,7 +1013,16 @@ public sealed class WorkflowRunService
                         step,
                         nextAttempt,
                         selectedConnectionId,
-                        refusal);
+                        refusal,
+                        CreateStepOccurrence(
+                            run,
+                            step,
+                            nextAttempt,
+                            traceId,
+                            "workflow.connection-authorization-mismatch",
+                            refusal,
+                            connectionId: selectedConnectionId,
+                            retryable: false));
                     Fail(runId, [refusal]);
                     return;
                 }
@@ -946,7 +1039,8 @@ public sealed class WorkflowRunService
                 selectedConnectionId,
                 capabilityToken,
                 nextAttempt,
-                run.ProjectId);
+                run.ProjectId,
+                traceId);
             _store.StartStep(
                 runId,
                 step.Id,
@@ -955,9 +1049,18 @@ public sealed class WorkflowRunService
                 selectedConnectionId,
                 step.Operation);
             WorkflowStepResponse response;
+            IReadOnlyList<ErrorOccurrence> responseOccurrences;
             if (WorkflowModelEvaluator.IsModelValidationStep(step))
             {
                 response = WorkflowModelEvaluator.Evaluate(package, step, request);
+                // Model validation failures are expected business outcomes.
+                responseOccurrences = ConvertStepResponseOccurrences(
+                    run,
+                    step,
+                    nextAttempt,
+                    traceId,
+                    response,
+                    createWrapper: false);
             }
             else
             {
@@ -965,6 +1068,12 @@ public sealed class WorkflowRunService
                 {
                     response = await _runtime.ExecuteAsync(request, cancellationToken)
                         .ConfigureAwait(false);
+                    responseOccurrences = ConvertStepResponseOccurrences(
+                        run,
+                        step,
+                        nextAttempt,
+                        traceId,
+                        response);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -992,6 +1101,13 @@ public sealed class WorkflowRunService
                         WorkflowRunStatuses.Failed,
                         new Dictionary<string, JsonNode?>(StringComparer.Ordinal),
                         [exception.Message]);
+                    responseOccurrences = [
+                        CreateRuntimeFailureOccurrence(
+                            run,
+                            step,
+                            nextAttempt,
+                            traceId,
+                            exception)];
                 }
             }
 
@@ -1017,6 +1133,17 @@ public sealed class WorkflowRunService
                 && string.Equals(step.TypeVersion, "1.0.0", StringComparison.Ordinal))
             {
                 var failure = new[] { $"Step '{step.Id}' returned no evaluation result." };
+                var occurrences = new List<ErrorOccurrence>(responseOccurrences)
+                {
+                    CreateStepOccurrence(
+                        run,
+                        step,
+                        nextAttempt,
+                        traceId,
+                        "workflow.step-failed",
+                        failure[0],
+                        retryable: false),
+                };
                 _store.FinishStep(
                     runId,
                     step.Id,
@@ -1026,7 +1153,8 @@ public sealed class WorkflowRunService
                     failure,
                     response.Provider,
                     response.Model,
-                    response.RequestId);
+                    response.RequestId,
+                    occurrences: occurrences);
                 Fail(runId, failure);
                 return;
             }
@@ -1039,6 +1167,7 @@ public sealed class WorkflowRunService
                     step,
                     nextAttempt,
                     response,
+                    responseOccurrences,
                     skipped,
                     ref stepIndex))
                 {
@@ -1062,7 +1191,8 @@ public sealed class WorkflowRunService
                     failure,
                     response.Provider,
                     response.Model,
-                    response.RequestId);
+                    response.RequestId,
+                    occurrences: responseOccurrences);
                 Fail(runId, failure);
                 return;
             }
@@ -1079,7 +1209,8 @@ public sealed class WorkflowRunService
                     diagnostics,
                     response.Provider,
                     response.Model,
-                    response.RequestId);
+                    response.RequestId,
+                    occurrences: responseOccurrences);
                 Fail(runId, diagnostics);
                 return;
             }
@@ -1095,7 +1226,8 @@ public sealed class WorkflowRunService
                     response.Diagnostics,
                     response.Provider,
                     response.Model,
-                    response.RequestId);
+                    response.RequestId,
+                    occurrences: responseOccurrences);
                 continue;
             }
 
@@ -1124,7 +1256,8 @@ public sealed class WorkflowRunService
                 response.Model,
                 response.RequestId,
                 artifact,
-                additionalArtifacts: binaryArtifacts);
+                additionalArtifacts: binaryArtifacts,
+                occurrences: responseOccurrences);
         }
 
             if (!_store.RenewLease(runId, _ownerId, LeaseExpiry()))
@@ -1170,6 +1303,7 @@ public sealed class WorkflowRunService
         WorkflowStepDefinition step,
         int nextAttempt,
         WorkflowStepResponse response,
+        IReadOnlyList<ErrorOccurrence> responseOccurrences,
         HashSet<string> skipped,
         ref int stepIndex)
     {
@@ -1189,7 +1323,8 @@ public sealed class WorkflowRunService
                     response.Provider,
                     response.Model,
                     response.RequestId,
-                    evaluation);
+                    evaluation,
+                    occurrences: responseOccurrences);
                 Fail(runId, evaluationDiagnostics);
                 return true;
             }
@@ -1206,7 +1341,8 @@ public sealed class WorkflowRunService
                     response.Provider,
                     response.Model,
                     response.RequestId,
-                    evaluation);
+                    evaluation,
+                    occurrences: responseOccurrences);
             }
             else
             {
@@ -1226,7 +1362,8 @@ public sealed class WorkflowRunService
                     response.Model,
                     response.RequestId,
                     evaluationArtifact,
-                    evaluation);
+                    evaluation,
+                    occurrences: responseOccurrences);
             }
 
             skipped.Remove(step.Id);
@@ -1266,6 +1403,11 @@ public sealed class WorkflowRunService
             && maxRetries > 0
             && retriesUsed < maxRetries
             && resetSteps.Length > 0;
+        // Evaluation failures are business outcomes. Keep only recoverable
+        // warning occurrences that the runtime reported for underlying calls.
+        var warningOccurrences = responseOccurrences
+            .Where(occurrence => occurrence.Severity == DiagnosticSeverity.Warning)
+            .ToArray();
         if (retrying)
         {
             var feedback = new WorkflowEvaluationFeedback(
@@ -1290,7 +1432,8 @@ public sealed class WorkflowRunService
                 resetSteps,
                 retrying: true,
                 feedback,
-                runError: null);
+                runError: null,
+                occurrences: warningOccurrences);
             foreach (var resetStep in resetSteps)
             {
                 skipped.Remove(resetStep);
@@ -1322,7 +1465,8 @@ public sealed class WorkflowRunService
             Array.Empty<string>(),
             retrying: false,
             feedback: null,
-            runError: terminalDiagnostics[0]);
+            runError: terminalDiagnostics[0],
+            occurrences: warningOccurrences);
         return true;
     }
 
@@ -1613,14 +1757,19 @@ public sealed class WorkflowRunService
         _store.SkipStep(runId, step.Id, attempt, reason);
     }
 
-    private void Fail(string runId, IReadOnlyList<string> diagnostics, bool invalidInput = false)
+    private void Fail(
+        string runId,
+        IReadOnlyList<string> diagnostics,
+        bool invalidInput = false,
+        IReadOnlyList<ErrorOccurrence>? occurrences = null)
     {
         _store.Transition(
             runId,
             WorkflowRunStatuses.Failed,
             diagnostics.Count == 0 ? "failed" : diagnostics[0],
             "run.failed",
-            new { diagnostics, invalidInput });
+            new { diagnostics, invalidInput },
+            occurrences);
     }
 
     private void RecordRefusedAttempt(
@@ -1628,7 +1777,8 @@ public sealed class WorkflowRunService
         WorkflowStepDefinition step,
         int attempt,
         string? connectionId,
-        string diagnostic)
+        string diagnostic,
+        ErrorOccurrence? occurrence = null)
     {
         _store.StartStep(
             runId,
@@ -1646,7 +1796,228 @@ public sealed class WorkflowRunService
             [diagnostic],
             null,
             null,
-            null);
+            null,
+            evaluation: null,
+            occurrences: occurrence is null ? null : [occurrence]);
+    }
+
+    private static IReadOnlyList<ErrorOccurrence> ConvertStepResponseOccurrences(
+        WorkflowRunRecord run,
+        WorkflowStepDefinition step,
+        int attempt,
+        string traceId,
+        WorkflowStepResponse response,
+        bool createWrapper = true)
+    {
+        var occurrences = new List<ErrorOccurrence>();
+        foreach (var diagnosticEvent in response.DiagnosticEvents ?? [])
+        {
+            if (diagnosticEvent is null
+                || diagnosticEvent.Severity == DiagnosticSeverity.Debug)
+            {
+                continue;
+            }
+
+            try
+            {
+                occurrences.Add(diagnosticEvent.ToOccurrence());
+            }
+            catch (Exception)
+            {
+                // A malformed runtime event must not break the step result. If
+                // no valid runtime occurrence remains on failure, the host
+                // wrapper below owns the failure instead.
+            }
+        }
+
+        if (createWrapper && !response.Succeeded && occurrences.Count == 0)
+        {
+            var message = response.Diagnostics.Count == 0
+                ? $"Step '{step.Id}' failed."
+                : response.Diagnostics[0];
+            occurrences.Add(CreateStepOccurrence(
+                run,
+                step,
+                attempt,
+                traceId,
+                "workflow.step-failed",
+                message,
+                retryable: false));
+        }
+
+        return occurrences;
+    }
+
+    private static ErrorOccurrence CreateRuntimeFailureOccurrence(
+        WorkflowRunRecord run,
+        WorkflowStepDefinition step,
+        int attempt,
+        string traceId,
+        Exception exception)
+    {
+        var code = exception switch
+        {
+            TimeoutException or TaskCanceledException => "host.runtime-timeout",
+            JsonException or InvalidDataException => "host.runtime-invalid-response",
+            _ => "host.runtime-unreachable",
+        };
+        return CreateOccurrence(
+            DiagnosticSeverity.Error,
+            DiagnosticCategory.Inference,
+            DiagnosticSourceBoundary.HostConductor,
+            "workflow.step.execute",
+            exception.Message,
+            code,
+            traceId,
+            run,
+            step,
+            attempt,
+            exceptionType: exception.GetType().Name,
+            exceptionStack: exception.StackTrace,
+            retryable: false);
+    }
+
+    private static ErrorOccurrence CreateStepOccurrence(
+        WorkflowRunRecord run,
+        WorkflowStepDefinition step,
+        int attempt,
+        string traceId,
+        string code,
+        string message,
+        string? connectionId = null,
+        string? exceptionType = null,
+        string? exceptionStack = null,
+        bool? retryable = null) =>
+        CreateOccurrence(
+            DiagnosticSeverity.Error,
+            DiagnosticCategory.Workflow,
+            DiagnosticSourceBoundary.HostConductor,
+            "workflow.step.execute",
+            message,
+            code,
+            traceId,
+            run,
+            step,
+            attempt,
+            connectionId,
+            exceptionType,
+            exceptionStack,
+            retryable);
+
+    private static ErrorOccurrence CreateOccurrence(
+        DiagnosticSeverity severity,
+        DiagnosticCategory category,
+        DiagnosticSourceBoundary boundary,
+        string operation,
+        string message,
+        string code,
+        string? traceId,
+        WorkflowRunRecord? run,
+        WorkflowStepDefinition? step,
+        int? attempt,
+        string? connectionId = null,
+        string? exceptionType = null,
+        string? exceptionStack = null,
+        bool? retryable = null)
+    {
+        try
+        {
+            return DiagnosticFactory.CreateEvent(
+                severity,
+                category,
+                boundary,
+                operation,
+                message,
+                code: code,
+                traceId: CleanIdentifier(traceId),
+                runId: CleanIdentifier(run?.RunId),
+                stepId: CleanIdentifier(step?.Id),
+                attempt: attempt,
+                projectId: CleanIdentifier(run?.ProjectId),
+                workflowId: CleanIdentifier(run?.WorkflowId),
+                workflowVersion: CleanIdentifier(run?.WorkflowVersion),
+                providerId: CleanIdentifier(run?.Provider),
+                connectionId: CleanIdentifier(connectionId),
+                retryable: retryable,
+                exceptionType: severity == DiagnosticSeverity.Warning ? null : exceptionType,
+                exceptionStack: severity == DiagnosticSeverity.Warning ? null : exceptionStack)
+                .ToOccurrence();
+        }
+        catch (Exception)
+        {
+            try
+            {
+                return DiagnosticFactory.CreateEvent(
+                    severity,
+                    category,
+                    boundary,
+                    operation,
+                    message,
+                    code: code,
+                    traceId: CleanIdentifier(traceId),
+                    retryable: retryable).ToOccurrence();
+            }
+            catch (Exception)
+            {
+                return DiagnosticFactory.CreateEvent(
+                    DiagnosticSeverity.Warning,
+                    DiagnosticCategory.Host,
+                    DiagnosticSourceBoundary.HostConductor,
+                    "diagnostics.record",
+                    "A diagnostic occurrence could not be created with full context.",
+                    code: "host.background-failure").ToOccurrence();
+            }
+        }
+    }
+
+    private void TryRecordBackgroundOccurrence(
+        string code,
+        DiagnosticSeverity severity,
+        DiagnosticCategory category,
+        string operation,
+        string message,
+        string? traceId,
+        string? runId,
+        Exception exception,
+        bool? retryable = null)
+    {
+        try
+        {
+            var diagnosticEvent = DiagnosticFactory.CreateEvent(
+                severity,
+                category,
+                DiagnosticSourceBoundary.HostConductor,
+                operation,
+                message,
+                code: code,
+                traceId: CleanIdentifier(traceId),
+                runId: CleanIdentifier(runId),
+                retryable: retryable,
+                exceptionType: severity == DiagnosticSeverity.Warning
+                    ? null
+                    : exception.GetType().Name,
+                exceptionStack: severity == DiagnosticSeverity.Warning
+                    ? null
+                    : exception.StackTrace);
+            _store.InsertDiagnosticOccurrence(diagnosticEvent.ToOccurrence());
+        }
+        catch (Exception)
+        {
+            // A diagnostic write must never break a background operation.
+        }
+    }
+
+    private static string? CleanIdentifier(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length <= DiagnosticContract.MaxIdentifierLength
+            ? trimmed
+            : trimmed[..DiagnosticContract.MaxIdentifierLength];
     }
 
     private static IReadOnlyDictionary<string, string> ReadConnections(string? json)

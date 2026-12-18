@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using StoryForge.Core.Diagnostics;
 
 namespace StoryForge.Core.Workflows;
 
@@ -22,7 +23,8 @@ public sealed record WorkflowStepRequest(
     string? CapabilityToken = null,
     int? Attempt = null,
     string? ProjectId = null,
-    JsonObject? OutputSchema = null);
+    JsonObject? OutputSchema = null,
+    string? TraceId = null);
 
 /// <summary>One step result returned by a workflow runtime.</summary>
 public sealed record WorkflowStepResponse(
@@ -32,7 +34,8 @@ public sealed record WorkflowStepResponse(
     string? Provider = null,
     string? Model = null,
     string? RequestId = null,
-    WorkflowEvaluationResult? Evaluation = null)
+    WorkflowEvaluationResult? Evaluation = null,
+    IReadOnlyList<DiagnosticEvent>? DiagnosticEvents = null)
 {
     public bool Succeeded => string.Equals(Status, "succeeded", StringComparison.OrdinalIgnoreCase);
 }

@@ -1,9 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.App.Security;
 using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Projects;
+using StoryForge.App.Web.Settings;
+using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Projects;
 using StoryForge.Core.Workflows;
 
@@ -18,6 +22,7 @@ public sealed class WorkflowRunApi
     private readonly bool _autoRun;
     private readonly WorkflowUploadInputResolver? _uploadResolver;
     private readonly ConnectionService? _connections;
+    private readonly ILogger? _logger;
 
     public WorkflowRunApi(
         WorkflowRunService runs,
@@ -25,7 +30,8 @@ public sealed class WorkflowRunApi
         IProjectStore projects,
         bool autoRun = true,
         WorkflowUploadInputResolver? uploadResolver = null,
-        ConnectionService? connections = null)
+        ConnectionService? connections = null,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(loader);
@@ -37,6 +43,7 @@ public sealed class WorkflowRunApi
         _autoRun = autoRun;
         _uploadResolver = uploadResolver;
         _connections = connections;
+        _logger = logger;
     }
 
     /// <summary>The service the endpoints call directly in tests.</summary>
@@ -248,6 +255,7 @@ public sealed class WorkflowRunApi
             return null;
         }
 
+        var events = StepDiagnostics(runId);
         return new(
             runId,
             _runs.Store.GetStepAttempts(runId)
@@ -264,7 +272,8 @@ public sealed class WorkflowRunApi
                     step.FinishedAt,
                     step.ServiceKind,
                     step.ConnectionId,
-                    step.Operation))
+                    step.Operation,
+                    EventsFor(events, step.StepId, step.Attempt)))
                 .ToArray());
     }
 
@@ -419,16 +428,124 @@ public sealed class WorkflowRunApi
     {
         _ = Task.Run(async () =>
         {
+            var previous = HostTraceContext.Current;
+            HostTraceContext.Current = Guid.NewGuid().ToString("N");
             try
             {
                 await _runs.ExecuteAsync(runId).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // The store holds the failure; the request has already returned.
+                // The store usually holds the run failure. If execution threw
+                // before it could record one, this is the single owned occurrence.
+                RecordBackgroundFailure(runId, exception);
+            }
+            finally
+            {
+                HostTraceContext.Current = previous;
             }
         });
     }
+
+    private void RecordBackgroundFailure(string runId, Exception exception)
+    {
+        var traceId = HostTraceContext.Current ?? Guid.NewGuid().ToString("N");
+        try
+        {
+            var diagnosticEvent = DiagnosticFactory.CreateEvent(
+                DiagnosticSeverity.Error,
+                DiagnosticCategory.Host,
+                DiagnosticSourceBoundary.HostApi,
+                "run.execute",
+                "Background run execution failed.",
+                code: "host.background-failure",
+                errorFamily: exception.GetType().Name,
+                traceId: traceId,
+                runId: runId,
+                details: new Dictionary<string, object?>
+                {
+                    ["error_family"] = exception.GetType().Name,
+                },
+                exceptionType: exception.GetType().Name,
+                exceptionStack: exception.ToString());
+            _runs.Store.InsertDiagnosticOccurrence(
+                diagnosticEvent.ToOccurrence(
+                    errorFamily: exception.GetType().Name));
+        }
+        catch (Exception)
+        {
+            // A diagnostic write failure must not escape the background task.
+        }
+
+        try
+        {
+            _logger?.LogError(
+                exception,
+                "Background run {RunId} failed.",
+                runId);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private IReadOnlyDictionary<
+        (string StepId, int Attempt),
+        IReadOnlyList<DiagnosticOccurrenceDto>> StepDiagnostics(string runId)
+    {
+        try
+        {
+            var items = new List<ErrorOccurrence>();
+            var offset = 0;
+            const int limit = 100;
+            while (offset < 500)
+            {
+                var page = _runs.Store.QueryDiagnosticOccurrences(
+                    new DiagnosticOccurrenceQuery
+                    {
+                        RunId = runId,
+                        Limit = limit,
+                        Offset = offset,
+                    });
+                var pageItems = page.Items ?? [];
+                items.AddRange(pageItems);
+                if (pageItems.Count < limit || items.Count >= page.Total)
+                {
+                    break;
+                }
+
+                offset += pageItems.Count;
+            }
+
+            return items
+                .Where(item => !string.IsNullOrWhiteSpace(item.StepId))
+                .GroupBy(item => (item.StepId!, item.Attempt ?? 0))
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<DiagnosticOccurrenceDto>)group
+                        .OrderBy(item => item.Timestamp)
+                        .Select(DiagnosticsOccurrenceReader.ToDto)
+                        .ToArray());
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return new Dictionary<(string, int), IReadOnlyList<DiagnosticOccurrenceDto>>();
+        }
+    }
+
+    private static IReadOnlyList<DiagnosticOccurrenceDto>? EventsFor(
+        IReadOnlyDictionary<
+            (string StepId, int Attempt),
+            IReadOnlyList<DiagnosticOccurrenceDto>> events,
+        string stepId,
+        int attempt) =>
+        events.TryGetValue((stepId, attempt), out var found) && found.Count > 0
+            ? found
+            : null;
 
     private static WorkflowRunSummaryDto Summary(WorkflowRunRecord run) => new(
         run.RunId,
@@ -442,6 +559,7 @@ public sealed class WorkflowRunApi
 
     private WorkflowRunDetailDto Detail(WorkflowRunRecord run)
     {
+        var diagnosticEvents = StepDiagnostics(run.RunId);
         var steps = _runs.Store.GetSteps(run.RunId)
             .Select(step => new WorkflowRunStepDto(
                 step.StepId,
@@ -454,7 +572,8 @@ public sealed class WorkflowRunApi
                 step.RequestId,
                 step.ServiceKind,
                 step.ConnectionId,
-                step.Operation))
+                step.Operation,
+                EventsFor(diagnosticEvents, step.StepId, step.Attempt)))
             .ToArray();
         var approvals = _runs.Store.GetApprovals(run.RunId)
             .Select(approval => new WorkflowApprovalDto(
