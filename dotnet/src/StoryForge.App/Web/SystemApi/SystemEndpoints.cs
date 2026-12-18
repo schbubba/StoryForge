@@ -13,7 +13,7 @@ internal static class SystemEndpoints
     private const string IdempotencyHeader = "Idempotency-Key";
     private const string ReplayHeader = "Idempotency-Replayed";
     internal const string RunCreatedItem = "storyforge.run-created";
-    private const int MaxRequestIdLength = 64;
+    private const int MaxRequestIdLength = 128;
     private const int MaxKeyLength = 128;
 
     public static void Map(WebApplication app, SystemService system)
@@ -50,12 +50,21 @@ internal static class SystemEndpoints
             var incoming = context.Request.Headers[RequestIdHeader].ToString();
             var id = IsValidRequestId(incoming) ? incoming : Guid.NewGuid().ToString("N");
             context.TraceIdentifier = id;
+            var previous = HostTraceContext.Current;
+            HostTraceContext.Current = id;
             context.Response.OnStarting(() =>
             {
                 context.Response.Headers[RequestIdHeader] = id;
                 return Task.CompletedTask;
             });
-            await next(context).ConfigureAwait(false);
+            try
+            {
+                await next(context).ConfigureAwait(false);
+            }
+            finally
+            {
+                HostTraceContext.Current = previous;
+            }
         });
     }
 
@@ -175,7 +184,7 @@ internal static class SystemEndpoints
         && string.Equals(request.Path.Value, "/api/runs", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsValidRequestId(string value) =>
-        value.Length is >= 8 and <= MaxRequestIdLength
+        value.Length is >= 1 and <= MaxRequestIdLength
         && value.All(IsIdChar);
 
     private static bool IsValidKey(string value) =>

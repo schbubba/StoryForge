@@ -3,6 +3,7 @@ import { api, type Me, type OpenApiDocument } from '../api/client';
 import { ApiTokensPanel } from '../components/ApiTokensPanel';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { DeviceAccessPanel } from '../components/DeviceAccessPanel';
+import { DiagnosticOccurrencesPanel } from '../components/DiagnosticOccurrencesPanel';
 import {
   ErrorNotice,
   PermissionDenied,
@@ -79,6 +80,7 @@ export function SettingsPage() {
     { id: 'host-tls-heading', label: 'TLS and certificates' },
     { id: 'host-backups-heading', label: 'Backups' },
     { id: 'host-diagnostics-heading', label: 'Diagnostics' },
+    { id: 'diagnostics-occurrences-heading', label: 'Errors and warnings' },
     ...(network && admin
       ? [
           { id: 'settings-password', label: 'Change password' },
@@ -127,6 +129,7 @@ export function SettingsPage() {
       <HostTlsPanel admin={admin} scopes={me?.scopes ?? null} />
       <HostBackupsPanel admin={admin} scopes={me?.scopes ?? null} />
       <HostDiagnosticsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <DiagnosticOccurrencesPanel />
 
       {network && admin && (
         <PasswordChange

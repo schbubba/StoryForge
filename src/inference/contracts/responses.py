@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import Field
 
 from .capabilities import ModelCapabilities, ProviderCapabilities
+from .diagnostics import DiagnosticEvent
 from .models import (
     FinishReason,
     InferenceBaseModel,
@@ -116,6 +117,8 @@ class ErrorResponse(InferenceBaseModel):
 
     error: ErrorDetail
     contract_version: str = CONTRACT_VERSION
+    #: Structured diagnostic occurrences owned by the failing boundary.
+    diagnostic_events: list[DiagnosticEvent] = Field(default_factory=list)
 
 
 class ProviderCapabilityEntry(InferenceBaseModel):

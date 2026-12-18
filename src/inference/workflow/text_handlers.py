@@ -6,6 +6,11 @@ import asyncio
 import re
 from typing import Any
 
+from ..contracts.diagnostics import (
+    DiagnosticEvent,
+    ErrorOccurrence,
+    occurrence_to_event,
+)
 from ..contracts.exceptions import (
     CapabilityNotSupportedError,
     InferenceError,
@@ -20,8 +25,13 @@ from ..contracts.models import (
     ResponseFormatType,
     new_request_id,
 )
-from ..contracts.requests import InferenceRequest
+from ..contracts.requests import InferenceRequest, RequestExtensions
 from ..json_output import JsonObjectParseError, parse_json_object
+from ..monitoring.diagnostics import (
+    build_error_occurrence,
+    occurrence_log_extra,
+)
+from ..monitoring.logging import current_log_context, get_logger, redact
 from .contracts import WorkflowStepRequest, WorkflowStepResult
 from .step_support import StepContext, failed_from_error, render_template
 from .step_support import failed as _failed
@@ -32,6 +42,89 @@ _MAX_OUTPUT_TOKENS = 65536
 _MAX_RETRIES = 3
 _MAX_RETRY_DELAY = 120.0
 _DEFAULT_RETRY_DELAYS = (15.0, 45.0, 90.0)
+
+logger = get_logger(__name__)
+
+
+def _trace_id(request: WorkflowStepRequest) -> str | None:
+    return request.trace_id or current_log_context().get("trace_id")
+
+
+def _provider_failure_event(
+    request: WorkflowStepRequest,
+    error: InferenceError,
+    *,
+    severity: str,
+    code: str | None,
+    call_index: int,
+    parent_occurrence_id: str | None = None,
+    request_id: str | None = None,
+) -> tuple[ErrorOccurrence, DiagnosticEvent]:
+    occurrence = build_error_occurrence(
+        error,
+        code=code,
+        severity=severity,
+        operation="workflow.step.provider-call",
+        source_boundary="workflow.runtime",
+        trace_id=_trace_id(request),
+        request_id=request_id or request.request_id,
+        parent_occurrence_id=parent_occurrence_id,
+        run_id=request.run_id,
+        step_id=request.step_id,
+        attempt=request.attempt,
+        project_id=request.project_id,
+        workflow_id=request.workflow_id,
+        workflow_version=request.workflow_version,
+        provider_id=request.provider or getattr(error, "provider_id", None),
+        model_id=request.model or getattr(error, "model_id", None),
+        integration_id=request.provider or getattr(error, "provider_id", None),
+        connection_id=request.connection_id,
+        details={"attempt": call_index},
+    )
+    event = occurrence_to_event(occurrence)
+    extra = occurrence_log_extra(occurrence)
+    extra["attempt_index"] = call_index
+    if severity == "warning":
+        logger.warning(
+            "Retried workflow provider call failed: %s",
+            error.message,
+            extra=extra,
+        )
+    else:
+        logger.error(
+            "Workflow provider call failed: %s",
+            error.message,
+            extra=extra,
+        )
+    return occurrence, event
+
+
+def _unexpected_failure_event(
+    request: WorkflowStepRequest, error: Exception
+) -> tuple[ErrorOccurrence, DiagnosticEvent]:
+    occurrence = build_error_occurrence(
+        error,
+        code="workflow.step-failed",
+        operation="workflow.step.provider-call",
+        source_boundary="workflow.runtime",
+        trace_id=_trace_id(request),
+        request_id=request.request_id,
+        run_id=request.run_id,
+        step_id=request.step_id,
+        attempt=request.attempt,
+        project_id=request.project_id,
+        workflow_id=request.workflow_id,
+        workflow_version=request.workflow_version,
+        provider_id=request.provider,
+        model_id=request.model,
+        integration_id=request.provider,
+        connection_id=request.connection_id,
+    )
+    event = occurrence_to_event(occurrence)
+    logger.exception(
+        "Unexpected workflow provider failure", extra=occurrence_log_extra(occurrence)
+    )
+    return occurrence, event
 
 
 def _schema_retryable(exc: InferenceError) -> bool:
@@ -110,25 +203,51 @@ async def _text_step(
             else None
         ),
     )
+    trace_id = _trace_id(request)
     inference = InferenceRequest(
         provider=request.provider,
         model=request.model,
         messages=messages,
         parameters=parameters,
+        extensions=RequestExtensions(trace_id=trace_id),
         request_id=request.request_id or new_request_id(),
     )
     attempts = 0
     schema_dropped = False
+    provider_call_index = 0
+    warning_events: list[DiagnosticEvent] = []
+    last_warning_occurrence_id: str | None = None
     while True:
         try:
             response = await context.inference.infer(inference)
             break
         except InferenceError as exc:
-            if (
+            provider_call_index += 1
+            schema_retry = (
                 response_format == "json"
                 and not schema_dropped
                 and _schema_retryable(exc)
-            ):
+            )
+            delay = exc.retry_after_seconds
+            if delay is None:
+                delay = _DEFAULT_RETRY_DELAYS[min(attempts, len(_DEFAULT_RETRY_DELAYS) - 1)]
+            retryable = (
+                exc.retryable
+                and attempts < _MAX_RETRIES
+                and delay <= _MAX_RETRY_DELAY
+            )
+            if schema_retry or retryable:
+                warning_occurrence, warning_event = _provider_failure_event(
+                    request,
+                    exc,
+                    severity="warning",
+                    code="workflow.provider-retry",
+                    call_index=provider_call_index,
+                    request_id=inference.request_id,
+                )
+                warning_events.append(warning_event)
+                last_warning_occurrence_id = warning_occurrence.occurrence_id
+            if schema_retry:
                 # Some chat providers cannot constrain a response to a JSON
                 # schema. Keep the package portable: ask again without the
                 # schema and let the prompt and the parser do the work.
@@ -139,35 +258,44 @@ async def _text_step(
                     model=request.model,
                     messages=messages,
                     parameters=parameters,
+                    extensions=inference.extensions,
                     request_id=inference.request_id,
                 )
                 continue
-            delay = exc.retry_after_seconds
-            if delay is None:
-                delay = _DEFAULT_RETRY_DELAYS[min(attempts, len(_DEFAULT_RETRY_DELAYS) - 1)]
-            if (
-                exc.retryable
-                and attempts < _MAX_RETRIES
-                and delay <= _MAX_RETRY_DELAY
-            ):
+            if retryable:
                 # A rate limit or temporary outage is a provider pause, not a
                 # bad package. Honor the provider delay when it fits the bound.
                 attempts += 1
                 await asyncio.sleep(max(0.0, delay))
                 continue
+            _, terminal_event = _provider_failure_event(
+                request,
+                exc,
+                severity="error",
+                code=None,
+                call_index=provider_call_index,
+                parent_occurrence_id=last_warning_occurrence_id,
+                request_id=inference.request_id,
+            )
             return failed_from_error(
                 exc,
                 request,
                 request_id=inference.request_id,
+                diagnostic_events=[*warning_events, terminal_event],
             )
         except Exception as exc:  # noqa: BLE001 - provider failures are step failures
-            return _failed(f"Step '{request.step_id}' could not call inference: {exc}")
+            _, failure_event = _unexpected_failure_event(request, exc)
+            return _failed(
+                redact(f"Step '{request.step_id}' could not call inference: {exc}"),
+                diagnostic_events=[*warning_events, failure_event],
+            )
 
     if response.finish_reason not in (FinishReason.STOP, FinishReason.UNKNOWN):
         return _failed(
             "The model stopped at the token limit."
             if response.finish_reason is FinishReason.LENGTH
-            else f"The model ended with finish reason {response.finish_reason.value}."
+            else f"The model ended with finish reason {response.finish_reason.value}.",
+            diagnostic_events=warning_events,
         )
 
     provider = response.provider_id
@@ -177,13 +305,18 @@ async def _text_step(
     if response_format == "text":
         text = (response.output.text or "").strip()
         if not text:
-            return _failed("The model returned empty text.", provider=provider)
+            return _failed(
+                "The model returned empty text.",
+                provider=provider,
+                diagnostic_events=warning_events,
+            )
         return _succeeded(
             request.output_name,
             text,
             provider=provider,
             model=model,
             request_id=request_id,
+            diagnostic_events=warning_events,
         )
 
     structured = response.output.structured
@@ -194,6 +327,7 @@ async def _text_step(
             provider=provider,
             model=model,
             request_id=request_id,
+            diagnostic_events=warning_events,
         )
 
     text = (response.output.text or "").strip()
@@ -203,6 +337,7 @@ async def _text_step(
         return _failed(
             f"The model returned invalid JSON: {exc}",
             provider=provider,
+            diagnostic_events=warning_events,
         )
     return _succeeded(
         request.output_name,
@@ -210,6 +345,7 @@ async def _text_step(
         provider=provider,
         model=model,
         request_id=request_id,
+        diagnostic_events=warning_events,
     )
 
 
@@ -334,9 +470,12 @@ async def foreach_generate(
         return _failed("foreach.generate needs a non-empty items array.")
 
     results: list[dict[str, Any]] = []
+    child_events: list[DiagnosticEvent] = []
     for index, item in enumerate(items):
         if not isinstance(item, dict):
-            return _failed(f"Item {index} is not an object.")
+            return _failed(
+                f"Item {index} is not an object.", diagnostic_events=child_events
+            )
         item_id = str(item.get("id") or item.get("name") or index)
         inputs: dict[str, Any] = {"item": item, "index": index}
         if request.inputs.get("context") is not None:
@@ -350,9 +489,14 @@ async def foreach_generate(
             }
         )
         result = await _text_step(child, context)
+        child_events.extend(result.diagnostic_events)
         if result.status != "succeeded":
             detail = result.diagnostics[0] if result.diagnostics else "unknown error"
-            return _failed(f"Item '{item_id}' failed: {detail}")
+            return _failed(
+                f"Item '{item_id}' failed: {detail}", diagnostic_events=child_events
+            )
         results.append({"id": item_id, "text": result.outputs.get("text", "")})
 
-    return _succeeded(request.output_name, {"items": results})
+    return _succeeded(
+        request.output_name, {"items": results}, diagnostic_events=child_events
+    )

@@ -409,6 +409,80 @@ describe('RunPage', () => {
     expect(screen.getAllByText('text').length).toBeGreaterThan(0);
   });
 
+  it('shows structured step diagnostics and hides debug-only records', async () => {
+    const failedRun: WorkflowRunDetail = {
+      ...waiting,
+      status: 'failed',
+      pendingStepId: null,
+      error: 'Step draft failed.',
+    };
+    const attempts: WorkflowRunAttempt[] = [
+      {
+        stepId: 'draft',
+        attempt: 2,
+        status: 'failed',
+        outputs: [],
+        diagnostics: ['Legacy fallback should not appear.'],
+        provider: 'mock',
+        model: 'mock-text',
+        requestId: 'req-structured',
+        startedAt: '2026-12-12T00:00:00Z',
+        finishedAt: '2026-12-12T00:00:01Z',
+        diagnosticEvents: [
+          {
+            occurrenceId: 'occ_host_11111111',
+            timestamp: '2026-12-12T00:00:01Z',
+            severity: 'error',
+            code: 'provider.timeout',
+            category: 'provider',
+            sourceBoundary: 'workflow.runtime',
+            operation: 'workflow.step.execute',
+            message: 'Provider call timed out.',
+            retryable: true,
+            fingerprint: 'v1:11111111111111111111111111111111',
+            fingerprintVersion: 'v1',
+          },
+          {
+            occurrenceId: 'occ_host_22222222',
+            timestamp: '2026-12-12T00:00:01Z',
+            severity: 'debug',
+            code: 'debug.detail',
+            operation: 'workflow.step.execute',
+            message: 'Debug detail must not appear.',
+          },
+        ],
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(
+            reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'local' }),
+          );
+        }
+        if (url.endsWith('/steps')) {
+          return Promise.resolve(reply({ runId: 'run_1', steps: attempts }));
+        }
+        if (url.endsWith('/artifacts')) {
+          return Promise.resolve(reply([]));
+        }
+        return Promise.resolve(reply(failedRun));
+      }),
+    );
+
+    renderRun();
+
+    expect(await screen.findByText('provider.timeout')).toBeInTheDocument();
+    expect(screen.getByText('Provider call timed out.')).toBeInTheDocument();
+    expect(screen.getByText('(retryable)')).toBeInTheDocument();
+    expect(screen.queryByText('Debug detail must not appear.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Legacy fallback should not appear.'),
+    ).not.toBeInTheDocument();
+  });
+
   it('retries the failed step of a failed run', async () => {
     const failedRun: WorkflowRunDetail = {
       ...waiting,

@@ -2,6 +2,7 @@ import { artifactsApi } from './artifactsApi';
 import { authApi } from './authApi';
 import { batchesApi } from './batchesApi';
 import { connectionsApi } from './connectionsApi';
+import { diagnosticsApi } from './diagnosticsApi';
 import { projectsApi } from './projectsApi';
 import { runsApi } from './runsApi';
 import { settingsApi } from './settingsApi';
@@ -40,6 +41,11 @@ export type {
   DecisionRequest,
   Device,
   Diagnostic,
+  DiagnosticEventRecord,
+  DiagnosticOccurrence,
+  DiagnosticOccurrencePage,
+  DiagnosticOccurrenceQuery,
+  DiagnosticSeverity,
   DiagnosticsBundle,
   ExportFile,
   HostBackup,
@@ -93,6 +99,7 @@ export type {
 export const api = {
   ...authApi,
   ...settingsApi,
+  ...diagnosticsApi,
   ...connectionsApi,
   ...workflowsApi,
   ...runsApi,

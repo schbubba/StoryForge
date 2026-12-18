@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
+from ..contracts.diagnostics import DiagnosticEvent
 from ..contracts.models import InferenceBaseModel
 
 #: One run may execute many steps; these bounds keep a request loggable.
@@ -59,6 +60,9 @@ class WorkflowStepRequest(InferenceBaseModel):
     provider: str | None = None
     model: str | None = None
     request_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"
+    )
+    trace_id: str | None = Field(
         default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"
     )
     feedback: WorkflowEvaluationFeedback | None = None
@@ -128,6 +132,8 @@ class WorkflowStepResult(InferenceBaseModel):
     model: str | None = None
     request_id: str | None = None
     evaluation: WorkflowEvaluationResult | None = None
+    #: Structured diagnostics beside the legacy string list.
+    diagnostic_events: list[DiagnosticEvent] = Field(default_factory=list)
 
 
 __all__ = [

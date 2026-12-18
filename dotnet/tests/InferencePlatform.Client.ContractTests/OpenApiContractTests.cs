@@ -88,6 +88,10 @@ public sealed class OpenApiContractTests
                 .Replace("__provider__", "{provider_id}", StringComparison.Ordinal)
                 .Replace("__model__", "{model_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Auth.Me.ToGetRequestInformation()),
+            ResolvePath(api.V1.Admin.Diagnostics.Occurrences.ToGetRequestInformation()),
+            ResolvePath(api.V1.Admin.Diagnostics.Occurrences["__occurrence_id__"]
+                    .ToGetRequestInformation())
+                .Replace("__occurrence_id__", "{occurrence_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Admin.Config.ToGetRequestInformation()),
             ResolvePath(api.V1.Admin.Config.ToPutRequestInformation(
                 new Generated.Models.RuntimeConfig())),

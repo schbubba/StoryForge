@@ -14,6 +14,7 @@ using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Batches;
 using StoryForge.App.Web.Connections;
+using StoryForge.App.Web.Diagnostics;
 using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Logging;
 using StoryForge.App.Web.Projects;
@@ -25,6 +26,7 @@ using StoryForge.App.Workflows;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.App.Web;
@@ -563,6 +565,14 @@ public sealed class WebCommand
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
         HostPermissions.RestrictFile(store.DatabasePath);
+        DiagnosticApiMiddleware.UseHostDiagnostics(app, store);
+        var diagnosticsHealth = new DiagnosticsHealth(options.DataDirectory);
+        DiagnosticsHealth.RunCleanup(store, diagnosticsHealth);
+        _ = Task.Run(
+            () => RunDiagnosticsRetentionLoopAsync(
+                store,
+                diagnosticsHealth,
+                app.Lifetime.ApplicationStopping));
         var projects = new ProjectStore(store.DatabasePath);
         ProjectAccess.UseOwnership(app, projects, store);
         var runtime = new WorkflowStepRuntimeClient(
@@ -637,8 +647,15 @@ public sealed class WebCommand
             host,
             port,
             options.InferenceBaseAddress,
-            options.BearerToken);
-        DiagnosticsEndpoints.Map(app, diagnostics);
+            options.BearerToken,
+            store);
+        var diagnosticOccurrences = new DiagnosticsOccurrenceReader(
+            store,
+            options.InferenceBaseAddress,
+            options.BearerToken,
+            options.RuntimeHttpClient);
+        app.Lifetime.ApplicationStopped.Register(diagnosticOccurrences.Dispose);
+        DiagnosticsEndpoints.Map(app, diagnostics, diagnosticOccurrences);
         TlsSettingsEndpoints.Map(
             app,
             new TlsSettingsService(
@@ -672,7 +689,9 @@ public sealed class WebCommand
             loader,
             projects,
             uploadResolver: new WorkflowUploadInputResolver(uploadService, runtime),
-            connections: connectionService);
+            connections: connectionService,
+            logger: app.Services.GetService<ILoggerFactory>()?
+                .CreateLogger<WorkflowRunApi>());
         WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory);
         BatchEndpoints.Map(
             app,
@@ -681,21 +700,41 @@ public sealed class WebCommand
                 runApi,
                 loader,
                 projects,
-                options.WorkflowsDirectory));
+                options.WorkflowsDirectory,
+                logger: app.Services.GetService<ILoggerFactory>()?
+                    .CreateLogger<BatchService>()));
         var system = new SystemService(
             options.DataDirectory,
             options.WorkflowsDirectory,
             options.InferenceBaseAddress,
             options.BearerToken,
-            security.Mode);
+            security.Mode,
+            store: store,
+            diagnosticsHealth: diagnosticsHealth);
         app.Lifetime.ApplicationStopped.Register(system.Dispose);
         SystemEndpoints.Map(app, system);
         AuthEndpoints.Map(app, security);
         UserPreferenceEndpoints.Map(app, security);
         _ = Task.Run(
-            () => runs.ResumeLoopAsync(
-                TimeSpan.FromMinutes(1),
-                app.Lifetime.ApplicationStopping));
+            async () =>
+            {
+                try
+                {
+                    await runs.ResumeLoopAsync(
+                            TimeSpan.FromMinutes(1),
+                            app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         if (port == 0)
@@ -911,4 +950,54 @@ public sealed class WebCommand
 
     private static string FormatHost(string host) =>
         host.Contains(':', StringComparison.Ordinal) ? $"[{host.Trim('[', ']')}]" : host;
+
+    private static async Task RunDiagnosticsRetentionLoopAsync(
+        WorkflowRunStore store,
+        DiagnosticsHealth health,
+        CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                DiagnosticsHealth.RunCleanup(store, health);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+    }
+
+    private static void RecordHostLoopFailure(
+        WorkflowRunStore store,
+        Exception exception)
+    {
+        var traceId = Guid.NewGuid().ToString("N");
+        try
+        {
+            var diagnosticEvent = DiagnosticFactory.CreateEvent(
+                DiagnosticSeverity.Error,
+                DiagnosticCategory.Host,
+                DiagnosticSourceBoundary.HostApi,
+                "run.resume-loop",
+                "The background run resume loop stopped unexpectedly.",
+                code: "host.resume-loop-failed",
+                errorFamily: exception.GetType().Name,
+                traceId: traceId,
+                details: new Dictionary<string, object?>
+                {
+                    ["error_family"] = exception.GetType().Name,
+                },
+                exceptionType: exception.GetType().Name,
+                exceptionStack: exception.ToString());
+            store.InsertDiagnosticOccurrence(
+                diagnosticEvent.ToOccurrence(errorFamily: exception.GetType().Name));
+        }
+        catch (Exception)
+        {
+            // A diagnostic write failure must not stop shutdown.
+        }
+    }
 }

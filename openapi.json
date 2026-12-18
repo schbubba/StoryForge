@@ -389,6 +389,319 @@
         "title": "ConnectionVerificationResponse",
         "type": "object"
       },
+      "DiagnosticCategory": {
+        "enum": [
+          "workflow",
+          "validation",
+          "inference",
+          "provider",
+          "integration",
+          "configuration",
+          "security",
+          "storage",
+          "host",
+          "runtime"
+        ],
+        "title": "DiagnosticCategory",
+        "type": "string"
+      },
+      "DiagnosticEvent": {
+        "additionalProperties": false,
+        "description": "One structured diagnostic event for a log or an occurrence projection.",
+        "properties": {
+          "attempt": {
+            "minimum": 0.0,
+            "title": "Attempt",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/DiagnosticCategory"
+          },
+          "code": {
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Code",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "exception": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticExceptionInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fingerprint": {
+            "pattern": "^v1:[0-9a-f]{32}$",
+            "title": "Fingerprint",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fingerprint_version": {
+            "const": "v1",
+            "title": "Fingerprint Version",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "integration_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Integration Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "model_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurrence_id": {
+            "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+            "title": "Occurrence Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation": {
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Operation",
+            "type": "string"
+          },
+          "parent_occurrence_id": {
+            "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+            "title": "Parent Occurrence Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Provider Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "title": "Request Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "run_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Run Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema": {
+            "const": "storyforge.diagnostic/v1",
+            "title": "Schema",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/DiagnosticSeverity"
+          },
+          "source_boundary": {
+            "$ref": "#/components/schemas/DiagnosticSourceBoundary"
+          },
+          "step_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Step Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "title": "Trace Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflow_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Workflow Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflow_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Workflow Version",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema",
+          "timestamp",
+          "severity",
+          "category",
+          "source_boundary",
+          "operation",
+          "message"
+        ],
+        "title": "DiagnosticEvent",
+        "type": "object"
+      },
+      "DiagnosticExceptionInfo": {
+        "additionalProperties": false,
+        "description": "Exception identity for logs; durable occurrences keep only the type.",
+        "properties": {
+          "stack": {
+            "maxLength": 16000,
+            "title": "Stack",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "DiagnosticExceptionInfo",
+        "type": "object"
+      },
+      "DiagnosticOccurrenceListResponse": {
+        "additionalProperties": false,
+        "description": "Redacted direct-runtime occurrence page for admin support queries.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorOccurrence"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "default": 50,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "DiagnosticOccurrenceListResponse",
+        "type": "object"
+      },
+      "DiagnosticSeverity": {
+        "enum": [
+          "error",
+          "warning",
+          "debug"
+        ],
+        "title": "DiagnosticSeverity",
+        "type": "string"
+      },
+      "DiagnosticSourceBoundary": {
+        "enum": [
+          "host.api",
+          "host.cli",
+          "host.conductor",
+          "host.persistence",
+          "workflow.runtime",
+          "inference.service",
+          "provider.adapter",
+          "integration.catalog"
+        ],
+        "title": "DiagnosticSourceBoundary",
+        "type": "string"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "description": "Normalised error envelope. Provider diagnostics stay in logs.",
@@ -433,6 +746,216 @@
         "title": "ErrorDetail",
         "type": "object"
       },
+      "ErrorOccurrence": {
+        "additionalProperties": false,
+        "description": "Durable warning or error occurrence. Debug is not representable.",
+        "properties": {
+          "attempt": {
+            "minimum": 0.0,
+            "title": "Attempt",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/DiagnosticCategory"
+          },
+          "code": {
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "exception_type": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Exception Type",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "pattern": "^v1:[0-9a-f]{32}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "fingerprint_version": {
+            "const": "v1",
+            "title": "Fingerprint Version",
+            "type": "string"
+          },
+          "integration_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Integration Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "model_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurrence_id": {
+            "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "operation": {
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Operation",
+            "type": "string"
+          },
+          "parent_occurrence_id": {
+            "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+            "title": "Parent Occurrence Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Provider Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "title": "Request Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "run_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Run Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema": {
+            "const": "storyforge.diagnostic/v1",
+            "title": "Schema",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/DiagnosticSeverity"
+          },
+          "source_boundary": {
+            "$ref": "#/components/schemas/DiagnosticSourceBoundary"
+          },
+          "step_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Step Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "title": "Trace Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflow_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Workflow Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflow_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Workflow Version",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema",
+          "occurrence_id",
+          "timestamp",
+          "severity",
+          "code",
+          "category",
+          "source_boundary",
+          "operation",
+          "message",
+          "fingerprint",
+          "fingerprint_version"
+        ],
+        "title": "ErrorOccurrence",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "Top-level JSON error envelope, versioned with the wire contract.",
@@ -441,6 +964,13 @@
             "default": "1.0.0",
             "title": "Contract Version",
             "type": "string"
+          },
+          "diagnostic_events": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticEvent"
+            },
+            "title": "Diagnostic Events",
+            "type": "array"
           },
           "error": {
             "$ref": "#/components/schemas/ErrorDetail"
@@ -3213,6 +3743,14 @@
             "title": "Step Id",
             "type": "string"
           },
+          "trace_id": {
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "title": "Trace Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "type_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -3254,6 +3792,13 @@
         "additionalProperties": false,
         "description": "The result of one step, or a typed step-level failure.",
         "properties": {
+          "diagnostic_events": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticEvent"
+            },
+            "title": "Diagnostic Events",
+            "type": "array"
+          },
           "diagnostics": {
             "items": {
               "type": "string"
@@ -3834,6 +4379,433 @@
           }
         ],
         "summary": "Verify one user connection through its definition health route"
+      }
+    },
+    "/v1/admin/diagnostics/occurrences": {
+      "get": {
+        "description": "Read host/support queries over runtime-owned occurrence history.",
+        "operationId": "list_admin_diagnostic_occurrences_v1_admin_diagnostics_occurrences_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Since",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "title": "Until",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "enum": [
+                "error",
+                "warning"
+              ],
+              "title": "Severity",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "title": "Category",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "boundary",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "title": "Boundary",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Code",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Operation",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "run",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Run",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "step",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Step",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "title": "Attempt",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Project",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "workflow",
+            "required": false,
+            "schema": {
+              "maxLength": 192,
+              "title": "Workflow",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Provider",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "integration",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Integration",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Connection",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "fingerprint",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Fingerprint",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "title": "Trace",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticOccurrenceListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid or unsupported by the selected model"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Query redacted direct-runtime diagnostic occurrences"
+      }
+    },
+    "/v1/admin/diagnostics/occurrences/{occurrence_id}": {
+      "get": {
+        "operationId": "get_admin_diagnostic_occurrence_v1_admin_diagnostics_occurrences__occurrence_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "occurrence_id",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOccurrence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid Bearer API key is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The API key does not grant the operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested provider or model was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The provider is unavailable or out of resources"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Read one redacted direct-runtime diagnostic occurrence"
       }
     },
     "/v1/admin/integrations/{integration_id}/credential": {

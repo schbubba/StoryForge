@@ -17,6 +17,7 @@ from ..configuration.settings import (
     PricingSettings,
     normalise_cors_origin,
 )
+from ..contracts.diagnostics import ErrorOccurrence
 from ..contracts.models import (
     HealthReport,
     HealthStatus,
@@ -344,6 +345,15 @@ class PrincipalResponse(InferenceBaseModel):
     anonymous: bool = False
 
 
+class DiagnosticOccurrenceListResponse(InferenceBaseModel):
+    """Redacted direct-runtime occurrence page for admin support queries."""
+
+    items: list[ErrorOccurrence] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+
+
 __all__ = [
     "ApiKeyCreateRequest",
     "ApiKeyCreateResponse",
@@ -352,6 +362,7 @@ __all__ = [
     "CapabilityReport",
     "ConnectionVerificationRequest",
     "ConnectionVerificationResponse",
+    "DiagnosticOccurrenceListResponse",
     "IntegrationConfigView",
     "IntegrationCredentialStatusResponse",
     "IntegrationCredentialUpdateRequest",

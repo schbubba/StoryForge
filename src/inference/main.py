@@ -26,6 +26,7 @@ from .api.openapi import normalise_openapi
 from .api.routes import router
 from .configuration.runtime import load_runtime_settings
 from .configuration.settings import ServiceSettings, check_environment
+from .contracts.diagnostics import DiagnosticEvent, ErrorOccurrence, occurrence_to_event
 from .contracts.exceptions import ConfigurationError, InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
@@ -33,11 +34,19 @@ from .contracts.version import CONTRACT_VERSION
 from .integrations import (
     KNOWN_ADAPTERS,
     IntegrationCatalog,
+    IntegrationLoadError,
     default_override_catalog,
     load_catalog,
     shipped_catalog,
 )
 from .media import MediaEngine
+from .monitoring.diagnostics import (
+    attach_occurrence,
+    attached_occurrence,
+    build_error_occurrence,
+    build_occurrence,
+    occurrence_log_extra,
+)
 from .monitoring.logging import (
     bind_log_context,
     clear_log_context,
@@ -50,6 +59,7 @@ from .security import AuthService
 from .services.container import ServiceContainer, build_container
 from .storage.config import RuntimeConfigStore
 from .storage.database import Database
+from .storage.diagnostics import DiagnosticOccurrenceStore
 from .storage.keys import ApiKeyStore
 from .storage.vault import SecretStore, open_secret_vault
 from .storage.verification import IntegrationVerificationStore
@@ -120,30 +130,71 @@ def _override_directory(settings: ServiceSettings) -> tuple[Path | None, bool]:
     return Path(value).expanduser().resolve(), True
 
 
-def _load_catalog(settings: ServiceSettings) -> IntegrationCatalog:
+def _load_catalog(
+    settings: ServiceSettings,
+    occurrence_store: DiagnosticOccurrenceStore | None = None,
+) -> IntegrationCatalog:
     """Load the shipped catalog, then the override directory.
 
     The log line says what each directory contributed, because a definition an
     operator placed outside the package is otherwise invisible: it changes the
     catalog hash and the provider list and nothing else names it.
     """
+
+    def warn_catalog(code: str, message: str, path: Path) -> None:
+        logger.warning(
+            "%s",
+            message,
+            extra={
+                "setting": "integrations_path",
+                "path": str(path),
+                "diagnostic_code": code,
+                "category": "integration",
+                "source_boundary": "integration.catalog",
+            },
+        )
+        if occurrence_store is not None:
+            occurrence_store.record(
+                build_occurrence(
+                    severity="warning",
+                    code=code,
+                    operation="integration.catalog.load",
+                    message=message,
+                    source_boundary="integration.catalog",
+                    details={"setting": "integrations_path"},
+                )
+            )
+
     overrides, configured = _override_directory(settings)
     if overrides is not None and not overrides.is_dir():
         if overrides.exists():
             if configured:
                 # A named path that is not a directory is an operator mistake.
-                raise ConfigurationError(
+                error = ConfigurationError(
                     f"The integration override path is not a directory: {overrides}",
                     details={"setting": "integrations_path", "path": str(overrides)},
                 )
-            logger.warning(
+                occurrence = build_error_occurrence(
+                    error,
+                    code="integration.override-path-invalid",
+                    operation="integration.catalog.load",
+                    source_boundary="integration.catalog",
+                    details={"setting": "integrations_path"},
+                )
+                attach_occurrence(error, occurrence)
+                if occurrence_store is not None:
+                    occurrence_store.record(occurrence)
+                raise error
+            warn_catalog(
+                "integration.override-path-invalid",
                 "Integration override path is not a directory; reading none",
-                extra={"setting": "integrations_path", "path": str(overrides)},
+                overrides,
             )
         elif configured:
-            logger.warning(
+            warn_catalog(
+                "integration.override-missing",
                 "Integration override directory does not exist; reading none",
-                extra={"setting": "integrations_path", "path": str(overrides)},
+                overrides,
             )
         else:
             logger.debug(
@@ -154,12 +205,25 @@ def _load_catalog(settings: ServiceSettings) -> IntegrationCatalog:
     if overrides is not None and shipped.resolve().is_relative_to(overrides):
         # Reading the shipped catalog again as if it were overrides would report
         # every shipped definition as an override, which is never what is meant.
-        logger.warning(
+        warn_catalog(
+            "integration.override-contains-shipped",
             "The integration override directory contains the shipped catalog; reading none",
-            extra={"setting": "integrations_path", "path": str(overrides)},
+            overrides,
         )
         overrides = None
-    catalog = load_catalog(shipped, overrides, adapters=KNOWN_ADAPTERS)
+    try:
+        catalog = load_catalog(shipped, overrides, adapters=KNOWN_ADAPTERS)
+    except IntegrationLoadError as error:
+        occurrence = build_error_occurrence(
+            error,
+            code="integration.catalog-load-failed",
+            operation="integration.catalog.load",
+            source_boundary="integration.catalog",
+        )
+        attach_occurrence(error, occurrence)
+        if occurrence_store is not None:
+            occurrence_store.record(occurrence)
+        raise
     from_overrides = sorted(
         f"{kind}/{integration_id}"
         for (kind, integration_id), entry in catalog.entries.items()
@@ -180,8 +244,44 @@ def _load_catalog(settings: ServiceSettings) -> IntegrationCatalog:
     return catalog
 
 
-def _error_body(detail: ErrorDetail) -> dict:
-    return ErrorResponse(error=detail).model_dump(mode="json")
+def _error_body(
+    detail: ErrorDetail, diagnostic_events: list[DiagnosticEvent] | None = None
+) -> dict:
+    return ErrorResponse(
+        error=detail, diagnostic_events=diagnostic_events or []
+    ).model_dump(mode="json")
+
+
+def _request_identity(request: Request) -> tuple[str | None, str | None]:
+    trace_id = getattr(request.state, "trace_id", None)
+    request_id = getattr(request.state, "request_id", None)
+    return (
+        trace_id if isinstance(trace_id, str) and trace_id else request_id,
+        request_id if isinstance(request_id, str) and request_id else None,
+    )
+
+
+def _with_request_identity(
+    occurrence: ErrorOccurrence, request: Request
+) -> ErrorOccurrence:
+    trace_id, request_id = _request_identity(request)
+    updates: dict[str, object] = {}
+    if occurrence.trace_id is None and trace_id is not None:
+        updates["trace_id"] = trace_id
+    if occurrence.request_id is None and request_id is not None:
+        updates["request_id"] = request_id
+    return occurrence.model_copy(update=updates) if updates else occurrence
+
+
+def _record_http_occurrence(request: Request, occurrence: ErrorOccurrence) -> None:
+    """Persist direct runtime occurrences, never host-owned workflow steps."""
+    if request.url.path.startswith("/v1/workflow/steps/execute"):
+        return
+    container = getattr(request.app.state, "container", None)
+    store = getattr(container, "diagnostic_occurrences", None)
+    recorder = getattr(store, "record", None)
+    if callable(recorder):
+        recorder(occurrence)
 
 
 def _is_loopback_address(host: str) -> bool:
@@ -298,6 +398,7 @@ def create_app(
         resolved_api_keys = api_keys
         resolved_verifications = verifications
         resolved_secret_store = secret_store
+        diagnostic_store: DiagnosticOccurrenceStore | None = None
         if enable_database and effective.database_path:
             # Open and validate the vault before touching the database so a
             # corrupt vault fails startup without writing runtime state.
@@ -305,20 +406,34 @@ def create_app(
                 resolved_secret_store = open_secret_vault(effective.database_path)
             database = Database(effective.database_path)
             database.initialize()
+            diagnostic_store = DiagnosticOccurrenceStore(database)
+            diagnostic_store.cleanup()
             resolved_config_store = RuntimeConfigStore(database)
             resolved_api_keys = ApiKeyStore(database)
             resolved_verifications = IntegrationVerificationStore(database)
-            effective, _ = load_runtime_settings(effective, resolved_config_store)
+            effective, _ = load_runtime_settings(
+                effective, resolved_config_store, occurrence_store=diagnostic_store
+            )
         elif enable_database:
             # An empty path deliberately keeps the service environment-only, as
             # the local engine harness needs when it changes provider settings
             # between starts.
             logger.warning(
                 "Runtime configuration database disabled; using environment settings",
-                extra={"setting": "database_path"},
+                extra={
+                    "setting": "database_path",
+                    "diagnostic_code": "configuration.database-disabled",
+                    "category": "configuration",
+                    "source_boundary": "inference.service",
+                },
             )
 
-        configure_logging(effective.log_level, effective.log_json)
+        configure_logging(
+            effective.log_level,
+            effective.log_json,
+            log_file=effective.log_file,
+            log_dir=effective.log_dir,
+        )
         network_bind = not _is_loopback_bind(effective.host)
         # Configuration checks run first: a bind error must not be hidden by a
         # catalog error. Then validate the catalog once, before any provider is
@@ -326,7 +441,7 @@ def create_app(
         _require_authenticated_bind(effective)
         # The environment policy gate ran before SQLite opened, even when
         # providers are injected, so no path skips it or seeds on a bad start.
-        catalog = _load_catalog(effective)
+        catalog = _load_catalog(effective, occurrence_store=diagnostic_store)
         app.state.catalog = catalog
         auth: AuthService | None = None
         if effective.auth_enabled:
@@ -361,6 +476,7 @@ def create_app(
             auth=auth,
             verifications=resolved_verifications,
             secret_store=resolved_secret_store,
+            diagnostic_store=diagnostic_store,
         )
         app.state.container = container
         logger.info(
@@ -473,7 +589,8 @@ def create_app(
             incoming if _REQUEST_ID_PATTERN.fullmatch(incoming) else new_request_id()
         )
         request.state.request_id = request_id
-        token = bind_log_context(request_id=request_id)
+        request.state.trace_id = request_id
+        token = bind_log_context(trace_id=request_id, request_id=request_id)
         try:
             response = await call_next(request)
         finally:
@@ -490,26 +607,82 @@ def create_app(
     )
 
     @app.exception_handler(InferenceError)
-    async def inference_error_handler(_: Request, exc: InferenceError) -> JSONResponse:
-        logger.warning(
-            "Inference request failed: %s",
-            exc.message,
-            extra={
-                "error": exc.code,
-                "error_message": exc.message,
-                "provider_id": exc.provider_id,
-                "model_id": exc.model_id,
-                "error_details": exc.details,
-            },
-        )
+    async def inference_error_handler(request: Request, exc: InferenceError) -> JSONResponse:
+        trace_id, request_id = _request_identity(request)
+        occurrence = attached_occurrence(exc)
+        operational = attached_occurrence(exc) is not None or exc.http_status >= 500
+        if operational and occurrence is None:
+            occurrence = build_error_occurrence(
+                exc,
+                operation=(
+                    "inference.stream"
+                    if request.url.path.endswith("/inference/stream")
+                    else "inference.chat"
+                    if request.url.path.endswith("/inference")
+                    else "runtime.request"
+                ),
+                source_boundary="inference.service",
+                trace_id=trace_id,
+                request_id=request_id,
+                integration_id=exc.provider_id,
+            )
+        if occurrence is not None:
+            occurrence = _with_request_identity(occurrence, request)
+            if occurrence.severity.value == "error":
+                logger.error(
+                    "Inference request failed: %s",
+                    exc.message,
+                    extra={
+                        "error": exc.code,
+                        "error_message": exc.message,
+                        "provider_id": exc.provider_id,
+                        "model_id": exc.model_id,
+                        "error_details": exc.details,
+                        **occurrence_log_extra(occurrence),
+                    },
+                )
+            else:
+                logger.warning(
+                    "Inference request failed: %s",
+                    exc.message,
+                    extra={
+                        "error": exc.code,
+                        "error_message": exc.message,
+                        "provider_id": exc.provider_id,
+                        "model_id": exc.model_id,
+                        "error_details": exc.details,
+                        **occurrence_log_extra(occurrence),
+                    },
+                )
+            _record_http_occurrence(request, occurrence)
+        elif exc.http_status in (401, 403):
+            # The authentication dependency owns the single warning for these.
+            logger.debug(
+                "Inference request rejected: %s",
+                exc.message,
+                extra={"error": exc.code},
+            )
+        else:
+            logger.warning(
+                "Inference request failed: %s",
+                exc.message,
+                extra={
+                    "error": exc.code,
+                    "error_message": exc.message,
+                    "provider_id": exc.provider_id,
+                    "model_id": exc.model_id,
+                    "error_details": exc.details,
+                },
+            )
         headers: dict[str, str] = {}
         if exc.retry_after_seconds is not None:
             headers["Retry-After"] = str(max(1, math.ceil(exc.retry_after_seconds)))
         if exc.http_status == 401:
             headers["WWW-Authenticate"] = "Bearer"
+        event = occurrence_to_event(occurrence) if occurrence is not None else None
         return JSONResponse(
             status_code=exc.http_status,
-            content=_error_body(exc.to_error_detail()),
+            content=_error_body(exc.to_error_detail(), [event] if event else []),
             headers=headers or None,
         )
 
@@ -529,8 +702,25 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
-        _: Request, exc: RequestValidationError
+        request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        events: list[DiagnosticEvent] = []
+        if request.url.path.startswith("/v1/workflow/steps/execute"):
+            trace_id, request_id = _request_identity(request)
+            occurrence = build_occurrence(
+                severity="error",
+                code="workflow.step-failed",
+                operation="workflow.step.execute",
+                message="Workflow step request validation failed",
+                source_boundary="workflow.runtime",
+                trace_id=trace_id,
+                request_id=request_id,
+            )
+            logger.error(
+                "Workflow step request validation failed",
+                extra=occurrence_log_extra(occurrence),
+            )
+            events.append(occurrence_to_event(occurrence))
         return JSONResponse(
             status_code=422,
             content=_error_body(
@@ -540,17 +730,39 @@ def create_app(
                     details={
                         "errors": jsonable_encoder(_safe_validation_errors(exc))
                     },
-                )
+                ),
+                events,
             ),
         )
 
     @app.exception_handler(Exception)
-    async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled request error")
+    async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        trace_id, request_id = _request_identity(request)
+        occurrence = build_error_occurrence(
+            exc,
+            code="runtime.unhandled-exception",
+            operation=(
+                "workflow.step.execute"
+                if request.url.path.startswith("/v1/workflow/steps/execute")
+                else "runtime.request"
+            ),
+            source_boundary=(
+                "workflow.runtime"
+                if request.url.path.startswith("/v1/workflow/steps/execute")
+                else "inference.service"
+            ),
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+        logger.exception(
+            "Unhandled request error", extra=occurrence_log_extra(occurrence)
+        )
+        _record_http_occurrence(request, occurrence)
         return JSONResponse(
             status_code=500,
             content=_error_body(
-                ErrorDetail(code="internal_error", message="Internal server error")
+                ErrorDetail(code="internal_error", message="Internal server error"),
+                [occurrence_to_event(occurrence)],
             ),
         )
 
@@ -575,7 +787,12 @@ def main() -> None:  # pragma: no cover - process entrypoint
     import uvicorn
 
     settings = ServiceSettings()
-    configure_logging(settings.log_level, settings.log_json)
+    configure_logging(
+        settings.log_level,
+        settings.log_json,
+        log_file=settings.log_file,
+        log_dir=settings.log_dir,
+    )
     uvicorn.run(
         "inference.main:app",
         host=settings.host,

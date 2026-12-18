@@ -72,28 +72,45 @@ class DiagnosticSourceBoundary(str, Enum):
 #: Initial stable codes. Unknown codes are accepted as strings; contract tests
 #: flag registry drift when fixtures or code introduce a missing entry.
 DIAGNOSTIC_CODES: dict[str, DiagnosticCategory] = {
+    "configuration.credential-both-sources": DiagnosticCategory.CONFIGURATION,
     "configuration.credential-deprecated": DiagnosticCategory.CONFIGURATION,
+    "configuration.database-disabled": DiagnosticCategory.CONFIGURATION,
+    "configuration.invalid": DiagnosticCategory.CONFIGURATION,
     "configuration.migration-warning": DiagnosticCategory.CONFIGURATION,
+    "host.background-failure": DiagnosticCategory.HOST,
+    "host.lease-renewal-failed": DiagnosticCategory.HOST,
+    "host.resume-loop-failed": DiagnosticCategory.HOST,
     "host.runtime-invalid-response": DiagnosticCategory.INFERENCE,
     "host.runtime-timeout": DiagnosticCategory.INFERENCE,
     "host.runtime-unreachable": DiagnosticCategory.INFERENCE,
     "host.unhandled-exception": DiagnosticCategory.HOST,
     "inference.provider-timeout": DiagnosticCategory.INFERENCE,
     "integration.catalog-load-failed": DiagnosticCategory.INTEGRATION,
+    "integration.override-contains-shipped": DiagnosticCategory.INTEGRATION,
+    "integration.override-missing": DiagnosticCategory.INTEGRATION,
+    "integration.override-path-invalid": DiagnosticCategory.INTEGRATION,
     "integration.verification-failed": DiagnosticCategory.INTEGRATION,
     "provider.authentication-failed": DiagnosticCategory.PROVIDER,
     "provider.execution-failed": DiagnosticCategory.PROVIDER,
+    "provider.health-degraded": DiagnosticCategory.PROVIDER,
     "provider.protocol-error": DiagnosticCategory.PROVIDER,
     "provider.rate-limited": DiagnosticCategory.PROVIDER,
+    "provider.resource-exhausted": DiagnosticCategory.PROVIDER,
     "provider.timeout": DiagnosticCategory.PROVIDER,
     "provider.unavailable": DiagnosticCategory.PROVIDER,
     "runtime.invalid-request": DiagnosticCategory.RUNTIME,
+    "runtime.log-write-failed": DiagnosticCategory.RUNTIME,
+    "runtime.retention-cleanup-failed": DiagnosticCategory.RUNTIME,
     "runtime.unhandled-exception": DiagnosticCategory.RUNTIME,
     "storage.write-failed": DiagnosticCategory.STORAGE,
     "validation.input-invalid": DiagnosticCategory.VALIDATION,
     "workflow.connection-authorization-failed": DiagnosticCategory.WORKFLOW,
+    "workflow.connection-authorization-mismatch": DiagnosticCategory.WORKFLOW,
+    "workflow.connection-authorizer-missing": DiagnosticCategory.WORKFLOW,
     "workflow.connection-binding-missing": DiagnosticCategory.WORKFLOW,
     "workflow.evaluation-failed": DiagnosticCategory.WORKFLOW,
+    "workflow.provider-retry": DiagnosticCategory.WORKFLOW,
+    "workflow.step-failed": DiagnosticCategory.WORKFLOW,
     "workflow.step-timeout": DiagnosticCategory.WORKFLOW,
 }
 
@@ -672,6 +689,43 @@ def create_event(
     )
 
 
+def occurrence_to_event(occurrence: ErrorOccurrence) -> DiagnosticEvent:
+    """Project a stored occurrence back to the log/wire event envelope."""
+    return DiagnosticEvent(
+        schema=DIAGNOSTIC_SCHEMA,
+        occurrence_id=occurrence.occurrence_id,
+        timestamp=occurrence.timestamp,
+        severity=occurrence.severity,
+        code=occurrence.code,
+        category=occurrence.category,
+        source_boundary=occurrence.source_boundary,
+        operation=occurrence.operation,
+        message=occurrence.message,
+        trace_id=occurrence.trace_id,
+        request_id=occurrence.request_id,
+        parent_occurrence_id=occurrence.parent_occurrence_id,
+        run_id=occurrence.run_id,
+        step_id=occurrence.step_id,
+        attempt=occurrence.attempt,
+        project_id=occurrence.project_id,
+        workflow_id=occurrence.workflow_id,
+        workflow_version=occurrence.workflow_version,
+        provider_id=occurrence.provider_id,
+        model_id=occurrence.model_id,
+        integration_id=occurrence.integration_id,
+        connection_id=occurrence.connection_id,
+        retryable=occurrence.retryable,
+        fingerprint=occurrence.fingerprint,
+        fingerprint_version=occurrence.fingerprint_version,
+        details=occurrence.details,
+        exception=(
+            DiagnosticExceptionInfo(type=occurrence.exception_type)
+            if occurrence.exception_type is not None
+            else None
+        ),
+    )
+
+
 def _detail_error_family(details: Mapping[str, Any] | None) -> str | None:
     if not details:
         return None
@@ -801,6 +855,7 @@ __all__ = [
     "create_event",
     "is_secret_field",
     "new_occurrence_id",
+    "occurrence_to_event",
     "redact",
     "redact_data",
     "sanitize_details",

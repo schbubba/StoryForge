@@ -83,9 +83,12 @@ internal sealed class HostBackupService
             try
             {
                 // A database copy is consistent even while the host is writing.
+                // The copied runs database drops diagnostic history; restore
+                // leaves live diagnostics to normal startup initialization.
                 CopyDatabase(
                     Path.Combine(_dataDirectory, "runs.db"),
-                    Path.Combine(staging, "runs.db"));
+                    Path.Combine(staging, "runs.db"),
+                    scrubDiagnosticOccurrences: true);
                 CopyDatabase(
                     Path.Combine(_dataDirectory, "app.db"),
                     Path.Combine(staging, "app.db"),
@@ -142,7 +145,8 @@ internal sealed class HostBackupService
     private static void CopyDatabase(
         string source,
         string destination,
-        bool scrubConnectionTables = false)
+        bool scrubConnectionTables = false,
+        bool scrubDiagnosticOccurrences = false)
     {
         if (!File.Exists(source))
         {
@@ -157,6 +161,37 @@ internal sealed class HostBackupService
         {
             ScrubConnectionTables(to);
         }
+
+        if (scrubDiagnosticOccurrences)
+        {
+            ScrubDiagnosticOccurrences(to);
+        }
+    }
+
+    /// <summary>
+    /// Operational occurrences carry local provider ids and failure history
+    /// that must not travel in a host backup. Delete the copied rows and vacuum
+    /// so old pages cannot carry them into the archive. Older databases without
+    /// the table are left untouched. Restore does not import past diagnostics;
+    /// the live host initializes and repopulates its own table.
+    /// </summary>
+    private static void ScrubDiagnosticOccurrences(SqliteConnection connection)
+    {
+        using var exists = connection.CreateCommand();
+        exists.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+            + "AND name = 'diagnostic_occurrences'";
+        if (Convert.ToInt64(exists.ExecuteScalar()) == 0)
+        {
+            return;
+        }
+
+        using var delete = connection.CreateCommand();
+        delete.CommandText = "DELETE FROM diagnostic_occurrences";
+        delete.ExecuteNonQuery();
+        using var vacuum = connection.CreateCommand();
+        vacuum.CommandText = "VACUUM";
+        vacuum.ExecuteNonQuery();
     }
 
     /// <summary>

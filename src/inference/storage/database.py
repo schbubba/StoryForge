@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .permissions import set_windows_owner_only as _set_windows_owner_only
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _POSIX = os.name != "nt"
 
@@ -64,6 +64,58 @@ CREATE TABLE IF NOT EXISTS integration_verification (
     verified_at TEXT NOT NULL,
     credential_sent INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS diagnostic_occurrences (
+    occurrence_id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    category TEXT NOT NULL,
+    source_boundary TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    code TEXT NOT NULL,
+    message TEXT NOT NULL,
+    trace_id TEXT,
+    request_id TEXT,
+    parent_occurrence_id TEXT,
+    run_id TEXT,
+    step_id TEXT,
+    attempt INTEGER,
+    project_id TEXT,
+    workflow_id TEXT,
+    workflow_version TEXT,
+    provider_id TEXT,
+    model_id TEXT,
+    integration_id TEXT,
+    connection_id TEXT,
+    retryable INTEGER,
+    fingerprint TEXT NOT NULL,
+    fingerprint_version TEXT NOT NULL,
+    details_json TEXT,
+    exception_type TEXT
+);
+
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_created_at
+    ON diagnostic_occurrences (created_at);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_severity_created_at
+    ON diagnostic_occurrences (severity, created_at);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_category_created_at
+    ON diagnostic_occurrences (category, created_at);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_boundary_created_at
+    ON diagnostic_occurrences (source_boundary, created_at);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_run_id
+    ON diagnostic_occurrences (run_id);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_step_attempt
+    ON diagnostic_occurrences (step_id, attempt);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_workflow_created_at
+    ON diagnostic_occurrences (workflow_id, created_at);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_provider_id
+    ON diagnostic_occurrences (provider_id);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_integration_id
+    ON diagnostic_occurrences (integration_id);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_fingerprint_created_at
+    ON diagnostic_occurrences (fingerprint_version, fingerprint, created_at);
+CREATE INDEX IF NOT EXISTS diagnostic_occurrences_trace_created_at
+    ON diagnostic_occurrences (trace_id, created_at);
 """
 
 

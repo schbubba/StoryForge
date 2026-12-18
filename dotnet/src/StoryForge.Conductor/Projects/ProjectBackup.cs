@@ -20,7 +20,12 @@ public static class ProjectBackup
     /// <summary>The only archive version this host reads.</summary>
     public const int FormatVersion = 1;
 
-    /// <summary>The project tables copied into an archive and back.</summary>
+    /// <summary>
+    /// The project tables copied into an archive and back. Diagnostic
+    /// occurrences are intentionally excluded: they are local operational
+    /// history and a restore must not import stale rows or overwrite the live
+    /// diagnostics table.
+    /// </summary>
     private static readonly (string Table, string Scope)[] ProjectTables =
     [
         ("projects", "project_id = $id"),

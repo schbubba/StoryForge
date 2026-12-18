@@ -54,8 +54,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     filters, 50-row load-more paging, active markers and error summaries.
   - `RunPage` (`/runs/:runId`): run facts, declared workflow deliverables and
     produced artifact versions (`RunDeliverables`), ordered attempt history and
-    output references (`RunHistory`), polling, SSE events with reconnect state,
-    approvals/decisions, cancel, and recovery actions.
+    output references (`RunHistory`, preferring structured step
+    `diagnosticEvents` over legacy string diagnostics), polling, SSE events with
+    reconnect state, approvals/decisions, cancel, and recovery actions.
   - `ApprovalsPage` (`/approvals`): approval inbox across active and archived
     projects, oldest first, with project/run links, `?run=...&step=...` deep
     links, refresh, stale/closed notices, and a focused `ApprovalReviewPanel`
@@ -71,7 +72,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     batch details, child-run links, cancel for queued children, and a link to
     start a new batch.
   - `SettingsPage` (`/settings`): host info/readiness, safe host settings,
-    providers and models, TLS, backups, diagnostics, password change, document,
+    providers and models, TLS, backups, diagnostics bundle, queryable
+    errors/warnings (`DiagnosticOccurrencesPanel` with filters, fingerprint
+    groups, pagination, details and run/step links), password change, document,
     API tokens, devices/pairing, API details, sign-out. `NotFoundPage`: `*` route
     in shell.
 - Auth/connect shells also live in `src/pages/`: `LoginPage`, `SetupPage`, and
@@ -86,7 +89,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
   `ArtifactDecisionPanel`, `ArtifactRatingPanel`, `ArtifactRevisionPanel`,
   `HostSettingsPanel`, `ProviderSettingsPanel`, `HostTlsPanel`,
-  `HostBackupsPanel`, `HostDiagnosticsPanel`, `ApiTokensPanel`, `RunHistory`,
+  `HostBackupsPanel`, `HostDiagnosticsPanel`, `DiagnosticOccurrencesPanel`,
+  `ApiTokensPanel`, `RunHistory`,
   `RunDeliverables`, `QaBlockerList`, `ApprovalReviewPanel`,
   `ApprovalOutcomeCard`, `BatchCreateForm`, `SectionNav`). `RunHistory` is
   presentational and renders step attempts and artifact references; the focused
@@ -145,8 +149,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ProjectQaPanel`, `ApprovalsPage`, `ApprovalReviewPanel`,
   `ApprovalOutcomeCard`, `BatchCreateForm`, `HostSettingsPanel`,
   `ProviderSettingsPanel`, `HostTlsPanel`, `HostBackupsPanel`,
-  `HostDiagnosticsPanel` and `ApiTokensPanel` use `alive`/`active` refs or local
-  flags. `BatchCreateForm` owns workflow list/detail loading, item drafts,
+  `HostDiagnosticsPanel`, `DiagnosticOccurrencesPanel` and `ApiTokensPanel` use
+  `alive`/`active` refs or local flags. `BatchCreateForm` owns workflow list/detail loading, item drafts,
   validation, submit error retry with the latest values and the synchronous
   duplicate-submit guard; `BatchesPage` keeps the form open state in the URL
   (`create=1`) and clears that parameter when the form closes.
@@ -251,8 +255,12 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   optional entered endpoint, saves endpoints, toggles enablement, inspects
   models and loads/unloads models; `HostTlsPanel` shows status, generates,
   imports and downloads the CA without showing key material; `HostBackupsPanel`
-  lists and creates backups; `HostDiagnosticsPanel` creates one bundle and
-  downloads it by bundle id; `ApiTokensPanel` loads token metadata, shows a new
+  lists and creates backups;   `HostDiagnosticsPanel` creates one bundle and
+  downloads it by bundle id; `DiagnosticOccurrencesPanel` queries
+  `/api/diagnostics/occurrences` with time/severity/category/boundary/workflow/
+  run/step/provider/integration/fingerprint filters, 50-row paging, client-side
+  fingerprint groups from the current page, redacted allowlisted detail fields
+  and run/step deep links, and hides all debug records; `ApiTokensPanel` loads token metadata, shows a new
   token once until dismissed and revokes after confirmation; device revoke also
   confirms. `useHostStatus` owns host info/readiness for both `SettingsPage` and
   `HostSummary`; it loads sequentially with separate errors. `HostSummary` uses
@@ -302,7 +310,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `verifyProvider`, `updateProvider`, `listProviderModels`, `listRuntimeModels`,
   `loadProviderModel`, `unloadProviderModel`, `listHostBackups`,
   `createHostBackup`, `createDiagnosticsBundle`, `downloadDiagnosticsBundle`,
-  `tlsStatus`, `downloadLocalCa`, `generateHostCertificate`,
+  `listDiagnosticOccurrences`, `getDiagnosticOccurrence`, `tlsStatus`,
+  `downloadLocalCa`, `generateHostCertificate`,
   `importHostCertificate`, `tokens`, `createToken` and `revokeToken`.
   `downloadLocalCa` and `downloadDiagnosticsBundle` use `requestText`; the
   latter fetches by encoded bundle id and ignores any external download URL.

@@ -1158,6 +1158,116 @@ ul.outputs {
   font-size: 0.85rem;
 }
 
+.structured-diagnostics {
+  color: var(--text);
+}
+
+.structured-diagnostics li {
+  margin-bottom: 0.25rem;
+}
+
+.diagnostic-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: end;
+  margin: 0.9rem 0;
+}
+
+.diagnostic-filters .field {
+  margin: 0;
+}
+
+.diagnostic-filter-actions {
+  grid-column: 1 / -1;
+}
+
+.diagnostic-severity {
+  font-weight: 600;
+}
+
+.diagnostic-severity.severity-error {
+  color: var(--danger);
+}
+
+.diagnostic-severity.severity-warning {
+  color: var(--warning);
+}
+
+.diagnostic-severity.severity-neutral {
+  color: var(--muted);
+}
+
+.diagnostic-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 0.8rem;
+}
+
+.diagnostic-group {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 0.55rem 0.7rem;
+}
+
+.diagnostic-group summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-group-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.diagnostic-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.diagnostic-pagination p {
+  margin: 0;
+}
+
+.diagnostic-detail {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.diagnostic-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.diagnostic-detail-header h3 {
+  margin: 0;
+}
+
+.link-button {
+  min-height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  text-decoration: underline;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .timeline,
 .events {
   list-style: none;

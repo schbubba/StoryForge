@@ -201,6 +201,7 @@ public partial class WorkflowRunStore
         }
 
         CreateRevisionTables(connection);
+        InitializeDiagnosticStorage(connection);
 
         AddOutPathColumn(connection);
         AddApprovalRoundColumn(connection);
@@ -479,7 +480,7 @@ public partial class WorkflowRunStore
     /// <summary>
     /// Runs newest first, optionally limited to one project, status or workflow.
     /// </summary>
-    public IReadOnlyList<WorkflowRunRecord> ListRuns(
+    public virtual IReadOnlyList<WorkflowRunRecord> ListRuns(
         int limit = 50,
         int offset = 0,
         string? projectId = null,
@@ -589,7 +590,13 @@ public partial class WorkflowRunStore
     }
 
     /// <summary>Changes the run status and appends one event in one transaction.</summary>
-    public void Transition(string runId, string status, string? error, string eventType, object? payload = null)
+    public void Transition(
+        string runId,
+        string status,
+        string? error,
+        string eventType,
+        object? payload = null,
+        IReadOnlyList<StoryForge.Core.Diagnostics.ErrorOccurrence>? occurrences = null)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -608,6 +615,13 @@ public partial class WorkflowRunStore
         }
 
         InsertEvent(connection, transaction, runId, eventType, payload ?? new { status });
+        TryInsertOccurrencesInSavepoint(
+            connection,
+            transaction,
+            occurrences,
+            runId,
+            stepId: null,
+            attempt: null);
         transaction.Commit();
     }
 
@@ -906,7 +920,8 @@ public partial class WorkflowRunStore
         string? provider,
         string? model,
         string? requestId,
-        WorkflowEvaluationResult? evaluation = null)
+        WorkflowEvaluationResult? evaluation = null,
+        IReadOnlyList<StoryForge.Core.Diagnostics.ErrorOccurrence>? occurrences = null)
     {
         var now = Timestamp(DateTimeOffset.UtcNow);
         using var connection = Open();
@@ -924,7 +939,8 @@ public partial class WorkflowRunStore
             model,
             requestId,
             evaluation is null ? null : JsonSerializer.Serialize(evaluation, Json),
-            now);
+            now,
+            occurrences);
         if (evaluation is not null)
         {
             InsertEvaluationCompletedEvent(
@@ -960,7 +976,8 @@ public partial class WorkflowRunStore
         string? requestId,
         WorkflowArtifactRecord artifact,
         WorkflowEvaluationResult? evaluation = null,
-        IReadOnlyList<WorkflowArtifactRecord>? additionalArtifacts = null)
+        IReadOnlyList<WorkflowArtifactRecord>? additionalArtifacts = null,
+        IReadOnlyList<StoryForge.Core.Diagnostics.ErrorOccurrence>? occurrences = null)
     {
         ArgumentNullException.ThrowIfNull(artifact);
         var now = Timestamp(DateTimeOffset.UtcNow);
@@ -979,7 +996,8 @@ public partial class WorkflowRunStore
             model,
             requestId,
             evaluation is null ? null : JsonSerializer.Serialize(evaluation, Json),
-            now);
+            now,
+            occurrences);
         if (evaluation is not null)
         {
             InsertEvaluationCompletedEvent(
@@ -1029,7 +1047,8 @@ public partial class WorkflowRunStore
         IReadOnlyList<string> resetSteps,
         bool retrying,
         WorkflowEvaluationFeedback? feedback,
-        string? runError)
+        string? runError,
+        IReadOnlyList<StoryForge.Core.Diagnostics.ErrorOccurrence>? occurrences = null)
     {
         ArgumentNullException.ThrowIfNull(evaluation);
         var now = Timestamp(DateTimeOffset.UtcNow);
@@ -1048,7 +1067,8 @@ public partial class WorkflowRunStore
             model,
             requestId,
             JsonSerializer.Serialize(evaluation, Json),
-            now);
+            now,
+            occurrences);
         InsertEvent(
             connection,
             transaction,
@@ -1275,7 +1295,7 @@ public partial class WorkflowRunStore
             });
     }
 
-    private static void FinishStepAttempt(
+    private void FinishStepAttempt(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string runId,
@@ -1288,7 +1308,8 @@ public partial class WorkflowRunStore
         string? model,
         string? requestId,
         string? evaluationJson,
-        string now)
+        string now,
+        IReadOnlyList<StoryForge.Core.Diagnostics.ErrorOccurrence>? occurrences)
     {
         UpdateStepRow(
             connection,
@@ -1310,6 +1331,13 @@ public partial class WorkflowRunStore
             runId,
             status == WorkflowRunStatuses.Succeeded ? "step.succeeded" : "step.finished",
             new { stepId, attempt, status, diagnostics });
+        TryInsertOccurrencesInSavepoint(
+            connection,
+            transaction,
+            occurrences,
+            runId,
+            stepId,
+            attempt);
     }
 
     private static void StoreEvaluationRetry(
@@ -2202,7 +2230,7 @@ public partial class WorkflowRunStore
         reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null,
         reader.FieldCount > 15 && !reader.IsDBNull(15) ? reader.GetString(15) : null);
 
-    private SqliteConnection Open()
+    protected virtual SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);
         connection.Open();

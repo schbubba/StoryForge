@@ -191,7 +191,9 @@ class InferenceService:
             response = await provider.infer(request, model)
         except InferenceError as exc:
             self._record(provider.provider_id, "infer", "error", started)
-            logger.warning(
+            # The owning boundary (API handler or workflow step) logs and
+            # persistence the occurrence once; this layer is diagnostic detail.
+            logger.debug(
                 "Inference request failed: %s",
                 exc.message,
                 extra={
@@ -204,7 +206,7 @@ class InferenceService:
             raise
         except Exception as exc:  # noqa: BLE001 - never leak raw provider errors
             self._record(provider.provider_id, "infer", "error", started)
-            logger.exception("Unhandled provider failure")
+            logger.debug("Unhandled provider failure", exc_info=True)
             raise ProviderExecutionError(
                 f"Provider '{provider.provider_id}' failed unexpectedly",
                 provider_id=provider.provider_id,
@@ -329,7 +331,7 @@ class InferenceService:
                 )
         except InferenceError as exc:
             self._record(provider.provider_id, "stream", "error", started)
-            logger.warning(
+            logger.debug(
                 "Streaming inference failed: %s",
                 exc.message,
                 extra={
@@ -350,7 +352,7 @@ class InferenceService:
             return
         except Exception as exc:  # noqa: BLE001
             self._record(provider.provider_id, "stream", "error", started)
-            logger.exception("Unhandled streaming provider failure")
+            logger.debug("Unhandled streaming provider failure", exc_info=True)
             normalized = ProviderExecutionError(
                 f"Provider '{provider.provider_id}' failed unexpectedly while streaming",
                 provider_id=provider.provider_id,

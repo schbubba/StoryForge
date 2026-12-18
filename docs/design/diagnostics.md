@@ -511,8 +511,15 @@ would add a new optional field, not rename `trace_id`.
   `(fingerprint_version, fingerprint)`.
 - `code` and `category` come from a shared registry; unknown third-party or new
   codes are accepted as strings but flagged in contract tests so typos are
-  caught. Package validation codes can be mapped to `validation` category
+  caught.   Package validation codes can be mapped to `validation` category
   without changing their existing values.
+
+**Phase 3 evaluation:** see
+[diagnostics-evaluation.md](diagnostics-evaluation.md) for measurements and the
+recorded decision. At the 50,000-row retention cap, indexed fingerprint groups
+aggregate in about 25 ms; no summary table and no W3C `traceparent` are adopted
+now. Occurrence rows remain the source of truth, `fingerprint_version` stays
+`v1`, and no schema change is needed for this evaluation.
 
 ## 8. Persistence and logging options
 
@@ -595,22 +602,19 @@ use the unique occurrence id so a retried response or reconciliation cannot
 duplicate an occurrence. This preserves the rule that a diagnostic write never
 breaks the user operation when the database can still commit.
 
-**Python `inference.db` (follow-up for direct runtime history):**
+**Python `inference.db` (direct runtime history):**
 
-Add the same columns in a `diagnostic_occurrences` table for errors owned by
-the inference HTTP boundary (direct `/v1/inference`, admin and startup
+A `diagnostic_occurrences` table with the same columns and indexes stores errors
+owned by the inference HTTP boundary (direct `/v1/inference`, admin and startup
 failures). It is not written for workflow-step errors that the host persists.
-Use the existing `PRAGMA user_version` migration pattern and WAL/busy-timeout
-settings; no foreign keys to runtime config. Runtime query/retention endpoints
-require the existing `admin` scope. **First-slice visibility limit:** the first
-slice defers this table, so direct runtime `/v1/inference`, admin and startup
-errors are not durable in `runs.db`; they remain in structured runtime stdout
-logs, which the packaged installer does not currently capture and the host
-bundle cannot read unless the operator/service manager redirects them to
-`data/logs/`. The host query and CLI in the first slice therefore report host
-and run-linked workflow occurrences only. Phase 2 adds the runtime table and a
-capture path (a runtime log file or installer redirection) so direct runtime
-failures become queryable and bundle-visible.
+The table uses the existing `PRAGMA user_version` migration pattern (schema v3)
+and WAL/busy-timeout settings; no foreign keys to runtime config. It applies the
+same 30-day / 50,000-row retention and exposes
+`GET /v1/admin/diagnostics/occurrences` with filters and redaction under the
+existing `admin` scope. The host CLI/API query path merges local `runs.db`
+occurrences with runtime occurrences when the runtime is reachable, orders by
+time and dedupes by `occurrence_id` (host wins on a duplicate). An unreachable
+runtime returns host records plus a non-fatal `runtimeUnavailable` indicator.
 
 **Transient logs (existing JSONL + Python stdout):**
 
@@ -618,16 +622,17 @@ failures become queryable and bundle-visible.
   optional scopes and the shared structured fields to lines where available;
   keep raw framework logs compatible. Redact before write. No SQLite insert
   for `debug` or informational entries.
-- Python keeps stdout JSON/plain logging. For packaged installs, the operator
-  or service launcher should capture stdout to `data/logs/runtime.log` (the
-  installer currently captures host stdout as `host.log`; runtime stdout is
-  separate). A later follow-up may add an optional rotating JSONL runtime file
-  in `data/logs/` using the same 14-day retention and bundle inclusion, but it
-  must not become the durable occurrence store.
+- Python keeps stdout JSON/plain logging and supports an optional rotating
+  JSONL file sink in `data/logs/`. Set `INFERENCE_LOG_FILE` for one explicit
+  JSONL file or `INFERENCE_LOG_DIR` for dated files in a directory; rotation
+  and 14-day retention apply. Lines are redacted and path-scrubbed before
+  write, write failures never fail a request, and the file is not the durable
+  occurrence store. The diagnostics bundle captures the runtime log files from
+  `data/logs/`; packaged installs can also redirect runtime stdout to a file
+  there.
 - Keep `auth.log` separate; do not fold its audit lines into warning counts.
-  The diagnostics bundle should copy/include `auth.log` as a clearly labeled
-  audit artifact in a follow-up (with secrets already absent by contract), not
-  as error history.
+  The diagnostics bundle includes `auth.log` as a clearly labeled audit
+  artifact (secrets are absent by contract), not as error history.
 
 ### 8.3 Queries and reporting
 
@@ -642,8 +647,8 @@ Minimum query dimensions, all backed by table indexes:
 - fingerprint (grouped count, first/last seen, sample/related occurrences);
 - trace/request id for a support incident.
 
-First slice access (host and run-linked workflow occurrences only; direct runtime
-failures remain structured stdout until Phase 2 adds the runtime store/capture):
+Access (host and run-linked workflow occurrences, merged with direct runtime
+occurrences when the runtime is reachable):
 
 - CLI: `StoryForge.App diagnostics --errors [--since <duration>] [--severity
   error|warning] [--category ...] [--boundary ...] [--run <id>] [--step <id>]
@@ -655,13 +660,15 @@ failures remain structured stdout until Phase 2 adds the runtime store/capture):
   mode; `GET /api/diagnostics/occurrences/{occurrenceId}` for detail; optional
   `GET /api/diagnostics/fingerprints` summary. No mutation routes. OpenAPI
   contract must be regenerated when implemented.
-- Diagnostics bundle: include a bounded recent error/warning summary (counts by
-  severity/fingerprint and last N occurrences, redacted) so a support bundle
-  answers “what failed recently” without scanning logs; keep the 24-hour
-  lifetime and size bounds.
-- Settings UI: a filtered error/warning list and fingerprint counts belongs in
-  a follow-up issue after the API is stable. The Run detail page should show
-  structured codes/severity alongside existing step diagnostics when available.
+- Diagnostics bundle: includes a bounded recent error/warning summary (counts
+  by severity/fingerprint and last N occurrences, redacted), `auth.log`
+  separately and the captured runtime logs, so a support bundle answers “what
+  failed recently” without scanning logs; the 24-hour lifetime and size bounds
+  stay in place.
+- Settings UI: shows a filtered error/warning list, fingerprint groups and
+  run/step links; the Run detail page shows structured codes/severity alongside
+  existing step diagnostics when available. Debug records never appear in the
+  occurrence API or UI.
 - Debug diagnostics: accessed only through log files/stdout as described in
   §8.4, never through the occurrence API.
 
@@ -673,9 +680,11 @@ failures remain structured stdout until Phase 2 adds the runtime store/capture):
   `Logging__LogLevel__Default=Debug` and
   `Logging__LogLevel__StoryForge=Debug` (for example to target only
   `StoryForge.Conductor` logger categories), and runtime
-  `INFERENCE_LOG_LEVEL=DEBUG` (bootstrap environment, already validated).
-  There is no new per-request debug switch in the first slice; a runtime
-  per-category debug filter can be added later if global DEBUG is too noisy.
+  `INFERENCE_LOG_LEVEL=DEBUG` and `INFERENCE_LOG_JSON=true` (bootstrap
+  environment, already validated). There is no new per-request debug switch;
+  per-category debug presets are not added yet because global `DEBUG` plus
+  normal logger categories cover supported support sessions. The optional
+  JSONL sink uses the same redaction and path scrubbing as stdout.
 - Debug output never includes generated content, prompt text, full request or
   response bodies, headers, tokens or local file paths. Use safe metadata
   (ids, counts, durations, selection names, model/provider identifiers).
@@ -733,7 +742,7 @@ needed, not in the first slice):
 | Durable error/warning occurrences in `runs.db` | 30 days or 50,000 rows per store, whichever comes first | Daily and at startup; delete oldest by `created_at`, then optionally `PRAGMA optimize`; no hard-delete guarantee for SQLite free pages | Runs/steps/events keep their own diagnostics; occurrence cleanup does not alter run history. |
 | Runtime direct occurrences in `inference.db` (follow-up) | 30 days or 50,000 rows | Same schedule inside runtime startup/request timer | Same table shape; no cross-store joins at runtime. |
 | Host JSONL logs | 14 days (existing) | On date rollover (existing) | Keep current behavior. |
-| Runtime stdout / log file | 14 days if a file sink is added | Date/rotation cleanup | Stdout capture is operator-managed until a sink exists. |
+| Runtime stdout / JSONL log file | 14 days | Date/size rotation cleanup | Optional sink via `INFERENCE_LOG_FILE`/`INFERENCE_LOG_DIR`; write failures never fail requests. |
 | Diagnostics bundles | 24 hours (existing) | On create/download (existing) | Keep current behavior. |
 | Auth audit log | 1 MiB active + one previous file (existing) | Rotation (existing) | Separate from occurrence retention. |
 
@@ -770,18 +779,21 @@ follow-up.
   `diagnostic_occurrences`. Restore must not import stale occurrences or
   overwrite the current diagnostics table. Run history already carries the
   run/step events and failure text needed for project recovery.
-- **Host backup:** exclude operational occurrences and logs from the archive.
-  Because host backup copies `runs.db` as a whole, add a scrub step (analogous
-  to `ScrubConnectionTables` for `app.db`) to delete `diagnostic_occurrences`
-  rows and vacuum the copied `runs.db` if the table exists; this avoids
-  carrying host paths, provider ids and stale errors into backups. Document
-  that restore does not recreate past diagnostics; the live host repopulates
-  them. `inference.db` remains excluded as today, so runtime direct occurrences
-  are not backed up either. `auth.log`, `data/logs/` and `data/diagnostics/`
-  remain excluded.
-- **Diagnostics bundles:** include current errors/warnings summary and logs as
-  an explicit support artifact; bundles are not backups and expire after 24
-  hours. Never include the vault, keys, `inference.db` copies or secrets.
+- **Host backup:** operational occurrences and logs are excluded from the
+  archive. Host backup copies `runs.db` as a whole, so it runs a scrub step
+  (analogous to `ScrubConnectionTables` for `app.db`) that deletes
+  `diagnostic_occurrences` rows and vacuums the copied `runs.db` when the table
+  exists; this avoids carrying host paths, provider ids and stale errors into
+  backups. Project backup table lists omit `diagnostic_occurrences`. Restore
+  does not recreate past diagnostics and never imports stale occurrences or
+  overwrites the live diagnostics table; normal startup initializes the schema
+  and the live host repopulates occurrences. `inference.db` remains excluded as
+  today, so runtime direct occurrences are not backed up either. `auth.log`,
+  `data/logs/` and `data/diagnostics/` remain excluded.
+- **Diagnostics bundles:** include current errors/warnings summary, separated
+  `auth.log` and captured runtime logs as an explicit support artifact; bundles
+  are not backups and expire after 24 hours. Never include the vault, keys,
+  `inference.db` copies or secrets.
 - **No restore endpoint for diagnostics.** Restoring a host backup must leave
   or initialize the diagnostics schema through normal startup, not copy old
   rows from the archive.
@@ -861,10 +873,12 @@ capture path (the packaged installer does not capture runtime stdout today).
 - Settings UI error/warning list, fingerprint groups and run/step deep links
   using the Phase 1/2 API; show structured step diagnostics in run detail.
 - Optional runtime JSONL log file sink with rotation/14-day retention and
-  bundle inclusion; optional debug category presets for support.
+  bundle inclusion (`INFERENCE_LOG_FILE`/`INFERENCE_LOG_DIR`); optional debug
+  category presets remain deferred.
 - Evaluate fingerprint summary tables or W3C traceparent if measured volume or
-  cross-process tracing requires them; add a migration/version bump if
-  fingerprint inputs change.
+  cross-process tracing requires them; decision and measurements are in
+  [diagnostics-evaluation.md](diagnostics-evaluation.md). Neither is adopted
+  now; revisit triggers and migration/versioning notes are recorded there.
 - Add retention/volume metrics and a diagnostics health check (for example
   counts of recent errors, store write failures, log directory size).
 

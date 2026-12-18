@@ -43,6 +43,7 @@ public static class Application
         + "  StoryForge.App project backup <projectId> --to <archive> [--data <dir>]\n"
         + "  StoryForge.App project restore <archive> [--data <dir>] [--force]\n"
         + "  StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]\n"
+        + "  StoryForge.App diagnostics --errors [filters] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
         + "      [--cert <pfx>] [--cert-password-file <path>] [--create-cert]\n"

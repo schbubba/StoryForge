@@ -149,6 +149,11 @@ describe('App', () => {
         if (url === '/api/settings/backups') {
           return Promise.resolve(reply({ backups: [] }));
         }
+        if (url.startsWith('/api/diagnostics/occurrences')) {
+          return Promise.resolve(
+            reply({ items: [], total: 0, limit: 50, offset: 0, runtimeUnavailable: false }),
+          );
+        }
         if (url === '/api/auth/tokens' || url === '/api/auth/devices') {
           return Promise.resolve(reply([]));
         }

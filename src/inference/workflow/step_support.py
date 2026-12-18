@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from ..contracts.diagnostics import DiagnosticEvent
 from ..monitoring.logging import redact
 from .artifacts import WorkflowArtifactStore
 from .contracts import WorkflowStepResult
@@ -32,6 +33,7 @@ def failed(
     provider: str | None = None,
     model: str | None = None,
     request_id: str | None = None,
+    diagnostic_events: list[DiagnosticEvent] | None = None,
 ) -> WorkflowStepResult:
     return WorkflowStepResult(
         status="failed",
@@ -39,6 +41,7 @@ def failed(
         provider=provider,
         model=model,
         request_id=request_id,
+        diagnostic_events=diagnostic_events or [],
     )
 
 
@@ -47,6 +50,7 @@ def failed_from_error(
     request: Any,
     *,
     request_id: str | None = None,
+    diagnostic_events: list[DiagnosticEvent] | None = None,
 ) -> WorkflowStepResult:
     """Turn an inference error into a failed step with safe request context."""
     provider = getattr(error, "provider_id", None) or getattr(request, "provider", None)
@@ -75,6 +79,7 @@ def failed_from_error(
         provider=provider,
         model=model,
         request_id=request_id,
+        diagnostic_events=diagnostic_events,
     )
 
 
@@ -85,6 +90,7 @@ def succeeded(
     provider: str | None = None,
     model: str | None = None,
     request_id: str | None = None,
+    diagnostic_events: list[DiagnosticEvent] | None = None,
 ) -> WorkflowStepResult:
     return WorkflowStepResult(
         status="succeeded",
@@ -92,6 +98,7 @@ def succeeded(
         provider=provider,
         model=model,
         request_id=request_id,
+        diagnostic_events=diagnostic_events or [],
     )
 
 

@@ -10,8 +10,21 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..contracts.diagnostics import occurrence_to_event
 from ..contracts.exceptions import InferenceError
-from ..monitoring.logging import redact
+from ..monitoring.diagnostics import (
+    build_error_occurrence,
+    build_occurrence,
+    occurrence_log_extra,
+    provider_error_code,
+)
+from ..monitoring.logging import (
+    bind_log_context,
+    clear_log_context,
+    current_log_context,
+    get_logger,
+    redact,
+)
 from ..security.capabilities import CapabilityError, WorkflowCapabilityVerifier
 from ..storage.connections import (
     ConnectionSecretError,
@@ -27,6 +40,8 @@ from .artifacts import ArtifactReference, WorkflowArtifactStore
 from .contracts import WorkflowStepRequest, WorkflowStepResult
 from .handlers import HANDLERS, StepContext
 from .step_support import failed_from_error
+
+logger = get_logger(__name__)
 
 _PROVIDER_STEP_TYPES = frozenset(
     {"text.generate", "plan.generate", "text.review", "foreach.generate"}
@@ -61,26 +76,111 @@ class WorkflowStepService:
         return self.artifacts.read_bytes(artifact_id)
 
     async def execute(self, request: WorkflowStepRequest) -> WorkflowStepResult:
+        trace_id = request.trace_id or current_log_context().get("trace_id")
+        log_token = bind_log_context(
+            **{
+                "trace_id": trace_id,
+                "run_id": request.run_id,
+                "step_id": request.step_id,
+                "attempt": request.attempt,
+                "project_id": request.project_id,
+                "workflow_id": request.workflow_id,
+                "workflow_version": request.workflow_version,
+            }
+        )
+        try:
+            return await self._execute(request, trace_id)
+        finally:
+            clear_log_context(log_token)
+
+    def _failure_result(
+        self,
+        request: WorkflowStepRequest,
+        *,
+        code: str,
+        message: str,
+        trace_id: str | None,
+        operation: str = "workflow.step.execute",
+        error: BaseException | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+        request_id: str | None = None,
+        extra_diagnostics: list[str] | None = None,
+    ) -> WorkflowStepResult:
+        context = {
+            "code": code,
+            "operation": operation,
+            "source_boundary": "workflow.runtime",
+            "trace_id": trace_id,
+            "request_id": request_id,
+            "run_id": request.run_id,
+            "step_id": request.step_id,
+            "attempt": request.attempt,
+            "project_id": request.project_id,
+            "workflow_id": request.workflow_id,
+            "workflow_version": request.workflow_version,
+            "provider_id": provider or request.provider,
+            "model_id": model or request.model,
+            "integration_id": provider or request.provider,
+            "connection_id": request.connection_id,
+        }
+        if error is None:
+            occurrence = build_occurrence(
+                severity="error",
+                message=message,
+                **context,
+            )
+        else:
+            occurrence = build_error_occurrence(error, **context)
+        event = occurrence_to_event(occurrence)
+        extra = occurrence_log_extra(occurrence)
+        if error is not None:
+            logger.exception(
+                "Workflow step failed: %s", message, extra=extra
+            )
+        else:
+            logger.error("Workflow step failed: %s", message, extra=extra)
+        return WorkflowStepResult(
+            status="failed",
+            diagnostics=[redact(message), *(extra_diagnostics or [])],
+            provider=provider,
+            model=model,
+            request_id=request_id,
+            diagnostic_events=[event],
+        )
+
+    async def _execute(
+        self, request: WorkflowStepRequest, trace_id: str | None
+    ) -> WorkflowStepResult:
         handler = HANDLERS.get(f"{request.type_id}@{request.type_version}")
         if handler is None:
-            return WorkflowStepResult(
-                status="failed",
-                diagnostics=[
+            return self._failure_result(
+                request,
+                code="workflow.step-failed",
+                message=(
                     f"Unsupported step type '{request.type_id}@{request.type_version}'."
-                ],
+                ),
+                trace_id=trace_id,
             )
 
         service_error = self._validate_service_request(request)
         if service_error is not None:
-            return WorkflowStepResult(status="failed", diagnostics=[service_error])
+            return self._failure_result(
+                request,
+                code="workflow.connection-binding-missing",
+                message=service_error,
+                trace_id=trace_id,
+            )
 
         if request.service_kind is not None and request.capability_token is None:
-            return WorkflowStepResult(
-                status="failed",
-                diagnostics=[
+            return self._failure_result(
+                request,
+                code="workflow.connection-binding-missing",
+                message=(
                     f"Step '{request.step_id}' was refused: "
                     "a service connection requires a capability token."
-                ],
+                ),
+                trace_id=trace_id,
             )
 
         active_credential: ActiveConnectionCredential | None = None
@@ -90,21 +190,25 @@ class WorkflowStepService:
                 or request.operation is None
                 or request.connection_id is None
             ):
-                return WorkflowStepResult(
-                    status="failed",
-                    diagnostics=[
+                return self._failure_result(
+                    request,
+                    code="workflow.connection-binding-missing",
+                    message=(
                         f"Step '{request.step_id}' was refused: "
                         "capability token has no service connection binding."
-                    ],
+                    ),
+                    trace_id=trace_id,
                 )
             if self._capabilities is None or not self._capabilities.configured:
-                return WorkflowStepResult(
-                    status="failed",
-                    diagnostics=[
+                return self._failure_result(
+                    request,
+                    code="workflow.connection-authorizer-missing",
+                    message=(
                         "Step "
                         f"'{request.step_id}' was refused: "
                         "Capability token verification is not configured."
-                    ],
+                    ),
+                    trace_id=trace_id,
                 )
             try:
                 claims = self._capabilities.verify(
@@ -117,13 +221,14 @@ class WorkflowStepService:
                     operation=request.operation,
                 )
             except CapabilityError as exc:
-                return WorkflowStepResult(
-                    status="failed",
-                    diagnostics=[
-                        f"Step '{request.step_id}' was refused: {exc}"
-                    ],
+                return self._failure_result(
+                    request,
+                    code="workflow.connection-authorization-failed",
+                    message=f"Step '{request.step_id}' was refused: {exc}",
+                    trace_id=trace_id,
+                    error=exc,
                 )
-            bound = self._bind_active_credential(request, claims.connection_id)
+            bound = self._bind_active_credential(request, claims.connection_id, trace_id)
             if isinstance(bound, WorkflowStepResult):
                 return bound
             active_credential = bound
@@ -141,11 +246,41 @@ class WorkflowStepService:
         try:
             return await handler(request, context)
         except InferenceError as exc:
-            return failed_from_error(exc, request)
+            occurrence = build_error_occurrence(
+                exc,
+                code=provider_error_code(exc),
+                operation="workflow.step.execute",
+                source_boundary="workflow.runtime",
+                trace_id=trace_id,
+                request_id=request.request_id,
+                run_id=request.run_id,
+                step_id=request.step_id,
+                attempt=request.attempt,
+                project_id=request.project_id,
+                workflow_id=request.workflow_id,
+                workflow_version=request.workflow_version,
+                provider_id=request.provider,
+                model_id=request.model,
+                integration_id=request.provider,
+                connection_id=request.connection_id,
+            )
+            logger.error(
+                "Workflow step failed: %s",
+                exc.message,
+                extra=occurrence_log_extra(occurrence),
+            )
+            return failed_from_error(
+                exc,
+                request,
+                diagnostic_events=[occurrence_to_event(occurrence)],
+            )
         except Exception as exc:  # noqa: BLE001 - keep the run record usable
-            return WorkflowStepResult(
-                status="failed",
-                diagnostics=[redact(f"Step '{request.step_id}' failed: {exc}")],
+            return self._failure_result(
+                request,
+                code="workflow.step-failed",
+                message=f"Step '{request.step_id}' failed: {exc}",
+                trace_id=trace_id,
+                error=exc,
             )
         finally:
             if token is not None:
@@ -155,13 +290,16 @@ class WorkflowStepService:
         self,
         request: WorkflowStepRequest,
         connection_id: str | None,
+        trace_id: str | None,
     ) -> ActiveConnectionCredential | WorkflowStepResult:
         if connection_id is None:
-            return WorkflowStepResult(
-                status="failed",
-                diagnostics=[
+            return self._failure_result(
+                request,
+                code="workflow.connection-binding-missing",
+                message=(
                     f"Step '{request.step_id}' was refused: capability has no connection."
-                ],
+                ),
+                trace_id=trace_id,
             )
         assert request.service_kind is not None
         assert request.operation is not None
@@ -176,21 +314,26 @@ class WorkflowStepService:
         try:
             api_key = ConnectionSecretService(self._secret_store).resolve(connection_id)
         except SecretVaultError:
-            return WorkflowStepResult(
-                status="failed",
-                diagnostics=[
+            return self._failure_result(
+                request,
+                code="workflow.connection-authorization-failed",
+                message=(
                     f"Step '{request.step_id}' could not use connection "
                     f"'{connection_id}': connection_secret_unavailable: "
                     "The credential vault is not available"
-                ],
+                ),
+                trace_id=trace_id,
             )
         except ConnectionSecretError as exc:
-            return WorkflowStepResult(
-                status="failed",
-                diagnostics=[
+            return self._failure_result(
+                request,
+                code="workflow.connection-authorization-failed",
+                message=(
                     f"Step '{request.step_id}' could not use connection "
                     f"'{connection_id}': {exc.code}: {redact(exc.message)}"
-                ],
+                ),
+                trace_id=trace_id,
+                error=exc,
             )
         return ActiveConnectionCredential(
             service_kind=request.service_kind,

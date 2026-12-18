@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from ..configuration.settings import IntegrationOverride, read_integration_override
 from ..contracts.exceptions import ConfigurationError
+from ..monitoring.diagnostics import build_occurrence
 from .vault import CredentialSource, KeyProtection, SecretStore
 
 logger = logging.getLogger(__name__)
@@ -129,10 +130,47 @@ def active_connection_api_key(
 class CredentialResolver:
     """Combine a managed secret store with the existing environment layer."""
 
-    def __init__(self, secret_store: SecretStore | None = None) -> None:
+    def __init__(
+        self,
+        secret_store: SecretStore | None = None,
+        *,
+        occurrence_store: object | None = None,
+    ) -> None:
         self._store = secret_store
+        self._occurrence_store = occurrence_store
         self._warned_ignored: set[str] = set()
         self._warned_environment: set[str] = set()
+
+    def _warn_credential(
+        self,
+        code: str,
+        message: str,
+        definition_id: str,
+        source: str,
+    ) -> None:
+        logger.warning(
+            "%s",
+            message,
+            extra={
+                "definition": definition_id,
+                "credential_source": source,
+                "diagnostic_code": code,
+                "category": "configuration",
+                "source_boundary": "inference.service",
+            },
+        )
+        occurrence = build_occurrence(
+            severity="warning",
+            code=code,
+            operation="credential.resolve",
+            message=message,
+            source_boundary="inference.service",
+            integration_id=definition_id,
+            details={"setting": "credential_source"},
+        )
+        recorder = getattr(self._occurrence_store, "record", None)
+        if callable(recorder):
+            recorder(occurrence)
 
     @property
     def secret_store(self) -> SecretStore | None:
@@ -168,13 +206,14 @@ class CredentialResolver:
             ignored = environment is not None
             if ignored and definition_id not in self._warned_ignored:
                 self._warned_ignored.add(definition_id)
-                logger.warning(
-                    "Managed credential for '%s' is in use; its environment value is ignored",
+                self._warn_credential(
+                    "configuration.credential-both-sources",
+                    (
+                        f"Managed credential for '{definition_id}' is in use; "
+                        "its environment value is ignored"
+                    ),
                     definition_id,
-                    extra={
-                        "definition": definition_id,
-                        "credential_source": "managed",
-                    },
+                    "managed",
                 )
             return ResolvedCredential(
                 api_key=managed,
@@ -184,14 +223,14 @@ class CredentialResolver:
         if environment is not None:
             if definition_id not in self._warned_environment:
                 self._warned_environment.add(definition_id)
-                logger.warning(
-                    "Environment credential for '%s' is deprecated; store it in "
-                    "the managed vault and unset its environment variable",
+                self._warn_credential(
+                    "configuration.credential-deprecated",
+                    (
+                        f"Environment credential for '{definition_id}' is deprecated; "
+                        "store it in the managed vault and unset its environment variable"
+                    ),
                     definition_id,
-                    extra={
-                        "definition": definition_id,
-                        "credential_source": "environment",
-                    },
+                    "environment",
                 )
             return ResolvedCredential(api_key=environment, source="environment")
         return ResolvedCredential()

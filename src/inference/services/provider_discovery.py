@@ -21,6 +21,7 @@ from ..contracts.models import (
     ProviderStatus,
 )
 from ..integrations.loader import IntegrationCatalog
+from ..monitoring.diagnostics import build_error_occurrence, build_occurrence
 from ..monitoring.logging import get_logger
 from ..providers.base import InferenceProvider
 from ..providers.registration import (
@@ -44,8 +45,11 @@ class ProviderDiscoveryService:
         health_clock: Callable[[], float] = time.monotonic,
         secret_store: SecretStore | None = None,
         credential_resolver: CredentialResolver | None = None,
+        occurrence_store: object | None = None,
     ) -> None:
         self._settings = settings
+        self._occurrence_store = occurrence_store
+        self._health_warned: dict[str, tuple[str, str]] = {}
         self._adapter_factories: dict[str, AdapterFactory] = dict(
             {name: entry.factory for name, entry in ADAPTER_REGISTRY.items()}
             if adapter_factories is None
@@ -162,9 +166,52 @@ class ProviderDiscoveryService:
 
     async def _probe_health(self, provider: InferenceProvider) -> HealthReport:
         report = await provider.health()
+        self._report_health(provider, report)
         if self._health_ttl > 0:
             self._health_cache[provider.provider_id] = (self._clock(), report)
         return report
+
+    def _report_health(
+        self, provider: InferenceProvider, report: HealthReport
+    ) -> None:
+        """Emit one bounded provider-health warning per degraded state."""
+        provider_id = provider.provider_id
+        if report.status is HealthStatus.HEALTHY:
+            self._health_warned.pop(provider_id, None)
+            return
+        key = (report.status.value, report.message)
+        if self._health_warned.get(provider_id) == key:
+            return
+        self._health_warned[provider_id] = key
+        message = report.message or f"Provider '{provider_id}' health is {key[0]}"
+        logger.warning(
+            "Provider health degraded: %s",
+            message,
+            extra={
+                "provider_id": provider_id,
+                "diagnostic_code": "provider.health-degraded",
+                "category": "provider",
+                "source_boundary": "inference.service",
+            },
+        )
+        details: dict[str, object] = {"setting": "provider_health"}
+        status_code = report.details.get("status_code")
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            details["status_code"] = status_code
+            details["http_status"] = status_code
+        occurrence = build_occurrence(
+            severity="warning",
+            code="provider.health-degraded",
+            operation="provider.health",
+            message=message,
+            source_boundary="inference.service",
+            provider_id=provider_id,
+            integration_id=provider_id,
+            details=details,
+        )
+        recorder = getattr(self._occurrence_store, "record", None)
+        if callable(recorder):
+            recorder(occurrence)
 
     def invalidate_health(self, provider_id: str | None = None) -> None:
         if provider_id is None:
@@ -177,9 +224,25 @@ class ProviderDiscoveryService:
             health = await self.health(provider)
             return await provider.describe(health=health)
         except Exception as exc:  # noqa: BLE001 - report, never fail the listing
-            logger.exception(
-                "Provider description failed", extra={"provider_id": provider.provider_id}
+            occurrence = build_error_occurrence(
+                exc,
+                operation="provider.describe",
+                source_boundary="inference.service",
+                code="provider.execution-failed",
+                provider_id=provider.provider_id,
+                integration_id=provider.provider_id,
             )
+            logger.exception(
+                "Provider description failed",
+                extra={
+                    "provider_id": provider.provider_id,
+                    "diagnostic_code": occurrence.code,
+                    "occurrence_id": occurrence.occurrence_id,
+                },
+            )
+            recorder = getattr(self._occurrence_store, "record", None)
+            if callable(recorder):
+                recorder(occurrence)
             try:
                 capabilities = provider.capabilities()
             except Exception:  # noqa: BLE001

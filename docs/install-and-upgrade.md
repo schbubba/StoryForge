@@ -81,7 +81,9 @@ Use `--no-start` or `-NoStart` to install without starting the host. The host
 writes `<root>/data/logs/host-<date>.jsonl` itself, so a diagnostics bundle
 includes it. The host deletes a dated log file once it is 14 days old. The
 installer also captures stdout in `<root>/data/logs/host.log`, which it
-truncates at each start.
+truncates at each start. The separate legacy auth audit stream is
+`<root>/data/auth.log`; a diagnostics bundle includes it as a clearly labeled
+audit artifact, not as error history.
 
 ## Upgrade
 
@@ -112,6 +114,12 @@ rollback again.
 - `--data <root>/data` holds `runs.db`, `app.db`, `host-settings.json`,
   `projects/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, and, when present,
   `auth.log` and `setup-token`.
+- Host backups scrub `diagnostic_occurrences` from the copied `runs.db` (and
+  vacuum it when the table exists) and exclude `inference.db`, `auth.log`,
+  `data/logs/` and `data/diagnostics/`. Project backups omit
+  `diagnostic_occurrences`; restoring either backup does not recreate past
+  diagnostics or overwrite the live diagnostics table. Normal startup
+  initializes the schema and repopulates occurrences.
 - The host listens on `127.0.0.1:5180` by default.
 - The inference service is a separate process. Point the host at it with
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address
@@ -143,12 +151,20 @@ Windows:
 ```
 
 Start it with uvicorn (Linux paths shown; on Windows use
-`<root>\current\python\python.exe`):
+`<root>\current\python\python.exe`). To let diagnostics bundles capture runtime
+logs, point the optional JSONL sink at the host log directory:
 
 ```bash
-<root>/current/python/bin/python -m uvicorn inference.main:create_app --factory \
+INFERENCE_LOG_DIR=<root>/data/logs \
+  <root>/current/python/bin/python -m uvicorn inference.main:create_app --factory \
   --host 127.0.0.1 --port 8080
 ```
+
+`INFERENCE_LOG_FILE` selects one explicit JSONL file instead. The sink redacts
+and path-scrubs lines, rotates files and keeps 14 days; log-write failures never
+fail requests. Diagnostics bundles include the captured runtime log files and
+`auth.log` separately from host logs. Without a sink, the operator can still
+redirect runtime stdout into a file under `data/logs/`.
 
 Then run `<root>/current/app/StoryForge.App diagnostics` (or the `.exe` on
 Windows) to check the version, paths, ports and provider state.

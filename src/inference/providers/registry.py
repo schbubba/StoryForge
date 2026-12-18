@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..contracts.exceptions import ProviderAlreadyRegisteredError, ProviderNotFoundError
+from ..monitoring.diagnostics import build_occurrence, occurrence_log_extra
 from ..monitoring.logging import get_logger
 from .base import InferenceProvider
 
@@ -16,8 +17,14 @@ class ProviderRegistry:
     explicitly so the registry stays usable in tests.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, occurrence_store: object | None = None) -> None:
         self._providers: dict[str, InferenceProvider] = {}
+        self._occurrence_store = occurrence_store
+
+    def _record(self, occurrence: object) -> None:
+        recorder = getattr(self._occurrence_store, "record", None)
+        if callable(recorder):
+            recorder(occurrence)
 
     def register(self, provider: InferenceProvider) -> None:
         provider_id = provider.provider_id
@@ -61,18 +68,48 @@ class ProviderRegistry:
         for provider in self.all():
             try:
                 await provider.startup()
-            except Exception:  # noqa: BLE001 - one broken provider must not stop the service
+            except Exception as exc:  # noqa: BLE001 - one broken provider must not stop the service
+                occurrence = build_occurrence(
+                    severity="error",
+                    code="provider.execution-failed",
+                    operation="provider.startup",
+                    message=f"Provider '{provider.provider_id}' startup failed: {exc}",
+                    source_boundary="inference.service",
+                    provider_id=provider.provider_id,
+                    integration_id=provider.provider_id,
+                    exception_type=type(exc).__name__,
+                )
+                self._record(occurrence)
                 logger.exception(
-                    "Provider startup failed", extra={"provider_id": provider.provider_id}
+                    "Provider startup failed",
+                    extra={
+                        "provider_id": provider.provider_id,
+                        **occurrence_log_extra(occurrence),
+                    },
                 )
 
     async def shutdown_all(self) -> None:
         for provider in self.all():
             try:
                 await provider.shutdown()
-            except Exception:  # noqa: BLE001 - best-effort shutdown
+            except Exception as exc:  # noqa: BLE001 - best-effort shutdown
+                occurrence = build_occurrence(
+                    severity="error",
+                    code="provider.execution-failed",
+                    operation="provider.shutdown",
+                    message=f"Provider '{provider.provider_id}' shutdown failed: {exc}",
+                    source_boundary="inference.service",
+                    provider_id=provider.provider_id,
+                    integration_id=provider.provider_id,
+                    exception_type=type(exc).__name__,
+                )
+                self._record(occurrence)
                 logger.exception(
-                    "Provider shutdown failed", extra={"provider_id": provider.provider_id}
+                    "Provider shutdown failed",
+                    extra={
+                        "provider_id": provider.provider_id,
+                        **occurrence_log_extra(occurrence),
+                    },
                 )
 
     def __len__(self) -> int:

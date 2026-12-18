@@ -1,9 +1,11 @@
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using StoryForge.App.Security;
+using StoryForge.App.Workflows;
+using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Diagnostics;
 
 namespace StoryForge.App.Web.Settings;
 
@@ -15,7 +17,9 @@ namespace StoryForge.App.Web.Settings;
 internal sealed class DiagnosticsBundleService
 {
     private const int MaxLogLines = 200;
-    private const int MaxLogFiles = 7;
+    private const int MaxLogFiles = 10;
+    private const int MaxRecentOccurrences = 20;
+    private const int MaxFingerprints = 10;
 
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
@@ -34,6 +38,7 @@ internal sealed class DiagnosticsBundleService
     private readonly string _bearerToken;
     private readonly Uri _inferenceBaseAddress;
     private readonly string[] _privatePaths;
+    private readonly WorkflowRunStore? _store;
     private int _port;
 
     public DiagnosticsBundleService(
@@ -42,7 +47,8 @@ internal sealed class DiagnosticsBundleService
         string host,
         int port,
         Uri inferenceBaseAddress,
-        string? bearerToken = null)
+        string? bearerToken = null,
+        WorkflowRunStore? store = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentNullException.ThrowIfNull(inferenceBaseAddress);
@@ -55,6 +61,7 @@ internal sealed class DiagnosticsBundleService
         _inferenceBaseAddress = inferenceBaseAddress;
         _bearerToken = bearerToken ?? string.Empty;
         _privatePaths = PrivatePaths(dataDirectory);
+        _store = store;
     }
 
     /// <summary>Reports the bound port after an ephemeral bind.</summary>
@@ -85,7 +92,9 @@ internal sealed class DiagnosticsBundleService
             Environment.Version.ToString(),
             now,
             new BundleRuntime(_inferenceBaseAddress.ToString(), state, detail),
-            ReadLogs());
+            ReadLogs(),
+            ReadAuditLog(),
+            ReadOccurrenceSummary(now));
 
         var stamp = now.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var suffix = RandomNumberGenerator.GetHexString(8, lowercase: true);
@@ -186,14 +195,15 @@ internal sealed class DiagnosticsBundleService
             return [];
         }
 
-        // A long-lived host writes one file per day. Keep the newest files, so
-        // a bundle stays small.
+        // A long-lived host writes one file per day and the runtime may write
+        // its own JSONL file here. Keep the newest files, so a bundle stays
+        // small while runtime logs are still included.
         var logs = new List<BundleLog>();
         foreach (var path in Directory
                      .EnumerateFiles(directory)
-                     .Where(path => path.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
-                         || path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
-                     .OrderByDescending(value => value, StringComparer.Ordinal)
+                     .Where(IsBundleLogFile)
+                     .OrderByDescending(value => LastWrite(value))
+                     .ThenByDescending(value => value, StringComparer.Ordinal)
                      .Take(MaxLogFiles)
                      .OrderBy(value => value, StringComparer.Ordinal))
         {
@@ -231,6 +241,158 @@ internal sealed class DiagnosticsBundleService
         return logs;
     }
 
+    private static bool IsBundleLogFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)
+            || name.Contains(".log.", StringComparison.OrdinalIgnoreCase)
+            || name.Contains(".jsonl.", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static DateTime LastWrite(string path)
+    {
+        try
+        {
+            return File.GetLastWriteTimeUtc(path);
+        }
+        catch (IOException)
+        {
+            return DateTime.MinValue;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return DateTime.MinValue;
+        }
+    }
+
+    private BundleAuditLog? ReadAuditLog()
+    {
+        var path = Path.Combine(_dataDirectory, "auth.log");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var tail = ReadTail(path);
+            return tail.Count == 0 ? null : new BundleAuditLog("auth.log", tail);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private IReadOnlyList<string> ReadTail(string path)
+    {
+        var tail = new Queue<string>(MaxLogLines);
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        while (reader.ReadLine() is { } line)
+        {
+            if (tail.Count == MaxLogLines)
+            {
+                tail.Dequeue();
+            }
+
+            tail.Enqueue(RedactText(TerminalText.Sanitize(line)));
+        }
+
+        return tail.ToArray();
+    }
+
+    private BundleDiagnosticsSummary? ReadOccurrenceSummary(DateTimeOffset now)
+    {
+        if (_store is null)
+        {
+            return null;
+        }
+
+        var since = now.AddHours(-24);
+        try
+        {
+            var errors = _store.QueryDiagnosticOccurrences(new DiagnosticOccurrenceQuery
+            {
+                Since = since,
+                Until = now,
+                Severity = "error",
+                Limit = 1,
+            });
+            var warnings = _store.QueryDiagnosticOccurrences(new DiagnosticOccurrenceQuery
+            {
+                Since = since,
+                Until = now,
+                Severity = "warning",
+                Limit = 1,
+            });
+            var recent = _store.QueryDiagnosticOccurrences(new DiagnosticOccurrenceQuery
+            {
+                Since = since,
+                Until = now,
+                Limit = MaxRecentOccurrences,
+            });
+            var fingerprints = _store.QueryDiagnosticFingerprintSummaries(
+                new DiagnosticOccurrenceQuery
+                {
+                    Since = since,
+                    Until = now,
+                    Limit = MaxFingerprints,
+                },
+                MaxFingerprints);
+            return new BundleDiagnosticsSummary(
+                since,
+                now,
+                errors.Total,
+                warnings.Total,
+                fingerprints.Select(item => new DiagnosticFingerprintSummaryDto(
+                        item.Fingerprint,
+                        item.FingerprintVersion,
+                        item.Code,
+                        item.Severity,
+                        item.Category,
+                        RedactText(item.Message),
+                        item.Count,
+                        item.FirstSeenAt,
+                        item.LastSeenAt))
+                    .ToArray(),
+                recent.Items.Select(item => DiagnosticsOccurrenceReader.ToDto(item)
+                        with
+                        {
+                            Message = RedactText(item.Message),
+                            ModelId = item.ModelId is null
+                                ? null
+                                : RedactText(item.ModelId),
+                        })
+                    .ToArray(),
+                null);
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return new BundleDiagnosticsSummary(
+                since,
+                now,
+                0,
+                0,
+                [],
+                [],
+                "the occurrence store is unavailable");
+        }
+    }
+
     private string RedactText(string text)
     {
         foreach (var path in _privatePaths)
@@ -244,39 +406,16 @@ internal sealed class DiagnosticsBundleService
     private async Task<(string State, string? Detail)> ProbeAsync(
         CancellationToken cancellationToken)
     {
-        try
-        {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                new Uri(_inferenceBaseAddress, "/health"));
-            if (!string.IsNullOrWhiteSpace(_bearerToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue(
-                    "Bearer",
-                    _bearerToken);
-            }
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(ProbeTimeout);
-            using var response = await ProbeClient
-                .SendAsync(request, timeout.Token)
-                .ConfigureAwait(false);
-            var code = (int)response.StatusCode;
-            return code < 400
-                ? ($"ok ({code})", null)
-                : ($"reachable ({code})", "the health route refused the request; check the token");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return ("unreachable", "timeout");
-        }
-        catch (Exception exception) when (
-            exception is HttpRequestException
-            or InvalidOperationException
-            or OperationCanceledException)
-        {
-            return ("unreachable", TerminalText.Sanitize(exception.Message, singleLine: true));
-        }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ProbeTimeout);
+        var result = await RuntimeHealthProbe
+            .ProbeAsync(
+                _inferenceBaseAddress,
+                _bearerToken,
+                ProbeClient,
+                timeout.Token)
+            .ConfigureAwait(false);
+        return (result.State, result.Detail);
     }
 
     private static string[] PrivatePaths(string dataDirectory)
@@ -312,9 +451,22 @@ internal sealed class DiagnosticsBundleService
         string DotnetVersion,
         DateTimeOffset GeneratedAt,
         BundleRuntime Runtime,
-        IReadOnlyList<BundleLog> Logs);
+        IReadOnlyList<BundleLog> Logs,
+        BundleAuditLog? AuditLog,
+        BundleDiagnosticsSummary? Diagnostics);
 
     private sealed record BundleRuntime(string BaseAddress, string State, string? Detail);
 
     private sealed record BundleLog(string Name, IReadOnlyList<string> Lines);
+
+    private sealed record BundleAuditLog(string Name, IReadOnlyList<string> Lines);
+
+    private sealed record BundleDiagnosticsSummary(
+        DateTimeOffset Since,
+        DateTimeOffset Until,
+        int ErrorCount,
+        int WarningCount,
+        IReadOnlyList<DiagnosticFingerprintSummaryDto> Fingerprints,
+        IReadOnlyList<DiagnosticOccurrenceDto> Recent,
+        string? Error);
 }

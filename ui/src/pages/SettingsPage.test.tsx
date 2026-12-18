@@ -114,6 +114,11 @@ function settingsFetch(
       }
       return Promise.resolve(reply(null, 204));
     }
+    if (url.startsWith('/api/diagnostics/occurrences')) {
+      return Promise.resolve(
+        reply({ items: [], total: 0, limit: 50, offset: 0, runtimeUnavailable: false }),
+      );
+    }
     if (url === '/api/auth/pairing-codes') {
       if (options.failPairing?.()) {
         return Promise.resolve(
@@ -435,6 +440,7 @@ describe('SettingsPage', () => {
         ['TLS and certificates', 'host-tls-heading'],
         ['Backups', 'host-backups-heading'],
         ['Diagnostics', 'host-diagnostics-heading'],
+        ['Errors and warnings', 'diagnostics-occurrences-heading'],
         ['Change password', 'settings-password'],
         ['API tokens', 'api-tokens-heading'],
         ['Device access', 'settings-devices'],

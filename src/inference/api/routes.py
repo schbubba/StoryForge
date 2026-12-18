@@ -10,7 +10,8 @@ import hashlib
 import os
 import re
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -25,6 +26,7 @@ from ..configuration.runtime import (
     with_config_version,
 )
 from ..configuration.settings import ServiceSettings, normalise_endpoint
+from ..contracts.diagnostics import ErrorOccurrence
 from ..contracts.exceptions import (
     ConfigurationError,
     InferenceError,
@@ -47,6 +49,12 @@ from ..contracts.responses import (
 from ..contracts.version import CONTRACT_VERSION
 from ..integrations import IntegrationCatalog
 from ..media.credentials import media_credential_status
+from ..monitoring.diagnostics import (
+    attach_occurrence,
+    build_error_occurrence,
+    build_occurrence,
+    occurrence_log_extra,
+)
 from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
 from ..providers.openai_compatible.verification import check_endpoint
 from ..providers.registration import (
@@ -82,6 +90,7 @@ from ..storage.credentials import (
     both_sources_warning,
     environment_fallback_warning,
 )
+from ..storage.diagnostics import DiagnosticOccurrenceQuery
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import (
@@ -102,6 +111,7 @@ from .schemas import (
     ApiKeyView,
     ConnectionVerificationRequest,
     ConnectionVerificationResponse,
+    DiagnosticOccurrenceListResponse,
     IntegrationConfigView,
     IntegrationCredentialStatusResponse,
     IntegrationCredentialUpdateRequest,
@@ -402,10 +412,16 @@ async def generate_media(
 )
 async def execute_workflow_step(
     request: WorkflowStepRequest,
+    http_request: Request,
     container: ServiceContainer = Depends(get_container),
     _principal: Principal = Depends(require_scope(ApiScope.INFERENCE)),
 ) -> WorkflowStepResult:
     """Run one declarative step and return its outputs or a typed failure."""
+    trace_id = getattr(http_request.state, "trace_id", None) or getattr(
+        http_request.state, "request_id", None
+    )
+    if request.trace_id is None and isinstance(trace_id, str) and trace_id:
+        request = request.model_copy(update={"trace_id": trace_id})
     return await container.workflow.execute(request)
 
 
@@ -560,12 +576,21 @@ async def infer_stream(
     preparation = await container.inference.prepare_stream(payload)
 
     async def event_source() -> AsyncIterator[str]:
-        token = bind_log_context(request_id=payload.request_id)
+        trace_id = getattr(http_request.state, "trace_id", None) or payload.request_id
+        token = bind_log_context(trace_id=trace_id, request_id=payload.request_id)
         try:
             async for event in container.inference.stream(payload, preparation):
                 yield _encode_event(event)
         except InferenceError as exc:
-            logger.warning(
+            occurrence = build_error_occurrence(
+                exc,
+                operation="inference.stream",
+                source_boundary="inference.service",
+                trace_id=trace_id,
+                request_id=payload.request_id,
+                integration_id=exc.provider_id,
+            )
+            logger.error(
                 "Streaming request failed: %s",
                 exc.message,
                 extra={
@@ -574,8 +599,13 @@ async def infer_stream(
                     "provider_id": exc.provider_id,
                     "model_id": exc.model_id,
                     "error_details": exc.details,
+                    **occurrence_log_extra(occurrence),
                 },
             )
+            store = getattr(container, "diagnostic_occurrences", None)
+            recorder = getattr(store, "record", None)
+            if callable(recorder):
+                recorder(occurrence)
             yield _encode_event(
                 StreamEvent(
                     type=StreamEventType.ERROR,
@@ -583,8 +613,23 @@ async def infer_stream(
                     error=exc.to_error_detail(),
                 )
             )
-        except Exception:  # noqa: BLE001 - last-resort stream guard
-            logger.exception("Unhandled error while streaming")
+        except Exception as exc:  # noqa: BLE001 - last-resort stream guard
+            occurrence = build_error_occurrence(
+                exc,
+                code="runtime.unhandled-exception",
+                operation="inference.stream",
+                source_boundary="inference.service",
+                trace_id=trace_id,
+                request_id=payload.request_id,
+            )
+            logger.exception(
+                "Unhandled error while streaming",
+                extra=occurrence_log_extra(occurrence),
+            )
+            store = getattr(container, "diagnostic_occurrences", None)
+            recorder = getattr(store, "record", None)
+            if callable(recorder):
+                recorder(occurrence)
             yield _encode_event(
                 StreamEvent(
                     type=StreamEventType.ERROR,
@@ -653,6 +698,15 @@ def _require_config_store(container: ServiceContainer):
             status_code=503, detail="The configuration database is not available"
         )
     return container.config_store
+
+
+def _require_diagnostic_store(container: ServiceContainer):
+    store = container.diagnostic_occurrences
+    if store is None:
+        raise HTTPException(
+            status_code=503, detail="The diagnostic database is not available"
+        )
+    return store
 
 
 def _updated_document(
@@ -996,6 +1050,115 @@ def _key_view(record) -> ApiKeyView:
 
 
 @router.get(
+    "/admin/diagnostics/occurrences",
+    response_model=DiagnosticOccurrenceListResponse,
+    summary="Query redacted direct-runtime diagnostic occurrences",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def list_admin_diagnostic_occurrences(
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+    since: datetime | None = Query(default=None),
+    until: datetime | None = Query(default=None),
+    severity: Literal["error", "warning"] | None = Query(default=None),
+    category: str | None = Query(default=None, max_length=64),
+    boundary: str | None = Query(default=None, max_length=64),
+    code: str | None = Query(default=None, max_length=128),
+    operation: str | None = Query(default=None, max_length=128),
+    run: str | None = Query(default=None, max_length=128),
+    step: str | None = Query(default=None, max_length=128),
+    attempt: int | None = Query(default=None, ge=0),
+    project: str | None = Query(default=None, max_length=128),
+    workflow: str | None = Query(default=None, max_length=192),
+    provider: str | None = Query(default=None, max_length=128),
+    integration: str | None = Query(default=None, max_length=128),
+    connection: str | None = Query(default=None, max_length=128),
+    fingerprint: str | None = Query(default=None, max_length=128),
+    trace: str | None = Query(default=None, max_length=128),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> DiagnosticOccurrenceListResponse:
+    """Read host/support queries over runtime-owned occurrence history."""
+    store = _require_diagnostic_store(container)
+    now = datetime.now(UTC)
+    start = since or now - timedelta(days=1)
+    end = until or now
+    if start.tzinfo is None or end.tzinfo is None:
+        raise InvalidRequestError(
+            "Time filters must include a UTC offset",
+            details={"field": "since"},
+        )
+    start = start.astimezone(UTC)
+    end = end.astimezone(UTC)
+    if start > end:
+        raise InvalidRequestError(
+            "The start of the time range must not be after its end",
+            details={"field": "since"},
+        )
+    if end - start > timedelta(days=30):
+        raise InvalidRequestError(
+            "The time range must not exceed 30 days",
+            details={"limit_name": "max_range_days"},
+        )
+    workflow_id: str | None = None
+    workflow_version: str | None = None
+    if workflow:
+        if "@" in workflow:
+            workflow_id, _, workflow_version = workflow.partition("@")
+        else:
+            workflow_id = workflow
+    store.cleanup(now=now)
+    page = store.query(
+        DiagnosticOccurrenceQuery(
+            since=start,
+            until=end,
+            severity=severity,
+            category=category,
+            boundary=boundary,
+            code=code,
+            operation=operation,
+            run_id=run,
+            step_id=step,
+            attempt=attempt,
+            project_id=project,
+            workflow_id=workflow_id,
+            workflow_version=workflow_version,
+            provider_id=provider,
+            integration_id=integration,
+            connection_id=connection,
+            fingerprint=fingerprint,
+            trace_id=trace,
+            limit=limit,
+            offset=offset,
+        )
+    )
+    return DiagnosticOccurrenceListResponse(
+        items=list(page.items),
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+    )
+
+
+@router.get(
+    "/admin/diagnostics/occurrences/{occurrence_id}",
+    response_model=ErrorOccurrence,
+    summary="Read one redacted direct-runtime diagnostic occurrence",
+    responses=_error_responses(401, 403, 404, 422, 500, 503),
+)
+async def get_admin_diagnostic_occurrence(
+    occurrence_id: str,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> ErrorOccurrence:
+    store = _require_diagnostic_store(container)
+    occurrence = store.get(occurrence_id)
+    if occurrence is None:
+        raise HTTPException(status_code=404, detail="Diagnostic occurrence not found")
+    return occurrence
+
+
+@router.get(
     "/admin/config",
     response_model=RuntimeConfigResponse,
     summary="Read the effective runtime configuration",
@@ -1161,29 +1324,56 @@ async def verify_integration(
         api_key = None
 
     method, path = health_route(definition)
-    check = await check_endpoint(
-        base_url=base_url,
-        # The adapter's own headers, so a definition is tested the way its
-        # adapter sends: a bearer token for most, a key header for Anthropic.
-        headers=probe_headers(definition, api_key),
-        routes=routes_for(definition),
-        provider_id=definition.id,
-        provider_name=definition.name,
-        **probe_timeouts(loaded, settings_now, os.environ),
-    )
+    try:
+        check = await check_endpoint(
+            base_url=base_url,
+            # The adapter's own headers, so a definition is tested the way its
+            # adapter sends: a bearer token for most, a key header for Anthropic.
+            headers=probe_headers(definition, api_key),
+            routes=routes_for(definition),
+            provider_id=definition.id,
+            provider_name=definition.name,
+            **probe_timeouts(loaded, settings_now, os.environ),
+        )
+    except InferenceError as error:
+        occurrence = build_error_occurrence(
+            error,
+            code="integration.verification-failed",
+            operation="integration.verify",
+            source_boundary="integration.catalog",
+            provider_id=integration_id,
+            integration_id=integration_id,
+        )
+        attach_occurrence(error, occurrence)
+        raise
     if check.status_code != 200:
         if check.status_code in (401, 403):
-            raise ProviderAuthenticationError(
+            error = ProviderAuthenticationError(
                 f"Integration '{integration_id}' rejected this service's credentials",
                 provider_id=integration_id,
             )
-        raise ProviderExecutionError(
-            (
-                f"Integration '{integration_id}' health check returned HTTP "
-                f"{check.status_code}"
-            ),
+        else:
+            error = ProviderExecutionError(
+                (
+                    f"Integration '{integration_id}' health check returned HTTP "
+                    f"{check.status_code}"
+                ),
+                provider_id=integration_id,
+            )
+        occurrence = build_error_occurrence(
+            error,
+            code="integration.verification-failed",
+            operation="integration.verify",
+            source_boundary="integration.catalog",
             provider_id=integration_id,
+            integration_id=integration_id,
+            details={
+                "http_status": check.status_code,
+                "status_code": check.status_code,
+            },
         )
+        attach_occurrence(error, occurrence)
+        raise error
     record = verifications.record(
         integration_id,
         base_url=base_url,
@@ -1404,28 +1594,73 @@ async def verify_connection(
             f"Integration '{integration_id}' has no endpoint to verify",
             details={"service_kind": request.service_kind},
         )
-    check = await check_endpoint(
-        base_url=base_url,
-        headers=probe_headers(definition, secret),
-        routes=routes,
-        provider_id=definition.id,
-        provider_name=definition.name,
-        **probe_timeouts(loaded, settings_now, os.environ),
-    )
+    try:
+        check = await check_endpoint(
+            base_url=base_url,
+            headers=probe_headers(definition, secret),
+            routes=routes,
+            provider_id=definition.id,
+            provider_name=definition.name,
+            **probe_timeouts(loaded, settings_now, os.environ),
+        )
+    except InferenceError as error:
+        occurrence = build_error_occurrence(
+            error,
+            code="integration.verification-failed",
+            operation="connection.verify",
+            source_boundary="integration.catalog",
+            provider_id=integration_id,
+            integration_id=integration_id,
+            connection_id=connection_id,
+        )
+        attach_occurrence(error, occurrence)
+        raise
     passed = check.status_code == 200
     checked_at = datetime.now(UTC)
-    logger.info(
-        "Connection verified through the admin API",
-        extra={
-            **_actor(principal),
-            "connection_id": connection_id,
-            "service_kind": request.service_kind,
-            "health_route": f"{method} {path}",
-            "passed": passed,
-            "status_code": check.status_code,
-            "latency_ms": check.latency_ms,
-        },
-    )
+    log_extra = {
+        **_actor(principal),
+        "connection_id": connection_id,
+        "service_kind": request.service_kind,
+        "health_route": f"{method} {path}",
+        "passed": passed,
+        "status_code": check.status_code,
+        "latency_ms": check.latency_ms,
+    }
+    if passed:
+        logger.info("Connection verified through the admin API", extra=log_extra)
+    else:
+        occurrence = build_occurrence(
+            severity="warning",
+            code="integration.verification-failed",
+            operation="connection.verify",
+            message=(
+                f"Integration '{integration_id}' connection verification returned "
+                f"HTTP {check.status_code}"
+            ),
+            source_boundary="integration.catalog",
+            provider_id=integration_id,
+            integration_id=integration_id,
+            connection_id=connection_id,
+            details={
+                "http_status": check.status_code,
+                "status_code": check.status_code,
+            },
+        )
+        logger.warning(
+            "Connection verified through the admin API",
+            extra={
+                **log_extra,
+                "diagnostic_code": occurrence.code,
+                "category": occurrence.category.value,
+                "source_boundary": occurrence.source_boundary.value,
+                "occurrence_id": occurrence.occurrence_id,
+                "fingerprint": occurrence.fingerprint,
+            },
+        )
+        store = container.diagnostic_occurrences
+        recorder = getattr(store, "record", None)
+        if callable(recorder):
+            recorder(occurrence)
     return ConnectionVerificationResponse(
         service_kind=request.service_kind,
         passed=passed,

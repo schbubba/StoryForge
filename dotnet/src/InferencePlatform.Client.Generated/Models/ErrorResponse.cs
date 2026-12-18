@@ -22,6 +22,14 @@ namespace InferencePlatform.Generated.Models
 #else
         public string ContractVersion { get; set; }
 #endif
+        /// <summary>The diagnostic_events property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::InferencePlatform.Generated.Models.DiagnosticEvent>? DiagnosticEvents { get; set; }
+#nullable restore
+#else
+        public List<global::InferencePlatform.Generated.Models.DiagnosticEvent> DiagnosticEvents { get; set; }
+#endif
         /// <summary>Normalised error envelope. Provider diagnostics stay in logs.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -58,6 +66,7 @@ namespace InferencePlatform.Generated.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "contract_version", n => { ContractVersion = n.GetStringValue(); } },
+                { "diagnostic_events", n => { DiagnosticEvents = n.GetCollectionOfObjectValues<global::InferencePlatform.Generated.Models.DiagnosticEvent>(global::InferencePlatform.Generated.Models.DiagnosticEvent.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "error", n => { Error = n.GetObjectValue<global::InferencePlatform.Generated.Models.ErrorDetail>(global::InferencePlatform.Generated.Models.ErrorDetail.CreateFromDiscriminatorValue); } },
             };
         }
@@ -69,6 +78,7 @@ namespace InferencePlatform.Generated.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteStringValue("contract_version", ContractVersion);
+            writer.WriteCollectionOfObjectValues<global::InferencePlatform.Generated.Models.DiagnosticEvent>("diagnostic_events", DiagnosticEvents);
             writer.WriteObjectValue<global::InferencePlatform.Generated.Models.ErrorDetail>("error", Error);
         }
     }

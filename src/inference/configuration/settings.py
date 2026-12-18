@@ -48,6 +48,8 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         "port",
         "log_level",
         "log_json",
+        "log_file",
+        "log_dir",
         "database_path",
         "artifact_root",
         "auth_enabled",
@@ -558,6 +560,10 @@ class ServiceSettings(BaseSettings):
     port: int = Field(default=8080, ge=1, le=65535)
     log_level: str = "INFO"
     log_json: bool = False
+    #: Optional redacted JSONL runtime support log file. Unset writes stdout
+    #: only; log_dir writes runtime-YYYYMMDD.jsonl there instead.
+    log_file: str | None = None
+    log_dir: str | None = None
     cors_allowed_origins: list[str] = Field(default_factory=list)
     #: TLS terminates in this process when both files are set. A non-loopback
     #: authenticated bind requires them, or an explicit proxy acknowledgement.
@@ -670,6 +676,14 @@ class ServiceSettings(BaseSettings):
         if normalised not in LOG_LEVELS:
             raise ValueError(f"log_level must be one of {sorted(LOG_LEVELS)}")
         return normalised
+
+    @field_validator("log_file", "log_dir")
+    @classmethod
+    def _optional_log_path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        return trimmed or None
 
     @field_validator("cors_allowed_origins")
     @classmethod
