@@ -1,41 +1,43 @@
 # StoryForge rebrand research and migration plan
 
 **Status:** planning and research complete for issue #776. No replacement name is
-approved and no rename has been performed. Do not start a broad mechanical rename
-until the name and migration strategy are approved.
+approved and no rename has been performed. Section 1 records the owner's
+rejection of TalcForge and ZeroForge, and Section 2.5 records the fresh
+shortlist. Do not start a broad mechanical rename until the name and migration
+strategy are approved.
 
 **Research date:** 2026-12-18. Web, package-registry and RDAP findings are
 point-in-time observations, not legal advice or a trademark-clearance opinion.
 
 ## 1. Decision summary
 
-Neither current candidate is cleared for adoption without further work:
+**Owner decision (2026-12-18):** TalcForge and ZeroForge are rejected for rebrand
+use. They are no longer candidates. Their findings are kept in Section 2 as the
+record of why both were rejected.
 
-- **TalcForge:** no exact TalcForge product or trademark was found in indexed
-  searches, and the exact GitHub, npm, PyPI and NuGet names had no record at the
-  time checked. However, **Talc AI** is an active AI software company with prior
-  LLM developer-tooling work, **TALC AI** markets AI media, content and
-  automation, and **Tale Forge** uses a close name in AI storytelling. The shared
-  “Talc” element and the crowded AI/automation context create moderate-to-high
-  brand-confusion risk.
-- **ZeroForge:** exact-name use already exists in the AI-agent ecosystem:
-  **ZeroForge** at `zero-forge.org` is an AgentZero skill marketplace with a
-  `zforge` CLI published on PyPI and GitHub. There are also ZeroForge Labs, Zero
-  Forge LLC, close names such as ZeroForg and ZForge, and exact GitHub user and
-  organisation names. The `.com`, `.ai`, `.app` and `.dev` domains are registered
-  (the `.com` was listed for sale by a domain reseller). Risk is high for the
-  proposed product category.
+- **TalcForge:** no exact indexed use, but adjacent Talc AI, TALC AI and Tale
+  Forge use the shared “Talc” element in AI, automation and storytelling. That
+  created moderate-to-high confusion risk.
+- **ZeroForge:** an active exact-name AgentZero marketplace and CLI, other exact
+  and close uses, registered `.com`/`.ai`/`.app`/`.dev` domains, and taken GitHub
+  names created high risk for the proposed product category.
 
-**Recommendation:** do not approve either candidate from this research alone.
-Create a fresh candidate shortlist or require a professional trademark-clearance
-search and a conscious risk decision before choosing one. The migration strategy
-below does not depend on which name is chosen.
+**Fresh shortlist:** six coined names were screened with preliminary public-web,
+GitHub, npm, PyPI, NuGet and `.com`/`.ai`/`.app`/`.dev` checks and are
+documented in Section 2.5: **Craftweft**, **Sableweft**, **Wynvessa**,
+**Quillflint**, **Larkflint** and **Tessalin** (with the Tessalin GitHub
+namespace exception noted there).
+
+**Recommendation:** take **Craftweft** and **Sableweft** forward first for
+professional trademark clearance, with **Wynvessa** as the third choice.
+Quillflint and Larkflint carry crowded component risks; Tessalin has an exact
+non-software brand and a taken GitHub name. No candidate is approved. The
+migration strategy below does not depend on which name is chosen.
 
 **Open decisions required from the owner:**
 
-1. Reject both candidates and evaluate a fresh shortlist, choose TalcForge with
-   professional clearance, choose ZeroForge with professional clearance, or pause
-   the rebrand.
+1. Choose one or more names from the fresh shortlist for professional clearance,
+   or request another shortlist / pause the rebrand.
 2. Approve whether StrangeWave remains a visible attribution, for example
    “A StrangeWave project” / “by StrangeWave”, or is removed from product-facing
    surfaces.
@@ -44,7 +46,11 @@ below does not depend on which name is chosen.
 4. Confirm whether internal .NET namespaces and project names are renamed in this
    rebrand or in a separate mechanical change after product-facing surfaces.
 
-## 2. Candidate evaluation
+## 2. Candidate evaluation and rejection record
+
+**Rejection record:** Section 1 records the owner's decision to reject TalcForge
+and ZeroForge. The findings below are retained as the rejection record and are
+not an active shortlist.
 
 ### 2.1 Method and limits
 
@@ -114,6 +120,49 @@ Not recommended without professional clearance and a deliberate risk decision.
 | npm/PyPI/NuGet exact name | No exact record found at check | No exact record found; `zforge` taken |
 | Social handles | Unverified | `@ZeroForge` used on MakerWorld; others unverified |
 | Recommended action | Do not adopt without counsel | Do not adopt without counsel |
+
+### 2.5 Fresh shortlist after rejection
+
+**Method (2026-12-18):** screened 129 coined names for an unregistered `.com`
+with Verisign RDAP; 15 had no RDAP record, and 13 of those also had a free exact
+GitHub user/organisation name and free exact npm, PyPI and NuGet names. Twelve
+leading names received public-web exact-name searches covering companies,
+products, apps and trademarks. The six below were carried forward. Findings are
+point-in-time and not legal clearance. `.io` availability could not be confirmed
+because the registry RDAP/WHOIS endpoint did not return reliable results; verify
+it at a registrar.
+
+Shared preliminary checks (unless an exception is listed in the row): exact
+GitHub user/organisation 404; GitHub repo-name search 0 exact results; exact npm,
+PyPI and NuGet 404; RDAP 404 for `.com`, `.ai`, `.app` and `.dev`; `.io`
+unverified.
+
+| Rank | Candidate | Fit and public-web finding | Check exceptions | Preliminary risk |
+|---|---|---|---|---|
+| 1 | **Craftweft** | Craft + weft (woven workflow). No exact indexed public-web or trademark match found. Closest results were non-exact names: CraftWeb, CraftFlow, Craftwell, Craftwork and Craftware. | None. | Moderate: “Craft” is crowded in software and AI, but exact “Craftweft” looks distinct. Leading candidate; requires professional clearance. |
+| 2 | **Sableweft** | Sable + weft; studio-oriented sound. No exact indexed public-web or trademark match found. Closest uses are non-exact “Sable” AI products: Sable AI (<https://withsable.com/>), Sable Network (<https://buildsable.com/>), and a Sable enterprise AI operations demo. | None. | Moderate: “Sable” is crowded in AI, but exact “Sableweft” looks distinct. Second candidate; requires professional clearance. |
+| 3 | **Wynvessa** | Invented coined name; no exact indexed public-web or trademark match found. Closest indexed names are Wynora AI (<https://wynora.co/>), WynWork (<https://wynwork.pro/>), Wynsee AI and Winvera; none are exact. | None. | Moderate-low for exact collision; the “Wyn” family is busy and the spelling/sound (“Wyn-vessa”) needs a pronunciation check. Third candidate. |
+| 4 | **Quillflint** | Quill + flint (writing and spark). No exact indexed public-web or trademark match found. “Quill” is heavily used in AI/writing/software, including Quill AI, QuillFlow, QuillWire and Quill project management. | None. | Moderate-to-high because of the crowded “Quill” element. Keep as an alternate only if counsel accepts the component risk. |
+| 5 | **Larkflint** | No exact indexed public-web or trademark match found. “Lark” is a major productivity brand (ByteDance Lark at <https://larksuite.com/>) and an active AI testing company (YC Lark at <https://getlark.ai/>). | None. | High component risk in business productivity/workflows. Alternate only with professional clearance. |
+| 6 | **Tessalin** | Invented name with no software or AI exact indexed public-web match found. Exact non-software uses exist in textile wallcoverings (Tapetex/Vescom “Tessalin”) and a Latvian company, SIA “Tessalin”. | Exact GitHub user 200 (taken); no exact GitHub repo name found. | Moderate: exact uses exist outside software and the GitHub namespace is taken. Alternate; requires a GitHub slug suffix and counsel review. |
+
+Names screened but not carried forward:
+
+- **Emberweft:** exact GitHub creative app at
+  <https://github.com/froggeric/Emberweft>.
+- **Quillweft:** no exact result, but very close to Quillweld AI workflow
+  engineering (<https://getquillweld.com/>) and the crowded “Quill” family.
+- **Craftflint:** exact Minecraft data pack CraftFlint
+  (<https://modrinth.com/datapack/craftflint>); “Flint” is also crowded in AI and
+  workflow tools.
+- **Ravvessa:** close to Arvessa AI creative studio (<https://arvessaai.com/>)
+  and Alvessa.
+- **Waveweft:** close to WaveForge AI workflow tooling
+  (<https://github.com/DeadWaveWave/waveforge>), Waveflow and Weft AI tooling.
+- **Wynvora:** exact home decor store at <https://wynvoraselect.com/> and close
+  to Wynora AI.
+- **Quilllark, Quillloom:** awkward spelling and crowded “Quill” element.
+- **Fenrall:** GitHub namespace taken.
 
 ## 3. Brand presentation and attribution
 
@@ -193,9 +242,10 @@ migration is explicitly approved.
 
 ### Phase 0 — Name, clearance and decision record (gate)
 
-- Reject both candidates or obtain a professional trademark-clearance search for
-  the chosen candidate covering software, workflow automation, AI services and
-  business productivity in target markets.
+- TalcForge and ZeroForge are rejected. Choose one or more names from the fresh
+  shortlist (or request another shortlist) and obtain a professional
+  trademark-clearance search for the chosen candidate covering software,
+  workflow automation, AI services and business productivity in target markets.
 - Confirm domain registration and pricing, social handles, GitHub namespace,
   npm/PyPI/NuGet names and other developer namespaces at decision time; check
   every target TLD at a registrar. Purchase or publish only after approval.
@@ -282,7 +332,7 @@ After the name gate and compatibility seams:
 
 | Issue #776 acceptance criterion | How the plan meets it | Status |
 |---|---|---|
-| Replacement name explicitly approved after clearance research | Phase 0 and decision summary; this document records candidate findings and recommends further clearance/new shortlist | **Blocked pending owner decision** |
+| Replacement name explicitly approved after clearance research | Phase 0 and decision summary; Sections 2.2–2.5 record the rejected candidates and fresh shortlist | **Blocked pending owner selection and clearance** |
 | Rename impact and compatibility requirements documented before implementation | Sections 4 and 5 inventory surfaces and compatibility/rollback rules; Section 6 phases gates | Complete for planning |
 | No unintended legacy StoryForge branding remains in user-facing surfaces | Phase 2/3 checklist plus allowlist and final search | Planned |
 | Existing installations, data, workflows and integrations continue to work or have a documented migration path | Keep data/files/pins/vault/wire IDs; compatibility fallbacks and upgrade tests in Phases 1 and 4 | Planned |
@@ -297,6 +347,9 @@ After the name gate and compatibility seams:
 - ICANN Lookup: <https://lookup.icann.org/>
 - IANA RDAP bootstrap: <https://data.iana.org/rdap/dns.json>
 - Registry and domain checks were run on 2026-12-18 using the public GitHub API,
-  PyPI JSON API, npm registry, NuGet registration API and IANA RDAP. Candidate
-  and adjacent-name links are cited in Section 2. Re-check all results at
-  decision time and before purchasing or publishing anything.
+  PyPI JSON API, npm registry, NuGet registration API, IANA RDAP bootstrap and
+  the `rdap.org` proxy for `.ai`. Candidate and adjacent-name links are cited in
+  Section 2, including the fresh shortlist in Section 2.5. `.io` was not
+  confirmed because the registry endpoint returned unreliable results; verify it
+  at a registrar. Re-check all results at decision time and before purchasing or
+  publishing anything.
