@@ -97,8 +97,8 @@ StoryForge.App (.NET 8 host)
   batches, artifacts and settings, and uses generated types from
   `openapi.app.json`. The Capacitor connect shell pairs a mobile device with a
   host before it loads the same UI. The CLI exposes the `workflow`, `project`,
-  `diagnostics` and `web` commands. API tokens let scripts and automation call
-  the host API with scopes.
+  `diagnostics`, `audit` and `web` commands. API tokens let scripts and
+  automation call the host API with scopes.
 - **Host:** `StoryForge.App` is the .NET 8 console host and composition root.
   `web` uses ASP.NET Core Kestrel to serve `/api` and the built UI, and it
   streams run events to browsers over SSE. Local mode is loopback-only; Network
