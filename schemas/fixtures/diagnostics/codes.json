@@ -1,0 +1,31 @@
+{
+  "version": "v1",
+  "codes": {
+    "configuration.credential-deprecated": "configuration",
+    "configuration.migration-warning": "configuration",
+    "host.runtime-invalid-response": "inference",
+    "host.runtime-timeout": "inference",
+    "host.runtime-unreachable": "inference",
+    "host.unhandled-exception": "host",
+    "inference.provider-timeout": "inference",
+    "integration.catalog-load-failed": "integration",
+    "integration.verification-failed": "integration",
+    "provider.authentication-failed": "provider",
+    "provider.execution-failed": "provider",
+    "provider.protocol-error": "provider",
+    "provider.rate-limited": "provider",
+    "provider.timeout": "provider",
+    "provider.unavailable": "provider",
+    "runtime.invalid-request": "runtime",
+    "runtime.unhandled-exception": "runtime",
+    "storage.write-failed": "storage",
+    "validation.input-invalid": "validation",
+    "workflow.connection-authorization-failed": "workflow",
+    "workflow.connection-binding-missing": "workflow",
+    "workflow.evaluation-failed": "workflow",
+    "workflow.step-timeout": "workflow"
+  },
+  "unknown_examples": [
+    "thirdparty.unknown-code"
+  ]
+}

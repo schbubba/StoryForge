@@ -1,0 +1,420 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Category": {
+      "enum": [
+        "workflow",
+        "validation",
+        "inference",
+        "provider",
+        "integration",
+        "configuration",
+        "security",
+        "storage",
+        "host",
+        "runtime"
+      ],
+      "type": "string"
+    },
+    "DiagnosticException": {
+      "additionalProperties": false,
+      "properties": {
+        "stack": {
+          "maxLength": 16000,
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": ["type"],
+      "type": "object"
+    },
+    "DiagnosticEvent": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "severity": {
+                "enum": ["warning", "error"]
+              }
+            },
+            "required": ["severity"]
+          },
+          "then": {
+            "required": [
+              "occurrence_id",
+              "code",
+              "fingerprint",
+              "fingerprint_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "severity": {
+                "const": "warning"
+              }
+            },
+            "required": ["severity"]
+          },
+          "then": {
+            "properties": {
+              "exception": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "attempt": {
+          "minimum": 0,
+          "type": ["integer", "null"]
+        },
+        "category": {
+          "$ref": "#/$defs/Category"
+        },
+        "code": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "type": ["string", "null"]
+        },
+        "connection_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "details": {
+          "additionalProperties": {
+            "maxLength": 256,
+            "type": ["string", "integer", "number", "boolean", "null"]
+          },
+          "maxProperties": 16,
+          "propertyNames": {
+            "enum": [
+              "attempt",
+              "count",
+              "error_family",
+              "http_status",
+              "limit",
+              "limit_name",
+              "retry_after_seconds",
+              "setting",
+              "status_code",
+              "upstream_status"
+            ]
+          },
+          "type": ["object", "null"]
+        },
+        "exception": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticException"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fingerprint": {
+          "pattern": "^v1:[0-9a-f]{32}$",
+          "type": ["string", "null"]
+        },
+        "fingerprint_version": {
+          "const": "v1",
+          "type": ["string", "null"]
+        },
+        "integration_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "message": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "model_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "occurrence_id": {
+          "maxLength": 128,
+          "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+          "type": ["string", "null"]
+        },
+        "operation": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "type": "string"
+        },
+        "parent_occurrence_id": {
+          "maxLength": 128,
+          "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+          "type": ["string", "null"]
+        },
+        "project_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "provider_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "request_id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": ["string", "null"]
+        },
+        "retryable": {
+          "type": ["boolean", "null"]
+        },
+        "run_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "schema": {
+          "const": "storyforge.diagnostic/v1",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_boundary": {
+          "$ref": "#/$defs/SourceBoundary"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "timestamp": {
+          "format": "date-time",
+          "pattern": "(?:[Zz]|[+-]00:00)$",
+          "type": "string"
+        },
+        "trace_id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": ["string", "null"]
+        },
+        "workflow_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "workflow_version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        }
+      },
+      "required": [
+        "schema",
+        "timestamp",
+        "severity",
+        "category",
+        "source_boundary",
+        "operation",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ErrorOccurrence": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "minimum": 0,
+          "type": ["integer", "null"]
+        },
+        "category": {
+          "$ref": "#/$defs/Category"
+        },
+        "code": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "type": "string"
+        },
+        "connection_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "details": {
+          "additionalProperties": {
+            "maxLength": 256,
+            "type": ["string", "integer", "number", "boolean", "null"]
+          },
+          "maxProperties": 16,
+          "propertyNames": {
+            "enum": [
+              "attempt",
+              "count",
+              "error_family",
+              "http_status",
+              "limit",
+              "limit_name",
+              "retry_after_seconds",
+              "setting",
+              "status_code",
+              "upstream_status"
+            ]
+          },
+          "type": ["object", "null"]
+        },
+        "exception_type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "fingerprint": {
+          "pattern": "^v1:[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "fingerprint_version": {
+          "const": "v1",
+          "type": "string"
+        },
+        "integration_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "message": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "model_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "occurrence_id": {
+          "maxLength": 128,
+          "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+          "type": "string"
+        },
+        "operation": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "type": "string"
+        },
+        "parent_occurrence_id": {
+          "maxLength": 128,
+          "pattern": "^occ_[a-z][a-z0-9]*_[A-Za-z0-9._-]{4,110}$",
+          "type": ["string", "null"]
+        },
+        "project_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "provider_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "request_id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": ["string", "null"]
+        },
+        "retryable": {
+          "type": ["boolean", "null"]
+        },
+        "run_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "schema": {
+          "const": "storyforge.diagnostic/v1",
+          "type": "string"
+        },
+        "severity": {
+          "enum": ["error", "warning"],
+          "type": "string"
+        },
+        "source_boundary": {
+          "$ref": "#/$defs/SourceBoundary"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "timestamp": {
+          "format": "date-time",
+          "pattern": "(?:[Zz]|[+-]00:00)$",
+          "type": "string"
+        },
+        "trace_id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": ["string", "null"]
+        },
+        "workflow_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        },
+        "workflow_version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": ["string", "null"]
+        }
+      },
+      "required": [
+        "schema",
+        "occurrence_id",
+        "timestamp",
+        "severity",
+        "code",
+        "category",
+        "source_boundary",
+        "operation",
+        "message",
+        "fingerprint",
+        "fingerprint_version"
+      ],
+      "type": "object"
+    },
+    "Severity": {
+      "enum": ["error", "warning", "debug"],
+      "type": "string"
+    },
+    "SourceBoundary": {
+      "enum": [
+        "host.api",
+        "host.cli",
+        "host.conductor",
+        "host.persistence",
+        "workflow.runtime",
+        "inference.service",
+        "provider.adapter",
+        "integration.catalog"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "Shared diagnostic event and durable error occurrence envelope, storyforge.diagnostic/v1. Fingerprint normalization and redaction rules are fixed by schemas/fixtures/diagnostics. The root accepts either envelope; occurrence-only constraints live in $defs/ErrorOccurrence.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/DiagnosticEvent"
+    },
+    {
+      "$ref": "#/$defs/ErrorOccurrence"
+    }
+  ],
+  "title": "StoryForge diagnostic contract v1"
+}

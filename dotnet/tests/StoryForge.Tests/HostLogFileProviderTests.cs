@@ -165,7 +165,7 @@ public sealed class HostLogFileProviderTests
             Assert.Contains("?code=***", text, StringComparison.Ordinal);
             Assert.Contains("token=***", text, StringComparison.Ordinal);
             Assert.Contains("Bearer ***", text, StringComparison.Ordinal);
-            Assert.Contains("sk-***", text, StringComparison.Ordinal);
+            Assert.Contains("provider *** setup token: ***", text, StringComparison.Ordinal);
             Assert.Contains("setup token: ***", text, StringComparison.Ordinal);
             Assert.Contains("sf_***", text, StringComparison.Ordinal);
         }
