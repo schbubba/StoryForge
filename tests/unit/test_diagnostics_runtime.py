@@ -319,6 +319,97 @@ def test_admin_runtime_occurrences_filters_redacts_and_requires_admin(
         assert missing.status_code == 404
 
 
+def test_admin_runtime_fingerprints_aggregate_and_exclude_ids(tmp_path: Path) -> None:
+    database_path = tmp_path / "inference.db"
+    settings = ServiceSettings(
+        _env_file=None,
+        integrations_path="",
+        database_path=str(database_path),
+        log_level="WARNING",
+        model_cache_ttl_seconds=0.0,
+        provider_health_cache_seconds=0.0,
+    )
+    app = create_app(settings, [MockProvider()], enable_database=True)
+    now = datetime.now(UTC)
+    with LoopbackTestClient(app) as client:
+        store = client.app.state.container.diagnostic_occurrences
+        assert store is not None
+        earliest = build_occurrence(
+            severity="error",
+            code="provider.unavailable",
+            operation="inference.chat",
+            message="first upstream failed",
+            source_boundary=DiagnosticSourceBoundary.INFERENCE_SERVICE,
+            provider_id="mock",
+            timestamp=now - timedelta(hours=3),
+        )
+        middle = build_occurrence(
+            severity="error",
+            code="provider.unavailable",
+            operation="inference.chat",
+            message="second upstream failed",
+            source_boundary=DiagnosticSourceBoundary.INFERENCE_SERVICE,
+            provider_id="mock",
+            timestamp=now - timedelta(hours=2),
+        )
+        other = build_occurrence(
+            severity="warning",
+            code="provider.health-degraded",
+            operation="provider.health",
+            message="health degraded",
+            source_boundary=DiagnosticSourceBoundary.INFERENCE_SERVICE,
+            provider_id="mock",
+            timestamp=now - timedelta(hours=1),
+        )
+        assert store.record(earliest)
+        assert store.record(middle)
+        assert store.record(other)
+
+        ids = client.get("/v1/admin/diagnostics/occurrence-ids")
+        assert ids.status_code == 200, ids.text
+        assert ids.json()["total"] == 3
+        assert set(ids.json()["items"]) == {
+            earliest.occurrence_id,
+            middle.occurrence_id,
+            other.occurrence_id,
+        }
+
+        grouped = client.post(
+            "/v1/admin/diagnostics/fingerprints/query",
+            json={"limit": 50},
+        )
+        assert grouped.status_code == 200, grouped.text
+        items = grouped.json()["items"]
+        assert len(items) == 2
+        top = next(item for item in items if item["code"] == "provider.unavailable")
+        assert top["count"] == 2
+        assert top["fingerprint"] == earliest.fingerprint
+        assert (
+            datetime.fromisoformat(top["first_seen_at"].replace("Z", "+00:00"))
+            == earliest.timestamp
+        )
+        assert (
+            datetime.fromisoformat(top["last_seen_at"].replace("Z", "+00:00"))
+            == middle.timestamp
+        )
+
+        excluded = client.post(
+            "/v1/admin/diagnostics/fingerprints/query",
+            json={
+                "limit": 50,
+                "exclude_occurrence_ids": [earliest.occurrence_id],
+            },
+        )
+        assert excluded.status_code == 200, excluded.text
+        excluded_top = next(
+            item
+            for item in excluded.json()["items"]
+            if item["code"] == "provider.unavailable"
+        )
+        assert excluded_top["count"] == 1
+        assert excluded_top["first_seen_at"] == excluded_top["last_seen_at"]
+
+
 def test_retry_lifecycle_warning_parent_error_and_single_owner_logs(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

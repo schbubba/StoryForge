@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using StoryForge.App.Security;
 using StoryForge.Conductor.Workflows.Runs;
@@ -41,37 +43,47 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
         ArgumentNullException.ThrowIfNull(query);
         var limit = Math.Clamp(query.Limit <= 0 ? 50 : query.Limit, 1, 100);
         var offset = Math.Max(0, query.Offset);
-        var wanted = Math.Max(offset + limit, limit);
-        var fetchLimit = Math.Min(wanted, 10_000);
-        var normalized = query with { Limit = fetchLimit, Offset = 0 };
+        var wanted = offset > int.MaxValue - limit
+            ? int.MaxValue
+            : Math.Max(offset + limit, limit);
+        var fetchQuery = query with { Limit = wanted, Offset = 0 };
 
         var local = _store is null
             ? new DiagnosticOccurrencePage
             {
                 Items = [],
                 Total = 0,
-                Limit = fetchLimit,
+                Limit = wanted,
                 Offset = 0,
             }
-            : _store.QueryDiagnosticOccurrences(normalized);
-        var (runtime, runtimeTotal, unavailable) = await QueryRuntimeAsync(
-                normalized,
-                cancellationToken)
+            : _store.QueryDiagnosticOccurrences(fetchQuery);
+        var localIds = _store is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : _store.QueryDiagnosticOccurrenceIds(query);
+        var runtimeIdsTask = QueryRuntimeIdsAsync(query, cancellationToken);
+        var runtimeTask = QueryRuntimeAsync(fetchQuery, cancellationToken);
+        await Task.WhenAll(runtimeIdsTask, runtimeTask).ConfigureAwait(false);
+        var (runtimeIds, idsUnavailable) = await runtimeIdsTask.ConfigureAwait(false);
+        var (runtime, runtimeTotal, runtimeUnavailable) = await runtimeTask
             .ConfigureAwait(false);
         var localItems = local.Items ?? [];
         var merged = Merge(localItems, runtime);
         var page = merged.Skip(offset).Take(limit).ToArray();
-        var duplicateIds = runtime.Count(item =>
-            localItems.Any(localItem => localItem.OccurrenceId == item.OccurrenceId));
+        var duplicateIds = runtimeIds is not null
+            ? localIds.Count(id => runtimeIds.Contains(id))
+            : runtime.Count(item => localIds.Contains(item.OccurrenceId));
+        var pageEnd = offset > int.MaxValue - page.Length
+            ? int.MaxValue
+            : offset + page.Length;
         var total = Math.Max(
-            offset + page.Length,
+            pageEnd,
             local.Total + runtimeTotal - duplicateIds);
         return new DiagnosticOccurrenceListDto(
             page.Select(ToDto).ToArray(),
             total,
             limit,
             offset,
-            unavailable);
+            runtimeUnavailable || idsUnavailable);
     }
 
     public async Task<DiagnosticOccurrenceDto?> GetAsync(
@@ -103,18 +115,36 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
     {
         ArgumentNullException.ThrowIfNull(query);
         var limit = Math.Clamp(query.Limit <= 0 ? 50 : query.Limit, 1, 100);
-        var normalized = query with { Limit = limit };
+        var normalized = query with { Limit = limit, Offset = 0 };
+        const int aggregationLimit = 500;
         var local = _store is null
             ? []
-            : _store.QueryDiagnosticFingerprintSummaries(normalized, limit: 100);
+            : _store.QueryDiagnosticFingerprintSummaries(
+                normalized,
+                limit: aggregationLimit);
         var localIds = _store is null
             ? new HashSet<string>(StringComparer.Ordinal)
             : _store.QueryDiagnosticOccurrenceIds(normalized);
-        var runtimeQuery = normalized with { Limit = 50_000, Offset = 0 };
-        var (runtime, _, unavailable) = await QueryRuntimeAsync(
-                runtimeQuery,
+        var (runtimeIds, idsUnavailable) = await QueryRuntimeIdsAsync(
+                normalized,
                 cancellationToken)
             .ConfigureAwait(false);
+        var runtime = new List<DiagnosticFingerprintSummary>();
+        var unavailable = idsUnavailable;
+        if (!idsUnavailable)
+        {
+            var excluded = runtimeIds is null
+                ? []
+                : localIds.Where(runtimeIds.Contains).ToArray();
+            var (summaries, fingerprintsUnavailable) =
+                await QueryRuntimeFingerprintsAsync(
+                        normalized with { Limit = aggregationLimit },
+                        excluded,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            runtime.AddRange(summaries);
+            unavailable = fingerprintsUnavailable;
+        }
 
         var groups = new Dictionary<string, DiagnosticFingerprintSummary>(
             StringComparer.Ordinal);
@@ -123,43 +153,25 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
             groups[$"{summary.FingerprintVersion}:{summary.Fingerprint}"] = summary;
         }
 
-        foreach (var group in runtime
-                     .Where(item => !localIds.Contains(item.OccurrenceId))
-                     .GroupBy(
-                         item => $"{item.FingerprintVersion}:{item.Fingerprint}",
-                         StringComparer.Ordinal))
+        foreach (var summary in runtime)
         {
-            var first = group.First();
-            var count = group.Count();
-            var firstSeen = group.Min(item => item.Timestamp);
-            var lastSeen = group.Max(item => item.Timestamp);
-            if (groups.TryGetValue(group.Key, out var existing))
+            var key = $"{summary.FingerprintVersion}:{summary.Fingerprint}";
+            if (groups.TryGetValue(key, out var existing))
             {
-                groups[group.Key] = existing with
+                groups[key] = existing with
                 {
-                    Count = existing.Count + count,
-                    FirstSeenAt = firstSeen < existing.FirstSeenAt
-                        ? firstSeen
+                    Count = existing.Count + summary.Count,
+                    FirstSeenAt = summary.FirstSeenAt < existing.FirstSeenAt
+                        ? summary.FirstSeenAt
                         : existing.FirstSeenAt,
-                    LastSeenAt = lastSeen > existing.LastSeenAt
-                        ? lastSeen
+                    LastSeenAt = summary.LastSeenAt > existing.LastSeenAt
+                        ? summary.LastSeenAt
                         : existing.LastSeenAt,
                 };
             }
             else
             {
-                groups[group.Key] = new DiagnosticFingerprintSummary
-                {
-                    Fingerprint = first.Fingerprint,
-                    FingerprintVersion = first.FingerprintVersion,
-                    Code = first.Code,
-                    Severity = DiagnosticContract.WireValue(first.Severity),
-                    Category = DiagnosticContract.WireValue(first.Category),
-                    Message = first.Message,
-                    Count = count,
-                    FirstSeenAt = firstSeen,
-                    LastSeenAt = lastSeen,
-                };
+                groups[key] = summary;
             }
         }
 
@@ -464,6 +476,192 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
         }
     }
 
+    private async Task<(HashSet<string>? Ids, bool Unavailable)> QueryRuntimeIdsAsync(
+        DiagnosticOccurrenceQuery query,
+        CancellationToken cancellationToken)
+    {
+        if (_runtimeBaseAddress is null)
+        {
+            return (null, false);
+        }
+
+        var client = Http();
+        if (client is null)
+        {
+            return (null, true);
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                new Uri(
+                    _runtimeBaseAddress,
+                    "/v1/admin/diagnostics/occurrence-ids"
+                    + QueryString(query, includePaging: false)));
+            AddBearer(request);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            using var response = await client
+                .SendAsync(request, timeout.Token)
+                .ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return (null, false);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return (null, true);
+            }
+
+            var body = await response.Content
+                .ReadAsStringAsync(timeout.Token)
+                .ConfigureAwait(false);
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            var items = root.ValueKind switch
+            {
+                JsonValueKind.Array => root,
+                JsonValueKind.Object when root.TryGetProperty("items", out var property) =>
+                    property,
+                JsonValueKind.Object when root.TryGetProperty("ids", out var idsProperty) =>
+                    idsProperty,
+                _ => default,
+            };
+            if (items.ValueKind != JsonValueKind.Array)
+            {
+                return (null, true);
+            }
+
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var element in items.EnumerateArray())
+            {
+                if (element.ValueKind == JsonValueKind.String
+                    && element.GetString() is { Length: > 0 } id)
+                {
+                    result.Add(id);
+                }
+            }
+
+            return (result, false);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException
+            or TaskCanceledException
+            or OperationCanceledException
+            or JsonException
+            or InvalidOperationException)
+        {
+            return (null, true);
+        }
+    }
+
+    private async Task<(
+        IReadOnlyList<DiagnosticFingerprintSummary> Items,
+        bool Unavailable)> QueryRuntimeFingerprintsAsync(
+        DiagnosticOccurrenceQuery query,
+        IReadOnlyCollection<string> excludeIds,
+        CancellationToken cancellationToken)
+    {
+        if (_runtimeBaseAddress is null)
+        {
+            return ([], false);
+        }
+
+        var client = Http();
+        if (client is null)
+        {
+            return ([], true);
+        }
+
+        var body = new Dictionary<string, object?>();
+        AddBody(body, "since", FormatTime(query.Since));
+        AddBody(body, "until", FormatTime(query.Until));
+        AddBody(body, "severity", query.Severity);
+        AddBody(body, "category", query.Category);
+        AddBody(body, "boundary", query.Boundary);
+        AddBody(body, "code", query.Code);
+        AddBody(body, "operation", query.Operation);
+        AddBody(body, "run", query.RunId);
+        AddBody(body, "step", query.StepId);
+        AddBody(body, "attempt", query.Attempt?.ToString(CultureInfo.InvariantCulture));
+        AddBody(body, "project", query.ProjectId);
+        var workflow = string.IsNullOrWhiteSpace(query.WorkflowVersion)
+            ? query.WorkflowId
+            : $"{query.WorkflowId}@{query.WorkflowVersion}";
+        AddBody(body, "workflow", workflow);
+        AddBody(body, "provider", query.ProviderId);
+        AddBody(body, "integration", query.IntegrationId);
+        AddBody(body, "connection", query.ConnectionId);
+        AddBody(body, "fingerprint", query.Fingerprint);
+        AddBody(body, "trace", query.TraceId);
+        body["limit"] = query.Limit;
+        body["exclude_occurrence_ids"] = excludeIds.ToArray();
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                new Uri(
+                    _runtimeBaseAddress,
+                    "/v1/admin/diagnostics/fingerprints/query"))
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(body, Json),
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+            AddBearer(request);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            using var response = await client
+                .SendAsync(request, timeout.Token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ([], true);
+            }
+
+            var responseBody = await response.Content
+                .ReadAsStringAsync(timeout.Token)
+                .ConfigureAwait(false);
+            using var document = JsonDocument.Parse(responseBody);
+            var root = document.RootElement;
+            var items = root.ValueKind == JsonValueKind.Array
+                ? root
+                : root.ValueKind == JsonValueKind.Object
+                    && root.TryGetProperty("items", out var property)
+                        ? property
+                        : default;
+            if (items.ValueKind != JsonValueKind.Array)
+            {
+                return ([], true);
+            }
+
+            var result = new List<DiagnosticFingerprintSummary>();
+            foreach (var element in items.EnumerateArray())
+            {
+                if (TryParseFingerprintSummary(element, out var summary))
+                {
+                    result.Add(summary);
+                }
+            }
+
+            return (result, false);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException
+            or TaskCanceledException
+            or OperationCanceledException
+            or JsonException
+            or InvalidOperationException)
+        {
+            return ([], true);
+        }
+    }
+
     private async Task<ErrorOccurrence?> GetRuntimeAsync(
         string occurrenceId,
         CancellationToken cancellationToken)
@@ -551,7 +749,9 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
         }
     }
 
-    private static string QueryString(DiagnosticOccurrenceQuery query)
+    private static string QueryString(
+        DiagnosticOccurrenceQuery query,
+        bool includePaging = true)
     {
         var values = new List<KeyValuePair<string, string>>();
         Add(values, "since", FormatTime(query.Since));
@@ -574,8 +774,12 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
         Add(values, "connection", query.ConnectionId);
         Add(values, "fingerprint", query.Fingerprint);
         Add(values, "trace", query.TraceId);
-        Add(values, "limit", query.Limit.ToString(CultureInfo.InvariantCulture));
-        Add(values, "offset", query.Offset.ToString(CultureInfo.InvariantCulture));
+        if (includePaging)
+        {
+            Add(values, "limit", query.Limit.ToString(CultureInfo.InvariantCulture));
+            Add(values, "offset", query.Offset.ToString(CultureInfo.InvariantCulture));
+        }
+
         if (values.Count == 0)
         {
             return string.Empty;
@@ -598,10 +802,66 @@ internal sealed class DiagnosticsOccurrenceReader : IDisposable
         }
     }
 
+    private static void AddBody(
+        IDictionary<string, object?> values,
+        string name,
+        string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            values[name] = value;
+        }
+    }
+
     private static string? FormatTime(DateTimeOffset? value) =>
         value?.ToUniversalTime().ToString(
             "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",
             CultureInfo.InvariantCulture);
+
+    private static bool TryParseFingerprintSummary(
+        JsonElement element,
+        out DiagnosticFingerprintSummary summary)
+    {
+        summary = null!;
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var fingerprint = Text(element, "fingerprint");
+        var version = Text(element, "fingerprint_version", "fingerprintVersion");
+        if (string.IsNullOrWhiteSpace(fingerprint) || string.IsNullOrWhiteSpace(version))
+        {
+            return false;
+        }
+
+        summary = new DiagnosticFingerprintSummary
+        {
+            Fingerprint = fingerprint,
+            FingerprintVersion = version,
+            Code = Text(element, "code") ?? string.Empty,
+            Severity = DiagnosticContract.WireValue(
+                ParseSeverity(Text(element, "severity"))),
+            Category = DiagnosticContract.WireValue(
+                ParseCategory(Text(element, "category"))),
+            Message = Text(element, "message") ?? string.Empty,
+            Count = Int(element, "count") ?? 0,
+            FirstSeenAt = ParseRuntimeTime(
+                Text(element, "first_seen_at", "firstSeenAt")),
+            LastSeenAt = ParseRuntimeTime(
+                Text(element, "last_seen_at", "lastSeenAt")),
+        };
+        return true;
+    }
+
+    private static DateTimeOffset ParseRuntimeTime(string? value) =>
+        DateTimeOffset.TryParse(
+            value,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var parsed)
+            ? parsed.ToUniversalTime()
+            : DateTimeOffset.UnixEpoch;
 
     private static bool TryParseOccurrence(
         JsonElement element,

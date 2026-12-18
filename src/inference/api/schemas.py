@@ -354,6 +354,55 @@ class DiagnosticOccurrenceListResponse(InferenceBaseModel):
     offset: int = 0
 
 
+class DiagnosticOccurrenceIdsResponse(InferenceBaseModel):
+    """Matching direct-runtime occurrence ids for cross-store de-duplication."""
+
+    items: list[str] = Field(default_factory=list)
+    total: int = 0
+
+
+class DiagnosticFingerprintSummary(InferenceBaseModel):
+    """One aggregated direct-runtime fingerprint group."""
+
+    fingerprint: str
+    fingerprint_version: str
+    code: str
+    severity: str
+    category: str
+    message: str
+    count: int
+    first_seen_at: datetime
+    last_seen_at: datetime
+
+
+class DiagnosticFingerprintListResponse(InferenceBaseModel):
+    items: list[DiagnosticFingerprintSummary] = Field(default_factory=list)
+
+
+class DiagnosticFingerprintQueryRequest(InferenceBaseModel):
+    """Filtered runtime fingerprint query with optional id exclusions."""
+
+    since: datetime | None = None
+    until: datetime | None = None
+    severity: Literal["error", "warning"] | None = None
+    category: str | None = Field(default=None, max_length=64)
+    boundary: str | None = Field(default=None, max_length=64)
+    code: str | None = Field(default=None, max_length=128)
+    operation: str | None = Field(default=None, max_length=128)
+    run: str | None = Field(default=None, max_length=128)
+    step: str | None = Field(default=None, max_length=128)
+    attempt: int | None = Field(default=None, ge=0)
+    project: str | None = Field(default=None, max_length=128)
+    workflow: str | None = Field(default=None, max_length=192)
+    provider: str | None = Field(default=None, max_length=128)
+    integration: str | None = Field(default=None, max_length=128)
+    connection: str | None = Field(default=None, max_length=128)
+    fingerprint: str | None = Field(default=None, max_length=128)
+    trace: str | None = Field(default=None, max_length=128)
+    limit: int = Field(default=50, ge=1, le=500)
+    exclude_occurrence_ids: list[str] = Field(default_factory=list, max_length=50_000)
+
+
 __all__ = [
     "ApiKeyCreateRequest",
     "ApiKeyCreateResponse",
@@ -362,6 +411,10 @@ __all__ = [
     "CapabilityReport",
     "ConnectionVerificationRequest",
     "ConnectionVerificationResponse",
+    "DiagnosticFingerprintListResponse",
+    "DiagnosticFingerprintQueryRequest",
+    "DiagnosticFingerprintSummary",
+    "DiagnosticOccurrenceIdsResponse",
     "DiagnosticOccurrenceListResponse",
     "IntegrationConfigView",
     "IntegrationCredentialStatusResponse",

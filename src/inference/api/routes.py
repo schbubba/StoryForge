@@ -111,6 +111,10 @@ from .schemas import (
     ApiKeyView,
     ConnectionVerificationRequest,
     ConnectionVerificationResponse,
+    DiagnosticFingerprintListResponse,
+    DiagnosticFingerprintQueryRequest,
+    DiagnosticFingerprintSummary,
+    DiagnosticOccurrenceIdsResponse,
     DiagnosticOccurrenceListResponse,
     IntegrationConfigView,
     IntegrationCredentialStatusResponse,
@@ -1049,6 +1053,79 @@ def _key_view(record) -> ApiKeyView:
     )
 
 
+def _admin_diagnostic_query(
+    *,
+    now: datetime,
+    since: datetime | None,
+    until: datetime | None,
+    severity: str | None,
+    category: str | None,
+    boundary: str | None,
+    code: str | None,
+    operation: str | None,
+    run: str | None,
+    step: str | None,
+    attempt: int | None,
+    project: str | None,
+    workflow: str | None,
+    provider: str | None,
+    integration: str | None,
+    connection: str | None,
+    fingerprint: str | None,
+    trace: str | None,
+    limit: int,
+    offset: int,
+) -> DiagnosticOccurrenceQuery:
+    start = since or now - timedelta(days=1)
+    end = until or now
+    if start.tzinfo is None or end.tzinfo is None:
+        raise InvalidRequestError(
+            "Time filters must include a UTC offset",
+            details={"field": "since"},
+        )
+    start = start.astimezone(UTC)
+    end = end.astimezone(UTC)
+    if start > end:
+        raise InvalidRequestError(
+            "The start of the time range must not be after its end",
+            details={"field": "since"},
+        )
+    if end - start > timedelta(days=30):
+        raise InvalidRequestError(
+            "The time range must not exceed 30 days",
+            details={"limit_name": "max_range_days"},
+        )
+    workflow_id: str | None = None
+    workflow_version: str | None = None
+    if workflow:
+        if "@" in workflow:
+            workflow_id, _, workflow_version = workflow.partition("@")
+        else:
+            workflow_id = workflow
+    return DiagnosticOccurrenceQuery(
+        since=start,
+        until=end,
+        severity=severity,
+        category=category,
+        boundary=boundary,
+        code=code,
+        operation=operation,
+        run_id=run,
+        step_id=step,
+        attempt=attempt,
+        project_id=project,
+        workflow_id=workflow_id,
+        workflow_version=workflow_version,
+        provider_id=provider,
+        integration_id=integration,
+        connection_id=connection,
+        fingerprint=fingerprint,
+        trace_id=trace,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get(
     "/admin/diagnostics/occurrences",
     response_model=DiagnosticOccurrenceListResponse,
@@ -1081,62 +1158,152 @@ async def list_admin_diagnostic_occurrences(
     """Read host/support queries over runtime-owned occurrence history."""
     store = _require_diagnostic_store(container)
     now = datetime.now(UTC)
-    start = since or now - timedelta(days=1)
-    end = until or now
-    if start.tzinfo is None or end.tzinfo is None:
-        raise InvalidRequestError(
-            "Time filters must include a UTC offset",
-            details={"field": "since"},
-        )
-    start = start.astimezone(UTC)
-    end = end.astimezone(UTC)
-    if start > end:
-        raise InvalidRequestError(
-            "The start of the time range must not be after its end",
-            details={"field": "since"},
-        )
-    if end - start > timedelta(days=30):
-        raise InvalidRequestError(
-            "The time range must not exceed 30 days",
-            details={"limit_name": "max_range_days"},
-        )
-    workflow_id: str | None = None
-    workflow_version: str | None = None
-    if workflow:
-        if "@" in workflow:
-            workflow_id, _, workflow_version = workflow.partition("@")
-        else:
-            workflow_id = workflow
-    store.cleanup(now=now)
-    page = store.query(
-        DiagnosticOccurrenceQuery(
-            since=start,
-            until=end,
-            severity=severity,
-            category=category,
-            boundary=boundary,
-            code=code,
-            operation=operation,
-            run_id=run,
-            step_id=step,
-            attempt=attempt,
-            project_id=project,
-            workflow_id=workflow_id,
-            workflow_version=workflow_version,
-            provider_id=provider,
-            integration_id=integration,
-            connection_id=connection,
-            fingerprint=fingerprint,
-            trace_id=trace,
-            limit=limit,
-            offset=offset,
-        )
+    query = _admin_diagnostic_query(
+        now=now,
+        since=since,
+        until=until,
+        severity=severity,
+        category=category,
+        boundary=boundary,
+        code=code,
+        operation=operation,
+        run=run,
+        step=step,
+        attempt=attempt,
+        project=project,
+        workflow=workflow,
+        provider=provider,
+        integration=integration,
+        connection=connection,
+        fingerprint=fingerprint,
+        trace=trace,
+        limit=limit,
+        offset=offset,
     )
+    store.cleanup(now=now)
+    page = store.query(query)
     return DiagnosticOccurrenceListResponse(
         items=list(page.items),
         total=page.total,
         limit=page.limit,
         offset=page.offset,
+    )
+
+
+@router.get(
+    "/admin/diagnostics/occurrence-ids",
+    response_model=DiagnosticOccurrenceIdsResponse,
+    summary="List matching direct-runtime diagnostic occurrence ids",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def list_admin_diagnostic_occurrence_ids(
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+    since: datetime | None = Query(default=None),
+    until: datetime | None = Query(default=None),
+    severity: Literal["error", "warning"] | None = Query(default=None),
+    category: str | None = Query(default=None, max_length=64),
+    boundary: str | None = Query(default=None, max_length=64),
+    code: str | None = Query(default=None, max_length=128),
+    operation: str | None = Query(default=None, max_length=128),
+    run: str | None = Query(default=None, max_length=128),
+    step: str | None = Query(default=None, max_length=128),
+    attempt: int | None = Query(default=None, ge=0),
+    project: str | None = Query(default=None, max_length=128),
+    workflow: str | None = Query(default=None, max_length=192),
+    provider: str | None = Query(default=None, max_length=128),
+    integration: str | None = Query(default=None, max_length=128),
+    connection: str | None = Query(default=None, max_length=128),
+    fingerprint: str | None = Query(default=None, max_length=128),
+    trace: str | None = Query(default=None, max_length=128),
+) -> DiagnosticOccurrenceIdsResponse:
+    """Return ids so the host can de-duplicate merged queries exactly."""
+    store = _require_diagnostic_store(container)
+    now = datetime.now(UTC)
+    query = _admin_diagnostic_query(
+        now=now,
+        since=since,
+        until=until,
+        severity=severity,
+        category=category,
+        boundary=boundary,
+        code=code,
+        operation=operation,
+        run=run,
+        step=step,
+        attempt=attempt,
+        project=project,
+        workflow=workflow,
+        provider=provider,
+        integration=integration,
+        connection=connection,
+        fingerprint=fingerprint,
+        trace=trace,
+        limit=1,
+        offset=0,
+    )
+    store.cleanup(now=now)
+    ids = store.query_ids(query)
+    return DiagnosticOccurrenceIdsResponse(items=ids, total=len(ids))
+
+
+@router.post(
+    "/admin/diagnostics/fingerprints/query",
+    response_model=DiagnosticFingerprintListResponse,
+    summary="Aggregate direct-runtime diagnostic occurrences by fingerprint",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def query_admin_diagnostic_fingerprints(
+    body: DiagnosticFingerprintQueryRequest,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> DiagnosticFingerprintListResponse:
+    """Aggregate over runtime rows, optionally excluding host-owned ids."""
+    store = _require_diagnostic_store(container)
+    now = datetime.now(UTC)
+    query = _admin_diagnostic_query(
+        now=now,
+        since=body.since,
+        until=body.until,
+        severity=body.severity,
+        category=body.category,
+        boundary=body.boundary,
+        code=body.code,
+        operation=body.operation,
+        run=body.run,
+        step=body.step,
+        attempt=body.attempt,
+        project=body.project,
+        workflow=body.workflow,
+        provider=body.provider,
+        integration=body.integration,
+        connection=body.connection,
+        fingerprint=body.fingerprint,
+        trace=body.trace,
+        limit=body.limit,
+        offset=0,
+    )
+    store.cleanup(now=now)
+    summaries = store.fingerprint_summaries(
+        query,
+        limit=body.limit,
+        exclude_occurrence_ids=body.exclude_occurrence_ids,
+    )
+    return DiagnosticFingerprintListResponse(
+        items=[
+            DiagnosticFingerprintSummary(
+                fingerprint=item.fingerprint,
+                fingerprint_version=item.fingerprint_version,
+                code=item.code,
+                severity=item.severity,
+                category=item.category,
+                message=item.message,
+                count=item.count,
+                first_seen_at=item.first_seen_at,
+                last_seen_at=item.last_seen_at,
+            )
+            for item in summaries
+        ]
     )
 
 

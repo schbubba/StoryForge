@@ -92,6 +92,10 @@ public sealed class OpenApiContractTests
             ResolvePath(api.V1.Admin.Diagnostics.Occurrences["__occurrence_id__"]
                     .ToGetRequestInformation())
                 .Replace("__occurrence_id__", "{occurrence_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Diagnostics.OccurrenceIds.ToGetRequestInformation()),
+            ResolvePath(api.V1.Admin.Diagnostics.Fingerprints.Query
+                    .ToPostRequestInformation(
+                        new Generated.Models.DiagnosticFingerprintQueryRequest())),
             ResolvePath(api.V1.Admin.Config.ToGetRequestInformation()),
             ResolvePath(api.V1.Admin.Config.ToPutRequestInformation(
                 new Generated.Models.RuntimeConfig())),

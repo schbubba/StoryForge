@@ -91,7 +91,7 @@ public partial class WorkflowRunStore
         DiagnosticOccurrenceQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var limit = Math.Clamp(query.Limit <= 0 ? 100 : query.Limit, 1, 10_000);
+        var limit = Math.Max(query.Limit <= 0 ? 100 : query.Limit, 1);
         var offset = Math.Max(query.Offset, 0);
         var (where, parameters) = BuildOccurrenceFilter(query);
         using var connection = Open();
